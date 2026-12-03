@@ -57,11 +57,10 @@ yet cover something.
 - **`.clang-format`** - C/C++ formatting (if applicable)
 - **`.textlint.yaml`** - Spell-check configuration and technical term dictionary (TextLint)
 - **`.lintmark.yaml`** - Markdown formatting rules (LintMark)
-- **`.yamllint.yaml`** - YAML formatting configuration
+- **`.yamllint.yaml`** - YAML lint rules (`dotnet yamllint`; see `dotnet yamllint help`)
 - **`.reviewmark.yaml`** - File review definitions and tracking
 - **`nuget.config`** - NuGet package sources (if .NET)
 - **`requirements.yaml`** - Root requirements file with includes
-- **`pip-requirements.txt`** - Python dependencies for yamllint and yamlfix
 - **`docs/sysml2/`** - SysML2 architecture model; authoritative source for software structure
 - **`fix.ps1`** - Applies the auto-fixers (dotnet format, LintMark, YAML); a fixer run always exits 0.
   Requires a scope; see `pwsh ./fix.ps1 -Help`.
