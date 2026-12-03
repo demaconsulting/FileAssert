@@ -33,7 +33,11 @@ public static Context Create(string[] args)
 ```
 
 Delegates argument parsing to the private `ArgumentParser` nested class. Opens a log file if
-`--log` was specified. Returns the fully initialized `Context` instance.
+`--log` was specified; `OpenLogFile` first calls `PathHelpers.CreateParentDirectory` so that a
+log file in a folder that does not exist yet can be written. When the folder cannot be created or the file
+cannot be opened (`IOException`, `UnauthorizedAccessException`, or an invalid path), `OpenLogFile` throws an
+`InvalidOperationException` that `Program.Main` reports as `Error: Failed to open log file ...` with exit
+code 1. Returns the fully initialized `Context` instance.
 
 ##### Output Methods
 
@@ -52,10 +56,16 @@ The private nested class `ArgumentParser` processes each argument in order:
 
 - Flag arguments (starting with `--` or `-`) are matched by a `switch` statement.
 - Arguments requiring a value (`--log`, `--results`, `--config`, `--depth`) consume the next element
-  from the argument array and throw `ArgumentException` if no value follows.
+  from the argument array and throw `ArgumentException` ("{option} requires {description}") if no
+  value follows. A next element that is one of the tool's own option names (an exact match against
+  the parser's `KnownOptions` list) is treated as a missing value, so `--log --silent` is an error
+  rather than a log file named `--silent`; any other value, including one that starts with `-`, is
+  accepted.
 - The `--depth` argument additionally validates that the value is an integer between 1 and 6.
-- Unknown flag arguments (starting with `-`) throw `ArgumentException`.
+- Unknown flag arguments (starting with `-`) throw `ArgumentException` ("Unsupported argument '{arg}'").
 - All other arguments are accumulated in the `Filters` list.
+- Every `ArgumentException` is created without a parameter name, so its message is exactly the text
+  above with no `(Parameter 'args')` suffix when `Program` prints it.
 
 #### Design Decisions
 
@@ -115,14 +125,16 @@ to the console.
 | Null `args` passed to `Create` | `ArgumentNullException` thrown before parsing begins. |
 | Unknown flag argument (starts with `-`) | `ArgumentException` propagated to the caller of `Create`. |
 | Value-requiring flag with no value | `ArgumentException` propagated to the caller of `Create`. |
+| Value flag followed by an option of the tool | `ArgumentException` (missing value) propagated to the caller. |
 | `--depth` value not in 1–6 range | `ArgumentException` propagated to the caller of `Create`. |
-| Log file cannot be opened | `InvalidOperationException` wrapping the underlying I/O. |
+| Log folder or log file cannot be created | `InvalidOperationException` wrapping the underlying I/O. |
 | Assertion or rule failure at runtime | Handled by `WriteError`; no throw — errors in `_errorCount`. |
 
 #### Dependencies
 
 - **Internal dependency**: `ArgumentParser` (private nested class) is used exclusively by
   `Context.Create`.
+- **PathHelpers** — `CreateParentDirectory` creates the folder of the log file.
 
 #### Callers
 

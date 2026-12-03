@@ -68,7 +68,11 @@ When `context.ResultsFile` is non-null, `Run` collects one `TestResult` per exec
 test (tests skipped by the filter are not recorded) and calls `WriteResultsFile` after
 the test loop. `WriteResultsFile` serializes using `TrxSerializer.Serialize` or
 `JUnitSerializer.Serialize` from `DemaConsulting.TestResults.IO`, selecting the format
-from the file extension.
+from the file extension. Before writing, it calls `PathHelpers.CreateParentDirectory` so the
+folder of the results file is created when it does not exist. A folder or file that cannot be
+created or written (`IOException`, `UnauthorizedAccessException`, or any other failure) is
+reported as `Error: Failed to write results file: {detail}` through `context.WriteError`, which
+sets exit code 1.
 
 #### YAML Configuration Format
 
@@ -139,10 +143,10 @@ serialization.
 | :--- | :--- |
 | Null `path` passed to `ReadFromFile` | `ArgumentNullException` propagated to caller. |
 | Configuration file does not exist | `FileNotFoundException` propagated to `Program.RunToolLogic`. |
-| Invalid YAML in configuration file | `YamlDotNet` exceptions propagate to `Program.RunToolLogic`. |
+| Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |
 | Unsupported results file extension | Error written via `context.WriteError`; no exception. |
-| Results file write failure | Exception caught; error written via `context.WriteError`. |
+| Results folder or file cannot be written | Exception caught; error written via `context.WriteError`. |
 | Individual test assertion failures | Accumulated in `context` via `WriteError`; run continues. |
 
 #### Dependencies
@@ -151,7 +155,8 @@ serialization.
 - **Calls**: `FileAssertTest.MatchesFilter` and `FileAssertTest.Run` for each qualifying test.
 - **Uses**: `Context` for output and error reporting; `DemaConsulting.TestResults.IO.TrxSerializer`
   and `JUnitSerializer` for results serialization; `YamlDotNet.Serialization.DeserializerBuilder`
-  for configuration parsing.
+  for configuration parsing; `PathHelpers.CreateParentDirectory` to create the folder of the
+  results file.
 
 #### Callers
 

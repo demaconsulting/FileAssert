@@ -5,10 +5,12 @@ the test scenarios, dependency usage, and requirement coverage for `Utilities/Pa
 
 #### Verification Approach
 
-`PathHelpers` is verified with unit tests defined in `PathHelpersTests.cs`. Because `PathHelpers`
-performs pure path manipulation using only .NET BCL types, no mocking or test doubles are needed.
-Tests call `PathHelpers.SafePathCombine` directly with controlled base and relative path arguments
-and assert on the returned string or the thrown exception.
+`PathHelpers` is verified with unit tests defined in `PathHelpersTests.cs`. `SafePathCombine`
+performs pure path manipulation using only .NET BCL types, so no mocking or test doubles are
+needed. Tests call `PathHelpers.SafePathCombine` directly with controlled base and relative path
+arguments and assert on the returned string or the thrown exception. `CreateParentDirectory` is
+tested against real folders below the system temporary folder, which each test creates with a
+unique name and deletes afterward.
 
 #### Test Environment
 
@@ -20,11 +22,15 @@ special hardware, peripherals, or environment configuration is required.
 All listed unit test scenarios pass on every supported platform and runtime combination. No
 test failures, unhandled exceptions, or assertion errors occur. Each scenario asserts the
 exact return value or the exact exception type produced by `SafePathCombine` for its inputs.
+`CreateParentDirectory` creates every missing folder of an output file path, keeps an existing
+folder's contents, accepts a bare file name, throws an `IOException` when a file has the
+folder's name, throws `ArgumentNullException` for a null path, and throws `ArgumentException`
+for an empty or blank path.
 
 #### Dependencies
 
 `PathHelpers` has no dependencies on other tool units. All path operations use .NET BCL types
-(`Path`, `string`); no mocking is needed at this level.
+(`Path`, `Directory`, `string`); no mocking is needed at this level.
 
 #### Test Scenarios
 
@@ -121,3 +127,49 @@ base path.
 **Boundary / error path**: Rooted relative paths are rejected even when the resolved location
 is inside `basePath`, because `Path.Combine` discards `basePath` whenever the second argument
 is rooted.
+
+##### PathHelpers_CreateParentDirectory_MissingFolder_CreatesFolder
+
+**Scenario**: The path of a file two folder levels below a folder that does not exist is passed
+to `CreateParentDirectory`.
+
+**Expected**: Both folders are created and the file itself is not.
+
+##### PathHelpers_CreateParentDirectory_ExistingFolder_KeepsContents
+
+**Scenario**: The path of a new file in an existing folder that already holds a file is passed.
+
+**Expected**: No exception is thrown and the existing file is unchanged.
+
+##### PathHelpers_CreateParentDirectory_BareFileName_DoesNotThrow
+
+**Scenario**: A file name with no folder part is passed.
+
+**Expected**: No exception is thrown (the folder is the current folder, which exists) and the
+file itself is not created.
+
+**Boundary / error path**: A path whose folder already exists without being named.
+
+##### PathHelpers_CreateParentDirectory_FolderIsFile_ThrowsIOException
+
+**Scenario**: The path of a file whose folder name is taken by an existing file is passed.
+
+**Expected**: An `IOException` is thrown, so the caller can report the failure.
+
+**Boundary / error path**: Folder that cannot be created.
+
+##### PathHelpers_CreateParentDirectory_NullPath_ThrowsArgumentNullException
+
+**Scenario**: `null` is passed as the file path.
+
+**Expected**: An `ArgumentNullException` is thrown.
+
+**Boundary / error path**: Null guard on `filePath`.
+
+##### PathHelpers_CreateParentDirectory_EmptyPath_ThrowsArgumentException
+
+**Scenario**: An empty string and a blank string are passed as the file path.
+
+**Expected**: An `ArgumentException` is thrown for each.
+
+**Boundary / error path**: A path that names no file.

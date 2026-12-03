@@ -64,6 +64,7 @@ sections:
         children:
           - FileAssert-OTS-SarifMark
           - FileAssert-OTS-SonarMark
+          - FileAssert-OTS-SonarScanner-Analysis
 
       - id: FileAssert-Quality-PeerReview
         title: >-
@@ -102,6 +103,8 @@ sections:
         children:
           - FileAssert-OTS-Pandoc
           - FileAssert-OTS-WeasyPrint
+          - FileAssert-OTS-CanvasNet-PandocFilter
+          - FileAssert-OTS-CanvasNet-Render
           - FileAssert-Shared-FileAssert-Results
           - FileAssert-Shared-FileAssert-File
           - FileAssert-Shared-FileAssert-Text
@@ -158,3 +161,25 @@ sections:
         tags: [quality]
         children:
           - FileAssert-OTS-SysML2Tools
+
+      - id: FileAssert-Quality-Linting
+        title: >-
+          The repository's YAML, Markdown, and spelling shall be checked
+          automatically before merge, and fixable formatting problems shall be
+          repairable locally before a change is pushed.
+        justification: |
+          Malformed YAML breaks the pipeline and the requirements and test-suite files it
+          consumes, inconsistent Markdown degrades the compiled release documents and the
+          built-in help, and spelling errors reach reviewers and users. CI checks these on
+          every run and fails on any finding; it never modifies the files it checks.
+          Repairing fixable formatting problems is a separate local step that developers
+          run before pushing, so only problems that need a human decision reach CI.
+          This requirement is satisfied by its children: it is a non-requirement grouping
+          node, and verification evidence is carried by each atomic child requirement's tests.
+        tags: [quality]
+        children:
+          - FileAssert-OTS-YamlLint-Lint
+          - FileAssert-OTS-YamlLint-Fix
+          - FileAssert-OTS-LintMark-Lint
+          - FileAssert-OTS-LintMark-Fix
+          - FileAssert-OTS-TextLint-SpellCheck

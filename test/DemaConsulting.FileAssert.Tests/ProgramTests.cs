@@ -245,6 +245,182 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Test that Main prints an argument error as exactly 'Error: ' and the intended message.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithInvalidArgs_ReportsErrorWithoutParameterName()
+    {
+        // Arrange: capture stderr
+        var originalError = Console.Error;
+        try
+        {
+            using var errWriter = new StringWriter();
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with an invalid argument
+            var result = Program.Main(["--invalid-argument"]);
+
+            // Assert: exit code 1 and the message carries no "(Parameter 'args')" suffix
+            Assert.Equal(1, result);
+            Assert.Equal("Error: Unsupported argument '--invalid-argument'", errWriter.ToString().Trim());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test that Main reports a file failure (a log file that cannot be opened) as one 'Error:' line with exit code 1.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithBlockedLogFolder_ReportsErrorAndReturnsOne()
+    {
+        // Arrange: a file that stands where the folder of the log file must be; capture stderr
+        var blockingFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        var originalError = Console.Error;
+        try
+        {
+            using var errWriter = new StringWriter();
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with a log file that cannot be created
+            var result = Program.Main(["--log", Path.Combine(blockingFile, "tool.log")]);
+
+            // Assert: Main's expected-error catch printed one 'Error:' line and returned 1
+            var error = errWriter.ToString().Trim();
+            Assert.Equal(1, result);
+            Assert.StartsWith("Error: Failed to open log file", error);
+            Assert.Single(error.Split('\n'));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that Main reports a configuration file that is not valid YAML as one 'Error:' line with exit code 1.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithInvalidYamlConfig_ReportsErrorAndReturnsOne()
+    {
+        // Arrange: a configuration file with broken YAML; capture stdout and stderr
+        var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
+        File.WriteAllText(configFile, "tests: [unclosed bracket");
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with the broken configuration file
+            var result = Program.Main(["--config", configFile]);
+
+            // Assert: the YAML parser error took the expected-error path, not the unexpected-error path
+            var error = errWriter.ToString().Trim();
+            Assert.Equal(1, result);
+            Assert.StartsWith("Error: ", error);
+            Assert.DoesNotContain("Unexpected error", error);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            File.Delete(configFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an invalid YAML configuration file is reported with the line and column where the
+    ///     problem starts.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn()
+    {
+        // Arrange: a configuration file whose flow sequence is never closed; the parser reports the
+        // problem at the start of line 4 (the end of the file); capture stdout and stderr
+        var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
+        File.WriteAllText(configFile, "tests:\n  - name: a\n    files: [\n");
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with the broken configuration file
+            var result = Program.Main(["--config", configFile]);
+
+            // Assert: the error line names the position of the problem
+            var error = errWriter.ToString().Trim();
+            Assert.Equal(1, result);
+            Assert.StartsWith("Error: ", error);
+            Assert.EndsWith("(line 4, column 1)", error);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            File.Delete(configFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that the classification used by Main's expected-error catch includes every argument, file,
+    ///     data, and parser failure type.
+    /// </summary>
+    /// <remarks>
+    ///     Only the classification is verified here. Main's catch, stderr format, and exit code are verified
+    ///     end to end by the Program_Main_* tests, with an argument failure, a file failure, and a YAML parser
+    ///     failure, because the other types have no simple real input that raises them.
+    /// </remarks>
+    [Fact]
+    public void Program_IsExpectedError_ExpectedFailure_ReturnsTrue()
+    {
+        // Arrange: one failure of every expected kind, including IOException subclasses
+        Exception[] failures =
+        [
+            new ArgumentException("message"),
+            new InvalidOperationException("message"),
+            new IOException("message"),
+            new FileNotFoundException("message"),
+            new DirectoryNotFoundException("message"),
+            new UnauthorizedAccessException("message"),
+            new FormatException("message"),
+            new InvalidDataException("message"),
+            new YamlDotNet.Core.YamlException("message"),
+            new UglyToad.PdfPig.Core.PdfDocumentFormatException("message")
+        ];
+
+        // Act & Assert: each is classed as an expected error
+        Assert.All(failures, failure => Assert.True(Program.IsExpectedError(failure), failure.GetType().Name));
+    }
+
+    /// <summary>
+    ///     Test that a programming fault is not classed as an expected error.
+    /// </summary>
+    [Fact]
+    public void Program_IsExpectedError_UnexpectedFailure_ReturnsFalse()
+    {
+        // Arrange: a failure that indicates a defect, not bad input
+        var exception = new NullReferenceException("message");
+
+        // Act: classify the failure
+        var expected = Program.IsExpectedError(exception);
+
+        // Assert: it is not classed as expected, so it stays on the unexpected-error path
+        Assert.False(expected);
+    }
+
+    /// <summary>
     ///     Test that version property returns non-empty version string.
     /// </summary>
     [Fact]

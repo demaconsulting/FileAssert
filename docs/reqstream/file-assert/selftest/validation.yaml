@@ -19,6 +19,7 @@ sections:
                   in the deployment environment. A summary is printed for human review.
                 tests:
                   - Validation_Run_WithSilentContext_PrintsSummary
+                  - Validation_Run_InformationTable_AllRowsHaveSameWidth
                   - Validation_Run_WithSilentContext_ExitCodeIsZero
 
               - id: FileAssert-Validation-Results
@@ -26,10 +27,25 @@ sections:
                 justification: |
                   Enables integration with CI/CD systems that expect standard test result formats.
                   TRX format is compatible with MSTest; JUnit XML is compatible with many CI tools.
+                children:
+                  - FileAssert-OTS-TestResults-Trx
+                  - FileAssert-OTS-TestResults-JUnit
                 tests:
                   - Validation_Run_WithTrxResultsFile_WritesTrxFile
                   - Validation_Run_WithXmlResultsFile_WritesXmlFile
                   - Validation_Run_WithUnsupportedResultsFormat_DoesNotWriteFile
+
+              - id: FileAssert-Validation-ResultsFolder
+                title: >-
+                  The Validation class shall create the missing folder of the results file, and report a
+                  results file whose folder cannot be created as an error.
+                justification: |
+                  CI pipelines commonly direct self-validation evidence into a folder that a later step
+                  collects. Creating the folder avoids a separate step, and a folder that cannot be
+                  created must surface as an error with exit code 1 so the missing evidence is noticed.
+                tests:
+                  - Validation_Run_WithResultsFileInMissingFolder_WritesFile
+                  - Validation_Run_WithResultsFolderBlockedByFile_ReportsError
 
               - id: FileAssert-Validation-ResultsTest
                 title: The Validation class shall include a self-test that verifies results file generation.

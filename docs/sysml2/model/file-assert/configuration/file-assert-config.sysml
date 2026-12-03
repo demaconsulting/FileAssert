@@ -12,4 +12,13 @@ package FileAssert_FileAssertConfig {
             requirementFiles = ("docs/reqstream/file-assert/configuration/file-assert-config.yaml");
         }
     }
+
+    // Deserializes the YAML test-suite configuration file
+    dependency FileAssertConfig to OtsDependencies::YamlDotNet;
+
+    // Creates the missing folder of an output file before writing it
+    dependency FileAssertConfig to FileAssert_PathHelpers::PathHelpers;
+
+    // Serializes the assertion results to the TRX or JUnit results file
+    dependency FileAssertConfig to OtsDependencies::TestResults;
 }

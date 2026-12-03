@@ -20,6 +20,7 @@
 
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.TestResults.IO;
 using YamlDotNet.Serialization;
 
@@ -182,9 +183,13 @@ internal sealed class FileAssertConfig
                 return;
             }
 
+            // Create the folder of the results file when it does not exist, then write the file
+            PathHelpers.CreateParentDirectory(context.ResultsFile);
             File.WriteAllText(context.ResultsFile, content);
         }
-        // Generic catch is justified here as a top-level handler to log file write errors
+        // Generic catch is justified here as a top-level handler to log file write errors. Expected exceptions
+        // include IOException and UnauthorizedAccessException from PathHelpers.CreateParentDirectory and the write,
+        // which are reported as an error (exit code 1) rather than a crash.
         catch (Exception ex)
         {
             context.WriteError($"Error: Failed to write results file: {ex.Message}");

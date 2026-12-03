@@ -12,4 +12,7 @@ package FileAssert_FileAssertFile {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-file.yaml");
         }
     }
+
+    // Resolves the glob pattern of each file entry against the candidate files
+    dependency FileAssertFile to OtsDependencies::FileSystemGlobbing;
 }

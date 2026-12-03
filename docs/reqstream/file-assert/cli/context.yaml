@@ -28,6 +28,7 @@ sections:
                   - Context_Create_ValidateFlag_SetsValidateTrue
                   - Context_Create_ResultsFlag_SetsResultsFile
                   - Context_Create_LogFlag_OpensLogFile
+                  - Context_Create_ResultsFlag_DashPrefixedValue_SetsResultsFile
 
               - id: FileAssert-Context-InvalidArgs
                 title: The Context class shall reject unknown or malformed command-line arguments with a descriptive error.
@@ -36,6 +37,11 @@ sections:
                   mistakes and prevents silent misconfiguration.
                 tests:
                   - Context_Create_UnknownArgument_ThrowsArgumentException
+                  - Context_Create_UnknownArgument_MessageHasNoParameterName
+                  - Context_Create_LogFlag_FollowedByOption_ThrowsArgumentException
+                  - Context_Create_ResultsFlag_FollowedByOption_ThrowsArgumentException
+                  - Context_Create_ConfigFlag_FollowedByOption_ThrowsArgumentException
+                  - Context_Create_DepthFlag_FollowedByOption_ThrowsArgumentException
                   - Context_Create_LogFlag_WithoutValue_ThrowsArgumentException
                   - Context_Create_ResultsFlag_WithoutValue_ThrowsArgumentException
 
@@ -48,6 +54,18 @@ sections:
                   - Context_WriteLine_NotSilent_WritesToConsole
                   - Context_WriteLine_Silent_DoesNotWriteToConsole
                   - Context_WriteError_WritesToLogFile
+
+              - id: FileAssert-Context-LogFolder
+                title: >-
+                  The Context class shall create the missing folder of the log file, and report a log file
+                  whose folder cannot be created as an error.
+                justification: |
+                  Users and CI pipelines commonly direct the log into a folder that a later step collects;
+                  creating the folder lets that work without a separate step. A folder that cannot be
+                  created must surface as an error so the run does not silently lose its log.
+                tests:
+                  - Context_Create_LogFlag_MissingFolder_CreatesLogFile
+                  - Context_Create_LogFlag_FolderCannotBeCreated_ThrowsInvalidOperationException
 
               - id: FileAssert-Context-Silent
                 title: The Context class shall suppress console output when the silent flag is set.

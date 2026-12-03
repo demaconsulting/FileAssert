@@ -280,13 +280,13 @@ Running self-validation produces a report demonstrating that FileAssert is funct
 ```text
 # DEMA Consulting FileAssert
 
-| Information         | Value                                              |
-| :------------------ | :------------------------------------------------- |
-| Tool Version        | <version>                                          |
-| Machine Name        | <machine-name>                                     |
-| OS Version          | <os-version>                                       |
-| DotNet Runtime      | <dotnet-runtime-version>                           |
-| Time Stamp          | <timestamp> UTC                                    |
+| Information    | Value                                              |
+| :------------- | :------------------------------------------------- |
+| Tool Version   | <version>                                          |
+| Machine Name   | <machine-name>                                     |
+| OS Version     | <os-version>                                       |
+| DotNet Runtime | <dotnet-runtime-version>                           |
+| Time Stamp     | <timestamp> UTC                                    |
 
 ✓ FileAssert_VersionDisplay - Passed
 ✓ FileAssert_HelpDisplay - Passed

@@ -8,12 +8,14 @@ that together verify the `Utilities` subsystem requirements.
 
 The `Utilities` subsystem is verified by integration tests defined in `UtilitiesTests.cs`. Each
 test exercises the `PathHelpers` unit through realistic path-combination workflows, confirming that
-valid paths are resolved correctly and traversal attacks are rejected.
+valid paths are resolved correctly and traversal attacks are rejected, and that an output file
+can be written below a folder that did not exist once `PathHelpers.CreateParentDirectory` has
+created it.
 
 ### Dependencies and Mocking Strategy
 
-`PathHelpers` depends only on .NET BCL types for path manipulation. No external dependencies
-require mocking at the subsystem level.
+`PathHelpers` depends only on .NET BCL types for path manipulation and folder creation. No
+external dependencies require mocking at the subsystem level.
 
 ### Test Environment
 
@@ -38,6 +40,14 @@ The following integration test scenarios are defined in `UtilitiesTests.cs`.
 `PathHelpers.SafePathCombine` with a real temporary directory as the base path.
 
 **Expected**: An `ArgumentException` is thrown; no traversal of the file system occurs.
+
+#### Utilities_OutputFileWorkflow_MissingFolder_CreatesFolderForFile
+
+**Scenario**: An output file path below folders that do not exist is built inside a real
+temporary directory with `PathHelpers.SafePathCombine`, its folder is created with
+`PathHelpers.CreateParentDirectory`, and the file is written.
+
+**Expected**: The file can be read back from the newly created folder.
 
 #### Utilities_FileContainerAbstraction_ZipFileContainer_EndToEnd
 

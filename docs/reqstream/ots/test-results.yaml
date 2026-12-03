@@ -1,0 +1,32 @@
+---
+# DemaConsulting.TestResults OTS Software Requirements
+#
+# Requirements for the DemaConsulting.TestResults library, which writes the assertion and
+# self-validation results of FileAssert as TRX or JUnit XML files.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: DemaConsulting.TestResults Requirements
+        requirements:
+          - id: FileAssert-OTS-TestResults-Trx
+            title: DemaConsulting.TestResults shall serialize a collection of test results to TRX format.
+            justification: |
+              Assertion and self-validation results written with '--results <file>.trx' are consumed
+              by ReqStream and Microsoft test tooling as evidence, so the serializer must produce a
+              valid TRX test run with the outcome of each test.
+            tags: [ots]
+            tests:
+              - FileAssertConfig_Run_WithResultsFile_WritesTrxWithPassedOutcome
+              - Validation_Run_WithTrxResultsFile_WritesTrxFile
+
+          - id: FileAssert-OTS-TestResults-JUnit
+            title: DemaConsulting.TestResults shall serialize a collection of test results to JUnit XML format.
+            justification: |
+              Assertion and self-validation results written with '--results <file>.xml' are consumed
+              by CI systems outside the Microsoft ecosystem, so the serializer must produce a valid
+              JUnit document with the outcome of each test.
+            tags: [ots]
+            tests:
+              - FileAssertConfig_Run_WithResultsFile_WritesJUnitWithFailedOutcome
+              - Validation_Run_WithXmlResultsFile_WritesXmlFile

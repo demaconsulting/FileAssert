@@ -11,13 +11,15 @@ OTS software items used by FileAssert are verified by one of two complementary a
 depending on the nature of the item:
 
 - **Authored integration tests**: Items whose correct behavior cannot be inferred purely from
-  pipeline success (xUnit, YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, HelpCards) are verified
+  pipeline success (xUnit, YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, HelpCards,
+  TestResults) are verified
   by named test scenarios that exercise the specific features required by this project. Each
   scenario identifies a test method, the expected outcome, and the requirement it covers.
 
-- **CI pipeline evidence**: Items whose primary function is to produce artifacts consumed by
-  downstream pipeline steps (BuildMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,
-  SysML2Tools, VersionMark, WeasyPrint) are verified by a chain of transitive evidence: the item
+- **CI pipeline evidence**: OTS tools (BuildMark, CanvasNet, LintMark, Pandoc, ReqStream,
+  ReviewMark, SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint,
+  YamlLint) are verified by their self-validation results where the tool has one (`--validate
+  --results`, produced in the CI job that runs the tool), and by a chain of transitive evidence: the item
   executes in CI, produces its expected output, and a subsequent step (typically a FileAssert
   assertion or a ReqStream enforce check) fails the build if the output is absent or malformed. A
   passing pipeline run therefore constitutes evidence that each item performed its required
@@ -30,13 +32,16 @@ individual files under `docs/verification/ots/`.
 
 The following evidence is collected and retained for each OTS item:
 
-- **xUnit, YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, HelpCards**: TRX result files generated
+- **xUnit, YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, HelpCards, TestResults**: TRX result
+  files generated
   by `dotnet test` during CI. Each TRX file is consumed by `reqstream --enforce` to confirm that
   all named test scenarios have a recorded passing result.
 
-- **All other OTS items**: A passing CI pipeline run, including Pandoc HTML generation, WeasyPrint
-  PDF rendering, FileAssert assertions on every generated document, and `reqstream --enforce` with
-  no unmet requirements. The combined CI log and artifacts constitute the qualification record.
+- **OTS tools**: The self-validation TRX files of each tool that has one (for SonarScanner, the
+  FileAssert result of its `report-task.txt` check), and a passing CI pipeline run, including Pandoc
+  HTML generation, WeasyPrint PDF rendering, FileAssert assertions on every generated document, and
+  `reqstream --enforce` with no unmet requirements. The combined CI log and artifacts constitute the
+  qualification record.
 
 All CI artifacts are retained as GitHub Actions run artifacts and are accessible from the
 FileAssert releases page.
@@ -77,14 +82,24 @@ The following OTS software items are used by FileAssert and are verified in this
   quality report; verified by Pandoc compilation and FileAssert PDF assertions.
 
 - **SysML2Tools** — validates the SysML2 architecture model and renders its declared views to SVG
-  diagrams consumed by the design documentation; verified by CI pipeline lint success and by
-  Pandoc/WeasyPrint compilation of the design documents that embed the rendered diagrams.
+  diagrams consumed by the design documentation; verified by its self-validation and by a FileAssert
+  check that every declared view was rendered.
 
 - **VersionMark** — captures tool-version metadata from CI jobs and publishes a versions markdown
   document; verified by its inclusion in the Build Notes compilation.
 
 - **WeasyPrint** — converts HTML documents to PDF; verified by FileAssert assertions on each
   generated PDF document.
+
+- **YamlLint**, **TextLint**, **LintMark** — lint the YAML, spelling, and Markdown of the repository in CI,
+  which fails on any finding (fixable formatting problems are repaired only by the local `fix.ps1`);
+  verified by their self-validation in the CI quality-checks job.
+
+- **CanvasNet** — renders the diagram blocks of the documents through its Pandoc filter; verified by its
+  self-validation in the CI build-docs job before the first document is compiled.
+
+- **SonarScanner** — submits the static analysis and coverage of the build to SonarCloud; verified by a
+  FileAssert check that its `report-task.txt` names the submitted analysis task.
 
 - **xUnit** — discovers and executes unit tests and writes TRX result files; verified by
   self-validation test scenarios that confirm test discovery, execution, and reporting.
@@ -106,6 +121,9 @@ The following OTS software items are used by FileAssert and are verified in this
 - **HelpCards** — serves the built-in help of the `help` command from the cards embedded in the
   tool assembly, and validates the cards and their examples in the tests; verified by authored
   test scenarios covering the help command, card validation, and the example runner.
+
+- **TestResults** — serializes the assertion and self-validation results to TRX and JUnit XML files;
+  verified by the `FileAssertConfig` and `Validation` tests that write both formats with the real library.
 
 ## Acceptance Criteria
 

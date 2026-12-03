@@ -1,7 +1,7 @@
 package OtsDependencies {
     private import SoftwareItemMetadata::*;
 
-    doc /* Off-the-shelf (OTS) dependencies used by FileAssert. */
+    doc /* Off-the-shelf (OTS) runtime dependencies used by FileAssert; each one ships with the tool. */
 
     part def YamlDotNet {
         doc /* OTS: YamlDotNet. */
@@ -40,6 +40,16 @@ package OtsDependencies {
             designFiles = ("docs/design/ots/filesystemglobbing.md");
             verificationFiles = ("docs/verification/ots/filesystemglobbing.md");
             requirementFiles = ("docs/reqstream/ots/filesystemglobbing.yaml");
+        }
+    }
+
+    part def TestResults {
+        doc /* OTS: DemaConsulting.TestResults. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/test-results.md");
+            verificationFiles = ("docs/verification/ots/test-results.md");
+            requirementFiles = ("docs/reqstream/ots/test-results.yaml");
         }
     }
 

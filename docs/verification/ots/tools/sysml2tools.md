@@ -24,10 +24,10 @@ evidence:
   the actual FileAssert model and fails the build on any syntax or reference error. The build-docs
   job runs `dotnet sysml2tools render` to produce one SVG file per declared view under
   `docs/design/generated/`. Pandoc then compiles `docs/design/*.md`, which embed those SVG files by
-  filename; if a declared view failed to render, the missing image reference would cause a broken
-  image in the compiled Design HTML and PDF. WeasyPrint renders the result to PDF and FileAssert
-  asserts its content (`WeasyPrint_DesignPdf`). A CI build failure at either step is evidence that
-  SysML2Tools did not produce the required model validation or diagrams against the real model.
+  filename. Because a missing image does not fail Pandoc or WeasyPrint, FileAssert asserts after the
+  render step that every declared view's SVG exists and is well-formed XML
+  (`SysML2Tools_DesignDiagramsSvg`). A CI build failure at either step is evidence that SysML2Tools
+  did not produce the required model validation or diagrams against the real model.
 
 ### Test Scenarios
 
@@ -45,6 +45,14 @@ correctly reports an error for the invalid fixture.
 against a known-good model fixture as part of its built-in self-test suite.
 
 **Expected**: Exits 0 and produces a non-empty SVG file for the fixture's declared view.
+
+#### SysML2Tools_DesignDiagramsSvg
+
+**Scenario**: After the build-docs job renders the views of the real model, `fileassert design` checks each
+view declared in `docs/sysml2/views/design-views.sysml`.
+
+**Expected**: Every view has an SVG file in `docs/design/generated/` of at least 100 bytes with one `svg` root
+element.
 
 ### Acceptance Criteria
 

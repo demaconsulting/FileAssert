@@ -76,7 +76,7 @@ argument is a filter: the name or a tag of the tests to run.
 | `--config <file>` | The test suite to run; default `.fileassert.yaml`. |
 | `--results <file>` | Write the test outcomes as `.trx` or `.xml`. `--result` also works. |
 | `--silent` | Hide console output. Failures still set exit code 1. |
-| `--log <file>` | Also write the output to a file. |
+| `--log <file>` | Also write the output to a file. A missing folder is created. |
 | `--validate` | Run the self-tests; see [[self-validation]]. |
 | `--depth <n>` | First heading level of the `--validate` report, 1 to 6; default 1. |
 
@@ -98,13 +98,17 @@ must exist, or the run fails with exit code 1.
 
 **Results.** `--results` writes one result per test that ran, passed or
 failed: `.trx` writes a TRX file and `.xml` a JUnit file. Any other
-extension is an error after the tests ran.
+extension is an error after the tests ran. A missing folder of the file
+is created.
 
-**Errors.** An unknown option, an option without its value, a `--depth`
-outside 1 to 6, or a log file that cannot be opened prints `Error: ...`
-and exits 1 ([[#unknown-option]]). These errors are
-found before `--silent` and `--log` take effect, so they are always
-printed and never logged.
+**Errors.** An unknown option, an option without its value (another
+option in its place counts as missing), a `--depth` outside 1 to 6, or a
+log file that cannot be opened prints `Error: ...` and exits 1
+([[#unknown-option]]). These errors are found before `--silent` and
+`--log` take effect, so they are always printed and never logged; so is
+a test suite that is not valid YAML. Errors found later, such as a
+failed assertion or a results file that cannot be written, follow
+`--silent` and `--log`, and also exit 1.
 
 **Help.** `help` is a command, not an option, and must be the first
 argument. `--silent` and `--log` do not apply to it, and an unknown topic

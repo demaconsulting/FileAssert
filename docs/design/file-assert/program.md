@@ -46,15 +46,40 @@ tests can invoke it directly.
 is not an option, so `Context.Create` would take it as a test filter; when the help command
 answers, `Main` returns its exit code (see *Help Command* in the system design). Otherwise creates
 a `Context` via `Context.Create(args)`, calls `Run(context)`, and returns
-`context.ExitCode`. Catches `ArgumentException` and `InvalidOperationException` to print their
-messages to standard error and return exit code `1`. Any other exception is printed to standard
-error and re-thrown so that the runtime generates a crash-report event-log entry.
+`context.ExitCode`. Catches any exception for which `IsExpectedError` returns `true` to print
+`Error: {message}` to standard error and return exit code `1`. Any other exception is printed to
+standard error as `Unexpected error: {message}` and re-thrown so that the runtime generates a
+crash-report event-log entry.
 
 **Preconditions**: `args` is the raw command-line argument array supplied by the runtime (may be
 empty; must not be null).
 
 **Post-conditions**: Returns `0` for success or a non-zero value for failure; for the `help`
 command, the exit code of `HelpCommand`.
+
+#### IsExpectedError Method
+
+```csharp
+internal static bool IsExpectedError(Exception ex)
+```
+
+**Purpose**: Classifies an exception that reached `Main` as an expected failure (reported as a
+plain error) or an unexpected one.
+
+**Algorithm**: Returns `true` for `ArgumentException`, `InvalidOperationException`, `IOException`
+(and its subclasses, such as `FileNotFoundException`), `UnauthorizedAccessException`,
+`FormatException`, `InvalidDataException`, `YamlException` (YamlDotNet), and
+`PdfDocumentFormatException` (PdfPig); `false` otherwise. The listed failures are caused by what
+the user supplied (arguments, files, or data), so they are reported as a plain error rather than
+as a defect. `YamlException` is raised by `FileAssertConfig.ReadFromFile` for a configuration
+file that is not valid YAML or does not match the schema. `PdfDocumentFormatException` can be
+raised while the pages of a malformed PDF are read, after the document was opened. JSON
+(`JsonException`) and XML (`XmlException`) parser errors are caught by the assertion units and
+never reach `Main`, and the tool does no network I/O, so those exception types are not listed.
+
+**Preconditions**: `ex` must not be null.
+
+**Post-conditions**: None; the method has no side effects and is thread-safe.
 
 #### Run Method
 
@@ -136,15 +161,20 @@ outcomes reflected in `context.ExitCode`.
 
 | Exception | Handling |
 | :--- | :--- |
-| `ArgumentException` | Caught in `Main`; message printed to standard error; exit code `1` |
-| `InvalidOperationException` | Caught in `Main`; message printed to standard error; exit code `1` |
+| Expected failure (`IsExpectedError`) | Caught in `Main`; `Error: {message}` on standard error; exit code `1` |
 | All other exceptions | Printed to standard error and re-thrown; runtime generates crash log |
 
 Detection:
 
 - `ArgumentException`: invalid arguments detected by `Context.Create` or callee
-- `InvalidOperationException`: invalid state detected by downstream code
-- All other exceptions: unexpected runtime failure (programming error or I/O fault)
+- `InvalidOperationException`: invalid state detected by downstream code, such as a log file
+  that cannot be opened or a configuration entry that is incomplete
+- `IOException`, `UnauthorizedAccessException`: file-system failures
+- `FormatException`, `InvalidDataException`: bad data
+- `YamlException`: a configuration file that is not valid YAML; `DescribeError` appends the line and
+  column of `YamlException.Start` to the message, so the `Error:` line shows where the problem is
+- `PdfDocumentFormatException`: a malformed PDF whose pages cannot be read
+- All other exceptions: unexpected runtime failure (programming error)
 
 ### Dependencies
 
@@ -164,7 +194,8 @@ Detection:
 
 - **Public `Run` method**: `Run` is `public` so that unit tests and the self-validation tests
   can invoke it directly without starting a new process.
-- **Exception hierarchy**: `ArgumentException` and `InvalidOperationException` are caught as
-  expected error conditions; all other exceptions propagate to generate crash reports.
+- **Exception hierarchy**: the expected failures listed by `IsExpectedError` are caught as
+  expected error conditions; all other exceptions propagate to generate crash reports. Keeping
+  the list in one predicate lets a new parser or file-system failure be added in one place.
 - **Version from assembly attribute**: Using `AssemblyInformationalVersionAttribute` allows the
   CI pipeline to inject the exact package version (including pre-release labels) at build time.

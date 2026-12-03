@@ -12,4 +12,7 @@ package FileAssert_FileAssertPdfAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-pdf-assert.yaml");
         }
     }
+
+    // Parses PDF documents under test for the page-count, metadata, and text assertions
+    dependency FileAssertPdfAssert to OtsDependencies::PdfPig;
 }

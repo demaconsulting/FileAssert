@@ -26,6 +26,7 @@ meets the project minimum threshold.
 | Dependency | Usage in Tests |
 | --- | --- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
+| `PathHelpers` | Used internally to create the folder of the results file; not mocked. |
 
 #### Test Scenarios
 
@@ -82,6 +83,23 @@ temporary `.trx` path, and all assertions pass.
 temporary `.xml` path, and at least one assertion fails.
 
 **Expected**: A JUnit XML file is created; it contains a failing result entry.
+
+##### FileAssertConfig_Run_WithResultsFileInMissingFolder_WritesFile
+
+**Scenario**: `FileAssertConfig.Run` is called for passing tests with a context whose
+`ResultsFile` is a `.trx` path below folders that do not exist.
+
+**Expected**: The folders are created, the TRX file contains a `<TestRun` XML element, and the
+exit code is 0.
+
+##### FileAssertConfig_Run_WithResultsFolderBlockedByFile_ReportsError
+
+**Scenario**: `FileAssertConfig.Run` is called for passing tests with a silent context, a log
+file, and a `.trx` results path whose folder name is taken by an existing file.
+
+**Expected**: The exit code is 1 and the log contains `Error: Failed to write results file:`.
+
+**Boundary / error path**: Results folder that cannot be created.
 
 ##### FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
 

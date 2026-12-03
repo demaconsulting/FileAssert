@@ -21,8 +21,9 @@ embedded in the tool assembly.
 
 - Parse all supported flags (`--version`/`-v`, `--help`/`-h`/`-?`, `--silent`, `--validate`, `--log`,
   `--results`/`--result`, `--config`, `--depth`) and positional filter arguments.
-- Reject unknown or malformed arguments with a descriptive `ArgumentException`.
-- Open and manage a log file when `--log` is specified.
+- Reject unknown or malformed arguments with a descriptive `ArgumentException`, including an option
+  of the tool given in place of a required value.
+- Open and manage a log file when `--log` is specified, creating its folder when it does not exist.
 - Write output to stdout and the log file; write errors to stderr and the log file.
 - Expose an exit code that reflects whether any errors have been reported.
 - Answer the `help` command, given as the first argument, from the built-in help cards.
@@ -70,7 +71,7 @@ The `Context` unit exposes the following public interface:
 | Standard output | Output | Receives all `WriteLine` messages when `--silent` is not set. |
 | Standard error | Output | Receives all `WriteError` messages when `--silent` is not set. |
 | Command-line arguments | Input | Parsed by the internal `ArgumentParser` nested class. |
-| File system (log) | Output | Log file opened for writing when `--log <path>` is specified. |
+| File system (log) | Output | Log file opened for writing when `--log <path>` is specified; its folder is created. |
 | File system (config) | Input | Configuration file path resolved from `--config` or default. |
 | File system (results) | Output | Results file path; written by the Configuration subsystem. |
 
@@ -103,9 +104,14 @@ The `Context` class uses the following collaboration flow:
    `ResultsFile`, `LogFile`) and positional filter arguments.
 3. All recognized values are transferred to the immutable `Context` instance via
    `private init` property accessors; unrecognized flags starting with `-` throw
-   an `ArgumentException`.
-4. If a log file path was provided, `OpenLogFile` opens a `StreamWriter` with
-   `AutoFlush = true` on the specified path.
+   an `ArgumentException`. An option that takes a value treats another option of the tool in
+   place of its value as a missing value, so `--log --silent` is an error rather than a log file
+   named `--silent`. Argument exceptions carry no parameter name, so the message `Program`
+   prints has no `(Parameter 'args')` suffix.
+4. If a log file path was provided, `OpenLogFile` calls `PathHelpers.CreateParentDirectory` to
+   create the folder of the log file when it does not exist, then opens a `StreamWriter` with
+   `AutoFlush = true` on the specified path. A folder or file that cannot be created raises an
+   `InvalidOperationException`.
 5. All subsequent output dispatches through `WriteLine` and `WriteError`:
    - If `Silent` is `false`, messages are written to `Console.Out` / `Console.Error`.
    - If a log writer is open, messages are always written to it regardless of `Silent`.
@@ -116,6 +122,8 @@ The `Context` class uses the following collaboration flow:
 
 - **HelpCards** (OTS) — used by `HelpCommand` to load, validate, and serve the help cards.
 - **Program** — `HelpCommand` reads the tool version from `Program.Version`.
+- **Utilities** — `Context` calls `PathHelpers.CreateParentDirectory` to create the folder of the
+  log file.
 
 ### Callers
 

@@ -257,6 +257,62 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that Run writes the results file into a folder that does not exist yet.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_WithResultsFileInMissingFolder_WritesFile()
+    {
+        // Arrange - a passing test and a TRX path below folders that do not exist
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        File.WriteAllText(tempDir.GetFilePath("beta.txt"), "beta content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, SimpleYaml);
+        var trxFile = Path.Combine(tempDir.DirectoryPath, "missing", "results", "results.trx");
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", trxFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the folders and the TRX file were created, and no error was reported
+        Assert.Equal(0, context.ExitCode);
+        Assert.Contains("<TestRun", File.ReadAllText(trxFile));
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports an error and sets exit code 1 when the results folder cannot be created.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_WithResultsFolderBlockedByFile_ReportsError()
+    {
+        // Arrange - a passing test, a file that stands where the results folder must be, and a log for errors
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        File.WriteAllText(tempDir.GetFilePath("beta.txt"), "beta content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, SimpleYaml);
+        var blockingFile = tempDir.GetFilePath("blocking.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        var logFile = tempDir.GetFilePath("run.log");
+        var trxFile = Path.Combine(blockingFile, "results.trx");
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using (var context = Context.Create(["--silent", "--log", logFile, "--results", trxFile]))
+        {
+            // Act
+            config.Run(context, []);
+
+            // Assert - the write failure sets exit code 1
+            Assert.Equal(1, context.ExitCode);
+        }
+
+        // Assert - the error is reported in the usual form
+        Assert.Contains("Error: Failed to write results file:", File.ReadAllText(logFile));
+    }
+
+    /// <summary>
     ///     Verifies that ReadFromFile correctly parses a YAML configuration containing a PDF assertion block.
     /// </summary>
     [Fact]

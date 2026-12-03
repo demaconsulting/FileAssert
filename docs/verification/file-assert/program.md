@@ -33,6 +33,10 @@ this document execute and pass in the CI pipeline without any test failures, une
 exceptions, or assertion errors. Each named scenario must pass on all supported runtime
 and platform combinations. `Program.Main` must answer the `help` command before the options
 are parsed, and the usage information must end with the pointer to the help command.
+`Program.Main` must return exit code 1 and print one `Error:` line on standard error for an
+invalid argument, a log file that cannot be opened, and a configuration file that is not valid
+YAML. Argument, operation, file-system, bad-data, YAML, and PDF parser exceptions must be
+classed as expected errors; other exceptions must not.
 
 ### Test Scenarios
 
@@ -83,6 +87,57 @@ current working directory contains no `.fileassert.yaml`.
 where `<missing-path>` refers to a file that does not exist.
 
 **Expected**: Output contains "Configuration file not found"; exit code is 1.
+
+#### Program_Main_WithInvalidArgs_ReportsErrorWithoutParameterName
+
+**Scenario**: `Program.Main` is invoked with `["--invalid-argument"]`.
+
+**Expected**: The return value is 1 and standard error is exactly
+`Error: Unsupported argument '--invalid-argument'`, with no `(Parameter 'args')` suffix.
+
+#### Program_Main_WithBlockedLogFolder_ReportsErrorAndReturnsOne
+
+**Scenario**: `Program.Main` is invoked with a `--log` path whose folder name is taken by an
+existing file.
+
+**Expected**: The return value is 1 and standard error holds one line that starts with
+`Error: Failed to open log file`, confirming a file failure goes through the expected-error catch
+of `Main`.
+
+#### Program_Main_WithInvalidYamlConfig_ReportsErrorAndReturnsOne
+
+**Scenario**: `Program.Main` is invoked with `--config` naming a file that holds broken YAML.
+
+**Expected**: The return value is 1 and standard error starts with `Error: ` and does not contain
+`Unexpected error`, confirming the YAML parser exception goes through the expected-error catch of
+`Main`.
+
+#### Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn
+
+**Scenario**: `Program.Main` is invoked with `--config` naming a file whose YAML flow sequence is never
+closed.
+
+**Expected**: The return value is 1 and the `Error:` line ends with `(line 4, column 1)`, the position where
+the YAML parser found the problem.
+
+#### Program_IsExpectedError_ExpectedFailure_ReturnsTrue
+
+**Scenario**: `Program.IsExpectedError` is called with an `ArgumentException`,
+`InvalidOperationException`, `IOException`, `FileNotFoundException`,
+`DirectoryNotFoundException`, `UnauthorizedAccessException`, `FormatException`,
+`InvalidDataException`, `YamlException`, and `PdfDocumentFormatException`.
+
+**Expected**: It returns true for each. This verifies only the classification: these types take
+the expected-error catch of `Program.Main`, whose report and exit code are verified end to end by
+the three `Program_Main_*` error scenarios, because the other types have no simple real input
+that raises them.
+
+#### Program_IsExpectedError_UnexpectedFailure_ReturnsFalse
+
+**Scenario**: `Program.IsExpectedError` is called with a `NullReferenceException`.
+
+**Expected**: It returns false, so the failure is not classed as expected and stays on the
+unexpected-error path.
 
 #### Program_Version_ReturnsNonEmptyString
 

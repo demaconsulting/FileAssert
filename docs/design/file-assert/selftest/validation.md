@@ -26,7 +26,8 @@ public static void Run(Context context)
 Entry point for self-validation. Executes the following steps:
 
 1. Prints a system information table (tool version, machine name, OS, .NET runtime, timestamp)
-   with a markdown heading at the depth specified by `context.Depth`.
+   with a markdown heading at the depth specified by `context.Depth` (see
+   *PrintValidationHeader Method*).
 2. Creates a `TestResults` collection.
 3. Runs each built-in test, adding results to the collection.
 4. Prints a pass/fail summary.
@@ -64,6 +65,20 @@ Each test body:
 4. Calls `Program.Run` and checks the exit code and/or output files.
 5. Returns `null` on success or an error message string on failure.
 
+##### PrintValidationHeader Method
+
+```csharp
+private static void PrintValidationHeader(Context context)
+```
+
+Writes a heading at `context.Depth`, then a two-column Markdown table of the tool version,
+machine name, OS version, .NET runtime, and UTC time stamp. The rows are collected first so both
+columns can be sized to their content: the name column is as wide as the longest of the
+`Information` header and the row names, and the value column is `MinimumValueWidth` (50)
+characters wide, or as wide as the longest value when one is longer (for example a long Linux
+OS description). The header, the separator, and every row are padded to these two widths, so
+all lines of the table have the same width.
+
 ##### RunValidationTest Helper
 
 ```csharp
@@ -89,7 +104,11 @@ Writes the collected results to the file specified by `context.ResultsFile`:
 - `.trx` extension → TRX format via `TrxSerializer.Serialize`.
 - `.xml` extension → JUnit XML format via `JUnitSerializer.Serialize`.
 - Other extensions → error written to context.
-- Any I/O or other exception is caught and an error message is written to context.
+- Before writing, `PathHelpers.CreateParentDirectory` creates the folder of the results file when
+  it does not exist.
+- Any folder-creation or I/O exception (`IOException`, `UnauthorizedAccessException`) or other exception is
+  caught and an error message (`Error: Failed to write results file: {detail}`) is written to context, which sets
+  exit code 1.
 
 #### Design Decisions
 
@@ -111,7 +130,8 @@ pass/fail report, and optionally serialize the results to a TRX or JUnit XML fil
 
 N/A — `Validation` is a `static` class with no instance fields. All state is local to the
 `Run` method call. Temporary directory management is delegated to the standalone
-`TemporaryDirectory` utility class.
+`TemporaryDirectory` utility class. **MinimumValueWidth**: `int` constant (50) — the minimum
+width of the value column of the information table.
 
 #### Key Methods
 
@@ -142,6 +162,7 @@ N/A — `Validation` is a `static` class with no instance fields. All state is l
 | Test body throws an unhandled exception |
 | Unsupported results file extension |
 | Results file write failure |
+| Results file folder cannot be created |
 | Temporary directory creation failure |
 | Temporary directory deletion failure |
 
@@ -151,6 +172,7 @@ N/A — `Validation` is a `static` class with no instance fields. All state is l
   - `Program.Run(Context)` to execute each built-in test scenario in-process.
   - `Context.Create(string[])` to construct per-test contexts with `--silent` and `--config`.
   - `TemporaryDirectory.GetFilePath` to build all fixture and log file paths safely.
+  - `PathHelpers.CreateParentDirectory` to create the folder of the results file.
   - `DemaConsulting.TestResults.IO.TrxSerializer.Serialize` and `JUnitSerializer.Serialize` for
     results serialization.
 - **OTS dependencies**: `DemaConsulting.TestResults` for TRX/JUnit serialization.
