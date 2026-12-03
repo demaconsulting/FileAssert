@@ -211,12 +211,6 @@ jobs:
           end
           /d:sonar.token="${{ secrets.SONAR_TOKEN }}"
 
-      - name: Assert SonarScanner analysis with FileAssert
-        run: >
-          dotnet fileassert
-          --results artifacts/fileassert-sonarscanner-${{ matrix.os }}.trx
-          sonarscanner
-
       - name: Create Dotnet Tool
         run: >
           dotnet pack
@@ -224,6 +218,39 @@ jobs:
           --no-restore
           --configuration Release
           --property:PackageVersion=${{ inputs.version }}
+
+      # FileAssert asserts the SonarScanner analysis with the package this job has just built and
+      # tested, never an earlier release. It is installed into an explicit folder, invoked by full
+      # path, and self-validated before it asserts anything.
+      - name: Install built FileAssert from package
+        shell: bash
+        run: |
+          echo "Installing package version ${{ inputs.version }} from: src/DemaConsulting.FileAssert/bin/Release"
+          TOOL_DIR="${RUNNER_TEMP}/fileassert-tool"
+          dotnet tool install \
+            --tool-path "${TOOL_DIR}" \
+            --add-source src/DemaConsulting.FileAssert/bin/Release \
+            --version ${{ inputs.version }} \
+            DemaConsulting.FileAssert
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert.exe" >> "${GITHUB_ENV}"
+          else
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert" >> "${GITHUB_ENV}"
+          fi
+
+      - name: Run built FileAssert self-validation
+        shell: bash
+        run: >
+          "${FILEASSERT_EXE}"
+          --validate
+          --results artifacts/fileassert-self-validation-${{ matrix.os }}.trx
+
+      - name: Assert SonarScanner analysis with FileAssert
+        shell: bash
+        run: >
+          "${FILEASSERT_EXE}"
+          --results artifacts/fileassert-sonarscanner-${{ matrix.os }}.trx
+          sonarscanner
 
       # === UPLOAD ARTIFACTS ===
       # This section uploads all generated artifacts for use by downstream jobs.
@@ -459,9 +486,35 @@ jobs:
       - name: Restore Tools
         run: dotnet tool restore
 
+      # FileAssert asserts the generated documents with the package this run built. This job needs the
+      # build and integration-test jobs, so the package has passed its unit tests and self-validation
+      # before it is used. It is installed into an explicit folder and invoked by full path.
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-windows-latest
+          path: packages
+
+      - name: Install built FileAssert from package
+        shell: bash
+        run: |
+          echo "Installing package version ${{ inputs.version }} from: packages/"
+          TOOL_DIR="${RUNNER_TEMP}/fileassert-tool"
+          dotnet tool install \
+            --tool-path "${TOOL_DIR}" \
+            --add-source packages \
+            --version ${{ inputs.version }} \
+            DemaConsulting.FileAssert
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert.exe" >> "${GITHUB_ENV}"
+          else
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert" >> "${GITHUB_ENV}"
+          fi
+
       # === CAPTURE TOOL VERSIONS ===
       # This section captures the versions of all tools used in the build process.
       # Downstream projects: Add any additional tools to capture here.
+      # FileAssert is not captured: the build notes already record the version being built.
 
       - name: Capture tool versions for build-docs
         shell: bash
@@ -471,7 +524,7 @@ jobs:
           dotnet versionmark --capture --job-id "build-docs" \
             --output "artifacts/versionmark-build-docs.json" -- \
             dotnet git pandoc weasyprint sarifmark sonarmark reqstream \
-              buildmark versionmark reviewmark fileassert sysml2tools textlint canvasnet
+              buildmark versionmark reviewmark sysml2tools textlint canvasnet
           echo "✓ Tool versions captured"
 
       # === PREPARE DOCUMENT OUTPUT ===
@@ -564,8 +617,9 @@ jobs:
           "docs/generated/FileAssert Build Notes.pdf"
 
       - name: Assert Build Notes Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-build-notes.trx
           build-notes
 
@@ -646,8 +700,9 @@ jobs:
           "docs/generated/FileAssert Code Quality.pdf"
 
       - name: Assert Code Quality Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-code-quality.trx
           code-quality
 
@@ -723,8 +778,9 @@ jobs:
           "docs/generated/FileAssert Review Report.pdf"
 
       - name: Assert Code Review Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-code-review.trx
           code-review
 
@@ -769,8 +825,9 @@ jobs:
           "docs/generated/FileAssert Software Design.pdf"
 
       - name: Assert Design Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-design.trx
           design
 
@@ -800,8 +857,9 @@ jobs:
           "docs/generated/FileAssert Software Verification Design.pdf"
 
       - name: Assert Verification Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-verification.trx
           verification
 
@@ -831,28 +889,19 @@ jobs:
           "docs/generated/FileAssert User Guide.pdf"
 
       - name: Assert User Guide Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-user-guide.trx
           user-guide
 
-      # === FILEASSERT SELF-VALIDATION ===
-      # By this point Pandoc and WeasyPrint have each produced 7 validated documents
-      # (Build Notes, Code Quality, Review Plan, Review Report, Design, Verification, User Guide),
-      # providing strong OTS evidence for both tools before ReqStream runs. FileAssert
-      # self-validation confirms the assertion tool itself is operational.
-      # Downstream projects: Add any additional FileAssert self-validation steps here.
-
-      - name: Run FileAssert self-validation
-        run: >
-          dotnet fileassert
-          --validate
-          --results artifacts/fileassert-self-validation.trx
-
       # === COMPILE REQUIREMENTS AND TRACE MATRIX ===
-      # This section generates the Requirements and Trace Matrix documents. ReqStream
+      # This section generates the Requirements and Trace Matrix documents. By this point Pandoc
+      # and WeasyPrint have each produced 7 documents validated by the built FileAssert (Build Notes,
+      # Code Quality, Review Plan, Review Report, Design, Verification, User Guide), whose own
+      # self-validation evidence comes from the build and integration-test jobs. ReqStream
       # self-validation runs here, then ReqStream --enforce consumes all previously generated
-      # TRX evidence (including FileAssert results for Pandoc, WeasyPrint, and FileAssert OTS
+      # TRX evidence (including the FileAssert results for the Pandoc and WeasyPrint OTS
       # requirements). Pandoc and WeasyPrint compile the final documents, and FileAssert
       # validates their outputs. These final assertions do not contribute to OTS evidence but
       # confirm the requirements pipeline produced well-formed documents.
@@ -911,8 +960,9 @@ jobs:
           "docs/generated/FileAssert Trace Matrix.pdf"
 
       - name: Assert Requirements Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-requirements.trx
           requirements
 
