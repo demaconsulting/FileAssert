@@ -27,6 +27,7 @@ Runtime OTS items:
 - **HelpCards**: integration and usage design.
 - **HtmlAgilityPack**: integration and usage design.
 - **PdfPig**: integration and usage design.
+- **TestResults**: integration and usage design.
 - **YamlDotNet**: integration and usage design.
 
 OTS tools:

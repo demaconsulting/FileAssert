@@ -18,4 +18,7 @@ package FileAssert_FileAssertConfig {
 
     // Creates the missing folder of an output file before writing it
     dependency FileAssertConfig to FileAssert_PathHelpers::PathHelpers;
+
+    // Serializes the assertion results to the TRX or JUnit results file
+    dependency FileAssertConfig to OtsDependencies::TestResults;
 }

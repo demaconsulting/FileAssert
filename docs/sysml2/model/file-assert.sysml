@@ -37,6 +37,7 @@ package FileAssert {
         part htmlAgilityPack : HtmlAgilityPack;
         part fileSystemGlobbing : FileSystemGlobbing;
         part helpCards : HelpCards;
+        part testResults : TestResults;
 
         part fileAssertSharedPackage : FileAssertSharedPackage;
     }

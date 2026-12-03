@@ -17,6 +17,7 @@ declares a dependency on it:
 | HtmlAgilityPack | Parses HTML documents for `html:` XPath assertions (`FileAssertHtmlAssert`) |
 | FileSystemGlobbing | Resolves glob patterns against candidate files (`FileAssertFile`) |
 | HelpCards | Serves and validates the built-in help cards (`HelpCommand`) |
+| TestResults | Writes the TRX and JUnit results files (`FileAssertConfig`, `Validation`) |
 
 ## OTS Tools
 
@@ -99,10 +100,11 @@ OTS items in this project fall into three integration categories:
   .NET package restore. No explicit initialization or configuration code is required beyond the
   test-project target framework declaration.
 - **NuGet package libraries** (YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing,
-  HelpCards) — referenced directly by the main `DemaConsulting.FileAssert` project and invoked
+  HelpCards, TestResults) — referenced directly by the main `DemaConsulting.FileAssert` project and invoked
   through their public API from production code to implement assertion functionality and the
   built-in help. Each library is wrapped by a thin FileAssert-owned adapter (the corresponding
-  `FileAssert*Assert`/`IFileContainer` unit, or `HelpCommand` for HelpCards) rather than being
+  `FileAssert*Assert`/`IFileContainer` unit, `HelpCommand` for HelpCards, or `FileAssertConfig` and
+  `Validation` for TestResults) rather than being
   exposed directly to configuration authors.
 
 Error handling across all tool invocations relies on exit-code contracts documented in each tool's

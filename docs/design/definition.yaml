@@ -42,6 +42,7 @@ input-files:
   - docs/design/ots/htmlagilitypack.md
   - docs/design/ots/filesystemglobbing.md
   - docs/design/ots/help-cards.md
+  - docs/design/ots/test-results.md
   - docs/design/ots/tools/buildmark.md
   - docs/design/ots/tools/canvasnet.md
   - docs/design/ots/tools/lintmark.md

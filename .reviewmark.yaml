@@ -512,6 +512,14 @@ reviews:
       - "docs/design/ots/help-cards.md"                              # OTS design
       - "docs/verification/ots/help-cards.md"                        # OTS verification
 
+  # OTS-TestResults Review (one per OTS item)
+  - id: OTS-TestResults
+    title: Review that TestResults Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/test-results.yaml"                       # OTS requirements
+      - "docs/design/ots/test-results.md"                            # OTS design
+      - "docs/verification/ots/test-results.md"                      # OTS verification
+
   # OTS-Pandoc Review (one per OTS item)
   - id: OTS-Pandoc
     title: Review that Pandoc Provides Required Functionality

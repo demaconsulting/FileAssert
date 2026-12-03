@@ -27,6 +27,9 @@ sections:
                 justification: |
                   Enables integration with CI/CD systems that expect standard test result formats.
                   TRX format is compatible with MSTest; JUnit XML is compatible with many CI tools.
+                children:
+                  - FileAssert-OTS-TestResults-Trx
+                  - FileAssert-OTS-TestResults-JUnit
                 tests:
                   - Validation_Run_WithTrxResultsFile_WritesTrxFile
                   - Validation_Run_WithXmlResultsFile_WritesXmlFile

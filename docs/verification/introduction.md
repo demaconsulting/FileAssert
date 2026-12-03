@@ -57,6 +57,7 @@ The following runtime OTS items are also covered:
 - **HtmlAgilityPack** — HTML parsing library
 - **FileSystemGlobbing** — glob pattern-matching library
 - **HelpCards** — built-in help library
+- **TestResults** — TRX and JUnit results serialization library
 
 The following OTS tools are also covered:
 

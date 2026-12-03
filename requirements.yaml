@@ -53,4 +53,5 @@ includes:
   - docs/reqstream/ots/htmlagilitypack.yaml
   - docs/reqstream/ots/filesystemglobbing.yaml
   - docs/reqstream/ots/help-cards.yaml
+  - docs/reqstream/ots/test-results.yaml
   - docs/reqstream/ots/tools/sysml2tools.yaml

@@ -18,4 +18,7 @@ package FileAssert_Validation {
 
     // Creates the missing folder of an output file before writing it
     dependency Validation to FileAssert_PathHelpers::PathHelpers;
+
+    // Serializes the self-validation results to the TRX or JUnit results file
+    dependency Validation to OtsDependencies::TestResults;
 }
