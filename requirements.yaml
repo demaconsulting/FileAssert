@@ -46,7 +46,6 @@ includes:
   - docs/reqstream/ots/tools/lintmark.yaml
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
-  - docs/reqstream/shared/fileassert.yaml
   # cspell:ignore yamldotnet pdfpig htmlagilitypack filesystemglobbing
   - docs/reqstream/ots/yamldotnet.yaml
   - docs/reqstream/ots/pdfpig.yaml

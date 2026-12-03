@@ -10,9 +10,10 @@ SonarMark reports in the Code Quality document.
 ### Verification Approach
 
 SonarScanner has no self-validation, so it is verified by the evidence of its CI run. After the
-`dotnet dotnet-sonarscanner end` step, the CI build job runs
-`dotnet fileassert --results artifacts/fileassert-sonarscanner-{os}.trx sonarscanner`, which asserts that the
-scanner wrote its `report-task.txt` file with the identifier of the analysis task it submitted to SonarCloud.
+`dotnet dotnet-sonarscanner end` step, the CI build job installs the FileAssert package it has just built and tested,
+runs its `--validate` self-validation, and then runs
+`fileassert --results artifacts/fileassert-sonarscanner-{os}.trx sonarscanner`, which asserts that the scanner wrote its
+`report-task.txt` file with the identifier of the analysis task it submitted to SonarCloud.
 
 ### Test Scenarios
 

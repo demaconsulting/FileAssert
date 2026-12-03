@@ -44,9 +44,9 @@ They are parts of the `Toolchain` in `docs/sysml2/model/tools.sysml`, and their 
 | xUnit | Discovers, executes, and reports unit tests; produces TRX output |
 | YamlLint | Lints the YAML files in CI; `fix.ps1` auto-fixes them locally |
 
-> **Note**: FileAssert is not an OTS item for this project. Because this project consumes an
-> earlier released version of its own package in CI, it is classified as a **Shared Package**.
-> See the *Shared Package Integration Design* section for details.
+> **Note**: FileAssert is not an OTS item for this project and is not pinned in `.config/dotnet-tools.json`.
+> CI asserts the SonarScanner analysis and the generated documents with the FileAssert package built by the same
+> run, installed from that run's package only after its unit tests and `--validate` self-validation pass.
 
 All dotnet tools are pinned to specific versions in `.config/dotnet-tools.json` and restored with
 `dotnet tool restore` at the beginning of each CI job. This ensures reproducible builds and provides an audit

@@ -77,9 +77,8 @@ The following OTS tools are also covered:
 - **xUnit** — unit-testing framework
 - **YamlLint** — YAML lint and auto-fix tool
 
-The following Shared Package is also covered:
-
-- **FileAssert** — an earlier FileAssert release used by CI to assert the generated documents
+CI asserts the generated documents with the FileAssert package built by the same run, after that package passes its
+unit tests and its `--validate` self-validation; it is verified as the FileAssert system, not as a separate item.
 
 ## Companion Artifact Structure
 

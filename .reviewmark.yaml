@@ -83,8 +83,6 @@ reviews:
       - "docs/verification/file-assert/**/*.md"                      # all verification documents
       - "docs/verification/ots.md"                                   # OTS verification overview
       - "docs/design/ots.md"                                         # OTS design overview
-      - "docs/design/shared.md"                                      # Shared Package design overview
-      - "docs/verification/shared.md"                                # Shared Package verification overview
 
   # FileAssert-AllRequirements Review (one per system)
   - id: FileAssert-AllRequirements
@@ -495,14 +493,6 @@ reviews:
       - "docs/reqstream/ots/tools/buildmark.yaml"                          # OTS requirements
       - "docs/design/ots/tools/buildmark.md"                               # OTS design
       - "docs/verification/ots/tools/buildmark.md"                         # OTS verification
-
-  # Shared-FileAssert Review (one per Shared Package)
-  - id: Shared-FileAssert
-    title: Review that FileAssert Provides Required Features
-    paths:
-      - "docs/reqstream/shared/fileassert.yaml"                      # Shared Package requirements
-      - "docs/design/shared/fileassert.md"                           # Shared Package design
-      - "docs/verification/shared/fileassert.md"                     # Shared Package verification
 
   # OTS-HelpCards Review (one per OTS item)
   - id: OTS-HelpCards

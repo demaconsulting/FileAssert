@@ -6,7 +6,6 @@ package FileAssert {
     public import FileAssert_UtilitiesSubsystem::*;
     public import FileAssert_SelfTestSubsystem::*;
     private import OtsDependencies::*;
-    private import SharedPackages::*;
     private import SoftwareItemMetadata::*;
 
     doc
@@ -38,7 +37,5 @@ package FileAssert {
         part fileSystemGlobbing : FileSystemGlobbing;
         part helpCards : HelpCards;
         part testResults : TestResults;
-
-        part fileAssertSharedPackage : FileAssertSharedPackage;
     }
 }
