@@ -1,7 +1,7 @@
 ## WeasyPrint OTS Design
 
-DemaConsulting.WeasyPrintTool is a .NET dotnet global tool wrapper around the WeasyPrint Python
-library. It converts HTML documents produced by Pandoc into PDF artifacts for release
+DemaConsulting.WeasyPrintTool is a .NET dotnet tool that packages the WeasyPrint HTML-to-PDF
+renderer. It converts HTML documents produced by Pandoc into PDF artifacts for release
 distribution and compliance archiving.
 
 ### Purpose
@@ -14,15 +14,14 @@ reviewers.
 
 WeasyPrint is chosen because it applies CSS-based page layout, supports custom fonts and headers
 via the shared `docs/template/` CSS, and is available as a dotnet global tool wrapper that
-integrates with the existing pipeline without requiring a separate Python invocation step.
+integrates with the existing pipeline without a separate runtime installation step.
 
 ### Integration
 
 WeasyPrint is installed as a .NET local tool via the package `demaconsulting.weasyprinttool` in
 `.config/dotnet-tools.json` and restored with `dotnet tool restore`. The tool is invoked as
 `dotnet weasyprint` with the input HTML path and the output PDF path for each document
-collection. The CI workflow installs Python via `actions/setup-python` to satisfy the
-WeasyPrintTool's internal Python dependency.
+collection. The tool is self-contained: the CI workflow installs no Python environment for it.
 
 ### Configuration
 
@@ -46,8 +45,8 @@ as release artifacts.
 
 ### Dependencies
 
-WeasyPrintTool requires Python to be available in the CI environment. The GitHub Actions
-workflow installs Python via `actions/setup-python`. The WeasyPrint Python library and its
-CSS rendering dependencies (Pango, Cairo, fontconfig) must be present in the runner image.
+WeasyPrintTool needs no Python environment in CI; the build-docs job runs it directly after
+`dotnet tool restore`. Its CSS rendering dependencies (Pango, Cairo, fontconfig) must be
+present in the runner image.
 No WeasyPrint NuGet dependencies are propagated to the main source project or the published
 NuGet package.
