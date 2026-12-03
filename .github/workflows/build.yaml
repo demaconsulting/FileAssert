@@ -185,18 +185,24 @@ jobs:
           /d:sonar.scanner.scanAll=false
 
       - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet build
           --no-restore
           --configuration Release
-          --property:Version=${{ inputs.version }}
+          --property:Version="$VERSION"
 
       - name: Test
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet test
           --no-build
           --configuration Release
-          --property:Version=${{ inputs.version }}
+          --property:Version="$VERSION"
           --coverlet
           --coverlet-output-format opencover
           --report-trx
@@ -212,25 +218,30 @@ jobs:
           /d:sonar.token="${{ secrets.SONAR_TOKEN }}"
 
       - name: Create Dotnet Tool
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet pack
           --no-build
           --no-restore
           --configuration Release
-          --property:PackageVersion=${{ inputs.version }}
+          --property:PackageVersion="$VERSION"
 
       # FileAssert asserts the SonarScanner analysis with the package this job has just built and
       # tested, never an earlier release. It is installed into an explicit folder, invoked by full
       # path, and self-validated before it asserts anything.
       - name: Install built FileAssert from package
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: |
-          echo "Installing package version ${{ inputs.version }} from: src/DemaConsulting.FileAssert/bin/Release"
+          echo "Installing package version ${VERSION} from: src/DemaConsulting.FileAssert/bin/Release"
           TOOL_DIR="${RUNNER_TEMP}/fileassert-tool"
           dotnet tool install \
             --tool-path "${TOOL_DIR}" \
             --add-source src/DemaConsulting.FileAssert/bin/Release \
-            --version ${{ inputs.version }} \
+            --version "$VERSION" \
             DemaConsulting.FileAssert
           if [ "${RUNNER_OS}" = "Windows" ]; then
             echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert.exe" >> "${GITHUB_ENV}"
@@ -319,11 +330,14 @@ jobs:
       # Downstream projects: Add any additional analysis steps here.
 
       - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet build
           --no-restore
           --configuration Release
-          --property:Version=${{ inputs.version }}
+          --property:Version="$VERSION"
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -385,12 +399,14 @@ jobs:
           dotnet tool restore
 
       - name: Install tool from package
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: |
-          echo "Installing package version ${{ inputs.version }} from: packages/"
+          echo "Installing package version ${VERSION} from: packages/"
           dotnet tool install --global \
             --add-source packages \
-            --version ${{ inputs.version }} \
+            --version "$VERSION" \
             DemaConsulting.FileAssert
 
       # === CAPTURE TOOL VERSIONS ===
@@ -496,14 +512,16 @@ jobs:
           path: packages
 
       - name: Install built FileAssert from package
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: |
-          echo "Installing package version ${{ inputs.version }} from: packages/"
+          echo "Installing package version ${VERSION} from: packages/"
           TOOL_DIR="${RUNNER_TEMP}/fileassert-tool"
           dotnet tool install \
             --tool-path "${TOOL_DIR}" \
             --add-source packages \
-            --version ${{ inputs.version }} \
+            --version "$VERSION" \
             DemaConsulting.FileAssert
           if [ "${RUNNER_OS}" = "Windows" ]; then
             echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert.exe" >> "${GITHUB_ENV}"
@@ -573,10 +591,11 @@ jobs:
       - name: Generate Build Notes with BuildMark
         shell: bash
         env:
+          VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >
           dotnet buildmark
-          --build-version ${{ inputs.version }}
+          --build-version "$VERSION"
           --report docs/build_notes/generated/build_notes.md
           --depth 1
 
@@ -601,11 +620,13 @@ jobs:
           cat docs/build_notes/generated/versions.md
 
       - name: Generate Build Notes HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/build_notes/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/build_notes/generated/build_notes.html
 
@@ -684,11 +705,13 @@ jobs:
           cat docs/code_quality/generated/sonar-quality.md
 
       - name: Generate Code Quality HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/code_quality/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/code_quality/generated/quality.html
 
@@ -746,11 +769,13 @@ jobs:
           cat docs/code_review_report/generated/report.md
 
       - name: Generate Review Plan HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/code_review_plan/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/code_review_plan/generated/plan.html
 
@@ -762,11 +787,13 @@ jobs:
           "docs/generated/FileAssert Review Plan.pdf"
 
       - name: Generate Review Report HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/code_review_report/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/code_review_report/generated/report.html
 
@@ -809,11 +836,13 @@ jobs:
           'docs/sysml2/views/design-views.sysml'
 
       - name: Generate Design HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/design/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/design/generated/design.html
 
@@ -841,11 +870,13 @@ jobs:
         run: mkdir -p docs/verification/generated
 
       - name: Generate Verification HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/verification/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/verification/generated/verification.html
 
@@ -873,11 +904,13 @@ jobs:
         run: mkdir -p docs/user_guide/generated
 
       - name: Generate User Guide HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/user_guide/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/user_guide/generated/user_guide.html
 
@@ -928,11 +961,13 @@ jobs:
           --enforce
 
       - name: Generate Requirements HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/requirements_doc/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/requirements_doc/generated/requirements.html
 
@@ -944,11 +979,13 @@ jobs:
           "docs/generated/FileAssert Requirements.pdf"
 
       - name: Generate Trace Matrix HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/requirements_report/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/requirements_report/generated/trace_matrix.html
 
