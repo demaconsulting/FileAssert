@@ -48,9 +48,9 @@ They are parts of the `Toolchain` in `docs/sysml2/model/tools.sysml`, and their 
 > CI asserts the SonarScanner analysis and the generated documents with the FileAssert package built by the same
 > run, installed from that run's package only after its unit tests and `--validate` self-validation pass.
 
-All dotnet tools are pinned to specific versions in `.config/dotnet-tools.json` and restored with
-`dotnet tool restore` at the beginning of each CI job. This ensures reproducible builds and provides an audit
-record of which tool version produced each release artifact.
+The dotnet tools the pipeline uses are pinned to specific versions in `.config/dotnet-tools.json` and restored with
+`dotnet tool restore` at the beginning of each CI job, except FileAssert itself, which runs its fresh build. This
+ensures reproducible builds and provides an audit record of which tool version produced each release artifact.
 
 ## Per-Item Design
 
@@ -75,9 +75,9 @@ OTS items are selected for use in this project against the following criteria:
 
 ## Version Management Policy
 
-All dotnet global tools are pinned to specific versions in `.config/dotnet-tools.json` and restored
-with `dotnet tool restore` at the start of each CI job. This ensures reproducible builds and provides
-an audit record of which tool version produced each release artifact.
+The dotnet tools the pipeline uses are pinned to specific versions in `.config/dotnet-tools.json` and restored
+with `dotnet tool restore` at the start of each CI job, except FileAssert itself, which runs its fresh build. This
+ensures reproducible builds and provides an audit record of which tool version produced each release artifact.
 
 OTS items that are NuGet package dependencies are managed via the project file (`*.csproj`). Version
 changes are reviewed in pull requests and must be accompanied by a passing build and full test suite
