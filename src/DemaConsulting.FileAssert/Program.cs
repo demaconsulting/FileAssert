@@ -22,6 +22,8 @@ using System.Reflection;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.SelfTest;
+using UglyToad.PdfPig.Core;
+using YamlDotNet.Core;
 
 namespace DemaConsulting.FileAssert;
 
@@ -68,10 +70,10 @@ internal static class Program
     ///         test filter. Its exit code is returned as is.
     ///     </para>
     ///     <para>
-    ///         <see cref="ArgumentException"/> and <see cref="InvalidOperationException"/> are treated as
-    ///         expected errors: their messages are written to stderr and exit code 1 is returned without
-    ///         a stack trace. Any other exception is written to stderr and then re-thrown so that the
-    ///         runtime can record it in event logs.
+    ///         Expected failures (see <see cref="IsExpectedError"/>) have their messages written to
+    ///         stderr as <c>Error: {message}</c>, and exit code 1 is returned without a stack trace. Any
+    ///         other exception is written to stderr and then re-thrown so that the runtime can record it
+    ///         in event logs.
     ///     </para>
     /// </remarks>
     public static int Main(string[] args)
@@ -93,15 +95,9 @@ internal static class Program
             // Return the exit code from the context
             return context.ExitCode;
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (IsExpectedError(ex))
         {
-            // Print expected argument exceptions and return error code
-            Console.Error.WriteLine($"Error: {ex.Message}");
-            return 1;
-        }
-        catch (InvalidOperationException ex)
-        {
-            // Print expected operation exceptions and return error code
+            // Print expected failures (bad arguments, file or data problems) and return error code
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
         }
@@ -112,6 +108,36 @@ internal static class Program
             throw;
         }
     }
+
+    /// <summary>
+    ///     Determines whether an exception is an expected failure that is reported as a plain error.
+    /// </summary>
+    /// <param name="ex">The exception that reached <see cref="Main"/>. Must not be null.</param>
+    /// <returns>
+    ///     <see langword="true"/> for argument and operation errors, file-system errors
+    ///     (<see cref="IOException"/> and its subclasses, <see cref="UnauthorizedAccessException"/>),
+    ///     bad-data errors (<see cref="FormatException"/>, <see cref="InvalidDataException"/>), and the
+    ///     parser errors of the configuration and PDF readers (<see cref="YamlException"/>,
+    ///     <see cref="PdfDocumentFormatException"/>); otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     These failures come from what the user supplied (arguments, files, data), so a one-line
+    ///     <c>Error:</c> message and exit code 1 serve the user better than a stack trace and a runtime
+    ///     crash code. <see cref="YamlException"/> is raised when the YAML configuration file is not valid
+    ///     YAML or does not match the configuration schema. <see cref="PdfDocumentFormatException"/> can be
+    ///     raised while the pages of a malformed PDF are read, after the document was opened. JSON and XML
+    ///     parser errors are reported by the assertions themselves and never reach <see cref="Main"/>, and
+    ///     the tool does no network I/O. Stateless and thread-safe.
+    /// </remarks>
+    internal static bool IsExpectedError(Exception ex) =>
+        ex is ArgumentException
+            or InvalidOperationException
+            or IOException
+            or UnauthorizedAccessException
+            or FormatException
+            or InvalidDataException
+            or YamlException
+            or PdfDocumentFormatException;
 
     /// <summary>
     ///     Runs the program logic based on the provided context.

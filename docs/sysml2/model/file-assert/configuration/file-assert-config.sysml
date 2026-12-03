@@ -15,4 +15,7 @@ package FileAssert_FileAssertConfig {
 
     // Deserializes the YAML test-suite configuration file
     dependency FileAssertConfig to OtsDependencies::YamlDotNet;
+
+    // Creates the missing folder of an output file before writing it
+    dependency FileAssertConfig to FileAssert_PathHelpers::PathHelpers;
 }

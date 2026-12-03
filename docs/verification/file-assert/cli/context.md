@@ -6,10 +6,13 @@ test scenarios, dependency usage, and requirement coverage for `Cli/Context.cs`.
 #### Verification Approach
 
 `Context` is verified with unit tests defined in `ContextTests.cs` and
-`ContextNewPropertiesTests.cs`. Because `Context` depends only on .NET base class library types
-(`Console`, `StreamWriter`, `Path`), no mocking or test doubles are required. Tests call
+`ContextNewPropertiesTests.cs`. `Context` depends on .NET base class library types
+(`Console`, `StreamWriter`, `Path`) and on `PathHelpers` for creating the log folder; these are
+used as they are, so no mocking or test doubles are required. Tests call
 `Context.Create` with controlled argument arrays, inspect the resulting properties and exit codes,
-and verify output written to captured streams.
+and verify output written to captured streams. The log-folder scenarios use real folders below
+the system temporary folder, with a unique name per test, and a blocking file whose name is
+taken where a folder must be created to exercise the failure path.
 
 #### Test Environment
 
@@ -21,12 +24,14 @@ special hardware, peripherals, or environment configuration is required.
 All listed unit test scenarios pass on every supported platform and runtime combination. No
 test failures, unhandled exceptions, or assertion errors occur. Every public method on
 `Context` exercised by the listed scenarios returns the documented value or sets `ExitCode`
-to `1` when an error is reported.
+to `1` when an error is reported. Every argument error message has no parameter-name suffix,
+and an option of the tool given in place of a required value is rejected as a missing value.
 
 #### Dependencies
 
-`Context` has no dependencies on other tool units. All dependencies are real .NET BCL types;
-no mocking is needed at this level.
+`Context` uses `PathHelpers.CreateParentDirectory` (Utilities) to create the folder of the log
+file; it is used as it is. All other dependencies are real .NET BCL types; no mocking is needed
+at this level.
 
 #### Test Scenarios
 
@@ -103,6 +108,48 @@ with a test message.
 
 **Expected**: An `ArgumentException` is thrown containing the text "Unsupported argument".
 
+##### Context_Create_UnknownArgument_MessageHasNoParameterName
+
+**Scenario**: `Context.Create` is called with `["--unknown"]`.
+
+**Expected**: The `ArgumentException` message is exactly `Unsupported argument '--unknown'`, with
+no `(Parameter 'args')` suffix.
+
+##### Context_Create_LogFlag_FollowedByOption_ThrowsArgumentException
+
+**Scenario**: `Context.Create` is called with `["--log", "--silent"]`.
+
+**Expected**: `--silent` is not taken as the file name; an `ArgumentException` with the message
+`--log requires a filename argument` is thrown.
+
+##### Context_Create_ResultsFlag_FollowedByOption_ThrowsArgumentException
+
+**Scenario**: `Context.Create` is called with `["--results", "--validate"]`.
+
+**Expected**: An `ArgumentException` with the message
+`--results requires a results filename argument` is thrown.
+
+##### Context_Create_ConfigFlag_FollowedByOption_ThrowsArgumentException
+
+**Scenario**: `Context.Create` is called with `["--config", "--log"]`.
+
+**Expected**: An `ArgumentException` with the message `--config requires a filename argument`
+is thrown.
+
+##### Context_Create_DepthFlag_FollowedByOption_ThrowsArgumentException
+
+**Scenario**: `Context.Create` is called with `["--depth", "--help"]`.
+
+**Expected**: An `ArgumentException` with the message
+`--depth requires a numeric depth argument` is thrown.
+
+##### Context_Create_ResultsFlag_DashPrefixedValue_SetsResultsFile
+
+**Scenario**: `Context.Create` is called with `["--results", "-results.trx"]`.
+
+**Expected**: A value that starts with `-` but is not an option of the tool is accepted;
+`ResultsFile` equals `"-results.trx"` and the exit code is 0.
+
 ##### Context_Create_LogFlag_WithoutValue_ThrowsArgumentException
 
 **Scenario**: `Context.Create` is called with `["--log"]` (value missing).
@@ -151,6 +198,21 @@ with a test message.
 with a test message.
 
 **Expected**: The test message appears in the log file.
+
+##### Context_Create_LogFlag_MissingFolder_CreatesLogFile
+
+**Scenario**: `Context.Create` is called with a `--log` path below a folder that does not exist,
+and `WriteLine` is called.
+
+**Expected**: The folder is created and the log file contains the message.
+
+##### Context_Create_LogFlag_FolderCannotBeCreated_ThrowsInvalidOperationException
+
+**Scenario**: `Context.Create` is called with a `--log` path whose folder name is taken by an
+existing file.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Failed to open log file`
+is thrown.
 
 ##### Context_ErrorCount_IncrementsOnEachWriteError
 

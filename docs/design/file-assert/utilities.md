@@ -12,7 +12,7 @@ domain subsystem.
 
 | Unit | File | Responsibility |
 | :--- | :--- | :--- |
-| `PathHelpers` | `PathHelpers.cs` | Safe path-combination utility with path-traversal protection. |
+| `PathHelpers` | `PathHelpers.cs` | Safe path combination (no path traversal); output-folder creation. |
 | `TemporaryDirectory` | `TemporaryDirectory.cs` | Temporary directory with safe path resolution, deleted on disposal. |
 | `IFileContainer` | `IFileContainer.cs` | Uniform file-access interface over directories and zip archives. |
 | `DirectoryFileContainer` | `DirectoryFileContainer.cs` | IFileContainer implementation backed by a local directory. |
@@ -22,6 +22,8 @@ domain subsystem.
 
 - Provide path utilities that safely combine paths while preventing path-traversal attacks.
 - Reject relative paths containing `..` or absolute paths when a relative path is expected.
+- Create the missing folder of an output file before the file is written, in one place for every
+  output file the tool writes.
 - Create uniquely-named temporary directories and delete them automatically on disposal.
 - Ensure all file paths within a temporary directory remain within its boundary.
 - Provide a uniform `IFileContainer` abstraction for enumerating, opening, and measuring file
@@ -37,6 +39,7 @@ domain subsystem.
 | Class / Member | Description |
 | :--- | :--- |
 | `PathHelpers.SafePathCombine(base, relative)` | Joins paths; throws `ArgumentException` if result escapes `base`. |
+| `PathHelpers.CreateParentDirectory(filePath)` | Creates the missing folders of an output file path. |
 | `TemporaryDirectory` *(constructor)* | Creates a uniquely-named subdirectory under `Environment.CurrentDirectory`. |
 | `TemporaryDirectory.DirectoryPath` | Full path to the temporary directory. |
 | `TemporaryDirectory.GetFilePath(relative)` | Resolves `relative` in the directory; creates intermediate directories. |
@@ -64,6 +67,13 @@ domain subsystem.
 2. `PathHelpers` performs validation independently of `TemporaryDirectory`, so it can be used
    directly by other subsystems (such as `SelfTest`) without going through `TemporaryDirectory`.
 
+`PathHelpers.CreateParentDirectory` is the one place that prepares an output file path: every
+output file the tool writes (the `--log` file opened by `Context`, and the `--results` file
+written by `FileAssertConfig` or `Validation`) passes through it first, so a missing folder is
+created the same way everywhere. It throws `ArgumentNullException` for a null path and
+`ArgumentException` for an empty, blank, or invalid path, and propagates `IOException` and
+`UnauthorizedAccessException` when a folder cannot be created; callers report these as errors.
+
 `IFileContainer` and its two implementations provide a uniform virtual-file-system API:
 
 1. `DirectoryFileContainer` wraps a local directory path; `GetEntries` enumerates files
@@ -89,7 +99,10 @@ file-system and compression APIs.
 
 | Consumer | Usage |
 | :--- | :--- |
-| SelfTest | Uses `TemporaryDirectory` and `PathHelpers.SafePathCombine` for fixture file management. |
+| SelfTest | Uses `TemporaryDirectory` and `PathHelpers.SafePathCombine` for fixture file management, |
+| | and `PathHelpers.CreateParentDirectory` before writing the results file. |
+| Cli | `Context` uses `PathHelpers.CreateParentDirectory` before opening the log file. |
+| Configuration | `FileAssertConfig` uses `PathHelpers.CreateParentDirectory` for the results file. |
 | Modeling | Uses `IFileContainer`, `DirectoryFileContainer`, and `ZipFileContainer` to abstract file |
 | | access across asserters, enabling the full assertion suite for both on-disk and zip files. |
 | Tests | Uses `TemporaryDirectory` for isolated file-system fixtures in all test projects. |

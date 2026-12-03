@@ -19,14 +19,16 @@ special hardware, peripherals, or environment configuration is required.
 
 All listed unit test scenarios pass on every supported platform and runtime combination. No
 test failures, unhandled exceptions, or assertion errors occur. Code coverage for `Validation.cs`
-meets the project minimum threshold.
+meets the project minimum threshold. Every line of the validation information table (header,
+separator, and rows) has the same width, the folder of a results file is created when it does
+not exist, and a results folder that cannot be created is reported as an error with exit code 1.
 
 #### Dependencies
 
 | Dependency | Usage in Tests |
 | --- | --- |
 | `Context` | Used directly (not mocked) — created with controlled flags for each test. |
-| `PathHelpers` | Used internally by `Validation` for temp-path construction; not mocked. |
+| `PathHelpers` | Used internally by `Validation` for temp-path construction and results-folder creation; not mocked. |
 | `DemaConsulting.TestResults` | Real TRX/JUnit serializers; their output files are inspected by tests. |
 
 No test doubles are introduced at the `Validation` unit level.
@@ -46,6 +48,14 @@ No test doubles are introduced at the `Validation` unit level.
 **Scenario**: `Validation.Run` is called with a silent context (output captured separately).
 
 **Expected**: Summary output contains "Total Tests:", "Passed:", and "Failed:".
+
+##### Validation_Run_InformationTable_AllRowsHaveSameWidth
+
+**Scenario**: `Validation.Run` is called with a silent context and a log file.
+
+**Expected**: The information table in the log has seven lines (header, separator, and five
+values, including the time stamp), the header starts with `| Information` and the separator with
+`| :`, and every line has the same width.
 
 ##### Validation_Run_WithSilentContext_ExitCodeIsZero
 
@@ -67,6 +77,23 @@ exit code is 0 (the validation suite itself passes).
 `.xml` path.
 
 **Expected**: The file is created at the specified path; it contains a `<testsuites` XML element.
+
+##### Validation_Run_WithResultsFileInMissingFolder_WritesFile
+
+**Scenario**: `Validation.Run` is called with a context whose `ResultsFile` is a `.trx` path below
+a folder that does not exist.
+
+**Expected**: The folder is created, the file contains a `<TestRun` XML element, and
+`context.ExitCode` is 0.
+
+##### Validation_Run_WithResultsFolderBlockedByFile_ReportsError
+
+**Scenario**: `Validation.Run` is called with a silent context, a log file, and a `.trx` results
+path whose folder name is taken by an existing file.
+
+**Expected**: `context.ExitCode` is 1 and the log contains `Error: Failed to write results file:`.
+
+**Boundary / error path**: Tests the results-folder failure path.
 
 ##### Validation_Run_WithUnsupportedResultsFormat_DoesNotWriteFile
 

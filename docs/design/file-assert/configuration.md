@@ -44,6 +44,7 @@ and runs the tests.
 | `FileAssertTest.Run` (Modeling) | Executes each selected test. |
 | YamlDotNet | Deserializes the YAML configuration file into DTO objects. |
 | `DemaConsulting.TestResults` | Serializes test outcomes to TRX or JUnit XML when results are requested. |
+| `PathHelpers` (Utilities) | Creates the missing folder of the results file before it is written. |
 
 ### Design
 
@@ -66,6 +67,7 @@ and runs the tests.
 | Modeling | Delegates test construction to `FileAssertTest.Create` and |
 | | execution to `FileAssertTest.Run`. |
 | DemaConsulting.TestResults | Aggregates per-test results into TRX/JUnit output documents. |
+| Utilities | `PathHelpers.CreateParentDirectory` creates the folder of the results file. |
 
 ### Callers
 

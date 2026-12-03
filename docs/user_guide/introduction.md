@@ -141,7 +141,7 @@ fileassert --validate --results results.trx
 ```
 
 The results file format is determined by the file extension: `.trx` for TRX (MSTest) format,
-or `.xml` for JUnit format.
+or `.xml` for JUnit format. The folder of the results file is created when it does not exist.
 
 ### Validation Report
 
@@ -153,13 +153,13 @@ Example validation report:
 ```text
 # DEMA Consulting FileAssert
 
-| Information         | Value                                              |
-| :------------------ | :------------------------------------------------- |
-| Tool Version        | <version>                                          |
-| Machine Name        | <machine-name>                                     |
-| OS Version          | <os-version>                                       |
-| DotNet Runtime      | <dotnet-runtime-version>                           |
-| Time Stamp          | <timestamp>                                        |
+| Information    | Value                                              |
+| :------------- | :------------------------------------------------- |
+| Tool Version   | <version>                                          |
+| Machine Name   | <machine-name>                                     |
+| OS Version     | <os-version>                                       |
+| DotNet Runtime | <dotnet-runtime-version>                           |
+| Time Stamp     | <timestamp>                                        |
 
 ✓ FileAssert_VersionDisplay - Passed
 ✓ FileAssert_HelpDisplay - Passed
@@ -210,8 +210,22 @@ Write output to a log file:
 fileassert --log output.log
 ```
 
-Argument errors, such as an unknown option, are found before `--silent` and `--log` take effect,
-so they are always printed and never logged.
+The folder of the log file is created when it does not exist, for example with
+`--log artifacts/logs/fileassert.log`. The same applies to the `--results` file.
+
+## Error Handling
+
+Argument errors, such as an unknown option or an option without its value, print `Error: ...`
+to standard error and exit with code 1. Another option of the tool given in place of a value
+counts as a missing value, so `fileassert --log --silent` reports
+`Error: --log requires a filename argument` instead of creating a log file named `--silent`.
+
+Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log`
+take effect, so they are always printed and never logged. The same applies to a configuration
+file that is not valid YAML or that misses a required key: the tool prints `Error: ...` and exits
+with code 1. Errors found later, such as a failed assertion or a results file that cannot be
+written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
+the log file by `--log`, and still give exit code 1.
 
 # FileAssert YAML Format
 

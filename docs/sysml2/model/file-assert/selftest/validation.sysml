@@ -15,4 +15,7 @@ package FileAssert_Validation {
 
     // Writes the PDF fixture that the PDF self-validation test asserts on
     dependency Validation to OtsDependencies::PdfPig;
+
+    // Creates the missing folder of an output file before writing it
+    dependency Validation to FileAssert_PathHelpers::PathHelpers;
 }

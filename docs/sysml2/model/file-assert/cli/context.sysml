@@ -12,4 +12,7 @@ package FileAssert_Context {
             requirementFiles = ("docs/reqstream/file-assert/cli/context.yaml");
         }
     }
+
+    // Creates the missing folder of an output file before writing it
+    dependency Context to FileAssert_PathHelpers::PathHelpers;
 }

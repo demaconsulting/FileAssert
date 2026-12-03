@@ -88,10 +88,9 @@ a known key, stops the run with exit code 1. The message is printed even
 with `--silent` and is not written to the `--log` file, like the errors
 in the arguments.
 
-**`Unexpected error:`.** The configuration file is not valid YAML. The
-tool stops with a stack trace, whose first line names the line and the
-column, and a nonzero exit code. Check the indentation, and quote values
-that start with `*`.
+**`Error: While parsing ...`.** The configuration file is not valid
+YAML. The tool prints the parser message, like the errors above, and
+exits 1. Check the indentation, and quote values that start with `*`.
 
 **Regular expressions** need single quotes in YAML: in double quotes a
 backslash starts an escape.

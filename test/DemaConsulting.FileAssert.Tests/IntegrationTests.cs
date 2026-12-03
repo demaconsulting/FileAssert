@@ -284,6 +284,199 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that --log and --results write into folders that do not exist yet, creating them.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_OutputFiles_MissingFolder_CreatesFolders()
+    {
+        // Arrange: log and results paths below folders that do not exist
+        var rootDir = Path.Combine(Path.GetTempPath(), $"integration_test_{Guid.NewGuid()}");
+        var logFile = Path.Combine(rootDir, "logs", "tool.log");
+        var resultsFile = Path.Combine(rootDir, "results", "validation.trx");
+
+        try
+        {
+            // Act: run validation with both output files in missing folders
+            var exitCode = Runner.Run(
+                out var _,
+                "dotnet",
+                _dllPath,
+                "--validate",
+                "--log",
+                logFile,
+                "--results",
+                resultsFile);
+
+            // Assert: success, and both files were written into the new folders
+            Assert.Equal(0, exitCode);
+            Assert.Contains("Total Tests:", File.ReadAllText(logFile));
+            Assert.Contains("<TestRun", File.ReadAllText(resultsFile));
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Test that an assertion run writes its --results file into a folder that does not exist yet.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_AssertionResults_MissingFolder_CreatesFolder()
+    {
+        // Arrange: a passing configuration and a results path below folders that do not exist
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "Copyright (c) DEMA Consulting");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "License Check"
+                files:
+                  - pattern: "*.txt"
+                    min: 1
+            """);
+        var resultsFile = Path.Combine(tempDir.DirectoryPath, "artifacts", "results", "fileassert.xml");
+
+        // Act: run the assertions with the results file in the missing folder
+        var exitCode = Runner.Run(
+            out var _,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath,
+            "--results",
+            resultsFile);
+
+        // Assert: success, and the JUnit file was written into the new folder
+        Assert.Equal(0, exitCode);
+        Assert.Contains("<testsuites", File.ReadAllText(resultsFile));
+    }
+
+    /// <summary>
+    ///     Test that a log folder that cannot be created is reported as an error with exit code 1.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_LogFlag_FolderCannotBeCreated_ReportsError()
+    {
+        // Arrange: a file that stands where the folder of the log file must be
+        var blockingFile = Path.Combine(Path.GetTempPath(), $"integration_test_{Guid.NewGuid()}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+
+        try
+        {
+            // Act: run the tool with a log file inside the blocking file
+            var exitCode = Runner.Run(
+                out var output,
+                "dotnet",
+                _dllPath,
+                "--log",
+                Path.Combine(blockingFile, "tool.log"));
+
+            // Assert: a single error line and exit code 1, not a crash
+            Assert.Equal(1, exitCode);
+            Assert.StartsWith("Error: Failed to open log file", output.Trim());
+            Assert.DoesNotContain("Unexpected error", output);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that a results folder that cannot be created is reported as an error with exit code 1.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ResultsFlag_FolderCannotBeCreated_ReportsError()
+    {
+        // Arrange: a file that stands where the folder of the results file must be
+        var blockingFile = Path.Combine(Path.GetTempPath(), $"integration_test_{Guid.NewGuid()}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+
+        try
+        {
+            // Act: run validation with the results file inside the blocking file
+            var exitCode = Runner.Run(
+                out var output,
+                "dotnet",
+                _dllPath,
+                "--validate",
+                "--results",
+                Path.Combine(blockingFile, "validation.trx"));
+
+            // Assert: the tests ran, the write failure is an error line, and the exit code is 1, not a crash
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Total Tests:", output);
+            Assert.Contains("Error: Failed to write results file:", output);
+            Assert.DoesNotContain("Unexpected error", output);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an option of the tool given as the --log value is a missing-value error, not a file name.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_LogFlag_FollowedByOption_ReportsMissingValue()
+    {
+        // Arrange: an empty working folder, so a stray file named '--silent' would be visible
+        var workDir = Path.Combine(Path.GetTempPath(), $"integration_test_{Guid.NewGuid()}");
+        Directory.CreateDirectory(workDir);
+
+        try
+        {
+            // Act: run the tool with another option where the log file name belongs
+            var exitCode = Runner.RunInDirectory(
+                out var output,
+                workDir,
+                "dotnet",
+                _dllPath,
+                "--log",
+                "--silent");
+
+            // Assert: exit code 1, the plain missing-value message, and no file created
+            Assert.Equal(1, exitCode);
+            Assert.Equal("Error: --log requires a filename argument", output.Trim());
+            Assert.Empty(Directory.GetFileSystemEntries(workDir));
+        }
+        finally
+        {
+            Directory.Delete(workDir, true);
+        }
+    }
+
+    /// <summary>
+    ///     Test that a configuration file that is not valid YAML is reported as an error with exit code 1.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_InvalidYamlConfig_ReportsError()
+    {
+        // Arrange: a configuration file with broken YAML
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("bad.yaml");
+        File.WriteAllText(configPath, "tests: [unclosed bracket");
+
+        // Act: run the tool with the broken configuration file
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath);
+
+        // Assert: an 'Error:' line and exit code 1, not a crash with a stack trace
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: ", output);
+        Assert.DoesNotContain("Unexpected error", output);
+    }
+
+    /// <summary>
     ///     Test that positional name/tag filter arguments cause only matching tests to run.
     /// </summary>
     [Fact]

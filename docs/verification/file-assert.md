@@ -56,6 +56,9 @@ The system-level verification is considered complete and passing when:
 4. The `help` command lists the topics with exit code 0, and exits with code 2 for an unknown
    topic.
 5. Every command example in the help cards gives the exit code and output that its card states.
+6. Missing folders of `--log` and `--results` files are created, and a folder that cannot be
+   created, an option given in place of a value, or a configuration file that is not valid YAML
+   gives an `Error:` line and exit code 1.
 
 Failure of any single integration test scenario constitutes a system-level acceptance failure.
 
@@ -122,6 +125,51 @@ XML element.
 **Scenario**: An unrecognized argument is passed.
 
 **Expected**: Exit code non-zero; combined output contains an error message.
+
+### IntegrationTest_OutputFiles_MissingFolder_CreatesFolders
+
+**Scenario**: The `--validate` flag is combined with `--log` and `--results` paths below folders
+that do not exist.
+
+**Expected**: Exit code 0; the log file and the TRX file are written into the newly created
+folders.
+
+### IntegrationTest_AssertionResults_MissingFolder_CreatesFolder
+
+**Scenario**: A passing configuration file is run with a `--results <path>.xml` path below
+folders that do not exist.
+
+**Expected**: Exit code 0; the JUnit XML file is written into the newly created folder and
+contains a `<testsuites` XML element.
+
+### IntegrationTest_LogFlag_FolderCannotBeCreated_ReportsError
+
+**Scenario**: The `--log` path names a folder that is an existing file.
+
+**Expected**: Exit code 1; the combined output is a single `Error: Failed to open log file ...`
+line with no `Unexpected error`.
+
+### IntegrationTest_ResultsFlag_FolderCannotBeCreated_ReportsError
+
+**Scenario**: The `--validate` flag is combined with a `--results` path whose folder is an
+existing file.
+
+**Expected**: Exit code 1; the self-tests run, and the combined output contains
+`Error: Failed to write results file:` and no `Unexpected error`.
+
+### IntegrationTest_LogFlag_FollowedByOption_ReportsMissingValue
+
+**Scenario**: The arguments `--log --silent` are passed in an empty working folder.
+
+**Expected**: Exit code 1; the combined output is exactly
+`Error: --log requires a filename argument` (no parameter-name suffix), and no file is created.
+
+### IntegrationTest_InvalidYamlConfig_ReportsError
+
+**Scenario**: The `--config` flag names a configuration file that is not valid YAML.
+
+**Expected**: Exit code 1; the combined output contains an `Error: ` line and no
+`Unexpected error`, confirming the YAML parser failure is reported as an expected error.
 
 ### IntegrationTest_TestFiltering_OnlyRunsMatchingTests
 

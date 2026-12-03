@@ -96,6 +96,10 @@ The following sequence describes the normal execution path:
    `context.ExitCode` reflects whether any errors occurred.
 10. When `--validate` is used with `--results`, `Validation.Run` writes TRX or JUnit XML
     results to the file specified by `context.ResultsFile`.
+11. `Program.Main` returns `context.ExitCode`. An expected failure that escapes to
+    `Program.Main` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception;
+    see `Program.IsExpectedError`) is written to stderr as `Error: {message}` and causes exit
+    code 1; any other exception is written as `Unexpected error: {message}` and re-thrown.
 
 ## Architecture
 
@@ -125,14 +129,21 @@ subsystem and makes error recording consistent — all violations flow through `
 | Help command | Input/Output | `fileassert help [topic]`; prints help cards to stdout; see Help Command. |
 | YAML configuration file | Input | YAML matching `FileAssertData` schema; default `.fileassert.yaml`. |
 | File system (asserted files) | Input | Any file type; glob patterns relative to config file. Read-only. |
-| Results file | Output | TRX or JUnit XML; written only when `--results` is specified. |
+| Results file | Output | TRX or JUnit XML with `--results`; a missing folder is created. |
 | Standard output | Output | UTF-8 text; one line per test pass or summary. |
-| Standard error | Output | UTF-8 text; one line per rule violation or parse failure. |
-| Log file | Output | Plain text mirroring stdout/stderr; written when `--log` is specified. |
+| Standard error | Output | UTF-8 text; one line per error; see *Error reporting* below. |
+| Log file | Output | Copy of stdout/stderr with `--log`; a missing folder is created. |
 
-Argument errors (an unknown option, an option without its value, a `--depth` outside 1-6, or a
-log file that cannot be opened) are found before `--silent` and `--log` take effect, so they are
-always printed to stderr and never logged.
+*Error reporting and `--silent`/`--log`*: argument errors (an unknown option, an option without
+its value or with another option of the tool in place of its value, a `--depth` outside 1-6), and
+a log file that cannot be opened, are found while the `Context` is being created, before
+`--silent` and `--log` take effect, so they are always printed to stderr and never logged. Every
+error found after that (a rule violation, a parse failure, a results file that cannot be written)
+is reported through `Context.WriteError`: `--silent` hides it from the console, `--log` records
+it, and the exit code is 1 either way. An expected failure that escapes to `Program.Main` instead
+of being reported through the context (such as a configuration file that is not valid YAML) is
+printed to stderr as `Error: {message}` like an argument error: it is always printed, never
+logged, and gives exit code 1.
 
 **Help Command**: Built-in help, answered from help cards embedded in the tool assembly.
 
@@ -233,6 +244,10 @@ Outputs:
   elevated privileges.
 - **File system access**: read-only for the configuration file and all asserted files. Write access is
   required only for the optional results file and optional log file.
+- **Output folders**: every output file path (the `--log` file opened by `Context`, and the
+  `--results` file written by `FileAssertConfig` or `Validation`) is passed to
+  `PathHelpers.CreateParentDirectory` before the file is written, so a missing folder is created
+  the same way for every output.
 - **Memory**: no explicit memory limit is defined. PDF, XML, HTML, YAML, and JSON files are parsed
   in-process; very large files may exhaust available heap, which is an accepted limitation of the
   current design.
