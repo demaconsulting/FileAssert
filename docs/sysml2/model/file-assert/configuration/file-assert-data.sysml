@@ -12,4 +12,7 @@ package FileAssert_FileAssertData {
             requirementFiles = ("docs/reqstream/file-assert/configuration/file-assert-data.yaml");
         }
     }
+
+    // Maps the YAML test-suite keys onto the data transfer objects
+    dependency FileAssertData to OtsDependencies::YamlDotNet;
 }

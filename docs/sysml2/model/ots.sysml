@@ -1,7 +1,7 @@
 package OtsDependencies {
     private import SoftwareItemMetadata::*;
 
-    doc /* Off-the-shelf (OTS) dependencies used by FileAssert. */
+    doc /* Off-the-shelf (OTS) runtime dependencies used by FileAssert; each one ships with the tool. */
 
     part def YamlDotNet {
         doc /* OTS: YamlDotNet. */

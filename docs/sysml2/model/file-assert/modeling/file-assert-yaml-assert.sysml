@@ -12,4 +12,7 @@ package FileAssert_FileAssertYamlAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-yaml-assert.yaml");
         }
     }
+
+    // Parses YAML documents under test for the path-count assertions
+    dependency FileAssertYamlAssert to OtsDependencies::YamlDotNet;
 }

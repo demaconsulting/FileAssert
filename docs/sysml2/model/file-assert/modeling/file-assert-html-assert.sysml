@@ -12,4 +12,7 @@ package FileAssert_FileAssertHtmlAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-html-assert.yaml");
         }
     }
+
+    // Parses HTML documents under test for the XPath assertions
+    dependency FileAssertHtmlAssert to OtsDependencies::HtmlAgilityPack;
 }

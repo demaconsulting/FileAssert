@@ -50,24 +50,35 @@ The following topics are out of scope:
 - Test infrastructure (xUnit framework, test helpers, Runner utility)
 - Build pipeline and CI/CD configuration
 
-The following OTS items are also covered:
+The following runtime OTS items are also covered:
 
-- **BuildMark** — build-notes documentation tool
-- **FileAssert** — document assertion tool (self-validation)
-- **Pandoc** — Markdown-to-HTML conversion tool
-- **ReqStream** — requirements traceability tool
-- **ReviewMark** — file review enforcement tool
-- **SarifMark** — SARIF report conversion tool
-- **SonarMark** — SonarCloud quality report tool
-- **SysML2Tools** — architecture model validation and diagram rendering tool
-- **VersionMark** — tool-version documentation tool
-- **WeasyPrint** — HTML-to-PDF conversion tool
-- **xUnit** — unit-testing framework
 - **YamlDotNet** — YAML parsing and deserialization library
 - **PdfPig** — PDF parsing library
 - **HtmlAgilityPack** — HTML parsing library
 - **FileSystemGlobbing** — glob pattern-matching library
 - **HelpCards** — built-in help library
+
+The following OTS tools are also covered:
+
+- **BuildMark** — build-notes documentation tool
+- **CanvasNet** — diagram and image rendering tool
+- **LintMark** — Markdown lint and auto-fix tool
+- **Pandoc** — Markdown-to-HTML conversion tool
+- **ReqStream** — requirements traceability tool
+- **ReviewMark** — file review enforcement tool
+- **SarifMark** — SARIF report conversion tool
+- **SonarMark** — SonarCloud quality report tool
+- **SonarScanner** — SonarCloud analysis submission tool
+- **SysML2Tools** — architecture model validation and diagram rendering tool
+- **TextLint** — spell-checking tool
+- **VersionMark** — tool-version documentation tool
+- **WeasyPrint** — HTML-to-PDF conversion tool
+- **xUnit** — unit-testing framework
+- **YamlLint** — YAML lint and auto-fix tool
+
+The following Shared Package is also covered:
+
+- **FileAssert** — an earlier FileAssert release used by CI to assert the generated documents
 
 ## Companion Artifact Structure
 
@@ -84,6 +95,7 @@ OTS items have parallel artifacts in:
 - Requirements: `docs/reqstream/ots/{ots-name}.yaml`
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
+- OTS tools use the same paths under an `ots/tools/` subfolder
 
 Review-sets: defined in `.reviewmark.yaml`
 

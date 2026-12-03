@@ -161,9 +161,13 @@ Runtime library dependencies used by the FileAssert system:
 - **System.Text.Json** (.NET BCL): JSON document parsing for dot-notation path assertions.
 - **System.IO.Compression** (.NET BCL): zip archive entry enumeration and glob-based count assertions.
 
-Test-project dependency:
+Shared Package:
 
-- **xUnit**: unit test discovery, execution, and TRX reporting — see *xUnit Integration Design*.
+- **FileAssert** (an earlier release): asserts the generated documents in CI — see *Shared Package
+  Integration Design*.
+
+The build, test, and documentation tools (including xUnit) never ship; they are parts of the `Toolchain`
+described in *OTS Integration Design*.
 
 ## Risk Control Measures
 

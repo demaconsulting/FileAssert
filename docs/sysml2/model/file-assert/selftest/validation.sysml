@@ -12,4 +12,7 @@ package FileAssert_Validation {
             requirementFiles = ("docs/reqstream/file-assert/selftest/validation.yaml");
         }
     }
+
+    // Writes the PDF fixture that the PDF self-validation test asserts on
+    dependency Validation to OtsDependencies::PdfPig;
 }

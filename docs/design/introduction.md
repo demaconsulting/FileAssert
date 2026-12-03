@@ -21,23 +21,31 @@ Local items:
 
 - **FileAssert**: system, subsystem, and unit design for all local components.
 
-OTS items:
+Runtime OTS items:
 
-- **BuildMark**: integration and usage design.
 - **FileSystemGlobbing**: integration and usage design.
 - **HelpCards**: integration and usage design.
 - **HtmlAgilityPack**: integration and usage design.
-- **Pandoc**: integration and usage design.
 - **PdfPig**: integration and usage design.
+- **YamlDotNet**: integration and usage design.
+
+OTS tools:
+
+- **BuildMark**: integration and usage design.
+- **CanvasNet**: integration and usage design.
+- **LintMark**: integration and usage design.
+- **Pandoc**: integration and usage design.
 - **ReqStream**: integration and usage design.
 - **ReviewMark**: integration and usage design.
 - **SarifMark**: integration and usage design.
 - **SonarMark**: integration and usage design.
+- **SonarScanner**: integration and usage design.
 - **SysML2Tools**: integration and usage design.
+- **TextLint**: integration and usage design.
 - **VersionMark**: integration and usage design.
 - **WeasyPrint**: integration and usage design.
-- **XUnit**: integration and usage design.
-- **YamlDotNet**: integration and usage design.
+- **xUnit**: integration and usage design.
+- **YamlLint**: integration and usage design.
 
 Shared packages:
 
@@ -55,7 +63,9 @@ The following topics are out of scope:
 The software structure is modeled in SysML2 under `docs/sysml2/` and rendered to the
 diagram below by SysML2Tools as part of the build pipeline. AI agents should query the
 SysML2 model directly (see the `sysml2tools-query` skill) rather than parsing this
-diagram or the prose below.
+diagram or the prose below. The system captures the shipped runtime composition only: its subsystems,
+units, and runtime OTS libraries (`docs/sysml2/model/ots.sysml`). The OTS tools never ship; they are parts of
+the `Toolchain` in `docs/sysml2/model/tools.sysml`, drawn in *OTS Integration Design*.
 
 ![Software Structure](SoftwareStructureView.svg)
 
@@ -105,6 +115,7 @@ FileAssert integrates the third-party library; their artifacts sit parallel to s
 - Requirements: `docs/reqstream/ots/{ots-name}.yaml`
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
+- OTS tools use the same paths under an `ots/tools/` subfolder
 
 Shared packages (earlier releases of the same program's own packages consumed in CI) have
 integration/usage design docs at `docs/design/shared/{package-name}.md`; their artifacts also

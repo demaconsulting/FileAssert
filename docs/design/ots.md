@@ -1,73 +1,60 @@
 # OTS Integration Design
 
-FileAssert relies on fifteen off-the-shelf (OTS) tools and libraries that support CI/CD
-automation, documentation generation, compliance checking, and core assertion functionality. This
-chapter describes the overall OTS integration strategy and introduces each item's role in the
-pipeline or product.
+FileAssert relies on off-the-shelf (OTS) software items of two kinds: runtime OTS libraries that ship with
+the tool, and OTS tools that build, test, and document it but never ship. This chapter describes the overall
+OTS integration strategy and introduces each item's role in the pipeline or product.
 
-## Integration Strategy
+## Runtime OTS Items
 
-The OTS items used by this project fall into four functional groups:
-
-- **Build pipeline tools** — dotnet global tools installed via `.config/dotnet-tools.json` and
-  invoked by the GitHub Actions workflow. Each tool performs a distinct step such as capturing
-  build metadata, asserting document correctness, validating the architecture model, or publishing
-  compliance reports.
-- **Test framework** — the xUnit NuGet packages referenced by the test project and consumed
-  automatically by `dotnet test`.
-- **Document generation** — Pandoc converts Markdown to HTML and WeasyPrint converts HTML to
-  PDF; both are installed as dotnet global tools via `.config/dotnet-tools.json`.
-- **Production code libraries** — NuGet packages referenced directly by the main
-  `DemaConsulting.FileAssert` project to implement assertion functionality and the built-in
-  help: YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, and HelpCards.
-
-All dotnet global tools are pinned to specific versions in `.config/dotnet-tools.json` and
-restored with `dotnet tool restore` at the beginning of each CI job. This ensures reproducible
-builds and provides an audit record of which tool version produced each release artifact.
-
-## OTS Item Summary
+Runtime OTS items are NuGet packages referenced by the main `DemaConsulting.FileAssert` project and shipped
+with the tool. They are parts of the system in `docs/sysml2/model/ots.sysml`, and each unit that uses one
+declares a dependency on it:
 
 | OTS Item | Role |
 | :--- | :--- |
+| YamlDotNet | Parses YAML configuration (`FileAssertConfig`, `FileAssertData`) and documents (`FileAssertYamlAssert`) |
+| PdfPig | Parses PDF documents under test for `pdf:` assertions (`FileAssertPdfAssert`, `Validation`) |
+| HtmlAgilityPack | Parses HTML documents for `html:` XPath assertions (`FileAssertHtmlAssert`) |
+| FileSystemGlobbing | Resolves glob patterns against candidate files (`FileAssertFile`) |
+| HelpCards | Serves and validates the built-in help cards (`HelpCommand`) |
+
+## OTS Tools
+
+OTS tools are dotnet tools pinned in `.config/dotnet-tools.json` (and the xUnit packages of the test project).
+They are parts of the `Toolchain` in `docs/sysml2/model/tools.sysml`, and their documents are in `ots/tools/`:
+
+![OTS Tools](ToolchainView.svg)
+
+| OTS Tool | Role |
+| :--- | :--- |
 | BuildMark | Generates build-notes documentation from GitHub Actions metadata |
+| CanvasNet | Renders the diagram blocks of the documents (Pandoc filter) and the README hero image |
+| LintMark | Lints the Markdown files in CI; `fix.ps1` auto-fixes them locally |
 | Pandoc | Converts Markdown source documents to HTML for each document collection |
 | ReqStream | Enforces requirements traceability against TRX test-result files |
 | ReviewMark | Generates review plan and review report from the review configuration |
 | SarifMark | Converts CodeQL SARIF results into a human-readable Markdown report |
 | SonarMark | Generates a SonarCloud quality and security metrics report |
+| SonarScanner | Submits the static analysis and coverage of the build to SonarCloud |
 | SysML2Tools | Validates the SysML2 architecture model and renders its views to SVG diagrams |
+| TextLint | Spell-checks the documentation, configuration, and source files |
 | VersionMark | Captures and publishes tool-version information for each CI job |
 | WeasyPrint | Converts HTML documents to PDF for release artifact archiving |
 | xUnit | Discovers, executes, and reports unit tests; produces TRX output |
-| YamlDotNet | Parses and deserializes YAML configuration and documents under test |
-| PdfPig | Parses PDF documents under test for `pdf:` assertions |
-| HtmlAgilityPack | Parses HTML documents under test for `html:` XPath assertions |
-| FileSystemGlobbing | Resolves glob patterns against candidate files for `count:`/file matching |
-| HelpCards | Serves and validates the built-in help cards of the `help` command |
+| YamlLint | Lints the YAML files in CI; `fix.ps1` auto-fixes them locally |
 
 > **Note**: FileAssert is not an OTS item for this project. Because this project consumes an
 > earlier released version of its own package in CI, it is classified as a **Shared Package**.
 > See the *Shared Package Integration Design* section for details.
 
+All dotnet tools are pinned to specific versions in `.config/dotnet-tools.json` and restored with
+`dotnet tool restore` at the beginning of each CI job. This ensures reproducible builds and provides an audit
+record of which tool version produced each release artifact.
+
 ## Per-Item Design
 
-Detailed design for each OTS item is provided in the following sections of this document:
-
-- See *BuildMark OTS Design* for the build-notes generation tool.
-- See *Pandoc OTS Design* for the Markdown-to-HTML conversion tool.
-- See *ReqStream OTS Design* for the requirements traceability enforcement tool.
-- See *ReviewMark OTS Design* for the review plan and report generation tool.
-- See *SarifMark OTS Design* for the CodeQL SARIF report tool.
-- See *SonarMark OTS Design* for the SonarCloud quality report tool.
-- See *SysML2Tools OTS Design* for the architecture model validation and diagram rendering tool.
-- See *VersionMark OTS Design* for the tool-version capture and publish tool.
-- See *WeasyPrint OTS Design* for the HTML-to-PDF conversion tool.
-- See *xUnit OTS Design* for the unit-testing framework.
-- See *YamlDotNet OTS Design* for the YAML parsing and deserialization library.
-- See *PdfPig OTS Design* for the PDF parsing library.
-- See *HtmlAgilityPack OTS Design* for the HTML parsing library.
-- See *FileSystemGlobbing OTS Design* for the glob pattern-matching library.
-- See *HelpCards OTS Design* for the built-in help library.
+Detailed design for each OTS item is provided in the following sections of this document, runtime items first,
+then the OTS tools in alphabetical order (for example *YamlDotNet OTS Design* and *BuildMark OTS Design*).
 
 ## Selection Criteria
 
@@ -102,9 +89,9 @@ manifest outside of the design artifact set.
 
 OTS items in this project fall into three integration categories:
 
-- **dotnet global tools** (BuildMark, Pandoc, ReqStream, ReviewMark, SarifMark,
-  SonarMark, SysML2Tools, VersionMark, WeasyPrint) — installed globally in the CI environment via
-  `dotnet tool restore` from `.config/dotnet-tools.json` and invoked as command-line executables
+- **dotnet tools** (BuildMark, CanvasNet, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark,
+  SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, YamlLint) — installed in the
+  CI environment via `dotnet tool restore` from `.config/dotnet-tools.json` and invoked as command-line executables
   within GitHub Actions workflow steps. No wrapper code is written; tools are invoked directly
   with documented command-line flags. A non-zero exit code from any tool step causes the CI job
   to fail immediately, consistent with the GitHub Actions default `fail-fast` behavior.
@@ -125,8 +112,10 @@ own user guide. No custom error-recovery logic is applied.
 
 OTS items are qualified for use in this project through a combination of the following approaches:
 
-- **Vendor self-validation**: all OTS tools publish their own test suites and release notes. Vendor
-  evidence is reviewed before a major version upgrade is accepted into this project.
+- **Self-validation evidence**: each OTS tool with a `--validate` mode runs it in the CI job that uses the
+  tool and writes TRX results that `reqstream --enforce` consumes. SonarScanner has no self-validation; a
+  FileAssert check of its `report-task.txt` is its evidence. Vendor release notes are reviewed before a major
+  version upgrade is accepted into this project.
 - **Pipeline integration tests**: for OTS tools whose outputs are consumed by downstream steps
   (e.g., Pandoc HTML output validated by FileAssert assertions, ReqStream traceability checked
   against TRX results), the CI pipeline acts as an integration harness — a tool that produces

@@ -12,4 +12,7 @@ package FileAssert_FileAssertConfig {
             requirementFiles = ("docs/reqstream/file-assert/configuration/file-assert-config.yaml");
         }
     }
+
+    // Deserializes the YAML test-suite configuration file
+    dependency FileAssertConfig to OtsDependencies::YamlDotNet;
 }
