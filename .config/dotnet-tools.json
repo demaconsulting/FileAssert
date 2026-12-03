@@ -56,12 +56,6 @@
         "reviewmark"
       ]
     },
-    "demaconsulting.fileassert": {
-      "version": "0.6.0-beta.2",
-      "commands": [
-        "fileassert"
-      ]
-    },
     "demaconsulting.sysml2tools.tool": {
       "version": "0.3.0-beta.7",
       "commands": [

@@ -2,14 +2,13 @@
 
 This document provides the detailed design for FileAssert — a .NET command-line application for
 asserting file properties using YAML-defined test suites. It covers local software items (systems,
-subsystems, and units), the OTS software items they consume, and the FileAssert shared package
-consumed by this project's own build pipeline.
+subsystems, and units) and the OTS software items they consume.
 
 ## Purpose
 
 The purpose of this document is to define the design for each software item in FileAssert — full
 architectural and detailed design for local items (systems, subsystems, and units), and integration
-and usage design for OTS software items and the shared package. A reviewer should be able to
+and usage design for OTS software items. A reviewer should be able to
 understand how each item satisfies its requirements without reading source code. The document does
 not restate requirements; it explains how they are realized.
 
@@ -47,10 +46,6 @@ OTS tools:
 - **WeasyPrint**: integration and usage design.
 - **xUnit**: integration and usage design.
 - **YamlLint**: integration and usage design.
-
-Shared packages:
-
-- **FileAssert**: integration and usage design.
 
 The following topics are out of scope:
 
@@ -117,14 +112,6 @@ FileAssert integrates the third-party library; their artifacts sit parallel to s
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
 - OTS tools use the same paths under an `ots/tools/` subfolder
-
-Shared packages (earlier releases of the same program's own packages consumed in CI) have
-integration/usage design docs at `docs/design/shared/{package-name}.md`; their artifacts also
-sit parallel to system and OTS folders:
-
-- Requirements: `docs/reqstream/shared/{package-name}.yaml`
-- Design: `docs/design/shared/{package-name}.md`
-- Verification: `docs/verification/shared/{package-name}.md`
 
 Review-sets: defined in `.reviewmark.yaml`
 

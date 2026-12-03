@@ -185,18 +185,24 @@ jobs:
           /d:sonar.scanner.scanAll=false
 
       - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet build
           --no-restore
           --configuration Release
-          --property:Version=${{ inputs.version }}
+          --property:Version="$VERSION"
 
       - name: Test
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet test
           --no-build
           --configuration Release
-          --property:Version=${{ inputs.version }}
+          --property:Version="$VERSION"
           --coverlet
           --coverlet-output-format opencover
           --report-trx
@@ -211,19 +217,51 @@ jobs:
           end
           /d:sonar.token="${{ secrets.SONAR_TOKEN }}"
 
-      - name: Assert SonarScanner analysis with FileAssert
-        run: >
-          dotnet fileassert
-          --results artifacts/fileassert-sonarscanner-${{ matrix.os }}.trx
-          sonarscanner
-
       - name: Create Dotnet Tool
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet pack
           --no-build
           --no-restore
           --configuration Release
-          --property:PackageVersion=${{ inputs.version }}
+          --property:PackageVersion="$VERSION"
+
+      # FileAssert asserts the SonarScanner analysis with the package this job has just built and
+      # tested, never an earlier release. It is installed into an explicit folder, invoked by full
+      # path, and self-validated before it asserts anything.
+      - name: Install built FileAssert from package
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          echo "Installing package version ${VERSION} from: src/DemaConsulting.FileAssert/bin/Release"
+          TOOL_DIR="${RUNNER_TEMP}/fileassert-tool"
+          dotnet tool install \
+            --tool-path "${TOOL_DIR}" \
+            --add-source src/DemaConsulting.FileAssert/bin/Release \
+            --version "$VERSION" \
+            DemaConsulting.FileAssert
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert.exe" >> "${GITHUB_ENV}"
+          else
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert" >> "${GITHUB_ENV}"
+          fi
+
+      - name: Run built FileAssert self-validation
+        shell: bash
+        run: >
+          "${FILEASSERT_EXE}"
+          --validate
+          --results artifacts/fileassert-self-validation-${{ matrix.os }}.trx
+
+      - name: Assert SonarScanner analysis with FileAssert
+        shell: bash
+        run: >
+          "${FILEASSERT_EXE}"
+          --results artifacts/fileassert-sonarscanner-${{ matrix.os }}.trx
+          sonarscanner
 
       # === UPLOAD ARTIFACTS ===
       # This section uploads all generated artifacts for use by downstream jobs.
@@ -292,11 +330,14 @@ jobs:
       # Downstream projects: Add any additional analysis steps here.
 
       - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet build
           --no-restore
           --configuration Release
-          --property:Version=${{ inputs.version }}
+          --property:Version="$VERSION"
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -358,12 +399,14 @@ jobs:
           dotnet tool restore
 
       - name: Install tool from package
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: |
-          echo "Installing package version ${{ inputs.version }} from: packages/"
+          echo "Installing package version ${VERSION} from: packages/"
           dotnet tool install --global \
             --add-source packages \
-            --version ${{ inputs.version }} \
+            --version "$VERSION" \
             DemaConsulting.FileAssert
 
       # === CAPTURE TOOL VERSIONS ===
@@ -459,9 +502,37 @@ jobs:
       - name: Restore Tools
         run: dotnet tool restore
 
+      # FileAssert asserts the generated documents with the package this run built. This job needs the
+      # build and integration-test jobs, so the package has passed its unit tests and self-validation
+      # before it is used. It is installed into an explicit folder and invoked by full path.
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-windows-latest
+          path: packages
+
+      - name: Install built FileAssert from package
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          echo "Installing package version ${VERSION} from: packages/"
+          TOOL_DIR="${RUNNER_TEMP}/fileassert-tool"
+          dotnet tool install \
+            --tool-path "${TOOL_DIR}" \
+            --add-source packages \
+            --version "$VERSION" \
+            DemaConsulting.FileAssert
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert.exe" >> "${GITHUB_ENV}"
+          else
+            echo "FILEASSERT_EXE=${TOOL_DIR}/fileassert" >> "${GITHUB_ENV}"
+          fi
+
       # === CAPTURE TOOL VERSIONS ===
       # This section captures the versions of all tools used in the build process.
       # Downstream projects: Add any additional tools to capture here.
+      # FileAssert is not captured: the build notes already record the version being built.
 
       - name: Capture tool versions for build-docs
         shell: bash
@@ -471,7 +542,7 @@ jobs:
           dotnet versionmark --capture --job-id "build-docs" \
             --output "artifacts/versionmark-build-docs.json" -- \
             dotnet git pandoc weasyprint sarifmark sonarmark reqstream \
-              buildmark versionmark reviewmark fileassert sysml2tools textlint canvasnet
+              buildmark versionmark reviewmark sysml2tools textlint canvasnet
           echo "✓ Tool versions captured"
 
       # === PREPARE DOCUMENT OUTPUT ===
@@ -520,10 +591,11 @@ jobs:
       - name: Generate Build Notes with BuildMark
         shell: bash
         env:
+          VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >
           dotnet buildmark
-          --build-version ${{ inputs.version }}
+          --build-version "$VERSION"
           --report docs/build_notes/generated/build_notes.md
           --depth 1
 
@@ -548,11 +620,13 @@ jobs:
           cat docs/build_notes/generated/versions.md
 
       - name: Generate Build Notes HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/build_notes/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/build_notes/generated/build_notes.html
 
@@ -564,8 +638,9 @@ jobs:
           "docs/generated/FileAssert Build Notes.pdf"
 
       - name: Assert Build Notes Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-build-notes.trx
           build-notes
 
@@ -630,11 +705,13 @@ jobs:
           cat docs/code_quality/generated/sonar-quality.md
 
       - name: Generate Code Quality HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/code_quality/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/code_quality/generated/quality.html
 
@@ -646,8 +723,9 @@ jobs:
           "docs/generated/FileAssert Code Quality.pdf"
 
       - name: Assert Code Quality Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-code-quality.trx
           code-quality
 
@@ -691,11 +769,13 @@ jobs:
           cat docs/code_review_report/generated/report.md
 
       - name: Generate Review Plan HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/code_review_plan/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/code_review_plan/generated/plan.html
 
@@ -707,11 +787,13 @@ jobs:
           "docs/generated/FileAssert Review Plan.pdf"
 
       - name: Generate Review Report HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/code_review_report/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/code_review_report/generated/report.html
 
@@ -723,8 +805,9 @@ jobs:
           "docs/generated/FileAssert Review Report.pdf"
 
       - name: Assert Code Review Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-code-review.trx
           code-review
 
@@ -753,11 +836,13 @@ jobs:
           'docs/sysml2/views/design-views.sysml'
 
       - name: Generate Design HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/design/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/design/generated/design.html
 
@@ -769,8 +854,9 @@ jobs:
           "docs/generated/FileAssert Software Design.pdf"
 
       - name: Assert Design Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-design.trx
           design
 
@@ -784,11 +870,13 @@ jobs:
         run: mkdir -p docs/verification/generated
 
       - name: Generate Verification HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/verification/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/verification/generated/verification.html
 
@@ -800,8 +888,9 @@ jobs:
           "docs/generated/FileAssert Software Verification Design.pdf"
 
       - name: Assert Verification Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-verification.trx
           verification
 
@@ -815,11 +904,13 @@ jobs:
         run: mkdir -p docs/user_guide/generated
 
       - name: Generate User Guide HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/user_guide/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/user_guide/generated/user_guide.html
 
@@ -831,28 +922,19 @@ jobs:
           "docs/generated/FileAssert User Guide.pdf"
 
       - name: Assert User Guide Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-user-guide.trx
           user-guide
 
-      # === FILEASSERT SELF-VALIDATION ===
-      # By this point Pandoc and WeasyPrint have each produced 7 validated documents
-      # (Build Notes, Code Quality, Review Plan, Review Report, Design, Verification, User Guide),
-      # providing strong OTS evidence for both tools before ReqStream runs. FileAssert
-      # self-validation confirms the assertion tool itself is operational.
-      # Downstream projects: Add any additional FileAssert self-validation steps here.
-
-      - name: Run FileAssert self-validation
-        run: >
-          dotnet fileassert
-          --validate
-          --results artifacts/fileassert-self-validation.trx
-
       # === COMPILE REQUIREMENTS AND TRACE MATRIX ===
-      # This section generates the Requirements and Trace Matrix documents. ReqStream
+      # This section generates the Requirements and Trace Matrix documents. By this point Pandoc
+      # and WeasyPrint have each produced 7 documents validated by the built FileAssert (Build Notes,
+      # Code Quality, Review Plan, Review Report, Design, Verification, User Guide), whose own
+      # self-validation evidence comes from the build and integration-test jobs. ReqStream
       # self-validation runs here, then ReqStream --enforce consumes all previously generated
-      # TRX evidence (including FileAssert results for Pandoc, WeasyPrint, and FileAssert OTS
+      # TRX evidence (including the FileAssert results for the Pandoc and WeasyPrint OTS
       # requirements). Pandoc and WeasyPrint compile the final documents, and FileAssert
       # validates their outputs. These final assertions do not contribute to OTS evidence but
       # confirm the requirements pipeline produced well-formed documents.
@@ -879,11 +961,13 @@ jobs:
           --enforce
 
       - name: Generate Requirements HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/requirements_doc/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/requirements_doc/generated/requirements.html
 
@@ -895,11 +979,13 @@ jobs:
           "docs/generated/FileAssert Requirements.pdf"
 
       - name: Generate Trace Matrix HTML with Pandoc
+        env:
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: >
           dotnet pandoc
           --defaults docs/requirements_report/definition.yaml
-          --metadata version="${{ inputs.version }}"
+          --metadata version="$VERSION"
           --metadata date="$(date +'%Y-%m-%d')"
           --output docs/requirements_report/generated/trace_matrix.html
 
@@ -911,8 +997,9 @@ jobs:
           "docs/generated/FileAssert Trace Matrix.pdf"
 
       - name: Assert Requirements Documents with FileAssert
+        shell: bash
         run: >
-          dotnet fileassert
+          "${FILEASSERT_EXE}"
           --results artifacts/fileassert-requirements.trx
           requirements
 

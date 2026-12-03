@@ -94,9 +94,11 @@ sections:
           each generated document must be validated to confirm it exists, is
           well-formed, and contains the expected content, so that a broken
           conversion step cannot silently ship incomplete or corrupt compliance
-          documentation. Because this repository builds FileAssert itself, an
-          earlier released version of the tool is used in CI to validate the
-          generated documentation (a project cannot treat its own package as OTS).
+          documentation. Because this repository builds FileAssert itself, CI validates
+          the generated documentation with the FileAssert package built by the same run,
+          only after that package has passed its unit tests and its `--validate`
+          self-validation. The evidence for the validation step is therefore carried by
+          the tool's own system requirements and their tests, not by an earlier release.
           This requirement is satisfied by its children: it is a non-requirement grouping
           node, and verification evidence is carried by each atomic child requirement's tests.
         tags: [quality]
@@ -105,11 +107,12 @@ sections:
           - FileAssert-OTS-WeasyPrint
           - FileAssert-OTS-CanvasNet-PandocFilter
           - FileAssert-OTS-CanvasNet-Render
-          - FileAssert-Shared-FileAssert-Results
-          - FileAssert-Shared-FileAssert-File
-          - FileAssert-Shared-FileAssert-Text
-          - FileAssert-Shared-FileAssert-Html
-          - FileAssert-Shared-FileAssert-Pdf
+          - FileAssert-System-Results
+          - FileAssert-System-ExactCountConstraint
+          - FileAssert-System-TextAssertions
+          - FileAssert-System-HtmlAssertions
+          - FileAssert-System-PdfAssertions
+          - FileAssert-System-ValidateFlag
 
       - id: FileAssert-Quality-TestInfrastructure
         title: >-
