@@ -112,6 +112,14 @@ of `Main`.
 `Unexpected error`, confirming the YAML parser exception goes through the expected-error catch of
 `Main`.
 
+#### Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn
+
+**Scenario**: `Program.Main` is invoked with `--config` naming a file whose YAML flow sequence is never
+closed.
+
+**Expected**: The return value is 1 and the `Error:` line ends with `(line 4, column 1)`, the position where
+the YAML parser found the problem.
+
 #### Program_IsExpectedError_ExpectedFailure_ReturnsTrue
 
 **Scenario**: `Program.IsExpectedError` is called with an `ArgumentException`,

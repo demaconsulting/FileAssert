@@ -337,6 +337,43 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Test that an invalid YAML configuration file is reported with the line and column where the
+    ///     problem starts.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn()
+    {
+        // Arrange: a configuration file whose flow sequence is never closed; the parser reports the
+        // problem at the start of line 4 (the end of the file); capture stdout and stderr
+        var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
+        File.WriteAllText(configFile, "tests:\n  - name: a\n    files: [\n");
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with the broken configuration file
+            var result = Program.Main(["--config", configFile]);
+
+            // Assert: the error line names the position of the problem
+            var error = errWriter.ToString().Trim();
+            Assert.Equal(1, result);
+            Assert.StartsWith("Error: ", error);
+            Assert.EndsWith("(line 4, column 1)", error);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            File.Delete(configFile);
+        }
+    }
+
+    /// <summary>
     ///     Test that the classification used by Main's expected-error catch includes every argument, file,
     ///     data, and parser failure type.
     /// </summary>

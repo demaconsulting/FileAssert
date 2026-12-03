@@ -327,6 +327,7 @@ sections:
         tags: [system]
         children:
           - FileAssert-Program-ExpectedErrors
+          - FileAssert-Program-YamlErrorPosition
         tests:
           - IntegrationTest_LogFlag_FollowedByOption_ReportsMissingValue
           - IntegrationTest_LogFlag_FolderCannotBeCreated_ReportsError

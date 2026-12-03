@@ -89,8 +89,9 @@ with `--silent` and is not written to the `--log` file, like the errors
 in the arguments.
 
 **`Error: While parsing ...`.** The configuration file is not valid
-YAML. The tool prints the parser message, like the errors above, and
-exits 1. Check the indentation, and quote values that start with `*`.
+YAML. The tool prints the parser message with the line and column of the
+problem, like the errors above, and exits 1. Check the indentation there,
+and quote values that start with `*`.
 
 **Regular expressions** need single quotes in YAML: in double quotes a
 backslash starts an escape.

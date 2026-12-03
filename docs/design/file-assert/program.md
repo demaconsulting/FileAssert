@@ -171,7 +171,8 @@ Detection:
   that cannot be opened or a configuration entry that is incomplete
 - `IOException`, `UnauthorizedAccessException`: file-system failures
 - `FormatException`, `InvalidDataException`: bad data
-- `YamlException`: a configuration file that is not valid YAML
+- `YamlException`: a configuration file that is not valid YAML; `DescribeError` appends the line and
+  column of `YamlException.Start` to the message, so the `Error:` line shows where the problem is
 - `PdfDocumentFormatException`: a malformed PDF whose pages cannot be read
 - All other exceptions: unexpected runtime failure (programming error)
 

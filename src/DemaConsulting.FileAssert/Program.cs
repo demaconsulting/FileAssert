@@ -98,7 +98,7 @@ internal static class Program
         catch (Exception ex) when (IsExpectedError(ex))
         {
             // Print expected failures (bad arguments, file or data problems) and return error code
-            Console.Error.WriteLine($"Error: {ex.Message}");
+            Console.Error.WriteLine($"Error: {DescribeError(ex)}");
             return 1;
         }
         catch (Exception ex)
@@ -138,6 +138,20 @@ internal static class Program
             or InvalidDataException
             or YamlException
             or PdfDocumentFormatException;
+
+    /// <summary>
+    ///     Describes an expected failure for the <c>Error:</c> line that <see cref="Main"/> prints.
+    /// </summary>
+    /// <param name="ex">The expected failure (see <see cref="IsExpectedError"/>). Must not be null.</param>
+    /// <returns>
+    ///     The exception message; for a <see cref="YamlException"/>, followed by the line and column where the
+    ///     problem starts (from <see cref="YamlException.Start"/>), so the user can find it in the configuration file.
+    /// </returns>
+    /// <remarks>Stateless and thread-safe.</remarks>
+    internal static string DescribeError(Exception ex) =>
+        ex is YamlException yamlException
+            ? $"{ex.Message} (line {yamlException.Start.Line}, column {yamlException.Start.Column})"
+            : ex.Message;
 
     /// <summary>
     ///     Runs the program logic based on the provided context.

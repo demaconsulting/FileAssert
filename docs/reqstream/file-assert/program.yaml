@@ -89,6 +89,16 @@ sections:
             tests:
               - Program_Run_ExplicitConfigMissing_WritesError
 
+          - id: FileAssert-Program-YamlErrorPosition
+            title: >-
+              The Program class shall report an invalid YAML configuration file with the line and column
+              where the problem starts.
+            justification: |
+              A parser message alone does not say where the problem is, and a configuration file can be
+              long. Appending the line and column of the YAML parser error lets the user go straight to
+              the problem without a stack trace.
+            tests:
+              - Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn
           - id: FileAssert-Program-ExpectedErrors
             title: >-
               The Program class shall report a failure caused by arguments, files, or input data
