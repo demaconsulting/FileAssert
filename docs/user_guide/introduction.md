@@ -159,7 +159,7 @@ Example validation report:
 | Machine Name   | <machine-name>                                     |
 | OS Version     | <os-version>                                       |
 | DotNet Runtime | <dotnet-runtime-version>                           |
-| Time Stamp     | <timestamp>                                        |
+| Time Stamp     | <timestamp> UTC                                    |
 
 ✓ FileAssert_VersionDisplay - Passed
 ✓ FileAssert_HelpDisplay - Passed
