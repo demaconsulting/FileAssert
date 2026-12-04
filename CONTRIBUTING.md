@@ -237,15 +237,24 @@ uses the package.
   `*.xml`), and build binary files, such as the PDF manual and the zip package, in the example-runner test. The test
   copies them all into `invocation.WorkingDirectory` before running the tool; keep their names distinct from the
   `save-as` names. Describe formats that the tool produces (TRX, JUnit) in prose.
-- **Width.** A printed card may not be wider than 120 characters. Links print as full commands (`[[#name]]` as
-  about 50 characters) and `{{version}}` of a development build as about 46, so keep body lines near 75 characters
-  with at most one link each.
-- **Text.** Cards are linted and spell-checked like any Markdown file: no body line starting with `#`, no wide
-  tables, and every fenced block names its language.
+- **Body.** Most readers see a card as plain text in a terminal, so follow *Write for the Terminal* in the
+  [HelpCards card-writing guide][helpcards-writing]: no tables (write `- TERM: description` lists, each item on one
+  logical line), backticks only where code must be told apart from prose, no bold lead-ins, the real command in a
+  short fenced `shell` block, card and example links without backticks and only as parenthetical references such as
+  "(full file: …)", upper-case placeholders (`FILE`, `N`), and what the topic does first. The getting-started
+  walkthrough installs a local tool, so its commands start with `dotnet fileassert`.
+- **Width.** The text output re-flows paragraphs and list items after links are expanded, so do not wrap text by
+  hand around links. Printed at `--width 80`, no line outside a fenced block may be wider than 80 characters, and no
+  printed line may be wider than 120; the `HelpCommand` tests check both.
+- **Headings and code.** Structure a long card with `##` section headings, and deeper levels if needed. A body line
+  may not start with `# ` outside a fenced block (the title is the only first-level heading), and `## Cards`,
+  `## Examples`, and `## See also` are reserved for the headings that HelpCards generates. Give every fenced block a
+  language, such as `shell` or `yaml`.
+- **Text.** Cards are linted and spell-checked like any Markdown file.
 
 Run `pwsh ./build.ps1 -Changed` after changing a card. The `HelpCommand` unit tests validate every card, with
-warnings treated as errors, and check its printed width; an integration test runs every command example against
-the built tool and compares the result with the card.
+warnings treated as errors, and check its printed width at both limits; an integration test runs every command
+example against the built tool and compares the result with the card.
 
 ## Quality Checks
 
@@ -363,6 +372,7 @@ Thank you for contributing to FileAssert!
 [dotnet-download]: https://dotnet.microsoft.com/download
 [csharp-conventions]: https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions
 [reqstream]: https://github.com/demaconsulting/ReqStream
+[helpcards-writing]: https://github.com/demaconsulting/HelpCards/blob/main/docs/user_guide/writing-cards.md#write-for-the-terminal
 [discussions]: https://github.com/demaconsulting/FileAssert/discussions
 [issues]: https://github.com/demaconsulting/FileAssert/issues
 [security]: https://github.com/demaconsulting/FileAssert/blob/main/SECURITY.md

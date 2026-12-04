@@ -65,36 +65,51 @@ examples:
     expect: 'exceeds the maximum 10 bytes'
 ---
 A test suite is a YAML file with one key, `tests`, which holds a list of
-tests. [[#sample]] prints a complete one.
+tests. Each test has a `name` and a list of `files` entries; each entry has
+a `pattern` and the checks that the matching files must pass (full file:
+[[#sample]]). Run it with --config:
 
-| Key | Meaning |
-| --- | --- |
-| `name` | Required. The name of the test, which a filter can select. |
-| `tags` | A list of tags, which a filter can also select. |
-| `files` | The list of file entries of the test. |
-| `pattern` | Required in a file entry. A glob, such as `docs/**/*.md`. |
-| `min`, `max`, `count` | At least, at most, or exactly this many files match. |
-| `min-size`, `max-size` | The size limits of every matching file, in bytes. |
+```shell
+{{tool}} --config fileassert.yaml
+```
 
-**Patterns.** A pattern is relative to the folder of the configuration
-file, not to the current folder. `*` matches within one folder and `**`
-matches any number of folders. A `\` in a pattern is read as `/`.
+## Keys
 
-**Counts.** `min`, `max`, and `count` are checked in that order. The first
-that fails reports the number of matches and skips the other checks of the
-entry. A pattern without `min` or `count` passes when no file matches.
+- name: Required. The name of the test, which a filter can select.
+- tags: A list of tags, which a filter can also select.
+- files: The list of file entries of the test.
+- pattern: Required in a file entry. A glob, such as `docs/**/*.md`.
+- min, max, count: At least, at most, or exactly this many files match.
+- min-size, max-size: The size limits of every matching file, in bytes.
 
-**Content.** A file entry can also check the content of each matching
-file with these blocks:
+## Content checks
 
-- `text`: text and regular expressions; see [[text]].
-- `xml` and `html`: XPath queries; see [[xml-html]].
-- `json` and `yaml`: dot-separated paths; see [[json-yaml]].
-- `pdf`: metadata, pages, and text; see [[pdf]].
-- `zip`: the entries of an archive; see [[zip]].
+A file entry can also check the content of each matching file:
 
-**Results.** A test fails when any of its checks fails, and `--results`
-writes one result per test.
+- text: Text and regular expressions ([[text]]).
+- xml, html: XPath queries ([[xml-html]]).
+- json, yaml: Dot-separated paths ([[json-yaml]]).
+- pdf: Metadata, pages, and text ([[pdf]]).
+- zip: The entries of an archive ([[zip]]).
 
-**Unknown keys** are ignored, so a misspelled key checks nothing; see
-[[troubleshooting]].
+A test fails when any of its checks fails, and --results writes one result
+per test.
+
+## Patterns
+
+A pattern is relative to the folder of the configuration file, not to the
+current folder. `*` matches within one folder and `**` matches any number
+of folders. A `\` in a pattern is read as `/`.
+
+## Counts
+
+min, max, and count are checked in that order. The first that fails
+reports the number of matches and skips the other checks of the entry. A
+pattern without min or count passes when no file matches.
+
+## Unknown keys
+
+Unknown keys are ignored, so a misspelled key such as `counts` checks
+nothing. When the misspelling leaves out a required key, such as `name`,
+`pattern`, or the one key of a text rule, the run stops with an error
+([[troubleshooting]]).

@@ -65,36 +65,42 @@ examples:
     description: A filter that matches no test runs nothing. Exits 0.
     content: '{{tool}} --config ns.yaml nightly'
 ---
-**`Configuration file not found`.** The file that `--config` names does
-not exist ([[#missing-config]]). Without `--config`, a missing
-`.fileassert.yaml` is not an error: the tool prints
-`No configuration file found` and exits 0, so check the folder that the
-build runs in.
+Find the message you see, then apply the fix below it.
 
-**A check passes that should fail.**
+- `No configuration file found` with exit code 0: --config was not given and the current folder has no
+  .fileassert.yaml. Check the folder that the build runs in.
+- `Configuration file not found: 'FILE'`: The file that --config names does not exist (example:
+  [[#missing-config]]).
+- `Error: Unsupported argument 'X'`: An unknown or misspelled option.
+- `Error: --log requires a filename argument`: An option that takes a value was last, or another option took the
+  place of its value.
+- `Error: Test must specify a name`, `Error: File assertion must specify a pattern`, or `Error: Rule must specify`:
+  A test without `name`, an entry without `pattern`, or a text rule without a known key (example: [[#typo]]).
+- `Error:` followed by a parser message and `(line N, column N)`: The configuration file is not valid YAML. Check the
+  indentation there, and quote values that start with `*`.
+- `Pattern 'GLOB' matched N file(s), but expected ...`: The number of matching files is wrong. Patterns are relative
+  to the folder of the configuration file.
+- `returned 0 result(s)` for an XML query: The document has a default namespace, such as SVG; use `local-name()`
+  ([[xml-html]]).
+
+The messages above that start with `Error:` are printed even with --silent
+and are not written to the --log file. Every message above except
+`No configuration file found` comes with exit code 1.
+
+## A check passes that should fail
 
 - Patterns are relative to the folder of the configuration file.
-- A pattern without `min` or `count` passes when no file matches.
-- Unknown keys are ignored: in the suite that [[#typo]]
-  prints, the misspelled `counts` checks nothing. A rule whose only key
-  is misspelled is an error.
+- A pattern without min or count passes when no file matches.
+- Unknown keys are ignored, so a misspelled `counts` checks nothing (example: [[#typo]]).
 - A filter that matches no test runs nothing and exits 0.
-- An XML query in a document with a default namespace, such as SVG,
-  needs `local-name()`; see [[xml-html]].
+- An XML query in a document with a default namespace, such as SVG, selects nothing unless it uses `local-name()`
+  ([[xml-html]]).
 
-**`Error:` even with `--silent`.** A mistake in the configuration, such
-as a test without `name`, an entry without `pattern`, or a rule without
-a known key, stops the run with exit code 1. The message is printed even
-with `--silent` and is not written to the `--log` file, like the errors
-in the arguments.
+## Other mistakes
 
-**`Error: While parsing ...`.** The configuration file is not valid
-YAML. The tool prints the parser message with the line and column of the
-problem, like the errors above, and exits 1. Check the indentation there,
-and quote values that start with `*`.
+Regular expressions need single quotes in YAML: in double quotes a
+backslash starts an escape, and an unknown escape such as `"\d"` is a YAML
+error.
 
-**Regular expressions** need single quotes in YAML: in double quotes a
-backslash starts an escape.
-
-**`help` runs no tests.** `help` as the first argument is the help
-command; put another argument first to select a test named `help`.
+help as the first argument is the help command, so it runs no tests; put
+another argument first to select a test named help.

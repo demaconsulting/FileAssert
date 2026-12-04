@@ -19,7 +19,8 @@ special hardware, peripherals, or environment configuration is required.
 
 All listed unit test scenarios pass on every supported platform and runtime combination. The help
 verb prints the topic index, the shipped catalog passes validation with warnings treated as
-errors, and every card prints in lines of at most 120 characters.
+errors, every card prints in lines of at most 120 characters, and the prose of every card printed at
+width 80 fits 80 characters.
 
 #### Test Scenarios
 
@@ -45,3 +46,11 @@ of the tool.
 fixed, long prerelease version in place of the version of the build.
 
 **Expected**: Each card prints with exit code 0 and has no line longer than 120 characters.
+
+##### HelpCommand_TryRun_EveryCardAtTerminalWidth_ProseFitsTerminalWidth
+
+**Scenario**: Every card of the shipped catalog is printed in text format with `--width 80` and the
+same fixed, long prerelease version.
+
+**Expected**: Each card prints with exit code 0 and has no line outside a fenced code block longer
+than 80 characters.

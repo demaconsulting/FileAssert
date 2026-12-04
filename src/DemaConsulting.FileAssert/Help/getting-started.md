@@ -67,37 +67,63 @@ examples:
     content: '{{tool}} help configuration'
     expect: 'A test suite is a YAML file'
 ---
-{{tool}} {{version}} is a .NET tool.
-It checks files against a test suite written in YAML.
+{{tool}} checks files against a test suite written in YAML: how many files
+match a pattern, how large they are, and what they contain. It exits 0 when
+every assertion passes and 1 when one fails, so a build step can fail on it.
 
-1. **Install it.** The tool needs the .NET 10 SDK or later. In CI, set it
-   up first when the runner has an older .NET, for example with
-   `actions/setup-dotnet` and `dotnet-version: 10.x`.
-   For a repository or CI, install it as a local tool. Run the commands
-   that [[#install-local]] prints once, without
-   `dotnet new tool-manifest` when `.config/dotnet-tools.json` exists, and
-   commit that file. In CI, run `dotnet tool restore` first, then run the
-   tool as `dotnet {{tool}}`, as in the commands that
-   [[#run-in-ci]] prints. For one machine, install it globally and
-   run it as `{{tool}}`:
+1. Install it in your repository as a local tool (needs the .NET 10 SDK or
+   later). A local tool runs as `dotnet {{tool}}`, as in every command below:
 
-   ```bash
-   dotnet tool install -g DemaConsulting.FileAssert
+   ```shell
+   dotnet new tool-manifest
+   dotnet tool install --local DemaConsulting.FileAssert
    ```
 
-2. **Write a test suite.** A test suite is a YAML file with a list of
-   tests. Each test names file patterns and what the matching files must
-   hold. [[#first]] prints a small one, and
-   [[configuration]] describes the format.
-3. **Run it.** The tool reads `.fileassert.yaml` in the current folder,
-   or the file that `--config` names, as the command that [[#run]]
-   prints does. Patterns are relative to the folder of that file. Without
-   a configuration file the tool only says so, and exits 0.
-4. **Use the result.** The tool exits 0 when every assertion passes and 1
-   when one fails, so a build step can fail on it. A passing run prints
-   only the banner; every failure prints one line. `--results` also
-   writes the outcome of each test as a TRX or JUnit file.
+2. Write a test suite named fileassert.yaml (full file: [[#first]]). Each
+   test has a `name` and a list of `files` entries; each entry has a
+   `pattern` and the checks that the matching files must pass (more in
+   [[configuration]]).
 
-Print any help topic with `{{tool}} help <topic>`, as in the command that
-[[#topic]] prints. Add `--search <words>` to find a topic, and `--json` to
-get any help answer as JSON.
+3. Run it. A passing run prints only the banner and exits 0; every failed
+   assertion prints one line, and the run exits 1:
+
+   ```shell
+   dotnet {{tool}} --config fileassert.yaml
+   ```
+
+   Patterns are relative to the folder of the configuration file.
+
+4. Keep the outcome in CI. --results also writes the outcome of each test
+   as a TRX or JUnit file (more in [[command-line]]):
+
+   ```shell
+   dotnet {{tool}} --config fileassert.yaml --results results.trx
+   ```
+
+The other topics write commands as `{{tool}} ...`, the global form; with a
+local tool, start them with `dotnet {{tool}}`. Without --config the tool
+reads .fileassert.yaml in the current folder. When that file is missing, it
+prints `No configuration file found` and exits 0, so check the folder when a
+run does nothing.
+
+Find a topic with `{{tool}} help --search WORDS`, and add --json to any help
+command to get the answer as JSON.
+
+## Install details
+
+Skip `dotnet new tool-manifest` when .config/dotnet-tools.json already
+exists, and commit that file. In CI, set up .NET 10 first when the runner
+has an older one (for example actions/setup-dotnet with
+`dotnet-version: 10.x`), then restore the tools and run them with the
+`dotnet` prefix:
+
+```shell
+dotnet tool restore
+dotnet {{tool}} --config fileassert.yaml
+```
+
+For one machine, install it globally with
+`dotnet tool install -g DemaConsulting.FileAssert` and run it as {{tool}},
+without the `dotnet` prefix.
+
+This help describes {{tool}} {{version}}.

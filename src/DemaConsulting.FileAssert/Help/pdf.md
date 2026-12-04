@@ -36,17 +36,28 @@ examples:
     description: Run the test suite. Exits 0 when every check passes.
     content: '{{tool}} --config pdf.yaml'
 ---
-A `pdf` block has up to three parts, and every matching file must be a
-PDF document, or it fails with `could not be parsed as a PDF document`.
+A `pdf` block checks the metadata, the page count, and the text of each
+matching PDF document (full file: [[#manual]]). It has up to three parts:
 
-**`metadata`** is a list of rules on the document information. Each rule
-has a `field`, one of `Title`, `Author`, `Subject`, `Keywords`, `Creator`,
-or `Producer` (the case matters), and `contains` (text, compared exactly)
-or `matches` (a .NET regular expression), or both. A field that is not
-set, or not in that list, fails every rule.
+- metadata: A list of rules on the document information.
+- pages: min and max, the limits of the number of pages.
+- text: A list of text rules, as in a `text` block ([[text]]), checked against the text of all pages, joined with
+  line breaks.
 
-**`pages`** has `min` and `max`, the limits of the number of pages.
+```shell
+{{tool}} --config pdf.yaml
+```
 
-**`text`** is a list of text rules, as in a `text` block (see [[text]]),
-checked against the text of all pages, joined with line breaks. Only text
-that the PDF stores as text is found: a scanned page has none.
+Every matching file must be a PDF document, or it fails with
+`could not be parsed as a PDF document`.
+
+## Metadata
+
+Each rule has a `field`, one of Title, Author, Subject, Keywords, Creator,
+or Producer (the case matters), and `contains` (text, compared exactly) or
+`matches` (a .NET regular expression), or both. A field that is not set, or
+not in that list, fails every rule.
+
+## Text
+
+Only text that the PDF stores as text is found: a scanned page has none.
