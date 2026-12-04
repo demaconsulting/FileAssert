@@ -76,5 +76,6 @@ sections:
               - FileAssert-HelpCommand-HelpVerb
               - FileAssert-HelpCommand-ValidCards
               - FileAssert-HelpCommand-LineWidth
+              - FileAssert-HelpCommand-TerminalWidth
             tests:
               - Cli_HelpCommand_TopicRequested_PrintsTopic
