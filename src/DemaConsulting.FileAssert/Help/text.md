@@ -48,25 +48,30 @@ examples:
     expect: 'matches forbidden pattern'
 ---
 A `text` block is a list of rules. Every matching file is read as UTF-8
-text and checked against every rule.
+text and checked against every rule (full file: [[#rules]]):
 
-| Rule | Passes when the file |
-| --- | --- |
-| `contains` | contains the text. |
-| `does-not-contain` | does not contain the text. |
-| `matches` | has a match for the regular expression. |
-| `does-not-contain-regex` | has no match for the regular expression. |
+- contains: The file contains the text.
+- does-not-contain: The file does not contain the text.
+- matches: The file has a match for the regular expression.
+- does-not-contain-regex: The file has no match for the regular expression.
 
-**Text** is compared exactly: the case matters, and nothing is trimmed.
+```shell
+{{tool}} --config text.yaml Report
+```
 
-**Regular expressions** use the .NET syntax and can match anywhere in
-the file. `^` and `$` are the start and the end of the whole file, unless
-the expression starts with `(?m)`, which makes them match at every line.
-Write expressions in single quotes in YAML, so that `\d` stays as it is.
+Text is compared exactly: the case matters, and nothing is trimmed. The
+same rules check the text of PDF pages ([[pdf]]) and of the entries of zip
+archives ([[zip]]).
 
-**One key per rule.** Give every rule its own list item. When an item has
-several keys, only the first of `contains`, `does-not-contain`,
-`matches`, and `does-not-contain-regex` applies.
+## Regular expressions
 
-The same rules check the text of PDF pages and of the entries of zip
-archives.
+Regular expressions use the .NET syntax and can match anywhere in the
+file. `^` and `$` are the start and the end of the whole file, unless the
+expression starts with `(?m)`, which makes them match at every line. Write
+expressions in single quotes in YAML, so that `\d` stays as it is.
+
+## One key per rule
+
+Give every rule its own list item. When an item has several keys, only the
+first of contains, does-not-contain, matches, and does-not-contain-regex
+applies.

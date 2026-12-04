@@ -54,17 +54,25 @@ examples:
     exit: 1
     expect: 'matched 0 file(s), but expected at least 1'
 ---
-A `zip` block checks the entries of each matching archive. Its `files`
-list has the same file entries as a test: a `pattern`, counts, sizes,
-and content blocks, even a `zip` block for an archive inside the archive.
-The list must have at least one entry.
+A `zip` block checks the entries of each matching archive (full file:
+[[#package]]). Its `files` list has the same file entries as a test: a
+`pattern`, counts, sizes, and content blocks, even a `zip` block for an
+archive inside the archive. The list must have at least one entry.
 
-**Patterns** match the paths of the entries inside the archive, such as
+```shell
+{{tool}} --config zip.yaml Package
+```
+
+Patterns match the paths of the entries inside the archive, such as
 `docs/*.md`. Sizes are the uncompressed sizes of the entries.
 
-**Any zip format** works, so the same block checks a NuGet package
-(`.nupkg`) or another format that is a zip archive. A file that is not a
-zip archive fails with `could not be read as a zip archive`.
+## Formats
 
-**Messages** about an entry name the archive and the entry, separated by
-`>`. A wrong number of entries names only the pattern.
+Any zip format works, so the same block checks a NuGet package (.nupkg) or
+another format that is a zip archive. A file that is not a zip archive
+fails with `could not be read as a zip archive`.
+
+## Messages
+
+Messages about an entry name the archive and the entry, separated by `>`.
+A wrong number of entries names only the pattern.

@@ -41,25 +41,38 @@ examples:
     exit: 1
     expect: 'Unsupported results file format'
 ---
-`--validate` runs a short set of tests of the tool itself in temporary
+--validate runs a short set of tests of the tool itself in temporary
 folders, so a regulated project can show that the installed version works
-on its build machine. It reads no configuration file.
+on its build machine. It reads no configuration file. Add --results to
+record the outcome:
 
-**Report.** The output is Markdown. It starts with a heading and a table
-of the tool version, machine name, operating system, .NET runtime, and
-time stamp. Each test prints one line, marked `Passed`, or `Failed` with
-a reason, and the report ends with `Total Tests`, `Passed`, and `Failed`
-lines. The exit code is 0 only when every test passes. `--depth` sets the
-level of the first heading, as [[#depth]] shows.
+```shell
+{{tool}} --validate
+{{tool}} --validate --results validation.trx
+```
 
-**Results files.** `--results <file>` also writes the outcome; the
-extension chooses the format. `.trx` writes a Visual Studio TRX file and
-`.xml` writes JUnit XML, both readable by CI test-report tasks. Any other
-extension is an error after the tests ran ([[#bad-extension]]). A missing
-folder of the file is created.
+Each test prints one line, marked `Passed`, or `Failed` with a reason, and
+the report ends with `Total Tests`, `Passed`, and `Failed` lines. The exit
+code is 0 only when every test passes.
 
-**Evidence.** The tests have stable names, such as
-`FileAssert_VersionDisplay` and `FileAssert_Pdf`, so a requirements file
-can list them as the tests that prove the tool works in its environment.
-There is one test for each kind of check: file, text, XML, HTML, YAML,
-JSON, PDF, and zip.
+## Report
+
+After the banner, the report is Markdown. It starts with a heading and a
+table of the tool version, machine name, operating system, .NET runtime,
+and time stamp.
+--depth N sets the level of the first heading, 1 to 6 (example:
+[[#depth]]).
+
+## Results file
+
+The extension of --results FILE chooses the format: .trx writes a Visual
+Studio TRX file and .xml writes JUnit XML, both readable by CI test-report
+tasks. Any other extension is an error after the tests ran (example:
+[[#bad-extension]]). A missing folder of the file is created.
+
+## Evidence
+
+The tests have stable names, such as `FileAssert_VersionDisplay` and
+`FileAssert_Pdf`, so a requirements file can list them as the tests that
+prove the tool works in its environment. There is one test for each kind
+of check: file, text, XML, HTML, YAML, JSON, PDF, and zip.
