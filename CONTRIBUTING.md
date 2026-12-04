@@ -244,12 +244,17 @@ uses the package.
   "(full file: …)", upper-case placeholders (`FILE`, `N`), and what the topic does first. The getting-started
   walkthrough installs a local tool, so its commands start with `dotnet fileassert`.
 - **Width.** The text output re-flows paragraphs and list items after links are expanded, so do not wrap text by
-  hand around links. A printed card may not be wider than 120 characters; the `HelpCommand` tests check it.
-- **Text.** Cards are linted and spell-checked like any Markdown file: no body line starting with `#`.
+  hand around links. Printed at `--width 80`, no line outside a fenced block may be wider than 80 characters, and no
+  printed line may be wider than 120; the `HelpCommand` tests check both.
+- **Headings and code.** Structure a long card with `##` section headings, and deeper levels if needed. A body line
+  may not start with `# ` outside a fenced block (the title is the only first-level heading), and `## Cards`,
+  `## Examples`, and `## See also` are reserved for the headings that HelpCards generates. Give every fenced block a
+  language, such as `shell` or `yaml`.
+- **Text.** Cards are linted and spell-checked like any Markdown file.
 
 Run `pwsh ./build.ps1 -Changed` after changing a card. The `HelpCommand` unit tests validate every card, with
-warnings treated as errors, and check its printed width; an integration test runs every command example against
-the built tool and compares the result with the card.
+warnings treated as errors, and check its printed width at both limits; an integration test runs every command
+example against the built tool and compares the result with the card.
 
 ## Quality Checks
 
