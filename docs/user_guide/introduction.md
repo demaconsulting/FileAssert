@@ -142,6 +142,7 @@ fileassert --validate --results results.trx
 
 The results file format is determined by the file extension: `.trx` for TRX (MSTest) format,
 or `.xml` for JUnit format. The folder of the results file is created when it does not exist.
+On validation failure the tool exits with a non-zero exit code.
 
 ### Validation Report
 
@@ -316,14 +317,21 @@ tests:
             count: 1
 
   - name: TestProject_PackageValid
-    # Zip archive contains required artifacts
-    tags: [release]
+    # Distribution zip contains required entries with full assertion suite
+    tags: [package]
     files:
       - pattern: "output/package.zip"
         zip:
           files:
-            - pattern: "**/*.dll"
+            - pattern: 'lib/net8.0/MyLib.dll'
               min: 1
+              max: 1
+            - pattern: 'lib/**/*.dll'
+              min: 1
+            - pattern: 'LICENSE'
+              min: 1
+              text:
+                - contains: "MIT License"
 ```
 
 ## Acceptance Criteria Reference
