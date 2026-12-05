@@ -24,18 +24,29 @@ SARIF file has been downloaded as a workflow artifact.
 
 ### Configuration
 
-SarifMark is configured entirely through command-line arguments: the SARIF input file path and
-the output Markdown file path. No additional configuration files are required. The SARIF file is
-produced by the `github/codeql-action/analyze` GitHub Actions step, downloaded as a workflow
-artifact, and passed directly to SarifMark.
+SarifMark is configured entirely through command-line arguments: the SARIF input file path, the
+location patterns to exclude, the output Markdown file path, and the report heading and depth. No
+additional configuration files are required. The SARIF file is produced by the
+`github/codeql-action/analyze` GitHub Actions step, downloaded as a workflow artifact, and passed
+directly to SarifMark.
+
+The two `--exclude` patterns (`**/obj/**` and `**/bin/**`) leave out findings located in build
+outputs, such as source-generator code under `obj/`, which are not part of the reviewed source.
 
 ### Interfaces
 
-The project uses the following SarifMark command-line interface:
+The CI pipeline converts the CodeQL SARIF results, except those in build outputs, to a Markdown
+report with this command:
 
-| Invocation | Effect |
-| :--- | :--- |
-| `dotnet sarifmark --sarif <sarif-file> --output <md-file>` | Converts SARIF results to a Markdown report |
+```bash
+dotnet sarifmark --sarif artifacts/csharp.sarif \
+  --exclude "**/obj/**" --exclude "**/bin/**" \
+  --report docs/code_quality/generated/codeql-quality.md \
+  --heading "FileAssert CodeQL Analysis" --depth 1
+```
+
+It also runs the SarifMark self-validation with
+`dotnet sarifmark --validate --results artifacts/sarifmark-self-validation.trx`.
 
 The generated Markdown file is written to `docs/code_quality/generated/codeql-quality.md` and
 consumed by Pandoc to produce the Code Quality HTML and subsequently the Code Quality PDF.
