@@ -28,8 +28,8 @@ width 80 fits 80 characters.
 
 **Scenario**: `TryRun` is called with `["help"]`.
 
-**Expected**: The command answers with exit code 0, and the output lists the command of every root
-topic.
+**Expected**: The command answers with exit code 0, and the output lists every root topic at the
+start of a line under the "Help topics" heading.
 
 ##### HelpCommand_CreateOptions_ShippedCatalog_PassesValidation
 
