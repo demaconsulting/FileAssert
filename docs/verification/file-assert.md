@@ -392,7 +392,7 @@ the system boundary and applied to the validation output.
 
 **Scenario**: The `help` command is passed as the sole argument.
 
-**Expected**: Exit code 0; the combined output lists every root topic with its command and
+**Expected**: Exit code 0; the combined output lists every root topic and
 contains no banner.
 
 ### IntegrationTest_HelpTopics_UnknownTopic_ReturnsUsageError
