@@ -59,7 +59,8 @@ is 0.
 
 **Scenario**: `Program.Main` is invoked with `["help"]`, which is not an option.
 
-**Expected**: Standard output contains the help topic index and no banner; the return value is 0,
+**Expected**: Standard output contains the help topic index (the "Help topics" heading and the
+first root topic at the start of a line) and no banner; the return value is 0,
 confirming the help command is answered before the options are parsed.
 
 #### Program_Run_WithValidateFlag_RunsValidation

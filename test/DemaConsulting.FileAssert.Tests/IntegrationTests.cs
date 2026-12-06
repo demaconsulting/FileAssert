@@ -1641,9 +1641,10 @@ public partial class IntegrationTests
 
         // Assert: every topic is listed, without the banner
         Assert.Equal(0, exitCode);
+        Assert.Contains($"Help topics ({HelpCommand.ToolName} help <topic>):", output);
         foreach (var topic in HelpCommand.RootCardIds)
         {
-            Assert.Contains(topic, output);
+            Assert.Matches($"(?m)^{topic}\\s", output);
         }
 
         Assert.DoesNotContain("Copyright", output);
