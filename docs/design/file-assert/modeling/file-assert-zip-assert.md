@@ -18,7 +18,7 @@ html, yaml, json, pdf, and recursive zip) is now available for zip entry validat
 ##### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :-------------------------------------------- |
 | `Files` | `IReadOnlyList<FileAssertFile>` | The file assertions to apply to zip contents. |
 
 ##### Factory Method
@@ -35,7 +35,7 @@ Converts each `FileAssertFileData` DTO from `data.Files` into a
 | `data` | The zip assertion DTO; must not be null. |
 
 | Return / Exception | Condition |
-| :--- | :--- |
+| :-------------------------- | :---------------------------------------------------------- |
 | Returns | A new `FileAssertZipAssert` with all file assertions built. |
 | `ArgumentNullException` | `data` is null. |
 | `InvalidOperationException` | A file entry has a null or whitespace pattern. |
@@ -66,7 +66,7 @@ File '<displayPath>' could not be read as a zip archive
 ```
 
 | Parameter | Description |
-| :--- | :--- |
+| :---------- | :------------------------------------------------------- |
 | `context` | The `IContext` to report errors through. |
 | `container` | The `IFileContainer` that owns the zip entry. |
 | `entryPath` | The relative path of the zip entry within the container. |
@@ -121,7 +121,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 #### Data Model
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :------------------------------------------- |
 | `Files` | `IReadOnlyList<FileAssertFile>` | File assertions applied to the zip contents. |
 
 #### Key Methods
@@ -134,7 +134,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :---------------------------------------------------------------------- | :----------------------------------------- |
 | Null `data` passed to `Create` | `ArgumentNullException` thrown. |
 | File entry with null or whitespace pattern in `Create` | `InvalidOperationException` thrown. |
 | `IOException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |

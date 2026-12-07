@@ -11,7 +11,7 @@ domain subsystem.
 ### Subsystem Contents
 
 | Unit | File | Responsibility |
-| :--- | :--- | :--- |
+| :---------------------- | :------------------------ | :------------------------------------------------------------- |
 | `PathHelpers` | `PathHelpers.cs` | Safe path combination (no path traversal); output-folder creation. |
 | `TemporaryDirectory` | `TemporaryDirectory.cs` | Temporary directory with safe path resolution, deleted on disposal. |
 | `IFileContainer` | `IFileContainer.cs` | Uniform file-access interface over directories and zip archives. |
@@ -37,7 +37,7 @@ domain subsystem.
 #### Exposed
 
 | Class / Member | Description |
-| :--- | :--- |
+| :------------------------------------- | :-------------------------------------------------------------------------- |
 | `PathHelpers.SafePathCombine(base, relative)` | Joins paths; throws `ArgumentException` if result escapes `base`. |
 | `PathHelpers.CreateParentDirectory(filePath)` | Creates the missing folders of an output file path. |
 | `TemporaryDirectory` *(constructor)* | Creates a uniquely-named subdirectory under `Environment.CurrentDirectory`. |
@@ -54,7 +54,7 @@ domain subsystem.
 #### Consumed
 
 | Dependency | Usage |
-| :--- | :--- |
+| :--------------------------------------- | :------------------------------------------------------------------------ |
 | .NET BCL (`Path`, `Directory`, `File`) | All path manipulation and file-system operations. |
 | `System.IO.Compression.ZipArchive` | Zip archive access in `ZipFileContainer`. |
 
@@ -98,7 +98,7 @@ file-system and compression APIs.
 ### Callers
 
 | Consumer | Usage |
-| :--- | :--- |
+| :-------- | :---------------------------------------------------------------------------------------- |
 | SelfTest | Uses `TemporaryDirectory` and `PathHelpers.SafePathCombine` for fixture file management, |
 | | and `PathHelpers.CreateParentDirectory` before writing the results file. |
 | Cli | `Context` uses `PathHelpers.CreateParentDirectory` before opening the log file. |

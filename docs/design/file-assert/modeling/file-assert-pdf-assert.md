@@ -17,7 +17,7 @@ An inner modeling class that applies a single PDF metadata field assertion.
 ###### PdfMetadataRule Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------- | :-------- | :------------------------------------------------- |
 | `Field` | `string` | Metadata field name (e.g. Title, Author, Subject). |
 | `Contains` | `string?` | Metadata value must contain this substring. |
 | `Matches` | `string?` | Metadata value must match this regular expression. |
@@ -82,7 +82,7 @@ The main class coordinating metadata, page count, and body text assertions for a
 ###### FileAssertPdfAssert Properties
 
 | Field | Type | Description |
-| :--- | :--- | :--- |
+| :---------- | :-------------------------------- | :--------------------------------------------- |
 | `_metadata` | `IReadOnlyList<PdfMetadataRule>` | Metadata field assertions. |
 | `_pages` | `PdfPages?` | Page count constraints (null if not declared). |
 | `_text` | `IReadOnlyList<FileAssertRule>` | Body text rules. |
@@ -186,7 +186,7 @@ using PdfPig as the PDF parsing library.
 #### Data Model
 
 | Field | Type | Description |
-| :--- | :--- | :--- |
+| :---------- | :------------------------------- | :---------------------------------------------- |
 | `_metadata` | `IReadOnlyList<PdfMetadataRule>` | Ordered list of metadata field assertions. |
 | `_pages` | `PdfPages?` | Page count constraints; `null` if not declared. |
 | `_text` | `IReadOnlyList<FileAssertRule>` | Body text rules applied to extracted page text. |
@@ -194,7 +194,7 @@ using PdfPig as the PDF parsing library.
 Inner class `PdfMetadataRule` holds:
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------- | :-------- | :------------------------------------------------ |
 | `Field` | `string` | Metadata field name (Title, Author, Subject, etc.) |
 | `Contains` | `string?` | Substring the field value must contain. |
 | `Matches` | `string?` | Regex the field value must match. |
@@ -221,7 +221,7 @@ Inner class `PdfPages` holds:
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :------------------------------------------ | :------------------------------------------------------------------- |
 | PdfPig throws on `PdfDocument.Open` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Metadata field value fails `Contains` check | Error written via `context.WriteError`; other rules continue. |
 | Metadata field value fails `Matches` check | Error written via `context.WriteError`; other rules continue. |

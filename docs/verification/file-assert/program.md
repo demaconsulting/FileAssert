@@ -13,7 +13,7 @@ codes.
 ### Dependencies
 
 | Dependency | Usage in Tests |
-| --- | --- |
+| -------------- | -------------------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created from the argument array under test. |
 | `Validation` | Used directly (not mocked) — called when the validate flag is set. |
 | `HelpCommand` | Used directly (not mocked) — answers the `help` command with the embedded cards. |

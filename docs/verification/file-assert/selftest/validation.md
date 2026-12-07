@@ -26,7 +26,7 @@ not exist, and a results folder that cannot be created is reported as an error w
 #### Dependencies
 
 | Dependency | Usage in Tests |
-| --- | --- |
+| ------------------------------ | --------------------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags for each test. |
 | `PathHelpers` | Used internally by `Validation` for temp-path construction and results-folder creation; not mocked. |
 | `DemaConsulting.TestResults` | Real TRX/JUnit serializers; their output files are inspected by tests. |

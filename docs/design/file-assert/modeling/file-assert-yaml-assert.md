@@ -18,7 +18,7 @@ The main class coordinating dot-notation path assertions for a YAML file.
 ###### FileAssertYamlAssert Fields
 
 | Field | Type | Description |
-| :--- | :--- | :--- |
+| :--------- | :--------------------------------- | :---------------------------------- |
 | `_queries` | `IReadOnlyList<YamlQuery>` | Dot-notation path query assertions. |
 
 Each `YamlQuery` private nested record holds:
@@ -103,7 +103,7 @@ min, max, and exact node-count constraints per path.
 #### Data Model
 
 | Field / Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------------- | :--------------------------------- | :-------------------------------------------- |
 | `_queries` | `IReadOnlyList<YamlQuery>` | Ordered list of dot-notation path assertions. |
 
 Each `YamlQuery` (private nested record) holds:

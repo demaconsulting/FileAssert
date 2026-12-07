@@ -337,7 +337,7 @@ tests:
 ## Acceptance Criteria Reference
 
 | Criterion | Description |
-| --- | --- |
+| ----------------------------------- | ------------------------------------------------------------- |
 | `count` | Exact number of files matching the pattern |
 | `min` | Minimum number of files matching the pattern |
 | `max` | Maximum number of files matching the pattern |
@@ -395,7 +395,7 @@ tests:
 The following command-line options are supported:
 
 | Option | Description |
-| --- | --- |
+| -------------------- | ------------------------------------------------------------ |
 | `-v`, `--version` | Display version information |
 | `-?`, `-h`, `--help` | Display help message |
 | `--silent` | Suppress console output |

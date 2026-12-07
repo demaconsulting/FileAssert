@@ -16,7 +16,7 @@ by the Modeling subsystem.
 Represents a single content validation rule within a file assertion.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :-------------------- | :----------------------- | :-------- | :-------------------------------------------------- |
 | `Contains` | `contains` | `string?` | Substring that file content must contain. |
 | `DoesNotContain` | `does-not-contain` | `string?` | Substring that file content must NOT contain. |
 | `Matches` | `matches` | `string?` | Regular expression the file content must match. |
@@ -29,7 +29,7 @@ Exactly one property shall be set per rule. The `FileAssertRule.Create` factory 
 Represents a file pattern assertion within a test.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :--------- | :--------- | :-------------------------- | :----------------------------------------------------------- |
 | `Pattern` | `pattern` | `string?` | Glob pattern used to locate files. |
 | `Min` | `min` | `int?` | Minimum number of matching files; null means no lower bound. |
 | `Max` | `max` | `int?` | Maximum number of matching files; null means no upper bound. |
@@ -49,7 +49,7 @@ Represents a file pattern assertion within a test.
 Represents a named test within the configuration.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :------- | :--------- | :-------------------------- | :------------------------------------------- |
 | `Name` | `name` | `string?` | Human-readable name for the test. |
 | `Tags` | `tags` | `List<string>?` | Tags used for command-line filter selection. |
 | `Files` | `files` | `List<FileAssertFileData>?` | File assertions belonging to this test. |
@@ -59,7 +59,7 @@ Represents a named test within the configuration.
 Represents the top-level configuration document.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :------- | :--------- | :-------------------------- | :---------------------------------------- |
 | `Tests` | `tests` | `List<FileAssertTestData>?` | Tests defined in this configuration file. |
 
 ##### FileAssertPdfMetadataRuleData
@@ -67,7 +67,7 @@ Represents the top-level configuration document.
 Represents a single PDF metadata field assertion.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :--------- | :--------- | :-------- | :-------------------------------------------------- |
 | `Field` | `field` | `string?` | PDF metadata field name (e.g. Title, Author). |
 | `Contains` | `contains` | `string?` | Metadata value must contain this substring. |
 | `Matches` | `matches` | `string?` | Metadata value must match this regular expression. |
@@ -86,7 +86,7 @@ Represents PDF page count constraints.
 Represents the `pdf:` assertion block for a file entry.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :--------- | :--------- | :-------------------------------------- | :--------------------------------------- |
 | `Metadata` | `metadata` | `List<FileAssertPdfMetadataRuleData>?` | Metadata field assertions. |
 | `Pages` | `pages` | `FileAssertPdfPagesData?` | Page count constraints. |
 | `Text` | `text` | `List<FileAssertRuleData>?` | Body text assertions (contains/matches). |
@@ -97,7 +97,7 @@ Represents a single structured-document query assertion, shared by XML, HTML, YA
 assertion blocks.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :------- | :--------- | :-------- | :---------------------------------------- |
 | `Query` | `query` | `string?` | XPath expression or dot-notation path. |
 | `Count` | `count` | `int?` | Exact number of matched nodes. |
 | `Min` | `min` | `int?` | Minimum number of matched nodes. |
@@ -108,7 +108,7 @@ assertion blocks.
 Represents the `zip:` assertion block for a file entry.
 
 | Property | YAML alias | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :--------- | :---------- | :---------------------------- | :-------------------------------------------------------- |
 | `Files` | `files` | `List<FileAssertFileData>?` | Full file assertions applied to the zip archive contents. |
 
 The `Files` property maps to the `files:` YAML key inside a `zip:` block. Each entry uses the
@@ -141,7 +141,7 @@ by YamlDotNet.
 #### Data Model
 
 | DTO Class | Fields |
-| :--- | :--- |
+| :------------------------------ | :-------------------------------------------------------------------------- |
 | `FileAssertConfigData` | `Tests: List<FileAssertTestData>?` |
 | `FileAssertTestData` | `Name?, Tags (list)?, Files (list)?` |
 | `FileAssertFileData` | Pattern, Min, Max, Count, MinSize, MaxSize; Text/Pdf/Xml/Html/Yaml/Json/Zip |

@@ -14,7 +14,7 @@ filtering.
 ##### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :--------------------------------------- |
 | `Tests` | `IReadOnlyList<FileAssertTest>` | Tests defined in the configuration file. |
 
 ##### Factory Method
@@ -125,7 +125,7 @@ serialization.
 #### Data Model
 
 | Field / Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------------- | :------------------------------ | :----------------------------------------------------- |
 | `_configPath` | `string` | Path to the YAML config file; base for glob patterns. |
 | `Tests` | `IReadOnlyList<FileAssertTest>` | Ordered list of tests loaded from the configuration. |
 

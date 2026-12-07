@@ -14,7 +14,7 @@ from the command line.
 ##### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :----------------------------------------- |
 | `Name` | `string` | Unique human-readable name for the test. |
 | `Tags` | `IReadOnlyList<string>` | Tags used for filter-based test selection. |
 | `Files` | `IReadOnlyList<FileAssertFile>` | File assertions belonging to this test. |
@@ -85,7 +85,7 @@ filter criteria for selective execution, and drive execution of its assertions.
 #### Data Model
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :---------------------------------------------- |
 | `Name` | `string` | Required human-readable test identifier. |
 | `Tags` | `IReadOnlyList<string>` | Tags used for command-line filter selection. |
 | `Files` | `IReadOnlyList<FileAssertFile>` | Ordered file assertions belonging to this test. |

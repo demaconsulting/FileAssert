@@ -100,7 +100,7 @@ exact node-count constraints per query.
 #### Data Model
 
 | Field | Type | Description |
-| :--- | :--- | :--- |
+| :----------- | :-------------------------- | :---------------------------------------- |
 | `_queries` | `IReadOnlyList<XmlQuery>` | Ordered list of XPath query assertions. |
 
 Each `XmlQuery` (private nested record) holds:
@@ -122,7 +122,7 @@ Each `XmlQuery` (private nested record) holds:
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :---------------------------------------- | :----------------------------------------------------------------------- |
 | Blank/whitespace query passed to `Create` | `InvalidOperationException` thrown before any file access. |
 | `XDocument.Load` throws on parse failure | Error written via `context.WriteError`; `Run` returns immediately. |
 | Malformed XPath (`XPathException`) | Error written via `context.WriteError`; the next query is evaluated. |

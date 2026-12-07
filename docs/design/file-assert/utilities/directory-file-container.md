@@ -110,7 +110,7 @@ symmetry with `ZipFileContainer` so both can be used in `using` statements.
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :------------------------------------ | :----------------------------------------------------------------- |
 | Non-existent base directory | `GetEntries()` returns empty list; no exception. |
 | Missing file on `OpenEntry` | `FileNotFoundException` thrown by `File.OpenRead`. |
 | Null `entryPath` | `ArgumentNullException` thrown before path combination. |

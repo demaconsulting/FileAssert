@@ -11,7 +11,7 @@ executable domain objects and drives the assertion logic.
 ### Subsystem Contents
 
 | Unit | File | Responsibility |
-| :--- | :--- | :--- |
+| :---------------------- | :-------------------------- | :----------------------------------------------------- |
 | `FileAssertTest` | `FileAssertTest.cs` | Named test with file assertions and filter matching. |
 | `FileAssertFile` | `FileAssertFile.cs` | Glob pattern matcher; count constraints and rules. |
 | `FileAssertRule` | `FileAssertRule.cs` | Abstract content validation rule hierarchy. |
@@ -61,7 +61,7 @@ FileAssertTest
 #### Exposed
 
 | Member / Class | Description |
-| :--- | :--- |
+| :------------------------- | :-------------------------------------------------------------------------------------- |
 | `FileAssertTest.Create` | Factory method: builds a domain test object from a `FileAssertTestData` DTO. |
 | `FileAssertTest.MatchesFilter` | Returns whether the test name or tags match the provided filter list. |
 | `FileAssertTest.Run` | Executes all file assertions within the test and reports results via `Context`. |
@@ -71,7 +71,7 @@ FileAssertTest
 #### Consumed
 
 | Dependency | Usage |
-| :--- | :--- |
+| :------------------------- | :----------------------------------------------------------------------------- |
 | `IContext` (Cli subsystem) | Receives assertion failure messages and error exit code. |
 | `IFileContainer` (Utilities subsystem) | Uniform file-access abstraction for assertions over directories and zips. |
 | `FileAssertData` DTOs | Input types for all `Create` factory methods. |
@@ -98,7 +98,7 @@ Domain objects are constructed and executed in the following layers:
 ### Dependencies
 
 | Dependency | Usage |
-| :--- | :--- |
+| :------------ | :------------------------------------------------------------- |
 | Cli | Receives `IContext` to report assertion failures. |
 | Utilities | Accesses files via `IFileContainer` and `ZipFileContainer`. |
 | Configuration | Accepts DTO types for test, file, and rule construction. |

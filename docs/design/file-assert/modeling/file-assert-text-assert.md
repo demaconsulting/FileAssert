@@ -15,7 +15,7 @@ pattern consistent with all other file-type assert units.
 ##### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :-------------------------------------- |
 | `Rules` | `IReadOnlyList<FileAssertRule>` | Content rules applied to the file text. |
 
 ##### Factory Method
@@ -27,7 +27,7 @@ internal static FileAssertTextAssert Create(IEnumerable<FileAssertRuleData> data
 Creates a `FileAssertRule` for each entry in the data list via `FileAssertRule.Create`.
 
 | Parameter | Type | Description |
-| :--- | :--- | :--- |
+| :-------- | :--------------------------------- | :--------------------------------------------------- |
 | `data` | `IEnumerable<FileAssertRuleData>` | List of rule data objects from YAML configuration. |
 
 | Return / Exception | Description |
@@ -59,13 +59,13 @@ File '<displayPath>' could not be read as text
 ```
 
 | Parameter | Type | Description |
-| :--- | :--- | :--- |
+| :---------- | :--------------- | :------------------------------------------------------------------------ |
 | `context` | `IContext` | Reporting sink used to record errors. Must not be null. |
 | `container` | `IFileContainer` | Container used to open the entry. Must not be null. |
 | `entryPath` | `string` | Path of the entry, **relative to** `container`. Must not be null. |
 
 | Exception | Condition |
-| :--- | :--- |
+| :-------------------------- | :--------------------------------------------------------------------- |
 | `ArgumentNullException` | Thrown when `context`, `container`, or `entryPath` is null. |
 
 #### YAML Configuration
@@ -101,7 +101,7 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 #### Data Model
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------- | :------------------------------ | :---------------------------------------- |
 | `Rules` | `IReadOnlyList<FileAssertRule>` | Content rules applied to the file's text. |
 
 #### Key Methods

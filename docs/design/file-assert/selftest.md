@@ -11,7 +11,7 @@ produces structured test results that can be written to a TRX or JUnit XML file.
 ### Subsystem Contents
 
 | Unit | File | Responsibility |
-| :--- | :--- | :--- |
+| :----------- | :-------------- | :------------------------------------------------------- |
 | `Validation` | `Validation.cs` | Runs built-in self-validation tests and reports results. |
 
 ### Subsystem Responsibilities
@@ -26,13 +26,13 @@ produces structured test results that can be written to a TRX or JUnit XML file.
 #### Exposed
 
 | Member / Class | Description |
-| :--- | :--- |
+| :----------------------- | :----------------------------------------------------------------------------------- |
 | `Validation.Run(Context)` | Executes all built-in self-validation tests and writes results via `Context`. |
 
 #### Consumed
 
 | Dependency | Usage |
-| :--- | :--- |
+| :------------------------- | :---------------------------------------------------------------------------- |
 | `Context` (Cli subsystem) | Receives test output and result file path; exposes `ResultsFile`. |
 | `Program.Version` | Included in the system information header printed before tests run. |
 | `Program.Run` | Called within each built-in test to exercise the tool's execution logic. |
@@ -54,7 +54,7 @@ produces structured test results that can be written to a TRX or JUnit XML file.
 ### Dependencies
 
 | Dependency | Usage |
-| :--- | :--- |
+| :---------- | :----------------------------------------------------------------- |
 | Cli | Receives a `Context` to write output and collect errors. |
 | Utilities | Uses `PathHelpers.SafePathCombine` to create temporary file paths. |
 | Program | References `Program.Version` for the system information header. |

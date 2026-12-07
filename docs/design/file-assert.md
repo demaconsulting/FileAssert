@@ -12,7 +12,7 @@ files do not meet the declared constraints.
 ## System-Level Responsibilities
 
 | Responsibility | Description |
-| :--- | :--- |
+| :---------------------- | :------------------------------------------------------------------------ |
 | Argument parsing | Accept and validate command-line flags and positional filter arguments. |
 | Configuration loading | Read and deserialize a YAML test-suite configuration file. |
 | Configuration file path | Accept a custom configuration file path via `--config`. |
@@ -34,7 +34,7 @@ The system is decomposed into one top-level unit (Program) and five subsystems, 
 one or more units:
 
 | Item | Level | Units contained |
-| :--- | :--- | :--- |
+| :------------ | :-------- | :---------------------------------------------------------------------------- |
 | FileAssert | System | — |
 | Program | Unit | — |
 | Cli | Subsystem | IContext, Context, HelpCommand |
@@ -107,7 +107,7 @@ The FileAssert system contains one top-level unit and five subsystems. There is 
 system-level code; the system boundary is defined by the combination of its parts.
 
 | Item | Level | Responsibility |
-| :--- | :--- | :--- |
+| :------------ | :-------- | :---------------------------------------------------------------------------------- |
 | Program | Unit | Entry point; offers `help` to `HelpCommand`; creates `Context`; dispatches. |
 | Cli | Subsystem | Contains `IContext`/`Context`; owns arg parsing, I/O references, filter list, exit. |
 | | | Contains `HelpCommand`; answers the `help` command from the built-in help cards. |
@@ -124,7 +124,7 @@ subsystem and makes error recording consistent — all violations flow through `
 ## External Interfaces
 
 | Interface | Direction | Description |
-| :--- | :--- | :--- |
+| :--------------------------- | :-------- | :----------------------------------------------------------------------- |
 | Command-line arguments | Input | POSIX flags and positional filters; unrecognized flags produce an error. |
 | Help command | Input/Output | `fileassert help [topic]`; prints help cards to stdout; see Help Command. |
 | YAML configuration file | Input | YAML matching `FileAssertData` schema; default `.fileassert.yaml`. |
