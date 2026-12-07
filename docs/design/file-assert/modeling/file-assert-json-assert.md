@@ -19,7 +19,7 @@ The main class coordinating dot-notation path assertions for a JSON file.
 ###### FileAssertJsonAssert Properties
 
 | Field | Type | Description |
-| :--- | :--- | :--- |
+| :----------- | :--------------------------- | :------------------------------------ |
 | `_queries` | `IReadOnlyList<JsonQuery>` | Dot-notation path query assertions. |
 
 Each `JsonQuery` entry holds:
@@ -110,7 +110,7 @@ enforces min, max, and exact element-count constraints per path.
 #### Data Model
 
 | Field / Property | Type | Description |
-| :--- | :--- | :--- |
+| :----------------- | :--------------------------- | :---------------------------------------------- |
 | `_queries` | `IReadOnlyList<JsonQuery>` | Ordered list of dot-notation path assertions. |
 
 Each `JsonQuery` (private nested record) holds:

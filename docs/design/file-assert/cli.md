@@ -12,7 +12,7 @@ embedded in the tool assembly.
 ### Subsystem Contents
 
 | Unit | File | Responsibility |
-| :--- | :--- | :--- |
+| :--------- | :------------ | :------------------------------------------------------------------- |
 | `IContext` | `IContext.cs` | Output contract interface for reporting messages and errors. |
 | `Context` | `Context.cs` | Parses arguments and owns all I/O operations. |
 | `HelpCommand` | `HelpCommand.cs` | Answers the `help` command from the built-in help cards. |
@@ -35,7 +35,7 @@ The `IContext` interface exposes the following public members:
 #### Methods
 
 | Method | Signature | Description |
-| :--- | :--- | :--- |
+| :---------- | :--------------------------------- | :---------------------------------------------------------------- |
 | `WriteLine` | `void WriteLine(string message)` | Writes an informational message. |
 | `WriteError` | `void WriteError(string message)` | Writes an error message and marks the context as having errors. |
 
@@ -44,7 +44,7 @@ The `Context` unit exposes the following public interface:
 #### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :------------- | :---------------------- | :-------------------------------------------------------------- |
 | `Silent` | `bool` | `true` when `--silent` was given; suppresses console output. |
 | `Validate` | `bool` | `true` when `--validate` was specified. |
 | `Version` | `bool` | `true` when `--version`/`-v` was specified. |
@@ -58,7 +58,7 @@ The `Context` unit exposes the following public interface:
 #### Context Methods
 
 | Method | Signature | Description |
-| :--- | :--- | :--- |
+| :----------- | :------------------------------------- | :----------------------------------------------------------- |
 | `Create` | `static Context Create(string[] args)` | Parses args; opens log file when `--log` is specified. |
 | `WriteLine` | `void WriteLine(string message)` | Writes to stdout (unless silent) and to the log file. |
 | `WriteError` | `void WriteError(string message)` | Sets `_hasErrors`; writes to stderr (unless silent) and log. |
@@ -67,7 +67,7 @@ The `Context` unit exposes the following public interface:
 #### Environmental Resources
 
 | Resource | Direction | Description |
-| :--- | :--- | :--- |
+| :-------------------- | :-------- | :-------------------------------------------------------------------- |
 | Standard output | Output | Receives all `WriteLine` messages when `--silent` is not set. |
 | Standard error | Output | Receives all `WriteError` messages when `--silent` is not set. |
 | Command-line arguments | Input | Parsed by the internal `ArgumentParser` nested class. |
@@ -128,7 +128,7 @@ The `Context` class uses the following collaboration flow:
 ### Callers
 
 | Consumer | Usage |
-| :--- | :--- |
+| :---------------- | :------------------------------------------------------------------- |
 | Program | Calls `HelpCommand.Default.TryRun` and `Footer`; creates a `Context` for all other runs. |
 | Configuration | Receives a `Context` to report errors and write progress output. |
 | Modeling | Receives a `Context` to write error messages for assertion failures. |

@@ -24,7 +24,7 @@ meets the project minimum threshold.
 #### Dependencies
 
 | Dependency | Usage in Tests |
-| --- | --- |
+| ---------------- | -------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
 | `PathHelpers` | Used internally to create the folder of the results file; not mocked. |
 

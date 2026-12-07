@@ -24,7 +24,7 @@ specific `IContext.ExitCode` and `WriteError` outcomes that uniquely determine p
 #### Dependencies
 
 | Dependency | Usage in Tests |
-| --- | --- |
+| ------------ | ------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
 
 #### Test Scenarios

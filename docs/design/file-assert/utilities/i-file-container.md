@@ -27,7 +27,7 @@ internal interface IFileContainer
 ```
 
 | Member | Description |
-| :--- | :--- |
+| :--------------------------------- | :------------------------------------------------------------------------------ |
 | `GetEntries()` | Returns all relative entry paths, using forward slashes as the path separator. |
 | `OpenEntry(string entryPath)` | Opens the named entry for sequential reading; throws `IOException` on failure. |
 | `GetEntrySize(string entryPath)` | Returns the uncompressed byte length of the named entry. |
@@ -63,7 +63,7 @@ internal interface IFileContainer
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :---------------------------------- | :------------------------------------------------------------------ |
 | Entry not found on `OpenEntry` | `IOException` (or subclass) thrown by the implementation. |
 | Null `entryPath` passed | `ArgumentNullException` thrown by both implementations. |
 

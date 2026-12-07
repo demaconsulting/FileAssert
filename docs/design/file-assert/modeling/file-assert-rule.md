@@ -127,7 +127,7 @@ a file's text content.
 #### Data Model
 
 | Class | Field | Type | Description |
-| :--- | :--- | :--- | :--- |
+| :---------------------------- | :-------- | :------ | :------------------------------------------------------------- |
 | `FileAssertContainsRule` | `Value` | `string` | Substring the file content must contain. |
 | `FileAssertDoesNotContainRule` | `Value` | `string` | Substring the file content must NOT contain. |
 | `FileAssertMatchesRule` | `Pattern` | `string` | Raw pattern string; used in error messages. |
@@ -140,14 +140,14 @@ Regex objects are compiled at construction with a ten-second evaluation timeout.
 #### Key Methods
 
 | Method | Purpose |
-| :--- | :--- |
+| :--------------------------------------------------------------------- | :----------------------------------------- |
 | `Create(FileAssertRuleData data)` *(static on base)* | Returns concrete rule subclass for `data`. |
 | `Apply(IContext context, string fileName, string content)` *(abstract)* | Runs rule-specific check on file content. |
 
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :-------------------------------------------- | :------------------------------------------------------------------- |
 | No rule type set in `FileAssertRuleData` | `InvalidOperationException` thrown by `Create`. |
 | Invalid regex pattern in `FileAssertRuleData` | `ArgumentException` from `Regex` constructor in `Create`. |
 | Regex evaluation timeout (>10 seconds) | `RegexMatchTimeoutException` propagated to `Apply` caller. |

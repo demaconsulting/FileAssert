@@ -12,7 +12,7 @@ and runs the tests.
 ### Subsystem Contents
 
 | Unit | File | Responsibility |
-| :--- | :--- | :--- |
+| :----------------- | :--------------------- | :---------------------------------------------------------- |
 | `FileAssertConfig` | `FileAssertConfig.cs` | Loads the YAML file and runs the filtered test suite. |
 | `FileAssertData` | `FileAssertData.cs` | Data transfer objects for YAML deserialization. |
 
@@ -30,7 +30,7 @@ and runs the tests.
 #### Exposed
 
 | Member / Class | Description |
-| :--- | :--- |
+| :--------------------------------------- | :------------------------------------------------------------------------ |
 | `FileAssertConfig.ReadFromFile(path)` | Reads and deserializes the YAML file; returns a `FileAssertConfig` instance. |
 | `FileAssertConfig.Run(context, filters)` | Executes filtered tests; writes results if `context.ResultsFile` is set. |
 | `FileAssertData` DTO classes | Intermediate data holders produced during deserialization; consumed by Modeling. |
@@ -38,7 +38,7 @@ and runs the tests.
 #### Consumed
 
 | Dependency | Usage |
-| :--- | :--- |
+| :---------------------------------- | :---------------------------------------------------------------------- |
 | `Context` (Cli subsystem) | Receives error and progress output; provides filter list and config path. |
 | `FileAssertTest.Create` (Modeling) | Converts each `FileAssertTestData` DTO into a domain object. |
 | `FileAssertTest.Run` (Modeling) | Executes each selected test. |
@@ -62,7 +62,7 @@ and runs the tests.
 ### Dependencies
 
 | Dependency | Usage |
-| :--- | :--- |
+| :------------------------- | :--------------------------------------------------------------- |
 | Cli | Receives a `Context` to report errors and write progress output. |
 | Modeling | Delegates test construction to `FileAssertTest.Create` and |
 | | execution to `FileAssertTest.Run`. |

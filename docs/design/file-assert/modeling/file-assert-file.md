@@ -13,7 +13,7 @@ file-type-specific assert units.
 ##### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :----------- | :------------------------------- | :------------------------------------------------ |
 | `Pattern` | `string` | Glob pattern used to locate files. |
 | `Min` | `int?` | Optional minimum number of matching files. |
 | `Max` | `int?` | Optional maximum number of matching files. |
@@ -129,7 +129,7 @@ delegates per-file content validation to file-type-specific assert units.
 #### Data Model
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :----------- | :---------------------- | :--------------------------------------------------- |
 | `Pattern` | `string` | Glob pattern used to discover files (required). |
 | `Min` | `int?` | Minimum number of matching files; `null` = no bound. |
 | `Max` | `int?` | Maximum number of matching files; `null` = no bound. |
@@ -154,7 +154,7 @@ delegates per-file content validation to file-type-specific assert units.
 #### Error Handling
 
 | Scenario | Handling |
-| :--- | :--- |
+| :------------------------------------- | :-------------------------------------------------------------------- |
 | Null or whitespace `Pattern` in data | `InvalidOperationException` thrown by `Create`. |
 | Count below `Min` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count above `Max` | Error written via `context.WriteError`; `Run` returns immediately. |

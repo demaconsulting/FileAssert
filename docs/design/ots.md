@@ -11,7 +11,7 @@ with the tool. They are parts of the system in `docs/sysml2/model/ots.sysml`, an
 declares a dependency on it:
 
 | OTS Item | Role |
-| :--- | :--- |
+| :----------------- | :---------------------------------------------------------------------------- |
 | YamlDotNet | Parses YAML configuration (`FileAssertConfig`, `FileAssertData`) and documents (`FileAssertYamlAssert`) |
 | PdfPig | Parses PDF documents under test for `pdf:` assertions (`FileAssertPdfAssert`, `Validation`) |
 | HtmlAgilityPack | Parses HTML documents for `html:` XPath assertions (`FileAssertHtmlAssert`) |

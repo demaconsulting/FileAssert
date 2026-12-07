@@ -102,7 +102,7 @@ constraints per query.
 #### Data Model
 
 | Field / Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------------- | :------------------------- | :-------------------------------------- |
 | `_queries` | `IReadOnlyList<HtmlQuery>` | Ordered list of XPath query assertions. |
 
 Each `HtmlQuery` (private nested record) holds:

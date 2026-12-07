@@ -38,7 +38,7 @@ specifier (32 lowercase hex digits, no hyphens).
 **Exceptions thrown:**
 
 | Exception | Condition |
-| :--- | :--- |
+| :------------------------- | :---------------------------------------------------------- |
 | `InvalidOperationException` | Directory could not be created (wraps the underlying cause) |
 
 ##### GetFilePath Method
@@ -61,7 +61,7 @@ intermediate subdirectories.
 **Exceptions thrown:**
 
 | Exception | Condition |
-| :--- | :--- |
+| :--------------------- | :----------------------------------------------------------- |
 | `ArgumentNullException` | `relativePath` is `null` |
 | `ArgumentException` | `relativePath` would escape the temporary directory |
 

@@ -13,7 +13,7 @@ provides a unified interface for writing output and errors throughout the tool's
 ##### Properties
 
 | Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------------------- | :---------------------- | :------------------------------------------------------------ |
 | `Version` | `bool` | Set when `--version` or `-v` is present. |
 | `Help` | `bool` | Set when `--help`, `-h`, or `-?` is present. |
 | `Silent` | `bool` | Set when `--silent` is present. |
@@ -92,7 +92,7 @@ to the console.
 #### Data Model
 
 | Field / Property | Type | Description |
-| :--- | :--- | :--- |
+| :--------------------- | :---------------------- | :------------------------------------------------------------ |
 | `_logWriter` | `StreamWriter?` | Open log-file stream; `null` when `--log` was not specified. |
 | `_hasErrors` | `bool` | Set on the first `WriteError` call; drives `ExitCode`. |
 | `_errorCount` | `int` | Monotonically increasing count of `WriteError` calls. |
@@ -111,7 +111,7 @@ to the console.
 #### Key Methods
 
 | Method | Purpose |
-| :--- | :--- |
+| :---------------------------------------- | :------------------------------------------------------------------ |
 | `Context.Create(string[])` | Factory: parses args, opens log file, returns initialized instance. |
 | `WriteLine(string)` | Writes to stdout (unless silent) and log file. |
 | `WriteError(string)` | Sets error flag and counter; writes to stderr/log (unless silent). |
