@@ -174,10 +174,11 @@ dotnet run --project src/DemaConsulting.FileAssert \
 
 ### Self-Hosted Assertions
 
-FileAssert asserts the outputs of this repository's own pipeline (the SonarScanner analysis, the generated documents,
-and the rendered diagrams in `.fileassert.yaml`) with the tool it has just built, never with an earlier release, so it
-is not pinned in `.config/dotnet-tools.json`. In CI, the build job packs the tool after its tests pass, installs that
-package into a temporary folder, runs its `--validate` self-validation, and only then runs the `sonarscanner` check.
+FileAssert asserts the outputs of this repository's own pipeline (the SonarScanner analysis, the SBOMs of the package,
+the generated documents, and the rendered diagrams in `.fileassert.yaml`) with the tool it has just built, never with an
+earlier release, so it is not pinned in `.config/dotnet-tools.json`. In CI, the build job packs the tool after its tests
+pass, installs that package into a temporary folder, runs its `--validate` self-validation, and only then runs the
+`sonarscanner` and `sbommark` checks.
 The `build-docs` job runs only after the build and integration-test jobs pass, installs the package built by the same
 run from the build artifact, and runs every document check with it. To run the checks on this repository by hand, run
 the tool from the build output:

@@ -35,6 +35,7 @@ They are parts of the `Toolchain` in `docs/sysml2/model/tools.sysml`, and their 
 | ReqStream | Enforces requirements traceability against TRX test-result files |
 | ReviewMark | Generates review plan and review report from the review configuration |
 | SarifMark | Converts CodeQL SARIF results into a human-readable Markdown report |
+| SbomMark | Embeds CycloneDX and SPDX SBOMs in the tool package at pack time; verifies and checks them in CI |
 | SonarMark | Generates a SonarCloud quality and security metrics report |
 | SonarScanner | Submits the static analysis and coverage of the build to SonarCloud |
 | SysML2Tools | Validates the SysML2 architecture model and renders its views to SVG diagrams |
@@ -91,7 +92,7 @@ manifest outside of the design artifact set.
 OTS items in this project fall into three integration categories:
 
 - **dotnet tools** (BuildMark, CanvasNet, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark,
-  SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, YamlLint) — installed in the
+  SbomMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, YamlLint) — installed in the
   CI environment via `dotnet tool restore` from `.config/dotnet-tools.json` and invoked as command-line executables
   within GitHub Actions workflow steps. No wrapper code is written; tools are invoked directly
   with documented command-line flags. A non-zero exit code from any tool step causes the CI job

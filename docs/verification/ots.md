@@ -17,7 +17,7 @@ depending on the nature of the item:
   scenario identifies a test method, the expected outcome, and the requirement it covers.
 
 - **CI pipeline evidence**: OTS tools (BuildMark, CanvasNet, LintMark, Pandoc, ReqStream,
-  ReviewMark, SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint,
+  ReviewMark, SarifMark, SbomMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint,
   YamlLint) are verified by their self-validation results where the tool has one (`--validate
   --results`, produced in the CI job that runs the tool), and by a chain of transitive evidence: the item
   executes in CI, produces its expected output, and a subsequent step (typically a FileAssert
@@ -77,6 +77,10 @@ The following OTS software items are used by FileAssert and are verified in this
 
 - **SarifMark** — reads CodeQL SARIF output and renders a human-readable markdown code-quality
   report; verified by Pandoc compilation and FileAssert PDF assertions.
+
+- **SbomMark** — embeds a CycloneDX and an SPDX SBOM in the tool package at pack time and verifies and checks them;
+  verified by its self-validation, by its `verify` and `check` steps in CI, and by a FileAssert check that the
+  package contains both SBOMs.
 
 - **SonarMark** — retrieves quality-gate and metrics data from SonarCloud and renders a markdown
   quality report; verified by Pandoc compilation and FileAssert PDF assertions.

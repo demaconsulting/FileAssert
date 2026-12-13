@@ -653,3 +653,11 @@ reviews:
       - "docs/reqstream/ots/tools/sonarscanner.yaml"                 # OTS requirements
       - "docs/design/ots/tools/sonarscanner.md"                      # OTS design
       - "docs/verification/ots/tools/sonarscanner.md"                # OTS verification
+
+  # OTS-SbomMark Review (one per OTS item)
+  - id: OTS-SbomMark
+    title: Review that SbomMark Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/tools/sbommark.yaml"                     # OTS requirements
+      - "docs/design/ots/tools/sbommark.md"                          # OTS design
+      - "docs/verification/ots/tools/sbommark.md"                    # OTS verification

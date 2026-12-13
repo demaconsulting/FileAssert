@@ -66,6 +66,22 @@ sections:
           - FileAssert-OTS-SonarMark
           - FileAssert-OTS-SonarScanner-Analysis
 
+      - id: FileAssert-Quality-SupplyChainTransparency
+        title: >-
+          Every package shall embed accurate, verifiable CycloneDX and SPDX SBOMs
+          that meet the NTIA minimum elements.
+        justification: |
+          Consumers of the FileAssert package depend on its software bill of materials to
+          inventory the components it ships and to match them against vulnerability data.
+          An SBOM that is missing, stale, or incomplete misleads that assessment, so the
+          pipeline embeds the SBOMs when the package is built and fails the build when they
+          no longer describe the package or lack a minimum element.
+          This requirement is satisfied by its children: it is a non-requirement grouping
+          node, and verification evidence is carried by the atomic child requirement's tests.
+        tags: [quality]
+        children:
+          - FileAssert-OTS-SbomMark
+
       - id: FileAssert-Quality-PeerReview
         title: >-
           Every change shall receive documented, enforced peer review evidence
