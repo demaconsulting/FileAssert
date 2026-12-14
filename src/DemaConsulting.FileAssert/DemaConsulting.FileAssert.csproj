@@ -47,9 +47,9 @@
     <SbomMarkConformance>ntia-2021</SbomMarkConformance>
 
     <!-- A stale license review (SBM3046, SBM3049) stays a visible warning and does not fail a dependency bump.
-         SBM2003 is expected for PdfPig: its concluded license is a compound expression, so CycloneDX keeps only that
-         one and records the declared license in the reviewed-declared property. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);SBM2003;SBM3046;SBM3049</WarningsNotAsErrors>
+         A compound concluded license (PdfPig) needs no exception: CycloneDX keeps the declared license and the
+         concluded licenses as separate license objects. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);SBM3046;SBM3049</WarningsNotAsErrors>
   </PropertyGroup>
 
   <!-- Runtime Dependencies -->
@@ -81,7 +81,7 @@
 
   <!-- Build Tool Dependencies -->
   <ItemGroup>
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.0-beta.4" PrivateAssets="all" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.0-beta.5" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.403" PrivateAssets="All" />
     <PackageReference Include="Polyfill" Version="11.4.5" PrivateAssets="All" />
   </ItemGroup>
