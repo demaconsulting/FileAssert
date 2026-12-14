@@ -57,7 +57,7 @@
       ]
     },
     "demaconsulting.sbommark.tool": {
-      "version": "0.1.0-beta.2",
+      "version": "0.1.0-beta.4",
       "commands": [
         "sbommark"
       ]

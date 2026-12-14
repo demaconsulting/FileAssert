@@ -45,6 +45,11 @@
          Pack evaluates the NTIA 2021 profile, the same gate that CI applies with 'sbommark check'; CI reports the
          BSI TR-03183-2 status separately, for information only. -->
     <SbomMarkConformance>ntia-2021</SbomMarkConformance>
+
+    <!-- A stale license review (SBM3046, SBM3049) stays a visible warning and does not fail a dependency bump.
+         SBM2003 is expected for PdfPig: its concluded license is a compound expression, so CycloneDX keeps only that
+         one and records the declared license in the reviewed-declared property. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);SBM2003;SBM3046;SBM3049</WarningsNotAsErrors>
   </PropertyGroup>
 
   <!-- Runtime Dependencies -->
@@ -57,9 +62,26 @@
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.14" />
   </ItemGroup>
 
+  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-13)">
+    <SbomMarkConclude Include="DemaConsulting.HelpCards" Version="[0.1.0, 0.2.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression and upstream LICENSE (MIT text) reviewed 2026-12-13" />
+    <SbomMarkConclude Include="DemaConsulting.TestResults" Version="[1.0.0, 2.0.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression and upstream LICENSE (MIT text) reviewed 2026-12-13" />
+    <SbomMarkConclude Include="HtmlAgilityPack" Version="[1.0.0, 2.0.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression and upstream LICENSE at v1.13.1 (MIT text) reviewed 2026-12-13" />
+    <SbomMarkConclude Include="Microsoft.Extensions.FileSystemGlobbing" Version="[10.0.0, 11.0.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; upstream LICENSE.TXT (MIT); notices are repo-wide, N/A reviewed 2026-12-13" />
+    <SbomMarkConclude Include="PdfPig" Version="[0.1.0, 0.2.0)" Declared="Apache-2.0"
+                      License="Apache-2.0 AND BSD-3-Clause" Reason="Apache-2.0 per nuspec; LICENSE adds BSD-3-Clause PDFBox/FontBox port; reviewed 2026-12-13" />
+    <SbomMarkConclude Include="Polyfill" Version="[11.0.0, 12.0.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; upstream license.txt at 11.4.5 (MIT text); source-only reviewed 2026-12-13" />
+    <SbomMarkConclude Include="YamlDotNet" Version="[18.0.0, 19.0.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; upstream LICENSE.txt and LICENSE-libyaml both MIT reviewed 2026-12-13" />
+  </ItemGroup>
+
   <!-- Build Tool Dependencies -->
   <ItemGroup>
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.0-beta.2" PrivateAssets="all" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.0-beta.4" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.403" PrivateAssets="All" />
     <PackageReference Include="Polyfill" Version="11.4.5" PrivateAssets="All" />
   </ItemGroup>
