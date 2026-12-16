@@ -42,3 +42,7 @@ package and never fails the job. Once the package has been installed and self-va
 `fileassert --results artifacts/fileassert-sbommark-{os}.trx sbommark` with the FileAssert package it has just built,
 which asserts that the package contains both SBOMs and stores the results as OTS evidence. Each invocation is a single
 process call with no persistent state.
+
+The project sets `SbomMarkDecorationFile` to `sbom-decoration.yaml`, which credits Simon Cropp as the supplier and
+manufacturer of the source-only Polyfill package, whose nuspec names only the package as its author, and records the
+upstream source repository and a description of the package.
