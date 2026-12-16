@@ -43,6 +43,7 @@ files:
   - "**/*.{md,yaml,yml,json,cs,cpp,hpp,h,txt}"
 words:
   - appsettings
+  - Cropp
   - Dema
   - DEMA
   - demaconsulting
@@ -57,6 +58,7 @@ words:
   - ncipollo
   - nestings
   - netstandard
+  - nullglob
   - Pango
   - pdfpig
   - Sarif
