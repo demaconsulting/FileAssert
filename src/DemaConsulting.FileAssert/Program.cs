@@ -22,7 +22,7 @@ using System.Reflection;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.SelfTest;
-using UglyToad.PdfPig.Core;
+using DemaConsulting.PdfKit;
 using YamlDotNet.Core;
 
 namespace DemaConsulting.FileAssert;
@@ -118,14 +118,16 @@ internal static class Program
     ///     (<see cref="IOException"/> and its subclasses, <see cref="UnauthorizedAccessException"/>),
     ///     bad-data errors (<see cref="FormatException"/>, <see cref="InvalidDataException"/>), and the
     ///     parser errors of the configuration and PDF readers (<see cref="YamlException"/>,
-    ///     <see cref="PdfDocumentFormatException"/>); otherwise <see langword="false"/>.
+    ///     <see cref="PdfException"/>); otherwise <see langword="false"/>.
     /// </returns>
     /// <remarks>
     ///     These failures come from what the user supplied (arguments, files, data), so a one-line
     ///     <c>Error:</c> message and exit code 1 serve the user better than a stack trace and a runtime
     ///     crash code. <see cref="YamlException"/> is raised when the YAML configuration file is not valid
-    ///     YAML or does not match the configuration schema. <see cref="PdfDocumentFormatException"/> can be
-    ///     raised while the pages of a malformed PDF are read, after the document was opened. JSON and XML
+    ///     YAML or does not match the configuration schema. <see cref="PdfException"/> is the base of every
+    ///     PDF-specific failure (malformed input, unsupported feature, wrong password) and can be
+    ///     raised while the document information or pages of a malformed PDF are read, after the document
+    ///     was opened. JSON and XML
     ///     parser errors are reported by the assertions themselves and never reach <see cref="Main"/>, and
     ///     the tool does no network I/O. Stateless and thread-safe.
     /// </remarks>
@@ -137,7 +139,7 @@ internal static class Program
             or FormatException
             or InvalidDataException
             or YamlException
-            or PdfDocumentFormatException;
+            or PdfException;
 
     /// <summary>
     ///     Describes an expected failure for the <c>Error:</c> line that <see cref="Main"/> prints.

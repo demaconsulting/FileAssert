@@ -47,9 +47,10 @@ includes:
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
   - docs/reqstream/ots/tools/sbommark.yaml
-  # cspell:ignore yamldotnet pdfpig htmlagilitypack filesystemglobbing
+  # cspell:ignore yamldotnet pdfkitcore pdfkitlayout htmlagilitypack filesystemglobbing
   - docs/reqstream/ots/yamldotnet.yaml
-  - docs/reqstream/ots/pdfpig.yaml
+  - docs/reqstream/ots/pdfkitcore.yaml
+  - docs/reqstream/ots/pdfkitlayout.yaml
   - docs/reqstream/ots/htmlagilitypack.yaml
   - docs/reqstream/ots/filesystemglobbing.yaml
   - docs/reqstream/ots/help-cards.yaml

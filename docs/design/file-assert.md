@@ -76,7 +76,7 @@ The following sequence describes the normal execution path:
    a. Validates size constraints (`MinSize`, `MaxSize`).
    b. If a `text:` block is defined, delegates to `FileAssertTextAssert` which reads the
       file as text and applies each `FileAssertRule`.
-   c. If a `pdf:` block is defined, attempts to parse the file using PdfPig; reports an immediate
+   c. If a `pdf:` block is defined, attempts to parse the file using PdfKit; reports an immediate
       error if parsing fails, otherwise applies metadata, page, and body text assertions.
    d. If an `xml:` block is defined, attempts to parse the file using `System.Xml.Linq`; reports
       an immediate error if parsing fails, otherwise applies XPath node count assertions.
@@ -162,7 +162,8 @@ logged, and gives exit code 1.
 Runtime library dependencies used by the FileAssert system:
 
 - **YamlDotNet**: YAML configuration file deserialization and YAML-document content assertions.
-- **PdfPig**: PDF document parsing for metadata, page count, and body text extraction.
+- **PdfKit.Core**: PDF document parsing for metadata and page count, and PDF creation for the self-test.
+- **PdfKit.Layout**: reading-order body text extraction from PDF documents.
 - **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions.
 - **Microsoft.Extensions.FileSystemGlobbing**: cross-platform glob pattern evaluation for file discovery.
 - **DemaConsulting.TestResults**: serialization of test results to TRX and JUnit XML formats.
@@ -275,8 +276,8 @@ Outputs:
 - **Immediate failure on parse error**: If a file-type assertion block is declared and the file
   cannot be parsed as the declared format, an error is written immediately and no further
   assertions for that file are evaluated. This prevents misleading partial results.
-- **Library selection**: PdfPig is chosen for PDF parsing because it exposes metadata, pages,
-  and extractable text with a managed .NET API. `System.Xml.Linq` and `System.Xml.XPath` are
+- **Library selection**: PdfKit is chosen for PDF parsing because it exposes metadata, pages,
+  and reading-order text with a managed .NET API. `System.Xml.Linq` and `System.Xml.XPath` are
   used for XML because they are part of the .NET BCL and require no additional dependencies.
   HtmlAgilityPack is chosen for HTML because it is the de-facto standard for lenient HTML parsing
   in .NET. YamlDotNet is already a project dependency and is reused for YAML parsing.

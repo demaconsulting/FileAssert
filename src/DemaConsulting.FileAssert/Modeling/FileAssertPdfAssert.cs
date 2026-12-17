@@ -18,21 +18,53 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using System.Text;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Utilities;
-using UglyToad.PdfPig;
-using UglyToad.PdfPig.Content;
+using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Layout;
 
 namespace DemaConsulting.FileAssert.Modeling;
 
 /// <summary>
 ///     Applies PDF-specific assertions (metadata, page count, and body text) to a matched file.
 /// </summary>
+/// <remarks>
+///     Body text is extracted in reading order: PdfKit's layout analysis groups the glyphs of each page
+///     into blocks and orders them as a reader would read them, so a multi-column page reads column by
+///     column rather than in the order the producer happened to draw the text.
+/// </remarks>
 internal sealed class FileAssertPdfAssert
 {
+    /// <summary>The maximum number of page numbers named in the truncated-text error.</summary>
+    private const int MaxNamedPages = 20;
+
+    /// <summary>
+    ///     The layout options used to extract body text.
+    /// </summary>
+    /// <remarks>
+    ///     Stated explicitly, even where a value equals PdfKit's default, so a PdfKit update cannot silently
+    ///     change what text the assertions see. Hidden text (such as the invisible OCR layer of a scanned
+    ///     document) is included, annotation appearance text is not body text, and images are not text.
+    /// </remarks>
+    private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
+    {
+        IncludeImages = false,
+        Text = new PdfTextExtractionOptions
+        {
+            HiddenText = PdfHiddenTextHandling.Include,
+            AnnotationAppearances = PdfAnnotationAppearanceKinds.None
+        }
+    };
+
+    /// <summary>
+    ///     The block text options: a wrapped paragraph reads as continuous text with its lines joined by a
+    ///     single space, as a reader sees it.
+    /// </summary>
+    private static readonly PdfBlockTextOptions ParagraphTextOptions = new() { LineBreaks = false };
+
     /// <summary>
     ///     Represents a single PDF metadata field assertion.
     /// </summary>
@@ -245,14 +277,13 @@ internal sealed class FileAssertPdfAssert
         // Compute the display path once for use in error messages
         var displayPath = container.GetDisplayPath(entryPath);
 
-        // Attempt to open the entry as a PDF document
-        // PdfPig does not support opening from a Stream directly, so bytes are read first
+        // Attempt to open the entry as a PDF document; PdfKit reads the stream into memory itself
+        // and does not require it to be seekable, so entries of any container work
         PdfDocument document;
         try
         {
             using var stream = container.OpenEntry(entryPath);
-            var bytes = ReadAllBytes(stream);
-            document = PdfDocument.Open(bytes);
+            document = PdfDocument.Open(stream);
         }
         catch (IOException ex)
         {
@@ -264,12 +295,19 @@ internal sealed class FileAssertPdfAssert
             context.WriteError($"File '{displayPath}' could not be read: {ex.Message}");
             return;
         }
+        catch (PdfPasswordException)
+        {
+            // A password-protected document cannot be read without the password
+            context.WriteError(
+                $"File '{displayPath}' could not be parsed as a PDF document because it is encrypted and requires a password");
+            return;
+        }
         catch (Exception)
         {
-            // Fallback: PdfPig surfaces a wide variety of exception types for malformed
-            // PDF input (PdfDocumentFormatException, InvalidOperationException,
-            // ArgumentException, etc.). Treat any unrecognized parse exception as an
-            // invalid PDF so behavior degrades gracefully.
+            // Fallback: malformed PDF input surfaces as PdfFormatException or
+            // PdfUnsupportedFeatureException, and an unforeseen parse failure may surface as
+            // another type. Treat any unrecognized parse exception as an invalid PDF so
+            // behavior degrades gracefully.
             context.WriteError($"File '{displayPath}' could not be parsed as a PDF document");
             return;
         }
@@ -302,61 +340,83 @@ internal sealed class FileAssertPdfAssert
             return;
         }
 
-        // When text rules are present, materialize pages once for both count and content.
-        // When only a page-count constraint is configured, enumerate without allocating Page objects.
-        if (_text.Count > 0)
+        // Apply the page-count constraint; the count is available without reading any page content
+        _pages?.Apply(context, displayPath, document.PageCount);
+
+        // Skip the (comparatively expensive) layout analysis when no text rules are configured
+        if (_text.Count == 0)
         {
-            var pageList = document.GetPages().ToList();
-            _pages?.Apply(context, displayPath, pageList.Count);
-            var content = BuildPageText(pageList);
-            foreach (var rule in _text)
-            {
-                rule.Apply(context, displayPath, content);
-            }
+            return;
         }
-        else
+
+        // Analyze all pages in one call so that headers and footers repeated across pages can be recognized
+        var layout = PdfLayoutAnalyzer.Analyze(document, LayoutOptions, CancellationToken.None);
+
+        // A truncated page would make 'contains' rules fail wrongly and 'does-not-contain' rules pass wrongly,
+        // so the text rules are not applied to a file whose text could not be fully extracted
+        var truncatedPages = layout.Pages
+            .Where(page => page.IsTruncated)
+            .Select(page => page.PageIndex + 1)
+            .ToList();
+        if (truncatedPages.Count > 0)
         {
-            // When we reach here _text is empty, so the guard above guarantees _pages is non-null
-            _pages!.Apply(context, displayPath, document.GetPages().Count());
+            var named = string.Join(
+                ", ",
+                truncatedPages.Take(MaxNamedPages).Select(n => n.ToString(CultureInfo.InvariantCulture)));
+            var pageList = truncatedPages.Count > MaxNamedPages ? $"{named}, and others" : named;
+            context.WriteError(
+                $"File '{displayPath}' PDF text could not be fully extracted: page(s) {pageList} exceed the text analysis limit");
+            return;
+        }
+
+        var content = BuildPageText(layout);
+        foreach (var rule in _text)
+        {
+            rule.Apply(context, displayPath, content);
         }
     }
 
     /// <summary>
-    ///     Concatenates the text from all pages into a single string, separating pages with newlines
-    ///     so that text rules do not see words from adjacent pages merged together.
-    /// </summary>
-    /// <param name="pages">The ordered list of pages from the PDF document.</param>
-    /// <returns>A single string containing all page text joined with newline separators.</returns>
-    private static string BuildPageText(List<Page> pages)
-    {
-        var sb = new StringBuilder();
-        for (var i = 0; i < pages.Count; i++)
-        {
-            if (i > 0)
-            {
-                sb.Append('\n');
-            }
-
-            sb.Append(pages[i].Text);
-        }
-
-        return sb.ToString();
-    }
-
-    /// <summary>
-    ///     Reads all bytes from a stream into a byte array.
+    ///     Builds the text of all pages in reading order, separating pages with newlines so that text
+    ///     rules do not see words from adjacent pages merged together.
     /// </summary>
     /// <remarks>
-    ///     PdfPig does not expose a Stream-based Open overload, so bytes are buffered
-    ///     first. This helper is used to read the entry contents from any IFileContainer.
+    ///     Per page the pieces are, in order: header decorations, the body blocks in reading order, then all
+    ///     other decorations (footers, page numbers, margin text, artifacts). Decorations are included
+    ///     because they are text a reader sees. Each non-empty piece is written on its own line.
     /// </remarks>
-    /// <param name="stream">The stream to read.</param>
-    /// <returns>A byte array containing the full stream contents.</returns>
-    private static byte[] ReadAllBytes(Stream stream)
+    /// <param name="layout">The layout analysis of the PDF document.</param>
+    /// <returns>A single string containing all page text joined with newline separators.</returns>
+    private static string BuildPageText(PdfLayoutDocument layout)
     {
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return ms.ToArray();
+        var pageTexts = new List<string>(layout.Pages.Count);
+        foreach (var page in layout.Pages)
+        {
+            var pieces = new List<string>();
+            AddPieces(pieces, page.Decorations.Where(d => d.Kind == PdfLayoutDecorationKind.Header).Select(d => d.Block));
+            AddPieces(pieces, page.Blocks);
+            AddPieces(pieces, page.Decorations.Where(d => d.Kind != PdfLayoutDecorationKind.Header).Select(d => d.Block));
+            pageTexts.Add(string.Join('\n', pieces));
+        }
+
+        return string.Join('\n', pageTexts);
+    }
+
+    /// <summary>
+    ///     Adds the paragraph text of each block that has any text to the list of pieces.
+    /// </summary>
+    /// <param name="pieces">The list to add to.</param>
+    /// <param name="blocks">The blocks, in the order they are to appear.</param>
+    private static void AddPieces(List<string> pieces, IEnumerable<PdfLayoutBlock> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            var text = block.GetText(ParagraphTextOptions);
+            if (text.Length > 0)
+            {
+                pieces.Add(text);
+            }
+        }
     }
 
     /// <summary>
@@ -369,12 +429,12 @@ internal sealed class FileAssertPdfAssert
     {
         return field switch
         {
-            "Title" => document.Information.Title,
-            "Author" => document.Information.Author,
-            "Subject" => document.Information.Subject,
-            "Keywords" => document.Information.Keywords,
-            "Creator" => document.Information.Creator,
-            "Producer" => document.Information.Producer,
+            "Title" => document.Info.Title,
+            "Author" => document.Info.Author,
+            "Subject" => document.Info.Subject,
+            "Keywords" => document.Info.Keywords,
+            "Creator" => document.Info.Creator,
+            "Producer" => document.Info.Producer,
             _ => null
         };
     }

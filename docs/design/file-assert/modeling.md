@@ -76,7 +76,7 @@ FileAssertTest
 | `IFileContainer` (Utilities subsystem) | Uniform file-access abstraction for assertions over directories and zips. |
 | `FileAssertData` DTOs | Input types for all `Create` factory methods. |
 | Microsoft.Extensions.FileSystemGlobbing | Cross-platform glob evaluation for file discovery. |
-| YamlDotNet, PdfPig, HtmlAgilityPack | Format-specific parsing libraries (YAML, PDF, HTML). |
+| YamlDotNet, PdfKit, HtmlAgilityPack | Format-specific parsing libraries (YAML, PDF, HTML). |
 | System.Xml.Linq, System.Text.Json, System.IO.Compression | Format-specific parsing libraries (XML, JSON, zip). |
 
 ### Design

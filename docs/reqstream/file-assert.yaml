@@ -385,7 +385,8 @@ sections:
         children:
           - FileAssert-Modeling-FileTypeParsing
           - FileAssert-Modeling-FileTypeParseError
-          - FileAssert-OTS-PdfPig
+          - FileAssert-OTS-PdfKitCore
+          - FileAssert-OTS-PdfKitLayout
         tests:
           - IntegrationTest_PdfAssert_InvalidFile_ReturnsNonZero
           - IntegrationTest_PdfAssert_FailingAssertion_ReturnsNonZero

@@ -348,13 +348,13 @@ tests:
 | `text[].does-not-contain` | File must not contain the specified text |
 | `text[].matches` | File must match the specified regular expression |
 | `text[].does-not-contain-regex` | File must not match the specified regular expression |
-| `pdf:` | PDF document assertions (fails if file is not a valid PDF) |
+| `pdf:` | PDF document assertions (fails if file is not a valid PDF or is encrypted) |
 | `pdf.metadata[].field` | PDF metadata field name to assert |
 | `pdf.metadata[].contains` | PDF metadata field must contain the specified text |
 | `pdf.metadata[].matches` | PDF metadata field must match the regular expression |
 | `pdf.pages.min` | Minimum number of pages in the PDF document |
 | `pdf.pages.max` | Maximum number of pages in the PDF document |
-| `pdf.text[].contains` | PDF body text must contain the specified text |
+| `pdf.text[].contains` | PDF body text (in reading order) must contain the specified text |
 | `pdf.text[].does-not-contain` | PDF body text must not contain the specified text |
 | `pdf.text[].matches` | PDF body text must match the specified regular expression |
 | `pdf.text[].does-not-contain-regex` | PDF body text must not match the specified regular expression |
@@ -389,6 +389,20 @@ tests:
 | `zip.files[].yaml` | YAML assertions applied to each matching zip entry |
 | `zip.files[].json` | JSON assertions applied to each matching zip entry |
 | `zip.files[].zip` | Nested zip assertions (zip-in-zip) |
+
+## PDF Body Text
+
+The `pdf.text` rules are checked against the body text of the PDF document in reading order: the
+order in which a person reads the page, not the order in which the producer drew the text. A page
+with two columns reads as the whole first column followed by the whole second column, and the
+header, footer, and page number text of a page is included. The lines of a paragraph that wraps
+are joined with a single space, so a phrase that wraps across two lines still matches as one
+phrase. The pages are joined with line breaks. Only text that the PDF stores as text is found.
+
+An encrypted (password-protected) PDF document fails the file with a message that names the
+encryption. A page with more text than the tool can analyze also fails the file with a message that
+names the page, because the text rules cannot be checked against part of a page; the metadata and
+page-count rules of that file are still checked.
 
 # Command-Line Options
 

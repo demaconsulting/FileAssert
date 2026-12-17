@@ -20,10 +20,7 @@
 
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Utilities;
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.SelfTest;
 
@@ -48,14 +45,18 @@ internal static partial class Validation
             using var tempDir = new TemporaryDirectory();
             var configFile = tempDir.GetFilePath(".fileassert.yaml");
 
-            // Build a minimal PDF in memory using PdfPig's writer API
-            using var builder = new PdfDocumentBuilder();
-            builder.DocumentInformation.Title = "Test PDF";
-            var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-            var page = builder.AddPage(PageSize.A4);
-            page.AddText("Hello PDF", 12, new PdfPoint(25, 700), font);
-            var pdfBytes = builder.Build();
-            File.WriteAllBytes(tempDir.GetFilePath("test.pdf"), pdfBytes);
+            // Build a minimal PDF in memory using PdfKit's writer API
+            using var document = PdfDocument.Create();
+            document.Info.Title = "Test PDF";
+            document.AddPage(PdfPageSize.A4)
+                .BeginContent()
+                .BeginText()
+                .SetFont(PdfStandardFont.Helvetica, 12)
+                .MoveText(25, 700)
+                .ShowText("Hello PDF")
+                .EndText()
+                .Finish();
+            File.WriteAllBytes(tempDir.GetFilePath("test.pdf"), document.ToArray());
 
             // Write a config that verifies the PDF metadata title and body text
             File.WriteAllText(configFile,

@@ -60,7 +60,9 @@ words:
   - netstandard
   - nullglob
   - Pango
-  - pdfpig
+  - pdfkit
+  - pdfkitcore
+  - pdfkitlayout
   - Sarif
   - SARIF
   - cyclonedx

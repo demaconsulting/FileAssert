@@ -41,15 +41,16 @@ matching PDF document (full file: [[#manual]]). It has up to three parts:
 
 - metadata: A list of rules on the document information.
 - pages: min and max, the limits of the number of pages.
-- text: A list of text rules, as in a `text` block ([[text]]), checked against the text of all pages, joined with
-  line breaks.
+- text: A list of text rules, as in a `text` block ([[text]]), checked against the text of all pages in reading
+  order, joined with line breaks.
 
 ```shell
 {{tool}} --config pdf.yaml
 ```
 
 Every matching file must be a PDF document, or it fails with
-`could not be parsed as a PDF document`.
+`could not be parsed as a PDF document`. An encrypted (password-protected) PDF
+document fails the same way, and the message says that it is encrypted.
 
 ## Metadata
 
@@ -60,4 +61,18 @@ not in that list, fails every rule.
 
 ## Text
 
-Only text that the PDF stores as text is found: a scanned page has none.
+The text is extracted in reading order, the order in which a person reads the
+page, not the order in which the producer drew it. A page with two columns reads
+as the whole first column followed by the whole second column. The headers,
+footers, and page numbers of a page are included. The lines of a paragraph that
+wraps are joined with a single space, so a phrase that wraps across two lines
+still matches as one phrase, and a rule cannot match a line break inside a
+paragraph. The text of each page is on its own lines, and the pages are joined
+with a line break.
+
+Only text that the PDF stores as text is found: a scanned page has none, unless
+the scan has an invisible text layer.
+
+A page with more text than the tool can analyze fails the file with a message
+that names the page, because the rules cannot be checked against part of a
+page. The metadata and page rules of that file are still checked.

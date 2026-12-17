@@ -49,18 +49,19 @@
     <!-- The decoration file credits the author of Polyfill, whose nuspec names only the package. -->
     <SbomMarkDecorationFile>sbom-decoration.yaml</SbomMarkDecorationFile>
 
-    <!-- A stale license review (SBM3046, SBM3049) stays a visible warning and does not fail a dependency bump.
-         A compound concluded license (PdfPig) needs no exception: CycloneDX keeps the declared license and the
-         concluded licenses as separate license objects. -->
+    <!-- A stale license review (SBM3046, SBM3049) stays a visible warning and does not fail a dependency bump. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);SBM3046;SBM3049</WarningsNotAsErrors>
   </PropertyGroup>
 
   <!-- Runtime Dependencies -->
   <ItemGroup>
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
+    <!-- PdfKit is pre-1.0: its API may change in any pre-release, so both packages are pinned to the same
+         exact version (a floating reference could substitute an incompatible API) and are bumped together. -->
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.10" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.10" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
-    <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.14" />
   </ItemGroup>
@@ -74,8 +75,10 @@
                       License="MIT" Reason="nuspec MIT expression and upstream LICENSE at v1.13.1 (MIT text) reviewed 2026-12-13" />
     <SbomMarkConclude Include="Microsoft.Extensions.FileSystemGlobbing" Version="[10.0.0, 11.0.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE.TXT (MIT); notices are repo-wide, N/A reviewed 2026-12-13" />
-    <SbomMarkConclude Include="PdfPig" Version="[0.1.0, 0.2.0)" Declared="Apache-2.0"
-                      License="Apache-2.0 AND BSD-3-Clause" Reason="Apache-2.0 per nuspec; LICENSE adds BSD-3-Clause PDFBox/FontBox port; reviewed 2026-12-13" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"
+                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; third-party Adobe Glyph List is BSD-3-Clause; the package also carries the Adobe core-14 AFM font metrics notice (licenses/thirdparty/MustRead.html), which has no SPDX identifier reviewed 2026-12-17" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-17" />
     <SbomMarkConclude Include="Polyfill" Version="[11.0.0, 12.0.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream license.txt at 11.4.5 (MIT text); source-only reviewed 2026-12-13" />
     <SbomMarkConclude Include="YamlDotNet" Version="[18.0.0, 19.0.0)" Declared="MIT"

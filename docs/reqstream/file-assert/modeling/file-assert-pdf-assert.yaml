@@ -1,7 +1,7 @@
 ---
 # Software Unit Requirements for the FileAssertPdfAssert Class
 #
-# The FileAssertPdfAssert class parses matched files as PDF documents using PdfPig and
+# The FileAssertPdfAssert class parses matched files as PDF documents using PdfKit and
 # applies metadata field assertions, page count constraints, and body text rules.
 
 sections:
@@ -25,13 +25,17 @@ sections:
               - id: FileAssert-FileAssertPdfAssert-ParseError
                 title: |
                   The FileAssertPdfAssert class shall report an immediate error and skip remaining
-                  assertions when a matched file cannot be parsed as a valid PDF document.
+                  assertions when a matched file cannot be parsed as a valid PDF document, including
+                  when the document is encrypted and requires a password.
                 justification: |
                   Attempting to apply metadata, page, or text assertions against a file that is not a
                   valid PDF would produce meaningless partial results. Reporting the parse failure
-                  immediately and stopping gives users a clear, actionable error message.
+                  immediately and stopping gives users a clear, actionable error message. An
+                  encrypted document cannot be read without its password, which the tool does not
+                  accept, so the message names the encryption as the reason.
                 tests:
                   - FileAssertPdfAssert_Run_InvalidFile_WritesError
+                  - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
 
               - id: FileAssert-FileAssertPdfAssert-MetadataAssertions
                 title: |
@@ -64,17 +68,47 @@ sections:
 
               - id: FileAssert-FileAssertPdfAssert-TextAssertions
                 title: |
-                  The FileAssertPdfAssert class shall extract the body text of the PDF document and
-                  apply each configured text rule to the extracted content. Page texts shall be
-                  joined with a `\n` separator so that text rules see clear page boundaries.
+                  The FileAssertPdfAssert class shall extract the body text of the PDF document in
+                  reading order and apply each configured text rule to the extracted content. Page
+                  texts shall be joined with a `\n` separator so that text rules see clear page
+                  boundaries.
                 justification: |
                   Body text assertions allow users to verify that key content (such as required
                   section headings or legal notices) is present in generated PDF outputs. Using the
                   same FileAssertRule hierarchy as the text: block ensures consistent rule behavior.
                   Joining pages with `\n` prevents the last token of one page from running into the
-                  first token of the next.
+                  first token of the next. Extracting the text in reading order lets users write
+                  rules in the order a person reads the page.
                 tests:
                   - FileAssertPdfAssert_Run_TextRule_ContentMissing_WritesError
                   - FileAssertPdfAssert_Run_TextContainsRule_ContentPresent_NoError
                   - FileAssertPdfAssert_Run_TextMatchesRule_PatternMatches_NoError
                   - FileAssertPdfAssert_Run_MultiPageText_PageBoundarySeparated_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TextReadingOrder
+                title: |
+                  The FileAssertPdfAssert class shall present multi-column text column by column in
+                  reading order, join the lines of a wrapped paragraph with a single space, and
+                  include header, footer, and other page furniture text.
+                justification: |
+                  The order in which a PDF producer draws text is not the order a person reads it, so
+                  content order would interleave the columns of a page and break `contains` rules
+                  that name a phrase as it reads. A paragraph wrapped across lines must still match
+                  as one phrase. Headers and footers are text a reader sees, so rules that assert a
+                  legal notice or page footer must find them.
+                tests:
+                  - FileAssertPdfAssert_Run_TwoColumnTextDrawnOutOfOrder_ReadingOrderMatched_NoError
+                  - FileAssertPdfAssert_Run_WrappedParagraph_LinesJoinedWithSpace_NoError
+                  - FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TruncatedText
+                title: |
+                  The FileAssertPdfAssert class shall report an error and skip the text rules for a
+                  file when the text of one or more pages could not be fully extracted.
+                justification: |
+                  Text rules applied to a partial text would fail `contains` rules wrongly and pass
+                  `does-not-contain` rules wrongly. An assertion tool must not return a silent
+                  partial result, so the incomplete extraction is reported as an error that names the
+                  affected pages.
+                tests:
+                  - FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesTruncatedError

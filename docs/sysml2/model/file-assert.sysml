@@ -32,7 +32,8 @@ package FileAssert {
         part selfTest : SelfTestSubsystem;
 
         part yamlDotNet : YamlDotNet;
-        part pdfPig : PdfPig;
+        part pdfKitCore : PdfKitCore;
+        part pdfKitLayout : PdfKitLayout;
         part htmlAgilityPack : HtmlAgilityPack;
         part fileSystemGlobbing : FileSystemGlobbing;
         part helpCards : HelpCards;

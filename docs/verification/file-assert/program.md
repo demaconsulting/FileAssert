@@ -126,7 +126,7 @@ the YAML parser found the problem.
 **Scenario**: `Program.IsExpectedError` is called with an `ArgumentException`,
 `InvalidOperationException`, `IOException`, `FileNotFoundException`,
 `DirectoryNotFoundException`, `UnauthorizedAccessException`, `FormatException`,
-`InvalidDataException`, `YamlException`, and `PdfDocumentFormatException`.
+`InvalidDataException`, `YamlException`, and `PdfException`.
 
 **Expected**: It returns true for each. This verifies only the classification: these types take
 the expected-error catch of `Program.Main`, whose report and exit code are verified end to end by

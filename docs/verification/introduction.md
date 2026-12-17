@@ -53,7 +53,8 @@ The following topics are out of scope:
 The following runtime OTS items are also covered:
 
 - **YamlDotNet** — YAML parsing and deserialization library
-- **PdfPig** — PDF parsing library
+- **PdfKit.Core** — PDF reading and writing library
+- **PdfKit.Layout** — PDF layout analysis library
 - **HtmlAgilityPack** — HTML parsing library
 - **FileSystemGlobbing** — glob pattern-matching library
 - **HelpCards** — built-in help library

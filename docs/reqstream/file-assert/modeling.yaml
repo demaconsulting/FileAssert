@@ -74,6 +74,8 @@ sections:
               - FileAssert-FileAssertPdfAssert-MetadataAssertions
               - FileAssert-FileAssertPdfAssert-PageCountAssertions
               - FileAssert-FileAssertPdfAssert-TextAssertions
+              - FileAssert-FileAssertPdfAssert-TextReadingOrder
+              - FileAssert-FileAssertPdfAssert-TruncatedText
             tests:
               - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
 

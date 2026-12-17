@@ -7,8 +7,9 @@ defines the test scenarios, dependency usage, and requirement coverage for
 #### Verification Approach
 
 `FileAssertPdfAssert` is verified with unit tests defined in `FileAssertPdfAssertTests.cs`. Tests
-generate PDF documents dynamically with `PdfDocumentBuilder`, write them to temporary files, and
-assert on page-count constraints, metadata field assertions, and text content assertions.
+generate PDF documents dynamically with PdfKit (`PdfDocument.Create`), write them to temporary
+files, and assert on page-count constraints, metadata field assertions, and text content
+assertions, including reading order, page furniture, truncated pages, and encrypted documents.
 
 #### Test Environment
 
@@ -154,3 +155,50 @@ first page ends with the token `concat` and the second begins with `enation`. A 
 **Expected**: Both rules pass and exit code is 0, demonstrating that the `\n` separator inserted
 between page texts prevents the trailing token of one page from merging with the leading token of
 the next.
+
+##### FileAssertPdfAssert_Run_TwoColumnTextDrawnOutOfOrder_ReadingOrderMatched_NoError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF whose two five-line columns were
+drawn row by row (left line, then right line), so the content order interleaves the columns. A
+`contains` rule names the last line of the left column followed by a line break and the first line of
+the right column, and two `does-not-contain` rules name the interleaved order.
+
+**Expected**: All rules pass and exit code is 0, demonstrating that the text is read column by
+column in reading order, not in content order.
+
+##### FileAssertPdfAssert_Run_WrappedParagraph_LinesJoinedWithSpace_NoError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF with one paragraph wrapped over
+three lines, and a `contains` rule names the whole sentence.
+
+**Expected**: The rule passes and exit code is 0, demonstrating that the lines of a wrapped
+paragraph are joined by a single space.
+
+##### FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF with body text and a footer
+marked as an artifact, with `contains` rules for both texts.
+
+**Expected**: Both rules pass and exit code is 0, demonstrating that page furniture reported apart
+from the body blocks is included in the text.
+
+##### FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesTruncatedError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF with more letters than the text
+analysis limit, with a `contains` rule for a text that is not in the document.
+
+**Expected**: Exit code is non-zero, the error log names page 1 as exceeding the text analysis limit,
+and the log holds no message of the text rule, demonstrating that the text rules are skipped for a
+partial text.
+
+**Boundary / error path**: Truncated text.
+
+##### FileAssertPdfAssert_Run_EncryptedPdf_WritesError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on an AES-256 encrypted PDF that requires a
+password.
+
+**Expected**: Exit code is non-zero and the error log states that the file could not be parsed as a
+PDF document because it is encrypted and requires a password.
+
+**Boundary / error path**: Encrypted document.
