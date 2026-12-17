@@ -6,9 +6,9 @@ defines the test scenarios, dependency usage, and requirement coverage for `Cli/
 #### Verification Approach
 
 `IContext` has no implementation of its own; it is verified indirectly through `Context`, its
-sole implementer. Tests defined in `ContextTests.cs` exercise the `WriteLine` and `WriteError`
-contract members via the concrete `Context` instance, confirming that output/error reporting
-and exit-code state behave as `IContext` consumers (the asserters) expect. No mocking or test
+sole implementer. Tests defined in `ContextTests.cs` exercise the `WriteLine`, `WriteError`, and
+`WriteWarning` contract members via the concrete `Context` instance, confirming that output/error
+reporting and exit-code state behave as `IContext` consumers (the asserters) expect. No mocking or test
 doubles are needed at this level because the tests operate directly on a `Context` instance
 created with the standard `Context.Create` factory.
 
@@ -43,3 +43,9 @@ No external dependencies require mocking at this level.
 **Scenario**: `context.WriteError("Test error message")` is called on a valid context.
 
 **Expected**: `context.ExitCode` is `1`.
+
+##### Context_WriteWarning_DoesNotChangeExitCodeOrErrorCount
+
+**Scenario**: `context.WriteWarning("Test warning message")` is called on a valid context.
+
+**Expected**: `context.ExitCode` is `0` and `context.ErrorCount` is `0`.

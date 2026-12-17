@@ -52,24 +52,36 @@ sections:
               - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
 
           - id: FileAssert-OTS-PdfKitCore-ProtectedDocuments
-            title: PdfKit.Core shall refuse to open a password-protected PDF document without the password.
+            title: PdfKit.Core shall refuse to open a PDF document that needs a user password without the password.
             justification: |
               FileAssert has no password option, so it relies on PdfKit.Core raising a distinct
-              password exception for an encrypted document, which lets the asserter report a clear
-              message instead of reading unusable content.
+              password exception for a document that needs a user password, which lets the asserter
+              report a clear message instead of reading unusable content.
             tags: [ots]
             tests:
               - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
 
+          - id: FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
+            title: PdfKit.Core shall open a PDF document that has only an owner password without a password.
+            justification: |
+              Owner-only protection restricts permissions but not reading. FileAssert relies on
+              PdfKit.Core decrypting such a document, including its metadata, with the empty user
+              password, so documents with printing or copying restrictions can be asserted.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError
+
           - id: FileAssert-OTS-PdfKitCore-Create
-            title: PdfKit.Core shall create PDF documents with page text and document information.
+            title: PdfKit.Core shall create PDF documents with page text, document information, tagged structure, and encryption.
             justification: |
               FileAssert's `FileAssert_Pdf` self-validation test and the test fixtures create PDF
-              files in memory with PdfKit.Core, so no binary file has to be checked in.
+              files in memory with PdfKit.Core, including tagged documents written with the structure
+              builder and encrypted documents, so no binary file has to be checked in.
             tags: [ots]
             tests:
               - Validation_Run_WithSilentContext_LogContainsFileAssertPdf
               - FileAssertPdfAssert_Run_MetadataContainsRule_TitleMatches_NoError
+              - FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
 
           - id: FileAssert-OTS-PdfKitCore
             title: PdfKit.Core shall open PDF documents and expose page count and metadata, and shall create PDF documents.
@@ -84,4 +96,5 @@ sections:
               - FileAssert-OTS-PdfKitCore-Metadata
               - FileAssert-OTS-PdfKitCore-InvalidFile
               - FileAssert-OTS-PdfKitCore-ProtectedDocuments
+              - FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
               - FileAssert-OTS-PdfKitCore-Create

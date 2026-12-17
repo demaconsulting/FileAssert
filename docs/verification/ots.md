@@ -113,11 +113,13 @@ The following OTS software items are used by FileAssert and are verified in this
   sequence, and malformed-document handling.
 
 - **PdfKit.Core** — opens PDF documents under test for `pdf:` assertions and creates PDF fixtures;
-  verified by authored test scenarios covering opening, page count, metadata, invalid and encrypted
-  documents, and creation.
+  verified by authored test scenarios covering opening, page count, metadata, invalid documents,
+  documents that need a user password, documents with only an owner password, and creation
+  (including tagged and encrypted fixtures).
 
 - **PdfKit.Layout** — extracts the body text of PDF documents in reading order; verified by authored
-  test scenarios covering reading order, wrapped paragraphs, truncated pages, and page furniture.
+  test scenarios covering reading order, tagged structure, wrapped and hyphenated paragraphs,
+  truncated pages, and page furniture.
 
 - **HtmlAgilityPack** — parses HTML documents under test for `html:` XPath assertions; verified
   by authored test scenarios covering well-formed and lenient HTML parsing.

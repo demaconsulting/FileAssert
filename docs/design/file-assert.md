@@ -90,7 +90,9 @@ The following sequence describes the normal execution path:
        `System.IO.Compression.ZipFile`; reports an immediate error if the archive cannot be
        opened, otherwise matches entry names against each configured glob pattern and enforces
        the declared count constraints.
-8. Rule violations and parse failures are recorded via `context.WriteError`.
+8. Rule violations and parse failures are recorded via `context.WriteError`. A condition that does
+   not fail the file, such as a PDF page with too much text to analyze fully, is reported via
+   `context.WriteWarning`, which does not change the exit code.
 9. After all tests complete, if `context.ResultsFile` is set, `FileAssertConfig.Run` writes
    TRX or JUnit XML results (format determined by the file extension) to the specified path.
    `context.ExitCode` reflects whether any errors occurred.
@@ -131,7 +133,7 @@ subsystem and makes error recording consistent — all violations flow through `
 | File system (asserted files) | Input | Any file type; glob patterns relative to config file. Read-only. |
 | Results file | Output | TRX or JUnit XML with `--results`; a missing folder is created. |
 | Standard output | Output | UTF-8 text; one line per test pass or summary. |
-| Standard error | Output | UTF-8 text; one line per error; see *Error reporting* below. |
+| Standard error | Output | UTF-8 text; one line per error or warning; see *Error reporting* below. |
 | Log file | Output | Copy of stdout/stderr with `--log`; a missing folder is created. |
 
 *Error reporting and `--silent`/`--log`*: argument errors (an unknown option, an option without
@@ -144,6 +146,11 @@ it, and the exit code is 1 either way. An expected failure that escapes to `Prog
 of being reported through the context (such as a configuration file that is not valid YAML) is
 printed to stderr as `Error: {message}` like an argument error: it is always printed, never
 logged, and gives exit code 1.
+
+A warning (`Context.WriteWarning`, for a condition that does not fail the file, such as a PDF page
+with too much text to analyze fully) is printed to stderr with a `Warning: ` prefix; `--silent`
+hides it, `--log` records it, and it never changes the exit code. Warnings are not written to the
+results file, which reports test outcomes.
 
 **Help Command**: Built-in help, answered from help cards embedded in the tool assembly.
 

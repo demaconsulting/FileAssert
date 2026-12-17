@@ -6,8 +6,9 @@ Requirements for this OTS item are defined in the PdfKit.Layout OTS Software Req
 ### Required Functionality
 
 PdfKit.Layout is the PDF layout analysis library used by FileAssert to read the body text of PDF
-documents under test for `pdf:` assertions. Reading-order text extraction, the flagging of pages
-whose analysis was cut short, and the reporting of page furniture apart from the body are required.
+documents under test for `pdf:` assertions. Reading-order text extraction (from the tagged structure
+or by geometry), hyphenated line break joining, the flagging of pages whose analysis was cut short,
+and the reporting of page furniture apart from the body are required.
 
 ### Verification Approach
 
@@ -79,9 +80,52 @@ it, so a `contains` rule for the footer text is satisfied.
 
 **Expected**: The test passes and the result appears in the TRX output.
 
-#### FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesTruncatedError
+#### FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesWarning_TextRulesApplied_NoError
 
 **Scenario**: FileAssert analyzes a page with more letters than the analysis limit; PdfKit.Layout
-flags the page as truncated and FileAssert reports an error instead of applying the text rules.
+flags the page as truncated, and FileAssert writes a warning and applies the text rules to the text
+that was read.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_PageBeyondLetterLimit_TextRuleFails_WritesRuleErrorAndWarning
+
+**Scenario**: FileAssert analyzes the same kind of page with a `contains` rule for a text that is not
+present; the rule runs on the partial text and fails, and the warning is written.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_MultiplePagesTruncated_WarningNamesTruncatedPages
+
+**Scenario**: FileAssert analyzes a three-page document whose first and third pages are beyond the
+analysis limit; PdfKit.Layout flags exactly those pages and the warning names them.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError
+
+**Scenario**: FileAssert renders a paragraph with a word hyphenated across a line break
+(`under-` and `standing`); PdfKit.Layout dehyphenation joins it into `understanding`.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
+
+**Scenario**: FileAssert lays out a tagged page; PdfKit.Layout reads it from its structure, in the
+structure's order and with its paragraphs, which differ from the order and blocks found by geometry.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_TaggedPdf_TableAndList_TextIncluded_NoError
+
+**Scenario**: FileAssert lays out a tagged page with a heading, a table, and a list; the text of all
+of them is in the blocks PdfKit.Layout reports.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_MixedTaggedAndUntaggedPages_UntaggedPageReadByGeometry_NoError
+
+**Scenario**: FileAssert lays out a document with a tagged page and an untagged page; PdfKit.Layout
+reads the tagged page from its structure and the untagged page by geometry.
 
 **Expected**: The test passes and the result appears in the TRX output.

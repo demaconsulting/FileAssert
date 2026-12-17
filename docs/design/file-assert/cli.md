@@ -24,7 +24,7 @@ embedded in the tool assembly.
 - Reject unknown or malformed arguments with a descriptive `ArgumentException`, including an option
   of the tool given in place of a required value.
 - Open and manage a log file when `--log` is specified, creating its folder when it does not exist.
-- Write output to stdout and the log file; write errors to stderr and the log file.
+- Write output to stdout and the log file; write warnings and errors to stderr and the log file.
 - Expose an exit code that reflects whether any errors have been reported.
 - Answer the `help` command, given as the first argument, from the built-in help cards.
 
@@ -38,6 +38,7 @@ The `IContext` interface exposes the following public members:
 | :---------- | :--------------------------------- | :---------------------------------------------------------------- |
 | `WriteLine` | `void WriteLine(string message)` | Writes an informational message. |
 | `WriteError` | `void WriteError(string message)` | Writes an error message and marks the context as having errors. |
+| `WriteWarning` | `void WriteWarning(string message)` | Writes a warning; does not mark the context as having errors. |
 
 The `Context` unit exposes the following public interface:
 
@@ -62,6 +63,7 @@ The `Context` unit exposes the following public interface:
 | `Create` | `static Context Create(string[] args)` | Parses args; opens log file when `--log` is specified. |
 | `WriteLine` | `void WriteLine(string message)` | Writes to stdout (unless silent) and to the log file. |
 | `WriteError` | `void WriteError(string message)` | Sets `_hasErrors`; writes to stderr (unless silent) and log. |
+| `WriteWarning` | `void WriteWarning(string message)` | Writes a `Warning: ` line to stderr and log; no error. |
 | `Dispose` | `void Dispose()` | Closes the log file writer. |
 
 #### Environmental Resources
@@ -69,7 +71,7 @@ The `Context` unit exposes the following public interface:
 | Resource | Direction | Description |
 | :-------------------- | :-------- | :-------------------------------------------------------------------- |
 | Standard output | Output | Receives all `WriteLine` messages when `--silent` is not set. |
-| Standard error | Output | Receives all `WriteError` messages when `--silent` is not set. |
+| Standard error | Output | Receives all `WriteError` and `WriteWarning` messages when `--silent` is not set. |
 | Command-line arguments | Input | Parsed by the internal `ArgumentParser` nested class. |
 | File system (log) | Output | Log file opened for writing when `--log <path>` is specified; its folder is created. |
 | File system (config) | Input | Configuration file path resolved from `--config` or default. |
@@ -112,11 +114,11 @@ The `Context` class uses the following collaboration flow:
    create the folder of the log file when it does not exist, then opens a `StreamWriter` with
    `AutoFlush = true` on the specified path. A folder or file that cannot be created raises an
    `InvalidOperationException`.
-5. All subsequent output dispatches through `WriteLine` and `WriteError`:
+5. All subsequent output dispatches through `WriteLine`, `WriteWarning`, and `WriteError`:
    - If `Silent` is `false`, messages are written to `Console.Out` / `Console.Error`.
    - If a log writer is open, messages are always written to it regardless of `Silent`.
 6. `WriteError` additionally sets the internal `_hasErrors` flag, causing `ExitCode`
-   to return `1` for the remainder of the context's lifetime.
+   to return `1` for the remainder of the context's lifetime. `WriteWarning` does not.
 
 ### Dependencies
 

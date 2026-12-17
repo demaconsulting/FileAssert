@@ -8,8 +8,9 @@ Requirements for this OTS item are defined in the PdfKit.Core OTS Software Requi
 PdfKit.Core is the PDF reading and writing library used by FileAssert. FileAssert reads PDF
 documents under test for `pdf:` assertions, and requires opening a document from a stream, the page
 count, the document metadata, and the detection of files that are not valid PDF documents and of
-password-protected documents. It also creates PDF documents for the `FileAssert_Pdf` self-validation
-test and for the test fixtures.
+documents that need a user password, while a document with only an owner password must open. It
+also creates PDF documents (including tagged and encrypted ones) for the `FileAssert_Pdf`
+self-validation test and for the test fixtures.
 
 ### Verification Approach
 
@@ -96,8 +97,22 @@ the document was opened is reported as a plain error.
 
 #### FileAssertPdfAssert_Run_EncryptedPdf_WritesError
 
-**Scenario**: FileAssert attempts to open an AES-256 encrypted PDF created by PdfKit.Core;
-PdfKit.Core raises a password exception that FileAssert reports with a clear message.
+**Scenario**: FileAssert attempts to open an AES-256 encrypted PDF that needs a user password, created
+by PdfKit.Core; PdfKit.Core raises a password exception that FileAssert reports with a clear message.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError
+
+**Scenario**: FileAssert opens an AES-256 encrypted PDF that has only an owner password; PdfKit.Core
+opens it without a password and the encrypted metadata, page count, and text are read.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
+
+**Scenario**: FileAssert creates a tagged PDF with the PdfKit.Core structure builder, which the
+test fixture needs to check how tagged pages are read.
 
 **Expected**: The test passes and the result appears in the TRX output.
 

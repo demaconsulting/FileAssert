@@ -18,11 +18,15 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
   content.
 - The document information fields Title, Author, Subject, Keywords, Creator, and Producer
   (`PdfDocument.Info`).
+- Opening a document that has only an owner password (an empty user password) without a password;
+  its content and encrypted metadata read normally.
 - Creating a document with pages, text, and document information (`PdfDocument.Create`,
   `AddPage`, the page content builder, the `Info` setters, and `ToArray`), used by the
-  self-validation test and the test fixtures only.
+  self-validation test and the test fixtures only. The fixtures also use the structure builder
+  (`PdfDocument.StructureBuilder`) to write tagged documents and `PdfEncryptionOptions` to write
+  encrypted documents.
 - The `PdfException` family: `PdfFormatException` for input that is not a valid PDF,
-  `PdfPasswordException` for an encrypted document opened without the password, and
+  `PdfPasswordException` for a document that needs a user password and is opened without it, and
   `PdfUnsupportedFeatureException`; `PdfException` is the single base type for every PDF-specific
   failure.
 

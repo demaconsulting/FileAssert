@@ -41,4 +41,10 @@ internal interface IContext
     /// </summary>
     /// <param name="message">The error message to write.</param>
     void WriteError(string message);
+
+    /// <summary>
+    ///     Writes a warning message. A warning does not mark the context as having errors.
+    /// </summary>
+    /// <param name="message">The warning message to write.</param>
+    void WriteWarning(string message);
 }

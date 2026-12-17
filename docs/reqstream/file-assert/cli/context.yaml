@@ -76,6 +76,22 @@ sections:
                   - Context_Create_SilentFlag_SetsSilentTrue
                   - Context_WriteLine_Silent_DoesNotWriteToConsole
                   - Context_WriteError_Silent_DoesNotWriteToConsole
+                  - Context_WriteWarning_Silent_DoesNotWriteToConsole
+
+              - id: FileAssert-Context-WarningOutput
+                title: >-
+                  The Context class shall write warning messages, prefixed `Warning: `, to stderr unless
+                  silent and to the log file, without marking the context as having errors.
+                justification: |
+                  Some conditions, such as a PDF page with too much text to analyze fully, do not make a
+                  file fail but the user needs to know about them. A warning that is labeled, kept out
+                  of stdout, recorded in the log, and never changing the exit code lets the tool say so
+                  without failing a run that has no error.
+                tests:
+                  - Context_WriteWarning_NotSilent_WritesToConsole
+                  - Context_WriteWarning_Silent_DoesNotWriteToConsole
+                  - Context_WriteWarning_WritesToLogFile
+                  - Context_WriteWarning_DoesNotChangeExitCodeOrErrorCount
 
               - id: FileAssert-Context-ErrorOutput
                 title: The Context class shall write error messages to stderr.

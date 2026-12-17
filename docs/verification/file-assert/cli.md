@@ -8,7 +8,7 @@ that together verify the `Cli` subsystem requirements.
 
 The `Cli` subsystem boundary is verified by integration tests defined in `CliTests.cs`. Each
 test exercises the `Cli` subsystem's public surface — primarily `Context.Create` and the
-`Context` instance methods (`WriteLine`, `WriteError`) — rather than
+`Context` instance methods (`WriteLine`, `WriteWarning`, `WriteError`) — rather than
 `Program.Run`. Tests pass controlled argument arrays and assert on captured console output,
 file system side-effects, and exit codes.
 

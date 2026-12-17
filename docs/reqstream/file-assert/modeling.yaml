@@ -75,7 +75,10 @@ sections:
               - FileAssert-FileAssertPdfAssert-PageCountAssertions
               - FileAssert-FileAssertPdfAssert-TextAssertions
               - FileAssert-FileAssertPdfAssert-TextReadingOrder
+              - FileAssert-FileAssertPdfAssert-TextDehyphenation
+              - FileAssert-FileAssertPdfAssert-TaggedStructure
               - FileAssert-FileAssertPdfAssert-TruncatedText
+              - FileAssert-FileAssertPdfAssert-OwnerProtectedDocuments
             tests:
               - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
 

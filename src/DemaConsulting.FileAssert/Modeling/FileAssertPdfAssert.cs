@@ -34,11 +34,12 @@ namespace DemaConsulting.FileAssert.Modeling;
 /// <remarks>
 ///     Body text is extracted in reading order: PdfKit's layout analysis groups the glyphs of each page
 ///     into blocks and orders them as a reader would read them, so a multi-column page reads column by
-///     column rather than in the order the producer happened to draw the text.
+///     column rather than in the order the producer happened to draw the text. A tagged page is read in the
+///     order and paragraphs of its structure, and a word hyphenated across a line break is joined again.
 /// </remarks>
 internal sealed class FileAssertPdfAssert
 {
-    /// <summary>The maximum number of page numbers named in the truncated-text error.</summary>
+    /// <summary>The maximum number of page numbers named in the truncated-text warning.</summary>
     private const int MaxNamedPages = 20;
 
     /// <summary>
@@ -48,9 +49,15 @@ internal sealed class FileAssertPdfAssert
     ///     Stated explicitly, even where a value equals PdfKit's default, so a PdfKit update cannot silently
     ///     change what text the assertions see. Hidden text (such as the invisible OCR layer of a scanned
     ///     document) is included, annotation appearance text is not body text, and images are not text.
+    ///     <see cref="PdfLayoutMode.Automatic"/> lays a page out from its tagged structure when that
+    ///     structure is usable and by page geometry otherwise. <c>RegionDetection</c> does not choose between
+    ///     the two; it only selects how tables and lists are reported as regions, and is pinned to the tagged
+    ///     structure so no geometric table or list detection is run.
     /// </remarks>
     private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
     {
+        Mode = PdfLayoutMode.Automatic,
+        RegionDetection = PdfLayoutRegionDetection.Tagged,
         IncludeImages = false,
         Text = new PdfTextExtractionOptions
         {
@@ -61,9 +68,10 @@ internal sealed class FileAssertPdfAssert
 
     /// <summary>
     ///     The block text options: a wrapped paragraph reads as continuous text with its lines joined by a
-    ///     single space, as a reader sees it.
+    ///     single space, as a reader sees it, and a word hyphenated across a line break is joined by
+    ///     PdfKit's own dehyphenation (no hyphenation heuristics of FileAssert's own).
     /// </summary>
-    private static readonly PdfBlockTextOptions ParagraphTextOptions = new() { LineBreaks = false };
+    private static readonly PdfBlockTextOptions ParagraphTextOptions = new() { LineBreaks = false, Dehyphenate = true };
 
     /// <summary>
     ///     Represents a single PDF metadata field assertion.
@@ -352,8 +360,8 @@ internal sealed class FileAssertPdfAssert
         // Analyze all pages in one call so that headers and footers repeated across pages can be recognized
         var layout = PdfLayoutAnalyzer.Analyze(document, LayoutOptions, CancellationToken.None);
 
-        // A truncated page would make 'contains' rules fail wrongly and 'does-not-contain' rules pass wrongly,
-        // so the text rules are not applied to a file whose text could not be fully extracted
+        // A truncated page has only part of its text analyzed, so 'contains' rules may fail and 'does-not-contain'
+        // rules may pass wrongly; warn (before the rules run) and still apply the rules to the text that was read
         var truncatedPages = layout.Pages
             .Where(page => page.IsTruncated)
             .Select(page => page.PageIndex + 1)
@@ -364,9 +372,8 @@ internal sealed class FileAssertPdfAssert
                 ", ",
                 truncatedPages.Take(MaxNamedPages).Select(n => n.ToString(CultureInfo.InvariantCulture)));
             var pageList = truncatedPages.Count > MaxNamedPages ? $"{named}, and others" : named;
-            context.WriteError(
-                $"File '{displayPath}' PDF text could not be fully extracted: page(s) {pageList} exceed the text analysis limit");
-            return;
+            context.WriteWarning(
+                $"File '{displayPath}' PDF page(s) {pageList} contain too much text to analyze fully, so text rule results may be partial");
         }
 
         var content = BuildPageText(layout);
