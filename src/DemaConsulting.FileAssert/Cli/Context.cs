@@ -394,6 +394,31 @@ internal sealed class Context : IContext, IDisposable
     }
 
     /// <summary>
+    ///     Writes a warning message to the error console and log file (if logging is enabled).
+    /// </summary>
+    /// <param name="message">The warning message to write, without the warning prefix.</param>
+    /// <remarks>
+    ///     A warning never marks the context as having errors, so it does not change the exit code
+    ///     or the error count.
+    /// </remarks>
+    public void WriteWarning(string message)
+    {
+        var text = $"Warning: {message}";
+
+        // Write to error console unless silent mode is enabled
+        if (!Silent)
+        {
+            var previousColor = Console.ForegroundColor;
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.Error.WriteLine(text);
+            Console.ForegroundColor = previousColor;
+        }
+
+        // Write to log file if logging is enabled
+        _logWriter?.WriteLine(text);
+    }
+
+    /// <summary>
     ///     Disposes resources used by the Context.
     /// </summary>
     public void Dispose()

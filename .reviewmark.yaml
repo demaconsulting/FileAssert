@@ -590,13 +590,21 @@ reviews:
       - "docs/design/ots/yamldotnet.md"                              # OTS design
       - "docs/verification/ots/yamldotnet.md"                        # OTS verification
 
-  # OTS-PdfPig Review (one per OTS item)
-  - id: OTS-PdfPig
-    title: Review that PdfPig Provides Required Functionality
+  # OTS-PdfKitCore Review (one per OTS item)
+  - id: OTS-PdfKitCore
+    title: Review that PdfKit.Core Provides Required Functionality
     paths:
-      - "docs/reqstream/ots/pdfpig.yaml"                             # OTS requirements
-      - "docs/design/ots/pdfpig.md"                                  # OTS design
-      - "docs/verification/ots/pdfpig.md"                            # OTS verification
+      - "docs/reqstream/ots/pdfkitcore.yaml"                         # OTS requirements
+      - "docs/design/ots/pdfkitcore.md"                              # OTS design
+      - "docs/verification/ots/pdfkitcore.md"                        # OTS verification
+
+  # OTS-PdfKitLayout Review (one per OTS item)
+  - id: OTS-PdfKitLayout
+    title: Review that PdfKit.Layout Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/pdfkitlayout.yaml"                       # OTS requirements
+      - "docs/design/ots/pdfkitlayout.md"                            # OTS design
+      - "docs/verification/ots/pdfkitlayout.md"                      # OTS verification
 
   # OTS-HtmlAgilityPack Review (one per OTS item)
   - id: OTS-HtmlAgilityPack

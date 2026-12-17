@@ -11,8 +11,8 @@ OTS software items used by FileAssert are verified by one of two complementary a
 depending on the nature of the item:
 
 - **Authored integration tests**: Items whose correct behavior cannot be inferred purely from
-  pipeline success (xUnit, YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, HelpCards,
-  TestResults) are verified
+  pipeline success (xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, HtmlAgilityPack, FileSystemGlobbing,
+  HelpCards, TestResults) are verified
   by named test scenarios that exercise the specific features required by this project. Each
   scenario identifies a test method, the expected outcome, and the requirement it covers.
 
@@ -32,8 +32,8 @@ individual files under `docs/verification/ots/`.
 
 The following evidence is collected and retained for each OTS item:
 
-- **xUnit, YamlDotNet, PdfPig, HtmlAgilityPack, FileSystemGlobbing, HelpCards, TestResults**: TRX result
-  files generated
+- **xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, HtmlAgilityPack, FileSystemGlobbing, HelpCards,
+  TestResults**: TRX result files generated
   by `dotnet test` during CI. Each TRX file is consumed by `reqstream --enforce` to confirm that
   all named test scenarios have a recorded passing result.
 
@@ -112,8 +112,14 @@ The following OTS software items are used by FileAssert and are verified in this
   `yaml:` dot-notation assertions; verified by authored test scenarios covering scalar,
   sequence, and malformed-document handling.
 
-- **PdfPig** — parses PDF documents under test for `pdf:` assertions; verified by authored test
-  scenarios covering page count, metadata, and text extraction.
+- **PdfKit.Core** — opens PDF documents under test for `pdf:` assertions and creates PDF fixtures;
+  verified by authored test scenarios covering opening, page count, metadata, invalid documents,
+  documents that need a user password, documents with only an owner password, and creation
+  (including tagged and encrypted fixtures).
+
+- **PdfKit.Layout** — extracts the body text of PDF documents in reading order; verified by authored
+  test scenarios covering reading order, tagged structure, wrapped and hyphenated paragraphs,
+  truncated pages, and page furniture.
 
 - **HtmlAgilityPack** — parses HTML documents under test for `html:` XPath assertions; verified
   by authored test scenarios covering well-formed and lenient HTML parsing.

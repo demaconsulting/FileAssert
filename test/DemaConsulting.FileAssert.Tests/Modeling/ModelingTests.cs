@@ -26,10 +26,7 @@ using DemaConsulting.FileAssert.Modeling;
 
 using DemaConsulting.FileAssert.Utilities;
 
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.Tests.Modeling;
 
@@ -325,12 +322,17 @@ public class ModelingTests
     {
         // Arrange - generate a single-page PDF so the pdf: block exercises real PDF parsing
         using var tempDir = new TemporaryDirectory();
-        using (var builder = new PdfDocumentBuilder())
+        using (var document = PdfDocument.Create())
         {
-            var page = builder.AddPage(PageSize.A4);
-            var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-            page.AddText("Report Body", 12, new PdfPoint(50, 700), font);
-            File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), builder.Build());
+            document.AddPage(PdfPageSize.A4)
+                .BeginContent()
+                    .BeginText()
+                    .SetFont(PdfStandardFont.Helvetica, 12)
+                    .MoveText(50, 700)
+                    .ShowText("Report Body")
+                    .EndText()
+                    .Finish();
+            File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), document.ToArray());
         }
 
         var testData = new FileAssertTestData

@@ -2,7 +2,7 @@ package FileAssert_FileAssertPdfAssert {
     private import SoftwareItemMetadata::*;
 
     part def FileAssertPdfAssert {
-        doc /* PDF document assertions (PdfPig). */
+        doc /* PDF document assertions (PdfKit). */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.FileAssert/Modeling/FileAssertPdfAssert.cs");
@@ -13,6 +13,9 @@ package FileAssert_FileAssertPdfAssert {
         }
     }
 
-    // Parses PDF documents under test for the page-count, metadata, and text assertions
-    dependency FileAssertPdfAssert to OtsDependencies::PdfPig;
+    // Opens PDF documents under test and reads the page count and metadata
+    dependency FileAssertPdfAssert to OtsDependencies::PdfKitCore;
+
+    // Reads the body text of PDF documents under test in reading order
+    dependency FileAssertPdfAssert to OtsDependencies::PdfKitLayout;
 }

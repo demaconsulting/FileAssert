@@ -44,11 +44,15 @@ code 1. Returns the fully initialized `Context` instance.
 ```csharp
 public void WriteLine(string message)
 public void WriteError(string message)
+public void WriteWarning(string message)
 ```
 
 `WriteLine` writes to stdout and the log file (unless `--silent` suppresses console output).
 `WriteError` sets the internal error flag, writes to stderr in red (unless silent), and writes
-to the log file.
+to the log file. `WriteWarning` writes `Warning: ` followed by the message to stderr in yellow
+(unless silent) and to the log file; it does not set the error flag or change the error count, so
+the exit code is unaffected. A warning is not written to the results file, which reports test
+outcomes.
 
 ##### Argument Parsing
 
@@ -81,6 +85,11 @@ The private nested class `ArgumentParser` processes each argument in order:
 - **ErrorCount for per-test tracking**: The `ErrorCount` property increments monotonically so
   that callers running multiple named tests can snapshot the count before each test and compare
   after to derive a per-test pass/fail outcome without requiring a separate context per test.
+- **Warnings never affect the exit code**: `WriteWarning` touches neither the error flag nor the
+  error count, so a notice cannot fail a run or a named test. The `Warning: ` prefix is added by
+  `Context` so every warning is labeled the same way and the log tells it from an error. Warnings
+  go to stderr like errors, so stdout stays clean for scripts; there is no warning counter because
+  nothing needs one.
 
 #### Purpose
 
@@ -115,6 +124,7 @@ to the console.
 | `Context.Create(string[])` | Factory: parses args, opens log file, returns initialized instance. |
 | `WriteLine(string)` | Writes to stdout (unless silent) and log file. |
 | `WriteError(string)` | Sets error flag and counter; writes to stderr/log (unless silent). |
+| `WriteWarning(string)` | Writes `Warning: ` and the message to stderr/log (unless silent); no error state. |
 | `Dispose()` | Closes and disposes the log-file stream writer. |
 | `ArgumentParser.ParseArguments(string[])` | Inner class: translates argument array into named parser state. |
 
@@ -129,6 +139,7 @@ to the console.
 | `--depth` value not in 1–6 range | `ArgumentException` propagated to the caller of `Create`. |
 | Log folder or log file cannot be created | `InvalidOperationException` wrapping the underlying I/O. |
 | Assertion or rule failure at runtime | Handled by `WriteError`; no throw — errors in `_errorCount`. |
+| Non-failing condition at runtime | Handled by `WriteWarning`; no throw, no error state change. |
 
 #### Dependencies
 
@@ -144,4 +155,4 @@ to the console.
 - **Consumers**: `FileAssertConfig.Run`, `FileAssertTest.Run`, `FileAssertFile.Run`, and every
   assert unit (`FileAssertTextAssert`, `FileAssertPdfAssert`, `FileAssertXmlAssert`,
   `FileAssertHtmlAssert`, `FileAssertYamlAssert`, `FileAssertJsonAssert`, `FileAssertZipAssert`)
-  receive an `IContext` reference and call `WriteLine` / `WriteError` to report results.
+  receive an `IContext` reference and call `WriteLine` / `WriteWarning` / `WriteError` to report results.

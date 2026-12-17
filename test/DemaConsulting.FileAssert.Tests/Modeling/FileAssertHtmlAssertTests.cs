@@ -479,6 +479,9 @@ public sealed class FileAssertHtmlAssertTests
 
         /// <inheritdoc/>
         public void WriteError(string message) => _errors.Add(message);
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message) { }
     }
 
     /// <summary>

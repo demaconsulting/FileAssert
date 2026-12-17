@@ -47,6 +47,8 @@ words:
   - Dema
   - DEMA
   - demaconsulting
+  - dehyphenate
+  - dehyphenation
   - distinguishability
   - dogfooding
   - enation
@@ -60,7 +62,9 @@ words:
   - netstandard
   - nullglob
   - Pango
-  - pdfpig
+  - pdfkit
+  - pdfkitcore
+  - pdfkitlayout
   - Sarif
   - SARIF
   - cyclonedx

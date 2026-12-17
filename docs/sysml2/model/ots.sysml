@@ -13,13 +13,23 @@ package OtsDependencies {
         }
     }
 
-    part def PdfPig {
-        doc /* OTS: PdfPig. */
+    part def PdfKitCore {
+        doc /* OTS: PdfKit.Core. */
 
         metadata info : SoftwareInfo {
-            designFiles = ("docs/design/ots/pdfpig.md");
-            verificationFiles = ("docs/verification/ots/pdfpig.md");
-            requirementFiles = ("docs/reqstream/ots/pdfpig.yaml");
+            designFiles = ("docs/design/ots/pdfkitcore.md");
+            verificationFiles = ("docs/verification/ots/pdfkitcore.md");
+            requirementFiles = ("docs/reqstream/ots/pdfkitcore.yaml");
+        }
+    }
+
+    part def PdfKitLayout {
+        doc /* OTS: PdfKit.Layout. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/pdfkitlayout.md");
+            verificationFiles = ("docs/verification/ots/pdfkitlayout.md");
+            requirementFiles = ("docs/reqstream/ots/pdfkitlayout.yaml");
         }
     }
 

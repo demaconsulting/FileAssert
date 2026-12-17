@@ -199,6 +199,31 @@ with a test message.
 
 **Expected**: The test message appears in the log file.
 
+##### Context_WriteWarning_NotSilent_WritesToConsole
+
+**Scenario**: A non-silent `Context` calls `WriteWarning` with a test message.
+
+**Expected**: Standard error receives `Warning: ` followed by the test message.
+
+##### Context_WriteWarning_Silent_DoesNotWriteToConsole
+
+**Scenario**: A silent `Context` calls `WriteWarning`.
+
+**Expected**: Standard error receives nothing.
+
+##### Context_WriteWarning_WritesToLogFile
+
+**Scenario**: A `Context` created with `["--silent", "--log", "<tmp>.log"]` calls `WriteWarning`
+with a test message.
+
+**Expected**: `Warning: ` followed by the test message appears in the log file.
+
+##### Context_WriteWarning_DoesNotChangeExitCodeOrErrorCount
+
+**Scenario**: A `Context` calls `WriteWarning`.
+
+**Expected**: `ExitCode` is 0 and `ErrorCount` is 0 after the call.
+
 ##### Context_Create_LogFlag_MissingFolder_CreatesLogFile
 
 **Scenario**: `Context.Create` is called with a `--log` path below a folder that does not exist,

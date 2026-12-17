@@ -22,10 +22,8 @@ using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Objects;
 
 namespace DemaConsulting.FileAssert.Tests.Modeling;
 
@@ -35,6 +33,38 @@ namespace DemaConsulting.FileAssert.Tests.Modeling;
 [Collection("Sequential")]
 public sealed class FileAssertPdfAssertTests
 {
+    /// <summary>
+    ///     Builds a PDF document in memory with one A4 page per entry.
+    /// </summary>
+    /// <param name="pageTexts">The text of each page; a null entry produces an empty page.</param>
+    /// <param name="title">The document title, or null to leave it unset.</param>
+    /// <param name="author">The document author, or null to leave it unset.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildPdf(string?[] pageTexts, string? title = null, string? author = null)
+    {
+        using var document = PdfDocument.Create();
+        document.Info.Title = title;
+        document.Info.Author = author;
+        foreach (var pageText in pageTexts)
+        {
+            var page = document.AddPage(PdfPageSize.A4);
+            if (pageText == null)
+            {
+                continue;
+            }
+
+            page.BeginContent()
+                .BeginText()
+                .SetFont(PdfStandardFont.Helvetica, 12)
+                .MoveText(50, 700)
+                .ShowText(pageText)
+                .EndText()
+                .Finish();
+        }
+
+        return document.ToArray();
+    }
+
     /// <summary>
     ///     Verifies that Create succeeds given valid data.
     /// </summary>
@@ -105,9 +135,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null]));
 
             var data = new FileAssertPdfData
             {
@@ -142,9 +170,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null]));
 
             var data = new FileAssertPdfData
             {
@@ -179,11 +205,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.AddPage(PageSize.A4);
-            builder.AddPage(PageSize.A4);
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null, null, null]));
 
             var data = new FileAssertPdfData
             {
@@ -218,9 +240,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null]));
 
             var data = new FileAssertPdfData
             {
@@ -258,9 +278,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null]));
 
             var data = new FileAssertPdfData
             {
@@ -298,10 +316,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.DocumentInformation.Title = "Annual Report 2024";
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null], title: "Annual Report 2024"));
 
             var data = new FileAssertPdfData
             {
@@ -339,10 +354,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.DocumentInformation.Author = "DEMA Consulting";
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null], author: "DEMA Consulting"));
 
             var data = new FileAssertPdfData
             {
@@ -380,10 +392,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.DocumentInformation.Title = "Report 2024";
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null], title: "Report 2024"));
 
             var data = new FileAssertPdfData
             {
@@ -421,10 +430,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            builder.DocumentInformation.Title = "Annual Report";
-            builder.AddPage(PageSize.A4);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf([null], title: "Annual Report"));
 
             var data = new FileAssertPdfData
             {
@@ -462,11 +468,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            var page = builder.AddPage(PageSize.A4);
-            var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-            page.AddText("Hello World", 12, new PdfPoint(50, 700), font);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf(["Hello World"]));
 
             var data = new FileAssertPdfData
             {
@@ -504,11 +506,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            var page = builder.AddPage(PageSize.A4);
-            var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-            page.AddText("Hello World 2024", 12, new PdfPoint(50, 700), font);
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf(["Hello World 2024"]));
 
             var data = new FileAssertPdfData
             {
@@ -549,16 +547,7 @@ public sealed class FileAssertPdfAssertTests
         var tempFile = Path.GetTempFileName();
         try
         {
-            using var builder = new PdfDocumentBuilder();
-            var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-
-            var page1 = builder.AddPage(PageSize.A4);
-            page1.AddText("concat", 12, new PdfPoint(50, 700), font);
-
-            var page2 = builder.AddPage(PageSize.A4);
-            page2.AddText("enation", 12, new PdfPoint(50, 700), font);
-
-            File.WriteAllBytes(tempFile, builder.Build());
+            File.WriteAllBytes(tempFile, BuildPdf(["concat", "enation"]));
 
             var data = new FileAssertPdfData
             {
@@ -628,5 +617,514 @@ public sealed class FileAssertPdfAssertTests
 
         // Act & Assert
         Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+    }
+
+    /// <summary>
+    ///     Verifies that Run reads a two-column page in reading order (column by column) even when
+    ///     the producer drew the two columns row by row, so the content order interleaves them.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_TwoColumnTextDrawnOutOfOrder_ReadingOrderMatched_NoError()
+    {
+        // Arrange - draw the left and right column row by row; content order is therefore
+        // the first line of the left column, the first line of the right column, the second line of the left, ...
+        string[] left = ["alpha one", "alpha two", "alpha three", "alpha four", "alpha five"];
+        string[] right = ["omega one", "omega two", "omega three", "omega four", "omega five"];
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        for (var i = 0; i < left.Length; i++)
+        {
+            ShowTextAt(content, left[i], 50, 700 - (i * 20.0));
+            ShowTextAt(content, right[i], 320, 700 - (i * 20.0));
+        }
+
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                // The left column is read completely before the right column starts
+                new FileAssertRuleData { Contains = "alpha five\nomega one" },
+                // The interleaved content order must not be what the rules see
+                new FileAssertRuleData { DoesNotContain = "alpha one omega one" },
+                new FileAssertRuleData { DoesNotContain = "alpha one\nomega one" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reads a paragraph wrapped across several lines as continuous text, with
+    ///     the wrapped lines joined by a single space.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_WrappedParagraph_LinesJoinedWithSpace_NoError()
+    {
+        // Arrange - one paragraph wrapped over three lines
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "The quick brown", 50, 700);
+        ShowTextAt(content, "fox jumps over", 50, 686);
+        ShowTextAt(content, "the lazy dog", 50, 672);
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text = [new FileAssertRuleData { Contains = "The quick brown fox jumps over the lazy dog" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run includes text marked as an artifact (such as a page footer), which a
+    ///     reader sees but which is not part of the body blocks.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError()
+    {
+        // Arrange - body text plus a footer marked as an artifact
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "Body text here", 50, 700);
+        content.BeginMarkedContent(new PdfName("Artifact"));
+        ShowTextAt(content, "Confidential Footer Notice", 50, 40);
+        content.EndMarkedContent();
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Contains = "Body text here" },
+                new FileAssertRuleData { Contains = "Confidential Footer Notice" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run joins a word that is hyphenated across a line break, using PdfKit's
+    ///     dehyphenation.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError()
+    {
+        // Arrange - one paragraph in which "understanding" is hyphenated across the line break
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "The under-", 50, 700);
+        ShowTextAt(content, "standing of this", 50, 686);
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Contains = "The understanding of this" },
+                new FileAssertRuleData { DoesNotContain = "under-standing" },
+                new FileAssertRuleData { DoesNotContain = "under- standing" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reads a tagged page in the order and paragraphs of its structure rather
+    ///     than by page geometry.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError()
+    {
+        // Arrange - the first paragraph has two lines 100 points apart, and the second paragraph sits
+        // above it on the page; by geometry the order would be reversed and the lines would be separate blocks
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        var structure = document.StructureBuilder;
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+
+        var first = structure.BeginElement(PdfStandardStructureType.P, root);
+        using (content.Tag(first))
+        {
+            ShowTextAt(content, "First tagged paragraph line one", 50, 400);
+            ShowTextAt(content, "line two far below", 50, 300);
+        }
+
+        first.End();
+
+        var second = structure.BeginElement(PdfStandardStructureType.P, root);
+        using (content.Tag(second))
+        {
+            ShowTextAt(content, "Second tagged paragraph on top", 50, 700);
+        }
+
+        second.End();
+        root.End();
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData
+                {
+                    Contains = "First tagged paragraph line one line two far below\nSecond tagged paragraph on top"
+                },
+                new FileAssertRuleData { DoesNotContain = "Second tagged paragraph on top\nFirst" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run includes the text of headings, table cells, and list items of a tagged page.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_TaggedPdf_TableAndList_TextIncluded_NoError()
+    {
+        // Arrange - a heading, a 2x2 table with a header row, and a list of two items
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        var structure = document.StructureBuilder;
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+
+        var heading = structure.BeginElement(PdfStandardStructureType.H1, root);
+        using (content.Tag(heading))
+        {
+            ShowTextAt(content, "Heading Text", 50, 780, 20);
+        }
+
+        heading.End();
+
+        var table = structure.BeginElement(PdfStandardStructureType.Table, root);
+        string[][] rows = [["Item", "Quantity"], ["Bolts", "120"]];
+        for (var r = 0; r < rows.Length; r++)
+        {
+            var row = structure.BeginElement(PdfStandardStructureType.TR, table);
+            for (var c = 0; c < rows[r].Length; c++)
+            {
+                var cell = structure.BeginElement(r == 0 ? PdfStandardStructureType.TH : PdfStandardStructureType.TD, row);
+                using (content.Tag(cell))
+                {
+                    ShowTextAt(content, rows[r][c], 50 + (c * 200.0), 700 - (r * 20.0));
+                }
+
+                cell.End();
+            }
+
+            row.End();
+        }
+
+        table.End();
+
+        var list = structure.BeginElement(PdfStandardStructureType.L, root);
+        for (var i = 1; i <= 2; i++)
+        {
+            var item = structure.BeginElement(PdfStandardStructureType.LI, list);
+            var label = structure.BeginElement(PdfStandardStructureType.Lbl, item);
+            using (content.Tag(label))
+            {
+                ShowTextAt(content, $"{i}.", 50, 600 - (i * 20.0));
+            }
+
+            label.End();
+            var body = structure.BeginElement(PdfStandardStructureType.LBody, item);
+            using (content.Tag(body))
+            {
+                ShowTextAt(content, $"List item number {i}", 80, 600 - (i * 20.0));
+            }
+
+            body.End();
+            item.End();
+        }
+
+        list.End();
+        root.End();
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Contains = "Heading Text" },
+                new FileAssertRuleData { Contains = "Item" },
+                new FileAssertRuleData { Contains = "Quantity" },
+                new FileAssertRuleData { Contains = "Bolts" },
+                new FileAssertRuleData { Contains = "120" },
+                new FileAssertRuleData { Contains = "List item number 1" },
+                new FileAssertRuleData { Contains = "List item number 2" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reads a tagged page by its structure and an untagged page of the same
+    ///     document by page geometry.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_MixedTaggedAndUntaggedPages_UntaggedPageReadByGeometry_NoError()
+    {
+        // Arrange - page 1 is tagged; page 2 is untagged and draws its bottom line first
+        using var document = PdfDocument.Create();
+        var structure = document.StructureBuilder;
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+        var tagged = document.AddPage(PdfPageSize.A4).BeginContent();
+        var paragraph = structure.BeginElement(PdfStandardStructureType.P, root);
+        using (tagged.Tag(paragraph))
+        {
+            ShowTextAt(tagged, "Tagged page one text", 50, 700);
+        }
+
+        paragraph.End();
+        root.End();
+        tagged.Finish();
+
+        var untagged = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(untagged, "Bottom line", 50, 300);
+        ShowTextAt(untagged, "Top line", 50, 700);
+        untagged.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Contains = "Tagged page one text" },
+                new FileAssertRuleData { Contains = "Top line\nBottom line" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run warns about a page that carries more text than the analysis limit, applies
+    ///     the text rules to the text that was read, and does not fail the file.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesWarning_TextRulesApplied_NoError()
+    {
+        // Arrange - one page of 260 000 letters in tiny type (above the 250 000 analysis limit)
+        using var document = PdfDocument.Create();
+        AddOversizedPage(document, "Marker text before the limit");
+
+        var data = new FileAssertPdfData
+        {
+            Text = [new FileAssertRuleData { Contains = "Marker text before the limit" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert - the warning is written, the rule found the text, and the exit code is not affected
+        Assert.True(exitCode == 0, log);
+        Assert.Contains("Warning: ", log);
+        Assert.Contains(
+            "PDF page(s) 1 contain too much text to analyze fully, so text rule results may be partial",
+            log);
+        Assert.DoesNotContain("could not be fully extracted", log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run applies a failing text rule to the partial text of a truncated page,
+    ///     reporting both the rule error and the warning.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_PageBeyondLetterLimit_TextRuleFails_WritesRuleErrorAndWarning()
+    {
+        // Arrange
+        using var document = PdfDocument.Create();
+        AddOversizedPage(document, "Marker text before the limit");
+
+        var data = new FileAssertPdfData
+        {
+            Text = [new FileAssertRuleData { Contains = "text-that-is-not-present" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert - the rule ran on the partial text and failed, and the warning is also reported
+        Assert.Equal(1, exitCode);
+        Assert.Contains("does not contain expected text 'text-that-is-not-present'", log);
+        Assert.Contains("PDF page(s) 1 contain too much text to analyze fully", log);
+    }
+
+    /// <summary>
+    ///     Verifies that the warning of Run names every truncated page and not the pages that are
+    ///     within the analysis limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_MultiplePagesTruncated_WarningNamesTruncatedPages()
+    {
+        // Arrange - pages 1 and 3 are beyond the limit, page 2 is small
+        using var document = PdfDocument.Create();
+        AddOversizedPage(document, "Marker on page one");
+        var small = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(small, "Small page", 50, 700);
+        small.Finish();
+        AddOversizedPage(document, "Marker on page three");
+
+        var data = new FileAssertPdfData
+        {
+            Text = [new FileAssertRuleData { Contains = "Marker on page one" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Contains("PDF page(s) 1, 3 contain too much text to analyze fully", log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports a clear error for a password-protected PDF document.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_EncryptedPdf_WritesError()
+    {
+        // Arrange - an AES-256 encrypted PDF that requires a password to open
+        using var document = PdfDocument.Create();
+        document.AddPage(PdfPageSize.A4);
+        var bytes = document.ToArray(new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256("secret") });
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, new FileAssertPdfData());
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("could not be parsed as a PDF document because it is encrypted and requires a password", log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run opens a PDF document protected only by an owner password (empty user
+    ///     password) without a password, and applies the metadata, page, and text assertions to it.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError()
+    {
+        // Arrange - an AES-256 encrypted PDF with an empty user password and an owner password
+        using var document = PdfDocument.Create();
+        document.Info.Title = "Owner Protected";
+        document.Info.Author = "Test Author";
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "Owner protected body text", 50, 700);
+        content.Finish();
+        var bytes = document.ToArray(
+            new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256(string.Empty, ownerPassword: "owner") });
+
+        var data = new FileAssertPdfData
+        {
+            Metadata =
+            [
+                new FileAssertPdfMetadataRuleData { Field = "Title", Contains = "Owner Protected" },
+                new FileAssertPdfMetadataRuleData { Field = "Author", Contains = "Test Author" }
+            ],
+            Pages = new FileAssertPdfPagesData { Min = 1 },
+            Text = [new FileAssertRuleData { Contains = "Owner protected body text" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Adds a page of 260 000 letters in tiny type (above the 250 000 letter analysis limit), with a
+    ///     marker text drawn first.
+    /// </summary>
+    /// <param name="document">The document to add the page to.</param>
+    /// <param name="marker">The marker text, drawn before the bulk of the letters.</param>
+    private static void AddOversizedPage(PdfDocument document, string marker)
+    {
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, marker, 40, 820);
+        var line = new string('x', 100);
+        for (var i = 0; i < 2600; i++)
+        {
+            ShowTextAt(content, line, 10, 800 - (i * 0.3), 1);
+        }
+
+        content.Finish();
+    }
+
+    /// <summary>
+    ///     Writes a line of text at an absolute position using Helvetica.
+    /// </summary>
+    /// <param name="content">The content builder of the page.</param>
+    /// <param name="text">The text to show.</param>
+    /// <param name="x">The horizontal position in points.</param>
+    /// <param name="y">The vertical position in points.</param>
+    /// <param name="size">The font size in points.</param>
+    private static void ShowTextAt(PdfContentBuilder content, string text, double x, double y, double size = 12)
+    {
+        content.BeginText()
+            .SetFont(PdfStandardFont.Helvetica, size)
+            .MoveText(x, y)
+            .ShowText(text)
+            .EndText();
+    }
+
+    /// <summary>
+    ///     Writes the PDF bytes to a temporary folder and runs the PDF assertions on the file.
+    /// </summary>
+    /// <param name="pdfBytes">The bytes of the PDF file.</param>
+    /// <param name="data">The PDF assertion configuration.</param>
+    /// <returns>The exit code of the context and the text of the error log.</returns>
+    private static (int ExitCode, string Log) RunOnPdf(byte[] pdfBytes, FileAssertPdfData data)
+    {
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), pdfBytes);
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(data);
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // The context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.Run(context, container, "input.pdf");
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty);
     }
 }

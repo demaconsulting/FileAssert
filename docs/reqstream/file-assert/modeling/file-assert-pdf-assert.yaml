@@ -1,7 +1,7 @@
 ---
 # Software Unit Requirements for the FileAssertPdfAssert Class
 #
-# The FileAssertPdfAssert class parses matched files as PDF documents using PdfPig and
+# The FileAssertPdfAssert class parses matched files as PDF documents using PdfKit and
 # applies metadata field assertions, page count constraints, and body text rules.
 
 sections:
@@ -25,13 +25,17 @@ sections:
               - id: FileAssert-FileAssertPdfAssert-ParseError
                 title: |
                   The FileAssertPdfAssert class shall report an immediate error and skip remaining
-                  assertions when a matched file cannot be parsed as a valid PDF document.
+                  assertions when a matched file cannot be parsed as a valid PDF document, including
+                  when the document is encrypted and requires a user password to open.
                 justification: |
                   Attempting to apply metadata, page, or text assertions against a file that is not a
                   valid PDF would produce meaningless partial results. Reporting the parse failure
-                  immediately and stopping gives users a clear, actionable error message.
+                  immediately and stopping gives users a clear, actionable error message. A document
+                  that needs a user password cannot be read without it, and the tool does not
+                  accept a password, so the message names the encryption as the reason.
                 tests:
                   - FileAssertPdfAssert_Run_InvalidFile_WritesError
+                  - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
 
               - id: FileAssert-FileAssertPdfAssert-MetadataAssertions
                 title: |
@@ -64,17 +68,89 @@ sections:
 
               - id: FileAssert-FileAssertPdfAssert-TextAssertions
                 title: |
-                  The FileAssertPdfAssert class shall extract the body text of the PDF document and
-                  apply each configured text rule to the extracted content. Page texts shall be
-                  joined with a `\n` separator so that text rules see clear page boundaries.
+                  The FileAssertPdfAssert class shall extract the body text of the PDF document in
+                  reading order and apply each configured text rule to the extracted content. Page
+                  texts shall be joined with a `\n` separator so that text rules see clear page
+                  boundaries.
                 justification: |
                   Body text assertions allow users to verify that key content (such as required
                   section headings or legal notices) is present in generated PDF outputs. Using the
                   same FileAssertRule hierarchy as the text: block ensures consistent rule behavior.
                   Joining pages with `\n` prevents the last token of one page from running into the
-                  first token of the next.
+                  first token of the next. Extracting the text in reading order lets users write
+                  rules in the order a person reads the page.
                 tests:
                   - FileAssertPdfAssert_Run_TextRule_ContentMissing_WritesError
                   - FileAssertPdfAssert_Run_TextContainsRule_ContentPresent_NoError
                   - FileAssertPdfAssert_Run_TextMatchesRule_PatternMatches_NoError
                   - FileAssertPdfAssert_Run_MultiPageText_PageBoundarySeparated_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TextReadingOrder
+                title: |
+                  The FileAssertPdfAssert class shall present multi-column text column by column in
+                  reading order, join the lines of a wrapped paragraph with a single space, and
+                  include header, footer, and other page furniture text.
+                justification: |
+                  The order in which a PDF producer draws text is not the order a person reads it, so
+                  content order would interleave the columns of a page and break `contains` rules
+                  that name a phrase as it reads. A paragraph wrapped across lines must still match
+                  as one phrase. Headers and footers are text a reader sees, so rules that assert a
+                  legal notice or page footer must find them.
+                tests:
+                  - FileAssertPdfAssert_Run_TwoColumnTextDrawnOutOfOrder_ReadingOrderMatched_NoError
+                  - FileAssertPdfAssert_Run_WrappedParagraph_LinesJoinedWithSpace_NoError
+                  - FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TextDehyphenation
+                title: |
+                  The FileAssertPdfAssert class shall join a word that is hyphenated across a line
+                  break in a paragraph using PdfKit's dehyphenation, without any hyphenation rule of
+                  its own.
+                justification: |
+                  A word that a producer hyphenates at the end of a line is one word to the reader, so
+                  a `contains` rule that names the word as it reads must find it. The joining is left
+                  to the PDF library, so FileAssert carries no hyphenation heuristics of its own.
+                tests:
+                  - FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TaggedStructure
+                title: |
+                  The FileAssertPdfAssert class shall read a page that has a usable tagged structure
+                  in the order and paragraphs of that structure, and any other page by page geometry.
+                justification: |
+                  The structure of a tagged PDF is the producer's own statement of the paragraphs and
+                  the reading order, so it is more exact than an order guessed from geometry. A page
+                  without a usable structure must still be read, so it falls back to page geometry,
+                  page by page.
+                tests:
+                  - FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
+                  - FileAssertPdfAssert_Run_TaggedPdf_TableAndList_TextIncluded_NoError
+                  - FileAssertPdfAssert_Run_MixedTaggedAndUntaggedPages_UntaggedPageReadByGeometry_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TruncatedText
+                title: |
+                  The FileAssertPdfAssert class shall apply the text rules to the text PdfKit
+                  extracted from a page that exceeded the text analysis limit, and shall report a
+                  warning, which does not fail the file, that names the truncated pages and says the
+                  results may be partial.
+                justification: |
+                  Failing the file or skipping its text rules would make every document with a very
+                  large page untestable. Running the rules on the partial text keeps everything
+                  checkable, and the warning tells the user that a `does-not-contain` rule may pass
+                  because the text was beyond the limit.
+                tests:
+                  - FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesWarning_TextRulesApplied_NoError
+                  - FileAssertPdfAssert_Run_PageBeyondLetterLimit_TextRuleFails_WritesRuleErrorAndWarning
+                  - FileAssertPdfAssert_Run_MultiplePagesTruncated_WarningNamesTruncatedPages
+
+              - id: FileAssert-FileAssertPdfAssert-OwnerProtectedDocuments
+                title: |
+                  The FileAssertPdfAssert class shall open a PDF document protected only by an owner
+                  password (an empty user password) without a password and apply all configured
+                  assertions to it.
+                justification: |
+                  Owner-only protection restricts permissions such as printing or copying but does not
+                  restrict reading, so such documents are common and must be testable. Documents that
+                  need a user password to open remain unsupported (see the parse error requirement).
+                tests:
+                  - FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError

@@ -408,6 +408,9 @@ public sealed class FileAssertJsonAssertTests
 
         /// <inheritdoc/>
         public void WriteError(string message) => _errors.Add(message);
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message) { }
     }
 
     /// <summary>

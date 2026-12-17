@@ -25,10 +25,7 @@ using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.Tests.Modeling;
 
@@ -191,6 +188,9 @@ public sealed class FileAssertZipAssertTests
 
         /// <inheritdoc/>
         public void WriteError(string message) => _errors.Add(message);
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message) { }
     }
 
     /// <summary>
@@ -728,12 +728,17 @@ public sealed class FileAssertZipAssertTests
     {
         // Arrange - build a single-page PDF with body text and store it as a zip entry
         byte[] pdfBytes;
-        using (var builder = new PdfDocumentBuilder())
+        using (var document = PdfDocument.Create())
         {
-            var page = builder.AddPage(PageSize.A4);
-            var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-            page.AddText("Hello World", 12, new PdfPoint(50, 700), font);
-            pdfBytes = builder.Build();
+            document.AddPage(PdfPageSize.A4)
+                .BeginContent()
+                    .BeginText()
+                    .SetFont(PdfStandardFont.Helvetica, 12)
+                    .MoveText(50, 700)
+                    .ShowText("Hello World")
+                    .EndText()
+                    .Finish();
+            pdfBytes = document.ToArray();
         }
 
         var tempFile = Path.GetTempFileName();

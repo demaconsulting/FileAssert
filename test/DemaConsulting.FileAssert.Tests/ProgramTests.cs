@@ -398,7 +398,9 @@ public class ProgramTests
             new FormatException("message"),
             new InvalidDataException("message"),
             new YamlDotNet.Core.YamlException("message"),
-            new UglyToad.PdfPig.Core.PdfDocumentFormatException("message")
+            new DemaConsulting.PdfKit.PdfFormatException("message"),
+            new DemaConsulting.PdfKit.PdfPasswordException("message"),
+            new DemaConsulting.PdfKit.PdfUnsupportedFeatureException("message")
         ];
 
         // Act & Assert: each is classed as an expected error

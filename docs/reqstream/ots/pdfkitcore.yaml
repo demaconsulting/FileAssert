@@ -1,0 +1,100 @@
+---
+# PdfKit.Core OTS Software Requirements
+#
+# Requirements for the PdfKit.Core library functionality consumed by FileAssert.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PdfKit.Core Requirements
+        requirements:
+          - id: FileAssert-OTS-PdfKitCore-Open
+            title: PdfKit.Core shall open well-formed PDF documents from a stream.
+            justification: |
+              FileAssert depends on PdfKit.Core's `PdfDocument.Open(Stream)` overload to load PDF
+              input from any IFileContainer-supplied stream, including the non-seekable entry
+              streams of archives.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
+              - FileAssertZipAssert_Run_EntryPdfMatchesConstraint_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-PageCount
+            title: PdfKit.Core shall expose the page count of an opened PDF document.
+            justification: |
+              FileAssert's `pages.min`/`pages.max` constraints rely on PdfKit.Core's
+              `PdfDocument.PageCount` to count pages without reading page content.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
+              - FileAssertPdfAssert_Run_ValidPdf_TooFewPages_WritesError
+              - FileAssertPdfAssert_Run_ValidPdf_TooManyPages_WritesError
+
+          - id: FileAssert-OTS-PdfKitCore-Metadata
+            title: PdfKit.Core shall expose the document information fields (Title, Author, etc.).
+            justification: |
+              FileAssert's `metadata` rules read Title/Author/Subject/Keywords/Creator/Producer
+              from `PdfDocument.Info`.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_MetadataContainsRule_TitleMatches_NoError
+              - FileAssertPdfAssert_Run_MetadataContainsRule_AuthorField_NoError
+              - FileAssertPdfAssert_Run_MetadataMatchesRule_Matches_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-InvalidFile
+            title: PdfKit.Core shall reject files that are not valid PDF documents.
+            justification: |
+              FileAssert's PDF-parse error path relies on PdfKit.Core surfacing an exception for
+              malformed input so the asserter can report a clean parse-failure message.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_InvalidFile_WritesError
+              - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
+
+          - id: FileAssert-OTS-PdfKitCore-ProtectedDocuments
+            title: PdfKit.Core shall refuse to open a PDF document that needs a user password without the password.
+            justification: |
+              FileAssert has no password option, so it relies on PdfKit.Core raising a distinct
+              password exception for a document that needs a user password, which lets the asserter
+              report a clear message instead of reading unusable content.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
+
+          - id: FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
+            title: PdfKit.Core shall open a PDF document that has only an owner password without a password.
+            justification: |
+              Owner-only protection restricts permissions but not reading. FileAssert relies on
+              PdfKit.Core decrypting such a document, including its metadata, with the empty user
+              password, so documents with printing or copying restrictions can be asserted.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-Create
+            title: PdfKit.Core shall create PDF documents with page text, document information, tagged structure, and encryption.
+            justification: |
+              FileAssert's `FileAssert_Pdf` self-validation test and the test fixtures create PDF
+              files in memory with PdfKit.Core, including tagged documents written with the structure
+              builder and encrypted documents, so no binary file has to be checked in.
+            tags: [ots]
+            tests:
+              - Validation_Run_WithSilentContext_LogContainsFileAssertPdf
+              - FileAssertPdfAssert_Run_MetadataContainsRule_TitleMatches_NoError
+              - FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
+
+          - id: FileAssert-OTS-PdfKitCore
+            title: PdfKit.Core shall open PDF documents and expose page count and metadata, and shall create PDF documents.
+            justification: |
+              Composite requirement covering all PdfKit.Core features consumed by FileAssert. This is
+              a non-requirement grouping node; verification evidence is carried by the atomic child
+              requirements below.
+            tags: [ots]
+            children:
+              - FileAssert-OTS-PdfKitCore-Open
+              - FileAssert-OTS-PdfKitCore-PageCount
+              - FileAssert-OTS-PdfKitCore-Metadata
+              - FileAssert-OTS-PdfKitCore-InvalidFile
+              - FileAssert-OTS-PdfKitCore-ProtectedDocuments
+              - FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
+              - FileAssert-OTS-PdfKitCore-Create

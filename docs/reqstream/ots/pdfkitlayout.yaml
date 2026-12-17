@@ -1,0 +1,83 @@
+---
+# PdfKit.Layout OTS Software Requirements
+#
+# Requirements for the PdfKit.Layout library functionality consumed by FileAssert.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PdfKit.Layout Requirements
+        requirements:
+          - id: FileAssert-OTS-PdfKitLayout-ReadingOrder
+            title: PdfKit.Layout shall order the text of a page as a reader would read it.
+            justification: |
+              FileAssert's `text` rules must see the body text of a PDF in reading order, so a
+              multi-column page reads column by column even when the producer drew the columns
+              interleaved. FileAssert relies on PdfKit.Layout's layout analysis for that order and for
+              grouping wrapped lines into paragraphs.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_TwoColumnTextDrawnOutOfOrder_ReadingOrderMatched_NoError
+              - FileAssertPdfAssert_Run_WrappedParagraph_LinesJoinedWithSpace_NoError
+              - FileAssertPdfAssert_Run_TextContainsRule_ContentPresent_NoError
+              - FileAssertPdfAssert_Run_TextMatchesRule_PatternMatches_NoError
+              - FileAssertPdfAssert_Run_TextRule_ContentMissing_WritesError
+              - FileAssertPdfAssert_Run_MultiPageText_PageBoundarySeparated_NoError
+
+          - id: FileAssert-OTS-PdfKitLayout-ReportsTruncation
+            title: PdfKit.Layout shall flag a page whose text analysis was cut short at its letter limit.
+            justification: |
+              A page analyzed only in part may give wrong results for `contains` and
+              `does-not-contain` rules, so FileAssert relies on PdfKit.Layout flagging such a page so
+              it can warn that the text rule results may be partial.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesWarning_TextRulesApplied_NoError
+              - FileAssertPdfAssert_Run_PageBeyondLetterLimit_TextRuleFails_WritesRuleErrorAndWarning
+              - FileAssertPdfAssert_Run_MultiplePagesTruncated_WarningNamesTruncatedPages
+
+          - id: FileAssert-OTS-PdfKitLayout-Dehyphenation
+            title: PdfKit.Layout shall join a word hyphenated across a line break when it renders paragraph text.
+            justification: |
+              FileAssert relies on PdfKit.Layout's own dehyphenation option, rather than any
+              hyphenation rule of its own, so a word that a producer hyphenated at the end of a line
+              reads as one word in the text the rules are applied to.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError
+
+          - id: FileAssert-OTS-PdfKitLayout-TaggedStructure
+            title: PdfKit.Layout shall lay out a page from its tagged structure when it is usable, and any other page by geometry.
+            justification: |
+              FileAssert relies on PdfKit.Layout's automatic layout mode to read a tagged page in the
+              exact order and paragraphs of its structure and to fall back to page geometry, page by
+              page, where there is no usable structure.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
+              - FileAssertPdfAssert_Run_TaggedPdf_TableAndList_TextIncluded_NoError
+              - FileAssertPdfAssert_Run_MixedTaggedAndUntaggedPages_UntaggedPageReadByGeometry_NoError
+
+          - id: FileAssert-OTS-PdfKitLayout-PageFurniture
+            title: PdfKit.Layout shall report artifact and repeating page text apart from the body text.
+            justification: |
+              Headers, footers, and page numbers are text a reader sees. FileAssert relies on
+              PdfKit.Layout reporting them as page decorations apart from the body blocks, so it can
+              include them in the text the rules are applied to.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
+
+          - id: FileAssert-OTS-PdfKitLayout
+            title: PdfKit.Layout shall analyze PDF pages into reading-order text from tagged structure or geometry, and report truncated pages and page furniture.
+            justification: |
+              Composite requirement covering all PdfKit.Layout features consumed by FileAssert. This
+              is a non-requirement grouping node; verification evidence is carried by the atomic child
+              requirements below.
+            tags: [ots]
+            children:
+              - FileAssert-OTS-PdfKitLayout-ReadingOrder
+              - FileAssert-OTS-PdfKitLayout-ReportsTruncation
+              - FileAssert-OTS-PdfKitLayout-Dehyphenation
+              - FileAssert-OTS-PdfKitLayout-TaggedStructure
+              - FileAssert-OTS-PdfKitLayout-PageFurniture

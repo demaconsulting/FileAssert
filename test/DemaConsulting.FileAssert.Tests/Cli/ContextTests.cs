@@ -487,6 +487,106 @@ public class ContextTests
     }
 
     /// <summary>
+    ///     Test WriteWarning writes the prefixed message to the error console when not silent.
+    /// </summary>
+    [Fact]
+    public void Context_WriteWarning_NotSilent_WritesToConsole()
+    {
+        // Arrange
+        var originalError = Console.Error;
+        try
+        {
+            using var errWriter = new StringWriter();
+            Console.SetError(errWriter);
+            using var context = Context.Create([]);
+
+            // Act
+            context.WriteWarning("Test warning message");
+
+            // Assert
+            var output = errWriter.ToString();
+            Assert.Contains("Warning: Test warning message", output);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test WriteWarning does not write to console when silent.
+    /// </summary>
+    [Fact]
+    public void Context_WriteWarning_Silent_DoesNotWriteToConsole()
+    {
+        // Arrange
+        var originalError = Console.Error;
+        try
+        {
+            using var errWriter = new StringWriter();
+            Console.SetError(errWriter);
+            using var context = Context.Create(["--silent"]);
+
+            // Act
+            context.WriteWarning("Test warning message");
+
+            // Assert - warning output should be suppressed in silent mode
+            var output = errWriter.ToString();
+            Assert.DoesNotContain("Test warning message", output);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test WriteWarning writes the prefixed message to the log file when logging is enabled.
+    /// </summary>
+    [Fact]
+    public void Context_WriteWarning_WritesToLogFile()
+    {
+        // Arrange
+        var logFile = Path.GetTempFileName();
+        try
+        {
+            // Act - use silent to avoid console output; verify the warning still goes to the log
+            using (var context = Context.Create(["--silent", "--log", logFile]))
+            {
+                context.WriteWarning("Test warning in log");
+            }
+
+            // Assert - log file should contain the prefixed warning message
+            var logContent = File.ReadAllText(logFile);
+            Assert.Contains("Warning: Test warning in log", logContent);
+        }
+        finally
+        {
+            if (File.Exists(logFile))
+            {
+                File.Delete(logFile);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Test WriteWarning does not change the exit code or the error count.
+    /// </summary>
+    [Fact]
+    public void Context_WriteWarning_DoesNotChangeExitCodeOrErrorCount()
+    {
+        // Arrange
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        context.WriteWarning("Test warning message");
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+        Assert.Equal(0, context.ErrorCount);
+    }
+
+    /// <summary>
     ///     Test that ErrorCount starts at zero and increments with each WriteError call.
     /// </summary>
     [Fact]

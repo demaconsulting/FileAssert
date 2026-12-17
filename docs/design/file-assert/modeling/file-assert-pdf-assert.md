@@ -5,8 +5,13 @@
 #### Overview
 
 The `FileAssertPdfAssert` class attempts to parse a matched file as a PDF document using
-PdfPig. If parsing fails, an error is reported and no further assertions are evaluated.
+PdfKit. If parsing fails, an error is reported and no further assertions are evaluated.
 Otherwise it applies metadata field assertions, page count constraints, and body text rules.
+The body text is extracted in reading order: a tagged page reads in the order and paragraphs of
+its structure, a multi-column page without usable tags reads column by column, a word hyphenated
+across a line break is joined, and headers, footers, and page numbers are included. A page with
+more text than the analysis limit does not fail the file: its text rules run on the text that
+was read and a warning says that the results may be partial.
 
 #### Class Structure
 
@@ -103,25 +108,108 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Attempts to open the file as a PDF using `PdfDocument.Open`.
+1. Opens the entry stream and reads it with `PdfDocument.Open(Stream)`. PdfKit copies the stream
+   into memory itself and does not need it to be seekable, so entries of any container (including
+   archive entries) are read directly.
 2. If an exception is thrown during open/read, the appropriate error is written and `Run`
-   returns immediately. Three layered catch clauses are used:
+   returns immediately. Four layered catch clauses are used:
    - `catch (IOException ex)` — writes `"File '<displayPath>' could not be read: {ex.Message}"`.
    - `catch (UnauthorizedAccessException ex)` — writes the same `"could not be read"` message.
-   - `catch (Exception)` — fallback for any unrecognized PdfPig parse exception (PdfPig
-     surfaces a wide variety of types for malformed input). Writes
+   - `catch (PdfPasswordException)` — the document needs a user password the tool does not
+     accept. Writes
+     `"File '<displayPath>' could not be parsed as a PDF document because it is encrypted and requires a password"`.
+     A document with only an owner password does not throw: it opens without a password.
+   - `catch (Exception)` — fallback for `PdfFormatException`, `PdfUnsupportedFeatureException`,
+     and any unforeseen parse failure. Writes
      `"File '<displayPath>' could not be parsed as a PDF document"`.
 3. Applies each metadata rule for each declared field.
-4. If `Pages` is defined, applies page count assertions.
-5. If `Text` rules are defined, extracts page text via PdfPig, concatenates each page's text
-   with a newline (`"\n"`) separator between pages so adjacent words from different pages do
-   not run together, and applies each rule to the resulting string.
+4. If `Pages` is defined, applies page count assertions using `PdfDocument.PageCount`, which
+   does not read any page content.
+5. If `Text` rules are defined, analyzes all pages in one `PdfLayoutAnalyzer.Analyze` call (see
+   Text Extraction below), writes a warning (and still continues) when a page was truncated, and
+   applies each rule to the resulting string.
 
 ###### FileAssertPdfAssert Parse Error Message
 
 ```text
 File '<fileName>' could not be parsed as a PDF document
+File '<fileName>' could not be parsed as a PDF document because it is encrypted and requires a password
 ```
+
+###### FileAssertPdfAssert Text Extraction
+
+The text rules see the body text in reading order, not the order in which the producer drew the
+text. PdfKit's layout analysis groups the glyphs of each page into blocks and orders the blocks
+as a reader would read them: from the tagged structure of the document when it is usable, and
+from the page geometry otherwise.
+
+The layout options are a static field stated in full, so a PdfKit update cannot change the
+content contract silently:
+
+| Option | Value | Reason |
+| :--- | :--- | :--- |
+| Pages | all (one call) | Lets header and footer detection compare pages. |
+| `Mode` | `Automatic` (pinned) | Tagged structure when usable, geometry otherwise; this is the choice. |
+| `RegionDetection` | `Tagged` (pinned) | Only selects how tables and lists are reported as regions. |
+| `IncludeImages` | `false` | FileAssert asserts text only; images are not text. |
+| `Text.HiddenText` | include | Keeps the invisible OCR text layer of a scan searchable. |
+| `Text.AnnotationAppearances` | none | Annotation text is not body text. |
+| `HonorArtifacts` | `true` (pinned) | Artifacts become decorations; FileAssert appends them itself. |
+
+The paragraph text options are a second static field, `Dehyphenate = true` with `LineBreaks =
+false`.
+
+###### FileAssertPdfAssert Tagged Documents
+
+`Mode = Automatic` lays a page out from the logical structure of a tagged PDF whenever that
+structure is usable (it covers at least 90 percent of the non-artifact text of the page), and by
+page geometry otherwise. The choice is made page by page, so a document can mix both. The reason
+is that the structure is the producer's own statement of the paragraphs and the reading order, so
+the text is exact where geometry can only infer it (for example, two lines of a paragraph that are
+far apart stay one paragraph, and paragraphs follow the structure rather than the page position).
+`RegionDetection` does not choose between tags and geometry; it only decides which tables and lists
+are listed as regions, which FileAssert does not use. The cells of a table, headings, and the
+labels and bodies of list items are all in the page blocks, so their text is included either way.
+`HonorArtifacts` is deliberately pinned to `true` (unlike DocDown): FileAssert appends the
+decorations itself, so footers and repeated page text can still be asserted.
+
+###### FileAssertPdfAssert Text Extraction (Blocks)
+
+The text of one page is assembled from these pieces, each non-empty piece on its own line:
+
+1. The header decorations.
+2. The body blocks, in reading order.
+3. All other decorations (footers, page numbers, margin text, artifacts).
+
+Decorations are included because they are text a reader sees. The text of a block is its
+paragraph text: the wrapped lines of a block are joined with a single space (`LineBreaks =
+false`, no ligature expansion, no Unicode normalization), so a phrase that wraps across lines
+still matches as one phrase. A `contains` rule for an exact line break inside a paragraph does not
+match; this is the intended reading-order contract. A word hyphenated across a line break is
+joined by PdfKit's own `Dehyphenate = true` (`under-` and `standing` read `understanding`);
+FileAssert has no hyphenation heuristics of its own. PdfKit's limits are inherited: a compound
+word that breaks at its own hyphen is joined too (`well-` and `known` read `wellknown`), and a
+digit range such as `10-` and `20` reads `10- 20`, so a rule for such text may need a `matches`
+pattern such as `well-?known`. The page texts are then joined with `"\n"`, which keeps the page
+boundary contract.
+
+When PdfKit flags any page as truncated (a page with more letters than the analysis limit), the
+text it holds is only a part of what the page shows. A `contains` rule may fail wrongly and a
+`does-not-contain` rule may pass wrongly, so before the rules run `Run` writes one warning with
+`IContext.WriteWarning` and then applies all the text rules to the text that was read; the file is
+not failed and no rule is skipped, so the exit code is unaffected. The pages are named, at most 20,
+then `, and others`:
+
+```text
+File '<fileName>' PDF page(s) <n[, n...]> contain too much text to analyze fully, so text rule results may be partial
+```
+
+###### FileAssertPdfAssert Encrypted Documents
+
+A document protected only by an owner password (an empty user password) restricts permissions such
+as printing and copying but opens without a password, including its encrypted metadata, so it is
+supported and every assertion applies. A document that needs a user password fails to open with
+`PdfPasswordException`, and `Run` reports the encryption; the tool has no password option (yet).
 
 ###### FileAssertPdfAssert GetMetadataField
 
@@ -129,19 +217,19 @@ File '<fileName>' could not be parsed as a PDF document
 private static string? GetMetadataField(PdfDocument document, string field)
 ```
 
-Maps a field name string to the corresponding `DocumentInformation` property on `PdfDocument`.
+Maps a field name string to the corresponding `PdfDocumentInfo` property of `PdfDocument.Info`.
 Returns `null` for unrecognized field names or when the property value is not set.
 
 Recognized field names:
 
-| Field Name | DocumentInformation Property |
+| Field Name | Document Information Property |
 | :--- | :--- |
-| `Title` | `document.Information.Title` |
-| `Author` | `document.Information.Author` |
-| `Subject` | `document.Information.Subject` |
-| `Keywords` | `document.Information.Keywords` |
-| `Creator` | `document.Information.Creator` |
-| `Producer` | `document.Information.Producer` |
+| `Title` | `document.Info.Title` |
+| `Author` | `document.Info.Author` |
+| `Subject` | `document.Info.Subject` |
+| `Keywords` | `document.Info.Keywords` |
+| `Creator` | `document.Info.Creator` |
+| `Producer` | `document.Info.Producer` |
 
 Any other field name returns `null`.
 
@@ -170,9 +258,35 @@ files:
   assertions against a file that is not a valid PDF would produce meaningless partial
   results. Reporting the parse failure immediately and stopping gives users a clear,
   actionable error message.
-- **PdfPig chosen**: PdfPig provides a managed .NET API for reading metadata, page counts,
-  and extractable text without native dependencies, making it suitable for cross-platform
-  CI/CD environments.
+- **PdfKit chosen**: PdfKit is a first-party (same organization), managed .NET library that
+  reads metadata and page counts and analyzes page layout, without native dependencies, making
+  it suitable for cross-platform CI/CD environments. Its layout analysis provides reading order,
+  which the previous content-order extraction could not.
+- **Reading order instead of content order**: A PDF stores positioned glyphs in the order the
+  producer drew them, which for a multi-column page interleaves the columns. Rules are written
+  in the order a person reads the page, so the text is extracted in reading order.
+- **Decorations are included**: Headers, footers, and page numbers are reported by the layout
+  analysis apart from the body blocks. They are text a reader sees, so they are appended per page
+  rather than silently dropped.
+- **Truncation warns, rules still run**: A page above the analysis limit gives only part of its
+  text. Failing the file or skipping its text rules would make every document with a very large
+  page untestable, so the rules run on the text that was read and a warning names the pages and
+  says the results may be partial. The warning never changes the exit code. The limit is not
+  changed; it protects the host from pathological pages.
+- **Dehyphenation is PdfKit's**: A word hyphenated across a line break reads as one word, using
+  PdfKit's `Dehyphenate` option rather than any heuristics in FileAssert; the PdfKit limits for
+  compound words and digit ranges are documented for users.
+- **Tagged structure first**: `Mode = Automatic` reads a page from its tagged structure when it is
+  usable, and falls back to geometry page by page; the settings are pinned so a PdfKit update
+  cannot change them silently.
+- **Paragraph text (`LineBreaks = false`)**: A wrapped paragraph reads as continuous text, as a
+  reader sees it.
+- **Encrypted documents**: The tool has no password option, so a document that needs a user
+  password is reported with a message that names the encryption instead of a generic parse
+  failure.
+- **Owner-only protection is supported**: A document with only an owner password opens without a
+  password, because the protection restricts permissions and not reading, so it is asserted like
+  any other document.
 - **Shared text rule hierarchy**: Body text assertions delegate to the same `FileAssertRule`
   hierarchy used by `FileAssertTextAssert`, ensuring consistent rule behavior across all
   assertion types.
@@ -181,7 +295,7 @@ files:
 
 `FileAssertPdfAssert` is responsible for validating one PDF file. It coordinates three
 assertion categories — metadata field rules, page count constraints, and body text rules —
-using PdfPig as the PDF parsing library.
+using PdfKit as the PDF library.
 
 #### Data Model
 
@@ -212,7 +326,8 @@ Inner class `PdfPages` holds:
 | :--- | :--- |
 | `Create(FileAssertPdfData data)` | Builds metadata/page/text rules from DTO. |
 | `Run(IContext, IFileContainer, string)` | Opens PDF; applies metadata/page/text rules. |
-| `GetMetadataField(PdfDocument doc, string field)` *(private)* | Maps field to `DocumentInformation` property. |
+| `BuildPageText(PdfLayoutDocument)` *(private)* | Assembles the reading-order text of all pages. |
+| `GetMetadataField(PdfDocument doc, string field)` *(private)* | Maps field to `Info` property. |
 | `PdfMetadataRule.FromData(FileAssertPdfMetadataRuleData)` *(inner)* | Creates a `PdfMetadataRule` from DTO. |
 | `PdfMetadataRule.Apply(IContext, string, string?)` *(inner)* | Applies `Contains`/`Matches` to field value. |
 | `PdfPages.FromData(FileAssertPdfPagesData)` *(inner)* | Creates `PdfPages` from DTO. |
@@ -222,7 +337,10 @@ Inner class `PdfPages` holds:
 
 | Scenario | Handling |
 | :------------------------------------------ | :------------------------------------------------------------------- |
-| PdfPig throws on `PdfDocument.Open` | Error written via `context.WriteError`; `Run` returns immediately. |
+| PdfKit throws on `PdfDocument.Open` | Error written via `context.WriteError`; `Run` returns immediately. |
+| Document is encrypted (`PdfPasswordException`) | Error names the encryption; `Run` returns immediately. |
+| Document has only an owner password | Opens without a password; all assertions apply. |
+| A page exceeds the text analysis limit | One warning naming the pages via `WriteWarning`; all rules run. |
 | Metadata field value fails `Contains` check | Error written via `context.WriteError`; other rules continue. |
 | Metadata field value fails `Matches` check | Error written via `context.WriteError`; other rules continue. |
 | Page count below `Min` or above `Max` | Error written via `context.WriteError`; text rules continue. |
@@ -232,7 +350,8 @@ Inner class `PdfPages` holds:
 #### Dependencies
 
 - **Delegates to**: `FileAssertRule.Apply` for body text validation.
-- **OTS dependency**: `PdfPig.PdfDocument` for PDF parsing and text extraction.
+- **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs and reading the page count and
+  metadata, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text extraction.
 - **Configuration dependency**: `FileAssertPdfData`, `FileAssertPdfMetadataRuleData`,
   `FileAssertPdfPagesData`, and `FileAssertRuleData` DTOs from the Configuration subsystem.
 

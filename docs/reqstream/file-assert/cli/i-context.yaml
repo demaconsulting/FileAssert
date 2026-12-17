@@ -13,7 +13,7 @@ sections:
           - title: IContext Unit Requirements
             requirements:
               - id: FileAssert-IContext-OutputContract
-                title: The IContext interface shall define an output contract for reporting informational messages and errors.
+                title: The IContext interface shall define an output contract for reporting informational messages, warnings, and errors.
                 justification: |
                   All asserters and FileAssertFile accept IContext rather than the concrete Context
                   class, decoupling their reporting logic from the specific output implementation
@@ -21,3 +21,4 @@ sections:
                 tests:
                   - Context_WriteLine_NotSilent_WritesToConsole
                   - Context_WriteError_SetsErrorExitCode
+                  - Context_WriteWarning_DoesNotChangeExitCodeOrErrorCount

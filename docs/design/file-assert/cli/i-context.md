@@ -4,7 +4,7 @@
 
 #### Overview
 
-`IContext` is the output contract interface for reporting assertion results and errors within
+`IContext` is the output contract interface for reporting assertion results, warnings, and errors within
 FileAssert. It is implemented by `Context` and accepted by all asserters so that their reporting
 logic is decoupled from the concrete `Context` implementation.
 
@@ -13,7 +13,8 @@ logic is decoupled from the concrete `Context` implementation.
 `IContext` exists to decouple the asserters from the concrete output and error-tracking
 implementation. By depending only on this interface, each asserter can write informational
 output and errors without knowing the concrete implementation it holds (console, log file, or a
-future alternative).
+future alternative). A warning is a notice that does not fail the run, such as a PDF page with too
+much text to analyze fully.
 
 #### Interface Members
 
@@ -22,13 +23,15 @@ internal interface IContext
 {
     void WriteLine(string message);
     void WriteError(string message);
+    void WriteWarning(string message);
 }
 ```
 
 | Member | Description |
-| :----------------------------- | :-------------------------------------------------------------------------------- |
+| :------------------------------ | :-------------------------------------------------------------------------------- |
 | `WriteLine(string message)` | Writes an informational output line. Does not affect the error state. |
 | `WriteError(string message)` | Writes an error message and marks the context as having errors. |
+| `WriteWarning(string message)` | Writes a warning message. Does not affect the error state or the exit code. |
 
 #### Design Rationale
 

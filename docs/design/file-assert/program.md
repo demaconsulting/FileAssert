@@ -69,11 +69,13 @@ plain error) or an unexpected one.
 **Algorithm**: Returns `true` for `ArgumentException`, `InvalidOperationException`, `IOException`
 (and its subclasses, such as `FileNotFoundException`), `UnauthorizedAccessException`,
 `FormatException`, `InvalidDataException`, `YamlException` (YamlDotNet), and
-`PdfDocumentFormatException` (PdfPig); `false` otherwise. The listed failures are caused by what
+`PdfException` (PdfKit); `false` otherwise. The listed failures are caused by what
 the user supplied (arguments, files, or data), so they are reported as a plain error rather than
 as a defect. `YamlException` is raised by `FileAssertConfig.ReadFromFile` for a configuration
-file that is not valid YAML or does not match the schema. `PdfDocumentFormatException` can be
-raised while the pages of a malformed PDF are read, after the document was opened. JSON
+file that is not valid YAML or does not match the schema. `PdfException` is the base of every
+PDF-specific failure (malformed input, unsupported feature, wrong password) and can be raised
+while the document information or pages of a malformed PDF are read, after the document was
+opened. JSON
 (`JsonException`) and XML (`XmlException`) parser errors are caught by the assertion units and
 never reach `Main`, and the tool does no network I/O, so those exception types are not listed.
 
@@ -173,7 +175,7 @@ Detection:
 - `FormatException`, `InvalidDataException`: bad data
 - `YamlException`: a configuration file that is not valid YAML; `DescribeError` appends the line and
   column of `YamlException.Start` to the message, so the `Error:` line shows where the problem is
-- `PdfDocumentFormatException`: a malformed PDF whose pages cannot be read
+- `PdfException` (and its subtypes): a malformed PDF whose document information or pages cannot be read
 - All other exceptions: unexpected runtime failure (programming error)
 
 ### Dependencies

@@ -55,15 +55,16 @@ sections:
               - Cli_WriteError_AfterSuccessfulCreate_ChangesExitCodeToOne
 
           - id: FileAssert-Cli-OutputPipeline
-            title: The Cli subsystem shall route output and errors to the console and optional log file.
+            title: The Cli subsystem shall route output, warnings, and errors to the console and optional log file.
             justification: |
-              A unified output pipeline ensures that all messages, whether informational or
-              error-level, are consistently written to both the console and any active log file.
+              A unified output pipeline ensures that all messages, whether informational,
+              warning-level, or error-level, are consistently written to both the console and any active log file.
               This provides a reliable audit trail for automated environments and CI/CD pipelines.
             children:
               - FileAssert-Context-Output
               - FileAssert-Context-Silent
               - FileAssert-Context-ErrorOutput
+              - FileAssert-Context-WarningOutput
             tests:
               - Cli_OutputPipeline_WithLogPathAndSilentFlag_WritesMessagesToLogFile
               - Cli_OutputPipeline_WithoutSilentFlag_WritesMessagesToConsole

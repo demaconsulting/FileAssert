@@ -36,7 +36,8 @@ input-files:
   - docs/verification/file-assert/selftest/validation.md
   - docs/verification/ots.md
   - docs/verification/ots/yamldotnet.md
-  - docs/verification/ots/pdfpig.md
+  - docs/verification/ots/pdfkitcore.md
+  - docs/verification/ots/pdfkitlayout.md
   - docs/verification/ots/htmlagilitypack.md
   - docs/verification/ots/filesystemglobbing.md
   - docs/verification/ots/help-cards.md

@@ -228,6 +228,9 @@ with code 1. Errors found later, such as a failed assertion or a results file th
 written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
 the log file by `--log`, and still give exit code 1.
 
+A warning, such as a PDF page with too much text to analyze fully, is printed to standard error
+with a `Warning:` prefix. It follows `--silent` and `--log` too, and it never changes the exit code.
+
 # FileAssert YAML Format
 
 The tests file (`.fileassert.yaml` by default) defines one or more named tests. Each test specifies a
@@ -348,13 +351,13 @@ tests:
 | `text[].does-not-contain` | File must not contain the specified text |
 | `text[].matches` | File must match the specified regular expression |
 | `text[].does-not-contain-regex` | File must not match the specified regular expression |
-| `pdf:` | PDF document assertions (fails if file is not a valid PDF) |
+| `pdf:` | PDF document assertions (fails if file is not a valid PDF or needs a password to open) |
 | `pdf.metadata[].field` | PDF metadata field name to assert |
 | `pdf.metadata[].contains` | PDF metadata field must contain the specified text |
 | `pdf.metadata[].matches` | PDF metadata field must match the regular expression |
 | `pdf.pages.min` | Minimum number of pages in the PDF document |
 | `pdf.pages.max` | Maximum number of pages in the PDF document |
-| `pdf.text[].contains` | PDF body text must contain the specified text |
+| `pdf.text[].contains` | PDF body text (in reading order) must contain the specified text |
 | `pdf.text[].does-not-contain` | PDF body text must not contain the specified text |
 | `pdf.text[].matches` | PDF body text must match the specified regular expression |
 | `pdf.text[].does-not-contain-regex` | PDF body text must not match the specified regular expression |
@@ -389,6 +392,30 @@ tests:
 | `zip.files[].yaml` | YAML assertions applied to each matching zip entry |
 | `zip.files[].json` | JSON assertions applied to each matching zip entry |
 | `zip.files[].zip` | Nested zip assertions (zip-in-zip) |
+
+## PDF Body Text
+
+The `pdf.text` rules are checked against the body text of the PDF document in reading order: the
+order in which a person reads the page, not the order in which the producer drew the text. A tagged
+PDF is read in the order and paragraphs of its structure, and a page without a usable structure is
+read in the order found from the layout of the page. A page with two columns reads as the whole
+first column followed by the whole second column, and the header, footer, and page number text of a
+page is included. The lines of a paragraph that wraps are joined with a single space, so a phrase
+that wraps across two lines still matches as one phrase. A word that is hyphenated across a line
+break is joined again by the PDF library, so `under-` followed by `standing` reads `understanding`.
+A compound word that happens to break at its own hyphen (`well-` followed by `known`) is joined
+too, and reads `wellknown`, so use a `matches` rule such as `well-?known` for such words. The pages
+are joined with line breaks. Only text that the PDF stores as text is found.
+
+A page with more text than the tool can analyze fully gives a warning that names the page, for
+example `Warning: File 'report.pdf' PDF page(s) 3 contain too much text to analyze fully, so text
+rule results may be partial`. The text rules still run, on the text that was read, so a rule such
+as `does-not-contain` may pass because the text it names was beyond the limit. A warning does not
+change the exit code; `--silent` hides it from the console and `--log` records it.
+
+A PDF document that needs a password to open fails the file with a message that names the
+encryption, because the tool has no password option. A PDF document that has only an owner password
+(it restricts printing or copying but opens without a password) is read normally.
 
 # Command-Line Options
 
