@@ -49,6 +49,8 @@ internal sealed class FileAssertPdfAssert
     ///     Stated explicitly, even where a value equals PdfKit's default, so a PdfKit update cannot silently
     ///     change what text the assertions see. Hidden text (such as the invisible OCR layer of a scanned
     ///     document) is included, annotation appearance text is not body text, and images are not text.
+    ///     Content marked as an artifact is kept out of the body and reported as a decoration
+    ///     (<c>HonorArtifacts</c> is true), because the page text appends the decorations itself.
     ///     <see cref="PdfLayoutMode.Automatic"/> lays a page out from its tagged structure when that
     ///     structure is usable and by page geometry otherwise. <c>RegionDetection</c> does not choose between
     ///     the two; it only selects how tables and lists are reported as regions, and is pinned to the tagged
@@ -59,6 +61,7 @@ internal sealed class FileAssertPdfAssert
         Mode = PdfLayoutMode.Automatic,
         RegionDetection = PdfLayoutRegionDetection.Tagged,
         IncludeImages = false,
+        HonorArtifacts = true,
         Text = new PdfTextExtractionOptions
         {
             HiddenText = PdfHiddenTextHandling.Include,
@@ -416,9 +419,9 @@ internal sealed class FileAssertPdfAssert
     /// <param name="blocks">The blocks, in the order they are to appear.</param>
     private static void AddPieces(List<string> pieces, IEnumerable<PdfLayoutBlock> blocks)
     {
-        foreach (var block in blocks)
+        // Map each block to its paragraph text, then keep only the blocks that have any text
+        foreach (var text in blocks.Select(block => block.GetText(ParagraphTextOptions)))
         {
-            var text = block.GetText(ParagraphTextOptions);
             if (text.Length > 0)
             {
                 pieces.Add(text);

@@ -634,8 +634,8 @@ public sealed class FileAssertPdfAssertTests
         var content = document.AddPage(PdfPageSize.A4).BeginContent();
         for (var i = 0; i < left.Length; i++)
         {
-            ShowTextAt(content, left[i], 50, 700 - (i * 20));
-            ShowTextAt(content, right[i], 320, 700 - (i * 20));
+            ShowTextAt(content, left[i], 50, 700 - (i * 20.0));
+            ShowTextAt(content, right[i], 320, 700 - (i * 20.0));
         }
 
         content.Finish();
@@ -831,7 +831,7 @@ public sealed class FileAssertPdfAssertTests
                 var cell = structure.BeginElement(r == 0 ? PdfStandardStructureType.TH : PdfStandardStructureType.TD, row);
                 using (content.Tag(cell))
                 {
-                    ShowTextAt(content, rows[r][c], 50 + (c * 200), 700 - (r * 20));
+                    ShowTextAt(content, rows[r][c], 50 + (c * 200.0), 700 - (r * 20.0));
                 }
 
                 cell.End();
@@ -849,14 +849,14 @@ public sealed class FileAssertPdfAssertTests
             var label = structure.BeginElement(PdfStandardStructureType.Lbl, item);
             using (content.Tag(label))
             {
-                ShowTextAt(content, $"{i}.", 50, 600 - (i * 20));
+                ShowTextAt(content, $"{i}.", 50, 600 - (i * 20.0));
             }
 
             label.End();
             var body = structure.BeginElement(PdfStandardStructureType.LBody, item);
             using (content.Tag(body))
             {
-                ShowTextAt(content, $"List item number {i}", 80, 600 - (i * 20));
+                ShowTextAt(content, $"List item number {i}", 80, 600 - (i * 20.0));
             }
 
             body.End();

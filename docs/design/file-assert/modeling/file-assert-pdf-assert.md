@@ -154,7 +154,7 @@ content contract silently:
 | `IncludeImages` | `false` | FileAssert asserts text only; images are not text. |
 | `Text.HiddenText` | include | Keeps the invisible OCR text layer of a scan searchable. |
 | `Text.AnnotationAppearances` | none | Annotation text is not body text. |
-| `HonorArtifacts` | `true` (default) | Artifacts become decorations; FileAssert appends them itself. |
+| `HonorArtifacts` | `true` (pinned) | Artifacts become decorations; FileAssert appends them itself. |
 
 The paragraph text options are a second static field, `Dehyphenate = true` with `LineBreaks =
 false`.
@@ -170,7 +170,7 @@ far apart stay one paragraph, and paragraphs follow the structure rather than th
 `RegionDetection` does not choose between tags and geometry; it only decides which tables and lists
 are listed as regions, which FileAssert does not use. The cells of a table, headings, and the
 labels and bodies of list items are all in the page blocks, so their text is included either way.
-`HonorArtifacts` is deliberately left at its default (unlike DocDown): FileAssert appends the
+`HonorArtifacts` is deliberately pinned to `true` (unlike DocDown): FileAssert appends the
 decorations itself, so footers and repeated page text can still be asserted.
 
 ###### FileAssertPdfAssert Text Extraction (Blocks)
