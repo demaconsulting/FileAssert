@@ -420,13 +420,9 @@ internal sealed class FileAssertPdfAssert
     private static void AddPieces(List<string> pieces, IEnumerable<PdfLayoutBlock> blocks)
     {
         // Map each block to its paragraph text, then keep only the blocks that have any text
-        foreach (var text in blocks.Select(block => block.GetText(ParagraphTextOptions)))
-        {
-            if (text.Length > 0)
-            {
-                pieces.Add(text);
-            }
-        }
+        pieces.AddRange(blocks
+            .Select(block => block.GetText(ParagraphTextOptions))
+            .Where(text => text.Length > 0));
     }
 
     /// <summary>
