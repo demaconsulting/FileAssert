@@ -29,6 +29,7 @@ input-files:
   - docs/verification/file-assert/utilities.md
   - docs/verification/file-assert/utilities/path-helpers.md
   - docs/verification/file-assert/utilities/temporary-directory.md
+  - docs/verification/file-assert/utilities/environment-template.md
   - docs/verification/file-assert/utilities/i-file-container.md
   - docs/verification/file-assert/utilities/directory-file-container.md
   - docs/verification/file-assert/utilities/zip-file-container.md

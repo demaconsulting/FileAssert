@@ -200,6 +200,17 @@ internal sealed class FileAssertPdfData
     /// </summary>
     [YamlMember(Alias = "text")]
     public List<FileAssertRuleData>? Text { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the password used to open a PDF that needs a user password.
+    /// </summary>
+    /// <remarks>
+    ///     The value is a secret. It may contain <c>${NAME}</c> environment variable references, which are
+    ///     resolved when the assertions run, so the secret can be supplied by the environment rather than
+    ///     written in the configuration file. This class deliberately has no member that prints it.
+    /// </remarks>
+    [YamlMember(Alias = "password")]
+    public string? Password { get; set; }
 }
 
 /// <summary>

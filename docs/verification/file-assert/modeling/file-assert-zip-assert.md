@@ -133,6 +133,15 @@ body-text `contains` rule. The PDF is generated in memory and stored as a binary
 
 **Expected**: No errors are written to the context; exit code is 0.
 
+##### FileAssertZipAssert_Run_EntryPasswordProtectedPdf_PasswordApplied_NoError
+
+**Scenario**: `FileAssertZipAssert.Run` is called on a zip archive whose matching entry is an
+AES-256 encrypted PDF, validated through a `pdf:` asserter whose password refers to a unique
+environment variable that the test sets in the process environment and removes in a `finally`
+block.
+
+**Expected**: No errors are written to the context; exit code is 0.
+
 ##### FileAssertZipAssert_Run_EntryYamlMatchesQuery_NoError
 
 **Scenario**: `FileAssertZipAssert.Run` is called on a zip archive whose matching entry contains

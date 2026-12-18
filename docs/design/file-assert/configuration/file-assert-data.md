@@ -90,6 +90,11 @@ Represents the `pdf:` assertion block for a file entry.
 | `Metadata` | `metadata` | `List<FileAssertPdfMetadataRuleData>?` | Metadata field assertions. |
 | `Pages` | `pages` | `FileAssertPdfPagesData?` | Page count constraints. |
 | `Text` | `text` | `List<FileAssertRuleData>?` | Body text assertions (contains/matches). |
+| `Password` | `password` | `string?` | Password for a PDF that needs one; may hold `${NAME}` references; a secret. |
+
+The `password` value is kept as written. Environment variable references in it are parsed when
+`FileAssertPdfAssert.Create` runs and resolved when the assertions run, so the Configuration
+subsystem never reads the environment and the loader never prints a scalar value.
 
 ##### FileAssertQueryData
 
@@ -146,7 +151,7 @@ by YamlDotNet.
 | `FileAssertTestData` | `Name?, Tags (list)?, Files (list)?` |
 | `FileAssertFileData` | Pattern, Min, Max, Count, MinSize, MaxSize; Text/Pdf/Xml/Html/Yaml/Json/Zip |
 | `FileAssertRuleData` | `Contains?, DoesNotContain?, Matches?, DoesNotContainRegex?` |
-| `FileAssertPdfData` | `Metadata (list)?, Pages?, Text (list)?` |
+| `FileAssertPdfData` | `Metadata (list)?, Pages?, Text (list)?, Password?` |
 | `FileAssertPdfMetadataRuleData` | `Field?, Contains?, Matches?` |
 | `FileAssertPdfPagesData` | `Min: int?`, `Max: int?` |
 | `FileAssertQueryData` | `Query?, Count?, Min?, Max?` |

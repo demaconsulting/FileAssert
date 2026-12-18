@@ -40,6 +40,17 @@ The following named scenarios exercise the `FileAssertData` schema indirectly vi
   domain object contains a non-null PDF assertion.
   Covered by: `FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly`.
 
+- **PDF password key deserializes and is used** — A YAML file with two tests, one with a quoted
+  literal `password` and one with an unquoted `${NAME}` reference, is loaded and run against an
+  encrypted PDF; both open the document. The unquoted form confirms that YAML keeps the braces.
+  Covered by: `FileAssertConfig_ReadFromFile_PdfPassword_OpensProtectedPdf_NoError`.
+
+- **Malformed password reference is rejected on load** — A YAML file whose `password` has an
+  unterminated `${` makes `FileAssertConfig.ReadFromFile` throw `InvalidOperationException`, whose
+  message does not contain the password.
+  Covered by:
+  `FileAssertConfig_ReadFromFile_PdfPasswordMalformedReference_ThrowsInvalidOperationException`.
+
 #### Coverage
 
 `FileAssertData` objects are verified indirectly by every `FileAssertConfig_ReadFromFile_*` test

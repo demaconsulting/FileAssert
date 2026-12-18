@@ -10,7 +10,10 @@ The `Modeling` subsystem is verified by integration tests defined in `ModelingTe
 exercises the assertion execution pipeline — creating a `FileAssertTest`, resolving file patterns,
 evaluating constraints, and reporting results through a real `Context`. All asserters and
 `FileAssertFile` now accept `IContext` and `IFileContainer`, which are satisfied by the real
-`Context` and `DirectoryFileContainer` implementations at the subsystem level.
+`Context` and `DirectoryFileContainer` implementations at the subsystem level. The password tests
+build encrypted PDFs with PdfKit and take the password from a real environment variable with a
+unique name, which is set and removed inside the test; this is safe because every test class is in
+the sequential collection.
 
 ### Dependencies and Mocking Strategy
 
@@ -62,6 +65,30 @@ single-page PDF. The subsystem parses the file as a PDF (a file-type parse disti
 assertion) and applies a page-count constraint.
 
 **Expected**: No errors are written to the context; exit code is 0.
+
+#### Modeling_PasswordProtectedPdf_PasswordFromEnvironment_OpensAndAsserts_NoError
+
+**Scenario**: A `FileAssertFile` with a `pdf:` assertion is configured against an AES-256 encrypted
+PDF. Its `password` refers to a unique environment variable that the test sets in the real process
+environment (the test collection is sequential) and removes in a `finally` block. Metadata and text
+rules are applied.
+
+**Expected**: No errors are written to the context; exit code is 0.
+
+#### Modeling_PasswordProtectedPdf_ZipEntry_OpensAndAsserts_NoError
+
+**Scenario**: A zip archive holds an encrypted PDF, and a `zip:` assertion applies a `pdf:` assertion
+with an environment-variable password to the entry.
+
+**Expected**: No errors are written to the context; exit code is 0.
+
+#### Modeling_PasswordProtectedPdf_WrongPassword_ReportsFailureWithoutPassword
+
+**Scenario**: An encrypted PDF is asserted with a wrong literal password, and the log file of the
+context is read.
+
+**Expected**: Exit code is 1, the log says that the password is incorrect, and the log contains
+neither the configured nor the document's password.
 
 #### Modeling_QueryAssertions_XmlQueryMeetsCount_NoError
 

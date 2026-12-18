@@ -74,6 +74,7 @@ FileAssertTest
 | :------------------------- | :----------------------------------------------------------------------------- |
 | `IContext` (Cli subsystem) | Receives assertion failure messages and error exit code. |
 | `IFileContainer` (Utilities subsystem) | Uniform file-access abstraction for assertions over directories and zips. |
+| `EnvironmentTemplate` (Utilities subsystem) | Resolves the environment variable references of a PDF password. |
 | `FileAssertData` DTOs | Input types for all `Create` factory methods. |
 | Microsoft.Extensions.FileSystemGlobbing | Cross-platform glob evaluation for file discovery. |
 | YamlDotNet, PdfKit, HtmlAgilityPack | Format-specific parsing libraries (YAML, PDF, HTML). |
@@ -100,7 +101,8 @@ Domain objects are constructed and executed in the following layers:
 | Dependency | Usage |
 | :------------ | :------------------------------------------------------------- |
 | Cli | Receives `IContext` to report assertion failures. |
-| Utilities | Accesses files via `IFileContainer` and `ZipFileContainer`. |
+| Utilities | Accesses files via `IFileContainer` and `ZipFileContainer`; resolves the PDF password with |
+| | `EnvironmentTemplate`. |
 | Configuration | Accepts DTO types for test, file, and rule construction. |
 
 ### Callers
@@ -130,3 +132,6 @@ Domain objects are constructed and executed in the following layers:
   a `ZipFileContainer`, then runs `FileAssertFile` against it. This means every asserter (text,
   xml, html, yaml, json, pdf, and recursive zip) is available for zip entry validation without
   any per-asserter changes.
+- **Secrets never reach a message**: The password of a `pdf:` block is a secret. It is resolved at
+  run time from the environment, and no failure message, exception, or warning of the subsystem
+  contains it (see *FileAssertPdfAssert Design*).

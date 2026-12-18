@@ -54,12 +54,28 @@ sections:
           - id: FileAssert-OTS-PdfKitCore-ProtectedDocuments
             title: PdfKit.Core shall refuse to open a PDF document that needs a user password without the password.
             justification: |
-              FileAssert has no password option, so it relies on PdfKit.Core raising a distinct
-              password exception for a document that needs a user password, which lets the asserter
-              report a clear message instead of reading unusable content.
+              FileAssert relies on PdfKit.Core raising a distinct password exception for a document
+              that needs a user password when none is given, which lets the asserter report a clear
+              message instead of reading unusable content.
             tags: [ots]
             tests:
               - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
+
+          - id: FileAssert-OTS-PdfKitCore-OpenWithPassword
+            title: |
+              PdfKit.Core shall open an encrypted PDF document with its user or owner password, and
+              shall raise a distinct failure for a missing password and for an incorrect password.
+            justification: |
+              FileAssert's `password` option passes the configured password to PdfKit.Core, so it
+              relies on PdfKit.Core decrypting documents of each encryption scheme with the right
+              password, and on the two failures being told apart by their failure code so that the
+              asserter can say whether the password is missing or incorrect without reading the
+              exception text.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+              - FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
+              - FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog
 
           - id: FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
             title: PdfKit.Core shall open a PDF document that has only an owner password without a password.
@@ -96,5 +112,6 @@ sections:
               - FileAssert-OTS-PdfKitCore-Metadata
               - FileAssert-OTS-PdfKitCore-InvalidFile
               - FileAssert-OTS-PdfKitCore-ProtectedDocuments
+              - FileAssert-OTS-PdfKitCore-OpenWithPassword
               - FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
               - FileAssert-OTS-PdfKitCore-Create

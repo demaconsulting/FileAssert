@@ -26,6 +26,7 @@ includes:
   - docs/reqstream/file-assert/utilities.yaml
   - docs/reqstream/file-assert/utilities/path-helpers.yaml
   - docs/reqstream/file-assert/utilities/temporary-directory.yaml
+  - docs/reqstream/file-assert/utilities/environment-template.yaml
   - docs/reqstream/file-assert/utilities/i-file-container.yaml
   - docs/reqstream/file-assert/utilities/directory-file-container.yaml
   - docs/reqstream/file-assert/utilities/zip-file-container.yaml

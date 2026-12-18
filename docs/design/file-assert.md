@@ -44,7 +44,7 @@ one or more units:
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
-| | | PathHelpers, TemporaryDirectory |
+| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate |
 | SelfTest | Subsystem | Validation |
 
 ## Execution Flow
@@ -76,8 +76,10 @@ The following sequence describes the normal execution path:
    a. Validates size constraints (`MinSize`, `MaxSize`).
    b. If a `text:` block is defined, delegates to `FileAssertTextAssert` which reads the
       file as text and applies each `FileAssertRule`.
-   c. If a `pdf:` block is defined, attempts to parse the file using PdfKit; reports an immediate
-      error if parsing fails, otherwise applies metadata, page, and body text assertions.
+   c. If a `pdf:` block is defined, resolves its optional `password` (environment variable
+      references are replaced at this point; an undefined variable fails the file), attempts to
+      parse the file using PdfKit with that password; reports an immediate error if parsing fails,
+      otherwise applies metadata, page, and body text assertions.
    d. If an `xml:` block is defined, attempts to parse the file using `System.Xml.Linq`; reports
       an immediate error if parsing fails, otherwise applies XPath node count assertions.
    e. If an `html:` block is defined, attempts to parse the file using HtmlAgilityPack; reports
@@ -116,7 +118,7 @@ system-level code; the system boundary is defined by the combination of its part
 | Configuration | Subsystem | Contains `FileAssertConfig`/`FileAssertData`; YAML deserialization, tests. |
 | Modeling | Subsystem | Contains assertion classes; pure domain objects evaluating file rules. |
 | Utilities | Subsystem | Contains `IFileContainer`, `DirectoryFileContainer`, `ZipFileContainer`, |
-| | | `PathHelpers`, and `TemporaryDirectory`; shared utilities. |
+| | | `PathHelpers`, `TemporaryDirectory`, and `EnvironmentTemplate`; shared utilities. |
 | SelfTest | Subsystem | Contains `Validation`; runs built-in assertions when `--validate` passed. |
 
 All subsystems receive a `Context` instance (created by `Program`) rather than reading
@@ -169,7 +171,8 @@ results file, which reports test outcomes.
 Runtime library dependencies used by the FileAssert system:
 
 - **YamlDotNet**: YAML configuration file deserialization and YAML-document content assertions.
-- **PdfKit.Core**: PDF document parsing for metadata and page count, and PDF creation for the self-test.
+- **PdfKit.Core**: PDF document parsing (with an optional password) for metadata and page count, and PDF
+  creation for the self-test.
 - **PdfKit.Layout**: reading-order body text extraction from PDF documents.
 - **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions.
 - **Microsoft.Extensions.FileSystemGlobbing**: cross-platform glob pattern evaluation for file discovery.
@@ -247,6 +250,12 @@ Outputs:
   elevated privileges.
 - **File system access**: read-only for the configuration file and all asserted files. Write access is
   required only for the optional results file and optional log file.
+- **Secret handling**: The password of a `pdf:` block is a secret. It can be supplied through
+  environment variable references so it need not be written in the configuration file. It is
+  resolved only when needed, held only in a local variable that is handed to PdfKit, and never
+  written to the console, the `--log` file, the TRX or JUnit results, an exception message, or the
+  help and validation output. Messages name the file and, for an undefined variable, the variable,
+  never the password.
 - **Output folders**: every output file path (the `--log` file opened by `Context`, and the
   `--results` file written by `FileAssertConfig` or `Validation`) is passed to
   `PathHelpers.CreateParentDirectory` before the file is written, so a missing folder is created

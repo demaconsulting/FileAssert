@@ -8,7 +8,9 @@ Requirements for this OTS item are defined in the PdfKit.Core OTS Software Requi
 PdfKit.Core is the PDF reading and writing library used by FileAssert. FileAssert reads PDF
 documents under test for `pdf:` assertions, and requires opening a document from a stream, the page
 count, the document metadata, and the detection of files that are not valid PDF documents and of
-documents that need a user password, while a document with only an owner password must open. It
+documents that need a user password, while a document with only an owner password must open and a
+document with a user password must open when given that password or the owner password. The
+missing-password and incorrect-password failures must be distinct. It
 also creates PDF documents (including tagged and encrypted ones) for the `FileAssert_Pdf`
 self-validation test and for the test fixtures.
 
@@ -108,6 +110,30 @@ by PdfKit.Core; PdfKit.Core raises a password exception that FileAssert reports 
 opens it without a password and the encrypted metadata, page count, and text are read.
 
 **Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+
+**Scenario**: FileAssert opens PDF documents with a user password, created by PdfKit.Core with AES-256,
+AES-128, RC4 128-bit, and RC4 40-bit encryption, passing the user password to PdfKit.Core; the
+encrypted metadata, page count, and text are read.
+
+**Expected**: The test passes for every scheme and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
+
+**Scenario**: FileAssert opens an AES-256 encrypted PDF with a password that is not its user or owner
+password; PdfKit.Core raises a password exception whose failure code is the incorrect-password code,
+and FileAssert reports that the password is incorrect.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog
+
+**Scenario**: For each of the four encryption schemes, FileAssert opens an encrypted PDF once without a
+password and once with a wrong password; PdfKit.Core raises the missing-password failure for the first
+and the incorrect-password failure for the second, so FileAssert can name each.
+
+**Expected**: The test passes for every scheme and the result appears in the TRX output.
 
 #### FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
 

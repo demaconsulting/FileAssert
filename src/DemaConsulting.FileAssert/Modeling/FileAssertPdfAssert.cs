@@ -36,6 +36,9 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///     into blocks and orders them as a reader would read them, so a multi-column page reads column by
 ///     column rather than in the order the producer happened to draw the text. A tagged page is read in the
 ///     order and paragraphs of its structure, and a word hyphenated across a line break is joined again.
+///     A document that needs a user password is opened with the configured password. The password is a
+///     secret: it may be written as environment variable references, which are resolved only when the
+///     assertions run, and it never appears in any message, exception text, or result this class produces.
 /// </remarks>
 internal sealed class FileAssertPdfAssert
 {
@@ -229,31 +232,58 @@ internal sealed class FileAssertPdfAssert
     private readonly IReadOnlyList<FileAssertRule> _text;
 
     /// <summary>
+    ///     The password template used to open the document, or null when no password is configured. Its
+    ///     text is a secret; it is resolved only when the assertions run and never written anywhere.
+    /// </summary>
+    private readonly EnvironmentTemplate? _password;
+
+    /// <summary>Returns the value of a named environment variable, or null when it is not defined.</summary>
+    private readonly Func<string, string?> _environmentLookup;
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertPdfAssert"/> class.
     /// </summary>
     /// <param name="metadata">The list of metadata rules to apply.</param>
     /// <param name="pages">The page count constraints, or null for none.</param>
     /// <param name="text">The list of body text rules to apply.</param>
+    /// <param name="password">The password template, or null for no password.</param>
+    /// <param name="environmentLookup">The environment variable lookup used to resolve the password.</param>
     private FileAssertPdfAssert(
         IReadOnlyList<PdfMetadataRule> metadata,
         PdfPages? pages,
-        IReadOnlyList<FileAssertRule> text)
+        IReadOnlyList<FileAssertRule> text,
+        EnvironmentTemplate? password,
+        Func<string, string?> environmentLookup)
     {
         _metadata = metadata;
         _pages = pages;
         _text = text;
+        _password = password;
+        _environmentLookup = environmentLookup;
     }
 
     /// <summary>
     ///     Creates a new <see cref="FileAssertPdfAssert"/> from the provided PDF data.
     /// </summary>
+    /// <remarks>
+    ///     The password syntax is checked here, when the configuration is loaded, because a malformed
+    ///     reference is a static configuration error. Whether the referenced variables are defined is
+    ///     checked only when the assertions run.
+    /// </remarks>
     /// <param name="data">The PDF data deserialized from YAML configuration.</param>
+    /// <param name="environmentLookup">
+    ///     Returns the value of a named environment variable, or null when it is not defined; null selects the
+    ///     process environment. Injectable so tests need not change the process environment.
+    /// </param>
     /// <returns>A new <see cref="FileAssertPdfAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when a metadata rule does not specify a field name or constraint.
+    ///     Thrown when a metadata rule does not specify a field name or constraint, or when the password
+    ///     contains a malformed environment variable reference. The message never contains the password.
     /// </exception>
-    internal static FileAssertPdfAssert Create(FileAssertPdfData data)
+    internal static FileAssertPdfAssert Create(
+        FileAssertPdfData data,
+        Func<string, string?>? environmentLookup = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -270,7 +300,28 @@ internal sealed class FileAssertPdfAssert
             .Select(FileAssertRule.Create)
             .ToList();
 
-        return new FileAssertPdfAssert(metadata.AsReadOnly(), pages, text.AsReadOnly());
+        // Parse the password template when one is declared; a syntax error is reported by kind only,
+        // because the text of the password is a secret and must not reach any message
+        EnvironmentTemplate? password = null;
+        if (data.Password != null)
+        {
+            try
+            {
+                password = EnvironmentTemplate.Parse(data.Password);
+            }
+            catch (FormatException ex)
+            {
+                throw new InvalidOperationException(
+                    $"PDF 'password' contains a malformed environment variable reference: {ex.Message}");
+            }
+        }
+
+        return new FileAssertPdfAssert(
+            metadata.AsReadOnly(),
+            pages,
+            text.AsReadOnly(),
+            password,
+            environmentLookup ?? (name => Environment.GetEnvironmentVariable(name)));
     }
 
     /// <summary>
@@ -288,13 +339,20 @@ internal sealed class FileAssertPdfAssert
         // Compute the display path once for use in error messages
         var displayPath = container.GetDisplayPath(entryPath);
 
+        // Resolve the password (if any) before the entry is opened; an undefined variable fails this file
+        // and names the variable only, never the password text
+        if (!TryResolvePassword(context, displayPath, out var password))
+        {
+            return;
+        }
+
         // Attempt to open the entry as a PDF document; PdfKit reads the stream into memory itself
         // and does not require it to be seekable, so entries of any container work
         PdfDocument document;
         try
         {
             using var stream = container.OpenEntry(entryPath);
-            document = PdfDocument.Open(stream);
+            document = PdfDocument.Open(stream, password);
         }
         catch (IOException ex)
         {
@@ -306,11 +364,13 @@ internal sealed class FileAssertPdfAssert
             context.WriteError($"File '{displayPath}' could not be read: {ex.Message}");
             return;
         }
-        catch (PdfPasswordException)
+        catch (PdfPasswordException ex)
         {
-            // A password-protected document cannot be read without the password
+            // The failure code (never the exception text) tells a wrong password from a missing one
             context.WriteError(
-                $"File '{displayPath}' could not be parsed as a PDF document because it is encrypted and requires a password");
+                ex.Code == PdfErrorCodes.EncryptionPasswordIncorrect
+                    ? $"File '{displayPath}' could not be parsed as a PDF document because it is encrypted and the password is incorrect"
+                    : $"File '{displayPath}' could not be parsed as a PDF document because it is encrypted and requires a password; set the 'password' option of the 'pdf:' block");
             return;
         }
         catch (Exception)
@@ -327,6 +387,39 @@ internal sealed class FileAssertPdfAssert
         {
             RunDocumentAssertions(context, displayPath, document);
         }
+    }
+
+    /// <summary>
+    ///     Resolves the configured password from the environment.
+    /// </summary>
+    /// <remarks>
+    ///     An empty resolved password is returned as null, which PdfKit treats as the empty user password:
+    ///     the document is opened as if no password were configured, so an empty value neither helps nor
+    ///     changes the "requires a password" diagnosis. The resolved value is handed straight to the caller
+    ///     and is never stored or written.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="displayPath">The display path of the file, used in error messages.</param>
+    /// <param name="password">The password to open the document with, or null for none.</param>
+    /// <returns>True when the password is available (possibly none); false when a variable is undefined.</returns>
+    private bool TryResolvePassword(IContext context, string displayPath, out string? password)
+    {
+        password = null;
+        if (_password == null)
+        {
+            return true;
+        }
+
+        // Substitute the environment variables; an undefined variable is reported by name only
+        if (!_password.TryResolve(_environmentLookup, out var resolved, out var undefinedName))
+        {
+            context.WriteError(
+                $"File '{displayPath}' PDF password could not be resolved because environment variable '{undefinedName}' is not defined");
+            return false;
+        }
+
+        password = resolved.Length > 0 ? resolved : null;
+        return true;
     }
 
     /// <summary>

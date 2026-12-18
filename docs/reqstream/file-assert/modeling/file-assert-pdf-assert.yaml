@@ -26,16 +26,18 @@ sections:
                 title: |
                   The FileAssertPdfAssert class shall report an immediate error and skip remaining
                   assertions when a matched file cannot be parsed as a valid PDF document, including
-                  when the document is encrypted and requires a user password to open.
+                  when the document is encrypted and the configured password, or the lack of one,
+                  does not open it.
                 justification: |
                   Attempting to apply metadata, page, or text assertions against a file that is not a
                   valid PDF would produce meaningless partial results. Reporting the parse failure
                   immediately and stopping gives users a clear, actionable error message. A document
-                  that needs a user password cannot be read without it, and the tool does not
-                  accept a password, so the message names the encryption as the reason.
+                  that needs a user password cannot be read without the right one, so the message
+                  names the encryption as the reason.
                 tests:
                   - FileAssertPdfAssert_Run_InvalidFile_WritesError
                   - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
 
               - id: FileAssert-FileAssertPdfAssert-MetadataAssertions
                 title: |
@@ -151,6 +153,77 @@ sections:
                 justification: |
                   Owner-only protection restricts permissions such as printing or copying but does not
                   restrict reading, so such documents are common and must be testable. Documents that
-                  need a user password to open remain unsupported (see the parse error requirement).
+                  need a user password to open are covered by the password requirements.
                 tests:
                   - FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordProtectedDocuments
+                title: |
+                  The FileAssertPdfAssert class shall open a PDF document that needs a user password
+                  using the configured password, for each encryption scheme the PDF library supports
+                  and also with the owner password, shall ignore the password for a document that
+                  does not need one, and shall treat an empty password as no password.
+                justification: |
+                  Documents delivered with a user password are common in regulated pipelines, and
+                  their content must be testable like any other PDF. Documents use different
+                  encryption schemes, so each one must open. A password that a document does not
+                  need must not make an otherwise valid document fail, and an empty password carries
+                  no information, so it behaves exactly like no password.
+                tests:
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_LiteralPassword_NoError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+                  - FileAssertPdfAssert_Run_OwnerPasswordAsPassword_NoError
+                  - FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError
+                  - FileAssertPdfAssert_Run_OwnerPasswordOnlyPdf_WithOwnerPassword_NoError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_EmptyPassword_TreatedAsNoPassword
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordEnvironment
+                title: |
+                  The FileAssertPdfAssert class shall replace each `${NAME}` reference in the
+                  password with the value of that environment variable when the assertions run,
+                  keep the text around it, treat `$${` as the literal text `${`, fail the file and
+                  name the variable when a referenced variable is not defined, and reject a
+                  malformed reference when the class is created.
+                justification: |
+                  A password kept in the configuration file is readable by everyone who can read
+                  the file, so a password must be supplied by the environment, for example from a
+                  secret of the build system. Whether a variable is defined is a property of the
+                  environment and not of the file, so it is checked only when the password is
+                  needed and fails only the file that needs it, while a malformed reference is a
+                  mistake in the configuration and is rejected as early as possible.
+                tests:
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFromEnvironment_NoError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_ReferenceWithSurroundingText_NoError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_EscapedDollarBrace_UsedAsLiteral_NoError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_EmptyVariable_TreatedAsNoPassword
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_UndefinedVariable_WritesErrorNamingVariable
+                  - FileAssertPdfAssert_Create_MalformedPasswordReference_ThrowsInvalidOperationException
+                  - FileAssertPdfAssert_Create_ValidPasswordReference_CreatesPdfAssert
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordErrors
+                title: |
+                  The FileAssertPdfAssert class shall report a document that needs a password when
+                  none is configured with a message that names the password option, and shall
+                  report an incorrect password with a message that says the password is incorrect.
+                justification: |
+                  A missing password and a wrong password need different fixes, so the user must be
+                  able to tell them apart, and the first message must say where the password goes.
+                tests:
+                  - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_NoPassword_WritesErrorWithHint
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordSecrecy
+                title: |
+                  The FileAssertPdfAssert class shall not include the configured password, the
+                  resolved password, or the unresolved password text in any message it writes
+                  through the context or in any exception message.
+                justification: |
+                  The password is a secret. A message that repeats it would copy it into console
+                  output, log files, and result files that are published, which defeats keeping it
+                  out of the configuration file.
+                tests:
+                  - FileAssertPdfAssert_Run_WrongPassword_LogDoesNotContainPassword
+                  - FileAssertPdfAssert_Run_UndefinedVariable_LogDoesNotContainPasswordText
+                  - FileAssertPdfAssert_Create_MalformedPasswordReference_MessageOmitsPasswordText
+                  - FileAssertPdfAssert_Run_ValidPassword_LogIsEmpty

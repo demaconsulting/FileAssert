@@ -114,7 +114,8 @@ The following OTS software items are used by FileAssert and are verified in this
 
 - **PdfKit.Core** — opens PDF documents under test for `pdf:` assertions and creates PDF fixtures;
   verified by authored test scenarios covering opening, page count, metadata, invalid documents,
-  documents that need a user password, documents with only an owner password, and creation
+  documents that need a user password (with the password, in each encryption scheme, and without it or
+  with a wrong one), documents with only an owner password, and creation
   (including tagged and encrypted fixtures).
 
 - **PdfKit.Layout** — extracts the body text of PDF documents in reading order; verified by authored

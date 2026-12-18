@@ -31,6 +31,7 @@ input-files:
   - docs/design/file-assert/utilities.md
   - docs/design/file-assert/utilities/path-helpers.md
   - docs/design/file-assert/utilities/temporary-directory.md
+  - docs/design/file-assert/utilities/environment-template.md
   - docs/design/file-assert/utilities/i-file-container.md
   - docs/design/file-assert/utilities/directory-file-container.md
   - docs/design/file-assert/utilities/zip-file-container.md

@@ -1408,6 +1408,315 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Writes an AES-256 encrypted one-page PDF with a title and body text.
+    /// </summary>
+    /// <param name="path">The file to write.</param>
+    /// <param name="userPassword">The user password of the document.</param>
+    private static void WriteProtectedPdf(string path, string userPassword)
+    {
+        File.WriteAllBytes(path, BuildProtectedPdfBytes(userPassword));
+    }
+
+    /// <summary>
+    ///     Builds an AES-256 encrypted one-page PDF with a title and body text.
+    /// </summary>
+    /// <param name="userPassword">The user password of the document.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildProtectedPdfBytes(string userPassword)
+    {
+        using var document = PdfDocument.Create();
+        document.Info.Title = "Protected Title";
+        document.AddPage(PdfPageSize.A4)
+            .BeginContent()
+            .BeginText()
+            .SetFont(PdfStandardFont.Helvetica, 12)
+            .MoveText(50, 700)
+            .ShowText("Protected body text")
+            .EndText()
+            .Finish();
+        return document.ToArray(new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256(userPassword) });
+    }
+
+    /// <summary>
+    ///     Writes a configuration with one test that asserts a password-protected PDF with the given
+    ///     password setting.
+    /// </summary>
+    /// <param name="directory">The directory holding the configuration.</param>
+    /// <param name="passwordLine">The YAML line for the password, or an empty string for none.</param>
+    /// <returns>The path of the configuration file.</returns>
+    private static string WritePasswordConfig(TemporaryDirectory directory, string passwordLine)
+    {
+        var configPath = directory.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, $"""
+            tests:
+              - name: "PdfPasswordCheck"
+                files:
+                  - pattern: "*.pdf"
+                    min: 1
+                    pdf:
+                      {passwordLine}
+                      metadata:
+                        - field: Title
+                          contains: "Protected Title"
+                      text:
+                        - contains: "Protected body text"
+            """);
+        return configPath;
+    }
+
+    /// <summary>
+    ///     Test that a PDF protected by a user password opens with a literal password.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_LiteralPassword_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "literal-secret-1");
+        var configPath = WritePasswordConfig(tempDir, "password: 'literal-secret-1'");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a PDF protected by a user password opens with a password taken from an environment variable.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_EnvironmentVariable_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "env-secret-2");
+        var configPath = WritePasswordConfig(tempDir, "password: '${FILEASSERT_TEST_PDF_PASSWORD}'");
+        var environment = new Dictionary<string, string?> { ["FILEASSERT_TEST_PDF_PASSWORD"] = "env-secret-2" };
+
+        // Act
+        var exitCode = Runner.RunWithEnvironment(
+            out var output,
+            null,
+            environment,
+            "dotnet",
+            _dllPath,
+            "--silent",
+            "--config",
+            configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a password-protected PDF inside a zip archive opens with a password taken from an
+    ///     environment variable.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_ZipEntryEnvironmentVariable_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("package.zip"), ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("docs/report.pdf");
+            using var stream = entry.Open();
+            stream.Write(BuildProtectedPdfBytes("zip-secret-3"));
+        }
+
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "ZipPdfPasswordCheck"
+                files:
+                  - pattern: "*.zip"
+                    zip:
+                      files:
+                        - pattern: "docs/*.pdf"
+                          min: 1
+                          pdf:
+                            password: '${FILEASSERT_TEST_ZIP_PDF_PASSWORD}'
+                            pages:
+                              min: 1
+                            text:
+                              - contains: "Protected body text"
+            """);
+        var environment = new Dictionary<string, string?> { ["FILEASSERT_TEST_ZIP_PDF_PASSWORD"] = "zip-secret-3" };
+
+        // Act
+        var exitCode = Runner.RunWithEnvironment(
+            out var output,
+            null,
+            environment,
+            "dotnet",
+            _dllPath,
+            "--silent",
+            "--config",
+            configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a password reference to an undefined environment variable fails the test and names the
+    ///     variable.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_UndefinedVariable_NamesVariableAndFails()
+    {
+        // Arrange - the variable is removed from the child process environment
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "undefined-secret-4");
+        var configPath = WritePasswordConfig(tempDir, "password: '${FILEASSERT_TEST_PDF_UNDEFINED}'");
+        var environment = new Dictionary<string, string?> { ["FILEASSERT_TEST_PDF_UNDEFINED"] = null };
+
+        // Act
+        var exitCode = Runner.RunWithEnvironment(
+            out var output,
+            null,
+            environment,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath);
+
+        // Assert
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("environment variable 'FILEASSERT_TEST_PDF_UNDEFINED' is not defined", output);
+    }
+
+    /// <summary>
+    ///     Test that a wrong password is reported as incorrect.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_WrongPassword_ReportsIncorrectPassword()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "right-secret-5");
+        var configPath = WritePasswordConfig(tempDir, "password: 'wrong-secret-5'");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("encrypted and the password is incorrect", output);
+    }
+
+    /// <summary>
+    ///     Test that a missing password is reported with a hint to the password option.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_MissingPassword_ReportsHint()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "secret-6");
+        var configPath = WritePasswordConfig(tempDir, "pages: { min: 1 }");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("encrypted and requires a password", output);
+        Assert.Contains("'password' option", output);
+    }
+
+    /// <summary>
+    ///     Test that a malformed environment variable reference in the password is a configuration error
+    ///     reported when the file is loaded.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_MalformedReference_ReportsConfigurationError()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "secret-7");
+        var configPath = WritePasswordConfig(tempDir, "password: 'secret-7-${UNTERMINATED'");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("Error:", output);
+        Assert.Contains("malformed environment variable reference", output);
+        Assert.DoesNotContain("secret-7", output);
+    }
+
+    /// <summary>
+    ///     Test that the password never appears in the console output, the log file, or the TRX and JUnit
+    ///     results, whether the run succeeds, uses a wrong password, hits an undefined variable, or is
+    ///     rejected for a malformed reference.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults()
+    {
+        // Arrange - each scenario is a password setting and the secret texts that must never be written
+        using var tempDir = new TemporaryDirectory();
+        WriteProtectedPdf(tempDir.GetFilePath("report.pdf"), "doc-secret-8");
+        var environment = new Dictionary<string, string?>
+        {
+            ["FILEASSERT_TEST_PDF_SECRET"] = "doc-secret-8",
+            ["FILEASSERT_TEST_PDF_WRONG"] = "env-wrong-secret-8",
+            ["FILEASSERT_TEST_PDF_UNDEFINED"] = null
+        };
+        var scenarios = new (string PasswordLine, bool ExpectSuccess)[]
+        {
+            ("password: '${FILEASSERT_TEST_PDF_SECRET}'", true),
+            ("password: 'doc-secret-8'", true),
+            ("password: '${FILEASSERT_TEST_PDF_WRONG}'", false),
+            ("password: 'literal-wrong-secret-8'", false),
+            ("password: 'prefix-secret-8-${FILEASSERT_TEST_PDF_UNDEFINED}'", false),
+            ("password: 'bad-secret-8-${MALFORMED'", false)
+        };
+        var secrets = new[]
+        {
+            "doc-secret-8", "env-wrong-secret-8", "literal-wrong-secret-8", "prefix-secret-8", "bad-secret-8"
+        };
+
+        foreach (var (passwordLine, expectSuccess) in scenarios)
+        {
+            var configPath = WritePasswordConfig(tempDir, passwordLine);
+            foreach (var resultsName in new[] { "results.trx", "results.xml" })
+            {
+                var logPath = tempDir.GetFilePath("run.log");
+                var resultsPath = tempDir.GetFilePath(resultsName);
+                File.Delete(logPath);
+                File.Delete(resultsPath);
+
+                // Act
+                var exitCode = Runner.RunWithEnvironment(
+                    out var output,
+                    null,
+                    environment,
+                    "dotnet",
+                    _dllPath,
+                    "--config",
+                    configPath,
+                    "--log",
+                    logPath,
+                    "--results",
+                    resultsPath);
+
+                // Assert - the expected outcome, and no secret in any output channel
+                Assert.True((exitCode == 0) == expectSuccess, $"{passwordLine}: {output}");
+                var written = output
+                              + (File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty)
+                              + (File.Exists(resultsPath) ? File.ReadAllText(resultsPath) : string.Empty);
+                foreach (var secret in secrets)
+                {
+                    Assert.DoesNotContain(secret, written);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     ///     Test that a ZIP assert with a passing text-content rule on a zip entry returns a
     ///     zero exit code.
     /// </summary>
