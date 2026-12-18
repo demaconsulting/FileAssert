@@ -619,6 +619,43 @@ public class ContextTests
     }
 
     /// <summary>
+    ///     Test that the messages and output lines are recorded in order, even in silent mode.
+    /// </summary>
+    [Fact]
+    public void Context_Messages_Silent_AreRecordedInOrder()
+    {
+        // Arrange
+        using var context = Context.Create(["--silent"]);
+
+        // Act - write output and two errors
+        context.WriteLine("Line one");
+        context.WriteError("First error");
+        context.WriteLine("Line two");
+        context.WriteError("Second error");
+
+        // Assert - silent mode hides the console output but not the record
+        Assert.Equal(["First error", "Second error"], context.ErrorMessages);
+        Assert.Equal(["Line one", "Line two"], context.OutputLines);
+    }
+
+    /// <summary>
+    ///     Test that a warning is recorded as neither an error message nor an output line.
+    /// </summary>
+    [Fact]
+    public void Context_Messages_Warning_IsNotRecorded()
+    {
+        // Arrange
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        context.WriteWarning("Something to note");
+
+        // Assert
+        Assert.Empty(context.ErrorMessages);
+        Assert.Empty(context.OutputLines);
+    }
+
+    /// <summary>
     ///     Test creating a context with --depth flag sets the Depth property.
     /// </summary>
     [Fact]

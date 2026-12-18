@@ -213,6 +213,16 @@ current working directory without an explicit `--config` argument.
 
 **Expected**: Exit code non-zero; JUnit file contains failing test results.
 
+### IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
+
+**Scenario**: An assertion fails and the tool is run twice with `--silent`, once with
+`--result <path>.trx` (the alias) and once with `--results <path>.xml`.
+
+**Expected**: Exit code 1 both times; the TRX `<Message>` and the JUnit `<failure message>` both
+contain the text that the failed assertion names. The password scenario
+`IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults` shows that the messages in the
+results hold no secret.
+
 ### IntegrationTest_MinCountConstraint_TooFewFiles_ReturnsNonZero
 
 **Scenario**: A `min` constraint is configured but fewer than the required number of files exist.

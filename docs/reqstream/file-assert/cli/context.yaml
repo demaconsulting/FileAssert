@@ -147,6 +147,20 @@ sections:
                 tests:
                   - Context_ErrorCount_IncrementsOnEachWriteError
 
+              - id: FileAssert-Context-MessageRecord
+                title: >-
+                  The Context class shall record each error message and each output line it is given, in
+                  order and whether or not the silent flag is set, and shall not record warnings.
+                justification: |
+                  The results file of a run must carry the reason a test failed, and the reason is the
+                  message the test reported. A caller that runs several tests in sequence reads back the
+                  messages raised by one test from this record. The silent flag only hides the console, so
+                  it must not remove the reason from the results. A warning does not fail a test, so it is
+                  not part of a failure reason.
+                tests:
+                  - Context_Messages_Silent_AreRecordedInOrder
+                  - Context_Messages_Warning_IsNotRecorded
+
               - id: FileAssert-Context-Depth
                 title: The Context class shall parse a --depth argument between 1 and 6 for markdown heading depth.
                 justification: |

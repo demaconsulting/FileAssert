@@ -72,6 +72,14 @@ extension is provided to the context via `--results`.
 `<testsuites` root element) is written to the specified path. This confirms the subsystem selects
 the JUnit format from the file extension, complementing the TRX scenario above.
 
+#### Configuration_Run_FailingTest_ResultsFilesCarryFailureMessage
+
+**Scenario**: A configuration file with one test whose text assertion fails is run twice with a silent
+context, once with a `.trx` results path and once with an `.xml` results path.
+
+**Expected**: The `<Message>` of the TRX file and the `message` attribute of the JUnit `<failure>`
+element both contain the text that the failed assertion names.
+
 #### Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
 
 **Scenario**: A YAML file with a `pdf:` block whose `password` refers to a unique environment

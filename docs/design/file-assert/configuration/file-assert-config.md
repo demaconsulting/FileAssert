@@ -54,11 +54,15 @@ Execution proceeds as follows:
 2. The `filters` collection is materialized to avoid multiple enumeration.
 3. A `TestResults` collection is created when `context.ResultsFile` is set.
 4. For each test that satisfies `MatchesFilter(filterList)`:
-   a. The test's start time and the current `context.ErrorCount` are recorded.
+   a. The test's start time, the current `context.ErrorCount`, and the counts of
+      `context.ErrorMessages` and `context.OutputLines` are recorded.
    b. The test is executed.
    c. If results serialization is active, a `TestResult` is appended with outcome
       `Passed` when no new errors were recorded, or `Failed` when
-      `context.ErrorCount` increased during the test's execution.
+      `context.ErrorCount` increased during the test's execution. Its `ErrorMessage` is
+      the error messages recorded during the test joined with line breaks, and its
+      `SystemOutput` is the output lines recorded during the test joined the same way;
+      each is empty when the test recorded none.
 5. When results serialization is active, the results file is written in TRX format
    (`.trx` extension) or JUnit XML format (`.xml` extension) after all tests complete.
 
@@ -73,6 +77,14 @@ folder of the results file is created when it does not exist. A folder or file t
 created or written (`IOException`, `UnauthorizedAccessException`, or any other failure) is
 reported as `Error: Failed to write results file: {detail}` through `context.WriteError`, which
 sets exit code 1.
+
+The serializers write `ErrorMessage` and `SystemOutput` into the results: the TRX `<Output>` element
+(its `<ErrorInfo><Message>` and `<StdOut>` children) and the JUnit `<failure message="...">`
+attribute and text. A failed test therefore shows the reason for the failure in a CI test report
+without opening the log. The messages are recorded whether or not `--silent` is set, because
+`--silent` only hides the console. They are the messages the assertion units report, which never
+contain a secret such as a PDF password, so the results file holds none. The exit code is
+unaffected.
 
 #### YAML Configuration Format
 
@@ -114,6 +126,9 @@ file is absent, the tool reports an error and exits with a non-zero code.
   a per-test sub-context, `Run` snapshots `context.ErrorCount` before each test and
   compares after. This reuses the existing error-reporting path without additional
   abstraction. Tests that were skipped by the filter are not recorded in the results.
+- **Messages as a slice of the context record**: `Run` snapshots the counts of `ErrorMessages` and
+  `OutputLines` next to the `ErrorCount` snapshot and takes what came after, so the failure reason
+  of each test is the text the context already collected, with no second reporting path.
 
 #### Purpose
 

@@ -715,6 +715,45 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that failing file assertions record the failure message in both the TRX and JUnit results files.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage()
+    {
+        // Arrange - a file that does NOT satisfy the assertion
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "LicenseCheck"
+                files:
+                  - pattern: "*.txt"
+                    text:
+                      - contains: "Copyright"
+            """);
+
+        // Act - the --result alias and --silent do not stop the messages reaching the files
+        var trxExit = Runner.Run(
+            out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--result", trxFile);
+        var xmlExit = Runner.Run(
+            out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", xmlFile);
+
+        // Assert - exit codes are unchanged and both files carry a non-empty failure message
+        Assert.Equal(1, trxExit);
+        Assert.Equal(1, xmlExit);
+        var trx = System.Xml.Linq.XDocument.Load(trxFile);
+        Assert.Contains(
+            "Copyright",
+            trx.Descendants().First(e => e.Name.LocalName == "Message").Value);
+        var failure = System.Xml.Linq.XDocument.Load(xmlFile).Descendants("failure").Single();
+        Assert.Contains("Copyright", (string?)failure.Attribute("message"));
+    }
+
+    /// <summary>
     ///     Test that a minimum file count constraint returns a non-zero exit code when too few files are found.
     /// </summary>
     [Fact]

@@ -245,6 +245,22 @@ is thrown.
 
 **Expected**: `ErrorCount` increments by one for each call.
 
+##### Context_Messages_Silent_AreRecordedInOrder
+
+**Scenario**: A silent `Context` receives `WriteLine("Line one")`, `WriteError("First error")`,
+`WriteLine("Line two")`, and `WriteError("Second error")`.
+
+**Expected**: `ErrorMessages` holds the two error messages and `OutputLines` the two output lines,
+each in the order written and unchanged, although nothing reached the console.
+
+##### Context_Messages_Warning_IsNotRecorded
+
+**Scenario**: A silent `Context` receives `WriteWarning("Something to note")`.
+
+**Expected**: Both `ErrorMessages` and `OutputLines` are empty.
+
+**Boundary / error path**: A warning is not a failure reason.
+
 ##### Context_Create_DepthFlag_SetsDepth
 
 **Scenario**: `Context.Create` is called with `["--depth", "3"]`.

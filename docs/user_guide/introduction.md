@@ -121,6 +121,11 @@ Write results to a JUnit XML file:
 fileassert --results results.xml
 ```
 
+A failed test carries the reason it failed in the results file: the message of the failed assertion
+appears in the `<Output>` of the TRX result and in the `message` of the JUnit `<failure>`, so a CI test
+report shows the cause without the log. The messages are recorded even with `--silent`, and the exit code
+is the same as without a results file.
+
 ## Self-Validation
 
 Self-validation produces a report demonstrating that FileAssert is functioning correctly. This is useful in

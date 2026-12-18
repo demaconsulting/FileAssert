@@ -111,7 +111,8 @@ with exit code 1.
 ## Results
 
 --results writes one result per test that ran, passed or failed: .trx
-writes a TRX file and .xml a JUnit file. Any other extension is an error
+writes a TRX file and .xml a JUnit file. A failed test carries the messages
+of its failed assertions, also with --silent. Any other extension is an error
 after the tests ran. A missing folder of the file is created.
 
 ## Errors

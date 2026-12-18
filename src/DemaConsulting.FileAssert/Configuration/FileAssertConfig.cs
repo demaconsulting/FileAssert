@@ -127,20 +127,31 @@ internal sealed class FileAssertConfig
         {
             var startTime = DateTime.UtcNow;
             var errorsBefore = context.ErrorCount;
+            var errorMessagesBefore = context.ErrorMessages.Count;
+            var outputLinesBefore = context.OutputLines.Count;
 
             test.Run(context, basePath);
 
             // Record the per-test outcome when results serialization is active
-            testResults?.Results.Add(new DemaConsulting.TestResults.TestResult
+            if (testResults != null)
             {
-                Name = test.Name,
-                ClassName = ToolName,
-                CodeBase = ToolName,
-                Outcome = context.ErrorCount > errorsBefore
-                    ? DemaConsulting.TestResults.TestOutcome.Failed
-                    : DemaConsulting.TestResults.TestOutcome.Passed,
-                Duration = DateTime.UtcNow - startTime
-            });
+                // The messages and output raised while this test ran; none leaves the property empty
+                var errorMessage = string.Join(Environment.NewLine, context.ErrorMessages.Skip(errorMessagesBefore));
+                var systemOutput = string.Join(Environment.NewLine, context.OutputLines.Skip(outputLinesBefore));
+
+                testResults.Results.Add(new DemaConsulting.TestResults.TestResult
+                {
+                    Name = test.Name,
+                    ClassName = ToolName,
+                    CodeBase = ToolName,
+                    Outcome = context.ErrorCount > errorsBefore
+                        ? DemaConsulting.TestResults.TestOutcome.Failed
+                        : DemaConsulting.TestResults.TestOutcome.Passed,
+                    Duration = DateTime.UtcNow - startTime,
+                    ErrorMessage = errorMessage,
+                    SystemOutput = systemOutput
+                });
+            }
         }
 
         // Write the results file after all tests have completed

@@ -84,6 +84,30 @@ temporary `.xml` path, and at least one assertion fails.
 
 **Expected**: A JUnit XML file is created; it contains a failing result entry.
 
+##### FileAssertConfig_Run_FailingTest_WritesFailureMessageToTrx
+
+**Scenario**: `FileAssertConfig.Run` is called with a silent context whose `ResultsFile` is a `.trx`
+path, for one test whose text assertion fails.
+
+**Expected**: The exit code is 1, and the `<Message>` of the TRX `<Output>` contains the error message
+the context recorded for the test, which names the missing text.
+
+**Boundary / error path**: The silent flag does not remove the message from the file.
+
+##### FileAssertConfig_Run_FailingTest_WritesFailureMessageToJUnit
+
+**Scenario**: The same failing test is run with a `.xml` results path.
+
+**Expected**: The exit code is 1, and the single `<failure>` element has a non-empty `message`
+attribute that contains the error message the context recorded for the test.
+
+##### FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
+
+**Scenario**: A failing test is followed by a passing test, and the results go to a `.xml` file.
+
+**Expected**: The first `<testcase>` has one `<failure>` element and the second has none, so a test
+carries only the messages raised while it ran.
+
 ##### FileAssertConfig_Run_WithResultsFileInMissingFolder_WritesFile
 
 **Scenario**: `FileAssertConfig.Run` is called for passing tests with a context whose

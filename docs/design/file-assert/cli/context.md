@@ -25,6 +25,8 @@ provides a unified interface for writing output and errors throughout the tool's
 | `Filters` | `IReadOnlyList<string>` | Positional arguments treated as test name or tag filters. |
 | `ExitCode` | `int` | Returns `1` if any errors have been reported; otherwise `0`. |
 | `ErrorCount` | `int` | Monotonically increasing count of `WriteError` calls. |
+| `ErrorMessages` | `IReadOnlyList<string>` | Every `WriteError` message, in the order reported. |
+| `OutputLines` | `IReadOnlyList<string>` | Every `WriteLine` message, in the order written. |
 
 ##### Factory Method
 
@@ -51,8 +53,10 @@ public void WriteWarning(string message)
 `WriteError` sets the internal error flag, writes to stderr in red (unless silent), and writes
 to the log file. `WriteWarning` writes `Warning: ` followed by the message to stderr in yellow
 (unless silent) and to the log file; it does not set the error flag or change the error count, so
-the exit code is unaffected. A warning is not written to the results file, which reports test
-outcomes.
+the exit code is unaffected. `WriteLine` and `WriteError` also append the message, unchanged, to
+`OutputLines` and `ErrorMessages`, whether or not `--silent` is set, so a caller can read back what
+was reported while one test ran. A warning is not recorded there and is not written to the results
+file, which reports test outcomes.
 
 ##### Argument Parsing
 
@@ -85,11 +89,14 @@ The private nested class `ArgumentParser` processes each argument in order:
 - **ErrorCount for per-test tracking**: The `ErrorCount` property increments monotonically so
   that callers running multiple named tests can snapshot the count before each test and compare
   after to derive a per-test pass/fail outcome without requiring a separate context per test.
-- **Warnings never affect the exit code**: `WriteWarning` touches neither the error flag nor the
-  error count, so a notice cannot fail a run or a named test. The `Warning: ` prefix is added by
-  `Context` so every warning is labeled the same way and the log tells it from an error. Warnings
-  go to stderr like errors, so stdout stays clean for scripts; there is no warning counter because
-  nothing needs one.
+- **Messages recorded for per-test results**: `ErrorMessages` and `OutputLines` are append-only lists, so the caller
+  snapshots their counts with `ErrorCount` and reads back the slice that one test produced. The messages are recorded as
+  written, so they carry exactly the text of the console and the log: the assertion units already keep secrets such as a
+  PDF password out of every message, so the record holds none either. Recording does not depend on `--silent`, which
+  only hides the console.- **Warnings never affect the exit code**: `WriteWarning` touches neither the error flag nor
+  the error count, so a notice cannot fail a run or a named test. The `Warning: ` prefix is added by `Context` so every
+  warning is labeled the same way and the log tells it from an error. Warnings go to stderr like errors, so stdout stays
+  clean for scripts; there is no warning counter because nothing needs one.
 
 #### Purpose
 
@@ -105,6 +112,8 @@ to the console.
 | `_logWriter` | `StreamWriter?` | Open log-file stream; `null` when `--log` was not specified. |
 | `_hasErrors` | `bool` | Set on the first `WriteError` call; drives `ExitCode`. |
 | `_errorCount` | `int` | Monotonically increasing count of `WriteError` calls. |
+| `_errorMessages` | `List<string>` | Messages passed to `WriteError`, in order. |
+| `_outputLines` | `List<string>` | Messages passed to `WriteLine`, in order. |
 | `Version` | `bool` | `true` when `--version` / `-v` is present. |
 | `Help` | `bool` | `true` when `--help` / `-h` / `-?` is present. |
 | `Silent` | `bool` | `true` when `--silent` is present. |

@@ -51,6 +51,17 @@ sections:
               - Configuration_Run_WithResultsFile_WritesTrxResultsFile
               - Configuration_Run_WithResultsFile_WritesJUnitResultsFile
 
+          - id: FileAssert-Configuration-ResultsFailureMessages
+            title: The Configuration subsystem shall write the failure message of each failing test to the TRX or JUnit XML results file.
+            justification: |
+              A results file is read by CI test reports, where the reason a test failed must appear beside
+              the failed test. Verifying this at the subsystem level confirms that the messages collected
+              while the tests ran reach both serialized formats.
+            children:
+              - FileAssert-FileAssertConfig-ResultsFailureMessages
+            tests:
+              - Configuration_Run_FailingTest_ResultsFilesCarryFailureMessage
+
           - id: FileAssert-Configuration-PdfDocumentChecksOptions
             title: |
               The Configuration subsystem shall accept the optional document-level keys of the `pdf:`
