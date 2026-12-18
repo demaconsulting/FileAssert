@@ -105,7 +105,6 @@ sections:
               - Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
-              - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
 
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
