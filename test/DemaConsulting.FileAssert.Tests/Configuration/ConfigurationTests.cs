@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Xml.Linq;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Utilities;
@@ -203,6 +204,47 @@ public class ConfigurationTests
             "JUnit results file should be written when --results with an .xml path is provided.");
         var contents = File.ReadAllText(resultsPath);
         Assert.Contains("<testsuites", contents);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem records the failure message of a failing test
+    ///     in both the TRX and the JUnit results files.
+    /// </summary>
+    [Fact]
+    public void Configuration_Run_FailingTest_ResultsFilesCarryFailureMessage()
+    {
+        // Arrange - a file that lacks the expected text, and one results file of each format
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "LicenseCheck"
+                files:
+                  - pattern: "sample.txt"
+                    text:
+                      - contains: "Copyright"
+            """);
+        var trxPath = tempDir.GetFilePath("results.trx");
+        var xmlPath = tempDir.GetFilePath("results.xml");
+
+        // Act - run the same configuration once per results format
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using (var context = Context.Create(["--silent", "--results", trxPath]))
+        {
+            config.Run(context, []);
+        }
+
+        using (var context = Context.Create(["--silent", "--results", xmlPath]))
+        {
+            config.Run(context, []);
+        }
+
+        // Assert - both files name the failed check rather than carrying an empty failure
+        var trx = XDocument.Load(trxPath);
+        Assert.Contains("Copyright", trx.Descendants().First(e => e.Name.LocalName == "Message").Value);
+        var failure = XDocument.Load(xmlPath).Descendants("failure").Single();
+        Assert.Contains("Copyright", (string?)failure.Attribute("message"));
     }
 
     /// <summary>

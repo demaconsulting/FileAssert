@@ -121,6 +121,11 @@ Write results to a JUnit XML file:
 fileassert --results results.xml
 ```
 
+A failed test carries the reason it failed in the results file: the message of the failed assertion
+appears in the `<Output>` of the TRX result and in the `message` of the JUnit `<failure>`, so a CI test
+report shows the cause without the log. The messages are recorded even with `--silent`, and the exit code
+is the same as without a results file.
+
 ## Self-Validation
 
 Self-validation produces a report demonstrating that FileAssert is functioning correctly. This is useful in
@@ -676,7 +681,7 @@ The following command-line options are supported:
 | `-?`, `-h`, `--help` | Display help message |
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation |
-| `--results <file>` | Write test results to file (TRX or JUnit format) |
+| `--results <file>`, `--result <file>` | Write test results to file (TRX or JUnit format) |
 | `--log <file>` | Write output to log file |
 | `--config <file>` | Path to the tests file (default: `.fileassert.yaml`) |
 | `--depth <#>` | Heading depth for self-validation output (1-6, default: 1) |

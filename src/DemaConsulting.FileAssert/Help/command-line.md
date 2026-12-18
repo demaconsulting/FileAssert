@@ -80,7 +80,7 @@ filter: the name or a tag of the tests to run. Common runs:
 - -v, --version: Print only the version.
 - -?, -h, --help: Print the short usage text.
 - --config FILE: The test suite to run; default .fileassert.yaml.
-- --results FILE: Write the test outcomes as .trx or .xml. --result also works.
+- --results FILE, --result FILE: Write the test outcomes as .trx or .xml.
 - --silent: Hide console output. Failures still set exit code 1.
 - --log FILE: Also write the output to a file. A missing folder is created.
 - --validate: Run the self-tests ([[self-validation]]).
@@ -111,7 +111,8 @@ with exit code 1.
 ## Results
 
 --results writes one result per test that ran, passed or failed: .trx
-writes a TRX file and .xml a JUnit file. Any other extension is an error
+writes a TRX file and .xml a JUnit file. A failed test carries the messages
+of its failed assertions, also with --silent. Any other extension is an error
 after the tests ran. A missing folder of the file is created.
 
 ## Errors

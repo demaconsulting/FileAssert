@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Xml.Linq;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
@@ -43,6 +44,18 @@ public class FileAssertConfigTests
           - name: "Test Beta"
             files:
               - pattern: "beta.txt"
+        """;
+
+    /// <summary>
+    ///     YAML configuration with one test that fails when sample.txt lacks the text "Copyright".
+    /// </summary>
+    private const string FailingTestYaml = """
+        tests:
+          - name: "LicenseCheck"
+            files:
+              - pattern: "sample.txt"
+                text:
+                  - contains: "Copyright"
         """;
 
     /// <summary>
@@ -255,6 +268,134 @@ public class FileAssertConfigTests
         Assert.Contains("LicenseCheck", xmlContent);
         Assert.Contains("failures=\"1\"", xmlContent);
 
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test carries its failure message in the TRX results file.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FailingTest_WritesFailureMessageToTrx()
+    {
+        // Arrange - a file that lacks the expected text
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, FailingTestYaml);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", trxFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failure message is in the TRX output and the exit code is unchanged
+        Assert.Equal(1, context.ExitCode);
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Contains("Copyright", message);
+        var trx = XDocument.Load(trxFile);
+        var output = trx.Descendants().First(e => e.Name.LocalName == "Output");
+        Assert.Contains(message, output.Descendants().First(e => e.Name.LocalName == "Message").Value);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test carries its failure message in the JUnit results file.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FailingTest_WritesFailureMessageToJUnit()
+    {
+        // Arrange - a file that lacks the expected text
+        using var tempDir = new TemporaryDirectory();
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, FailingTestYaml);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", xmlFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failure element carries a non-empty message
+        Assert.Equal(1, context.ExitCode);
+        var message = Assert.Single(context.ErrorMessages);
+        var failure = XDocument.Load(xmlFile).Descendants("failure").Single();
+        Assert.False(string.IsNullOrWhiteSpace((string?)failure.Attribute("message")));
+        Assert.Contains(message, (string?)failure.Attribute("message") + failure.Value);
+    }
+
+    /// <summary>
+    ///     Verifies that each test carries only the messages raised while it ran, and a passing test none.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest()
+    {
+        // Arrange - a failing test followed by a passing test
+        using var tempDir = new TemporaryDirectory();
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        File.WriteAllText(tempDir.GetFilePath("other.md"), "content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Failing"
+                files:
+                  - pattern: "sample.txt"
+                    text:
+                      - contains: "Copyright"
+              - name: "Passing"
+                files:
+                  - pattern: "other.md"
+            """);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", xmlFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - only the failing test case has a failure element
+        var cases = XDocument.Load(xmlFile).Descendants("testcase").ToList();
+        Assert.Equal(2, cases.Count);
+        Assert.Single(cases[0].Descendants("failure"));
+        Assert.Empty(cases[1].Descendants("failure"));
+    }
+
+    /// <summary>
+    ///     Verifies that the output a test wrote is the standard output of its result, in both result formats.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_CreateResult_OutputLines_AreSerializedAsStandardOutput()
+    {
+        // Arrange - no assertion writes output today, so the context records lines as a running test would
+        using var context = Context.Create(["--silent"]);
+        context.WriteLine("before the test");
+        var errorsBefore = context.ErrorCount;
+        var errorMessagesBefore = context.ErrorMessages.Count;
+        var outputLinesBefore = context.OutputLines.Count;
+        context.WriteLine("first output line");
+        context.WriteLine("second output line");
+
+        // Act
+        var result = FileAssertConfig.CreateResult(
+            context, "OutputCheck", TimeSpan.FromSeconds(1), errorsBefore, errorMessagesBefore, outputLinesBefore);
+        var results = new DemaConsulting.TestResults.TestResults { Name = "FileAssert" };
+        results.Results.Add(result);
+        var trx = DemaConsulting.TestResults.IO.TrxSerializer.Serialize(results);
+        var junit = DemaConsulting.TestResults.IO.JUnitSerializer.Serialize(results);
+
+        // Assert - only the lines of the test are the output, and a passing test has no failure message
+        Assert.Equal(DemaConsulting.TestResults.TestOutcome.Passed, result.Outcome);
+        Assert.Equal("", result.ErrorMessage);
+        var expected = $"first output line{Environment.NewLine}second output line";
+        Assert.Equal(expected, result.SystemOutput);
+        var stdOut = XDocument.Parse(trx).Descendants().First(e => e.Name.LocalName == "StdOut").Value;
+        // XML parsing normalizes line breaks, so the parsed text is compared with line feeds
+        Assert.Equal("first output line\nsecond output line", stdOut);
+        var systemOut = XDocument.Parse(junit).Descendants("system-out").Single().Value;
+        Assert.Contains("first output line", systemOut);
+        Assert.DoesNotContain("before the test", trx + junit);
     }
 
     /// <summary>

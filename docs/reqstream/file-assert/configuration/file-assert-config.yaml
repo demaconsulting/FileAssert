@@ -70,6 +70,24 @@ sections:
                 tests:
                   - FileAssertConfig_Run_WithResultsFile_WritesJUnitWithFailedOutcome
 
+              - id: FileAssert-FileAssertConfig-ResultsFailureMessages
+                title: |
+                  The FileAssertConfig class shall record, for each test in the results file, the error
+                  messages raised while that test ran as its failure message, and its output as the
+                  captured output of the test.
+                justification: |
+                  A failed test with an empty failure forces the reader of a CI test report to open the
+                  log to find the cause. Taking the messages the test reported, and only those, puts the
+                  reason beside the failed test in both the TRX and the JUnit file. The messages are the
+                  ones the assertion units already keep free of secrets, and the exit code is unchanged.
+                children:
+                  - FileAssert-Context-MessageRecord
+                tests:
+                  - FileAssertConfig_Run_FailingTest_WritesFailureMessageToTrx
+                  - FileAssertConfig_Run_FailingTest_WritesFailureMessageToJUnit
+                  - FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
+                  - FileAssertConfig_CreateResult_OutputLines_AreSerializedAsStandardOutput
+
               - id: FileAssert-FileAssertConfig-ResultsFolder
                 title: >-
                   The FileAssertConfig class shall create the missing folder of the results file, and

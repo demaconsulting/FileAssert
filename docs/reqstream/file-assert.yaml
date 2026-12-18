@@ -106,6 +106,21 @@ sections:
           - IntegrationTest_PassingAssertions_WritesTrxWithPassedResults
           - IntegrationTest_FailingAssertions_WritesJUnitWithFailedResults
 
+      - id: FileAssert-System-ResultsFailureMessages
+        title: |
+          The FileAssert tool shall include the reason a test failed in the TRX or JUnit XML results
+          file, without changing the exit code and without exposing a secret.
+        justification: |
+          A reader of a CI test report needs the cause of a failure beside the failed test; without it
+          the reader must open the log. The reason is recorded even with --silent, which only hides the
+          console, and it never contains a secret such as a PDF password.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-ResultsFailureMessages
+        tests:
+          - IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
+          - IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults
+
       - id: FileAssert-System-TestFiltering
         title: |
           The FileAssert tool shall run only the tests whose name or tags match any of the

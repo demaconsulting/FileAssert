@@ -43,6 +43,16 @@ internal sealed class Context : IContext, IDisposable
     private int _errorCount;
 
     /// <summary>
+    ///     Every error message reported since this context was created, in the order reported.
+    /// </summary>
+    private readonly List<string> _errorMessages = [];
+
+    /// <summary>
+    ///     Every line of informational output written since this context was created, in the order written.
+    /// </summary>
+    private readonly List<string> _outputLines = [];
+
+    /// <summary>
     ///     Gets a value indicating whether the version flag was specified.
     /// </summary>
     public bool Version { get; private init; }
@@ -96,6 +106,23 @@ internal sealed class Context : IContext, IDisposable
     ///     Gets the total number of errors reported since this context was created.
     /// </summary>
     internal int ErrorCount => _errorCount;
+
+    /// <summary>
+    ///     Gets the error messages reported since this context was created, in the order reported.
+    /// </summary>
+    /// <remarks>
+    ///     The messages are recorded whether or not <see cref="Silent"/> is set, so a results file can carry
+    ///     the reason of a failure. They are the same text written to the error console and the log file.
+    /// </remarks>
+    internal IReadOnlyList<string> ErrorMessages => _errorMessages;
+
+    /// <summary>
+    ///     Gets the lines of informational output written since this context was created, in the order written.
+    /// </summary>
+    /// <remarks>
+    ///     The lines are recorded whether or not <see cref="Silent"/> is set.
+    /// </remarks>
+    internal IReadOnlyList<string> OutputLines => _outputLines;
 
     /// <summary>
     ///     Private constructor - use Create factory method instead.
@@ -360,6 +387,9 @@ internal sealed class Context : IContext, IDisposable
     /// <param name="message">The message to write.</param>
     public void WriteLine(string message)
     {
+        // Record the line so a results file can carry the output of a test, even in silent mode
+        _outputLines.Add(message);
+
         // Write to console unless silent mode is enabled
         if (!Silent)
         {
@@ -379,6 +409,9 @@ internal sealed class Context : IContext, IDisposable
         // Mark that we have encountered errors
         _hasErrors = true;
         _errorCount++;
+
+        // Record the message so a results file can carry the reason of a failure, even in silent mode
+        _errorMessages.Add(message);
 
         // Write to error console unless silent mode is enabled
         if (!Silent)
