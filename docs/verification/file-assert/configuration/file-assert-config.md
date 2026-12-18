@@ -108,6 +108,16 @@ attribute that contains the error message the context recorded for the test.
 **Expected**: The first `<testcase>` has one `<failure>` element and the second has none, so a test
 carries only the messages raised while it ran.
 
+##### FileAssertConfig_CreateResult_OutputLines_AreSerializedAsStandardOutput
+
+**Scenario**: No assertion writes output, so a context records `WriteLine` lines directly: one before the
+test and two after the counts are snapshotted. `FileAssertConfig.CreateResult` builds the result, and
+both serializers write it.
+
+**Expected**: The result is passed with an empty message, and its `SystemOutput` is the two later lines.
+The TRX `<StdOut>` equals them, the JUnit `<system-out>` contains them, and the earlier line appears in
+neither file.
+
 ##### FileAssertConfig_Run_WithResultsFileInMissingFolder_WritesFile
 
 **Scenario**: `FileAssertConfig.Run` is called for passing tests with a context whose

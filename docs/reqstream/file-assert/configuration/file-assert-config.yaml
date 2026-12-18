@@ -86,6 +86,7 @@ sections:
                   - FileAssertConfig_Run_FailingTest_WritesFailureMessageToTrx
                   - FileAssertConfig_Run_FailingTest_WritesFailureMessageToJUnit
                   - FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
+                  - FileAssertConfig_CreateResult_OutputLines_AreSerializedAsStandardOutput
 
               - id: FileAssert-FileAssertConfig-ResultsFolder
                 title: >-

@@ -93,7 +93,8 @@ The private nested class `ArgumentParser` processes each argument in order:
   snapshots their counts with `ErrorCount` and reads back the slice that one test produced. The messages are recorded as
   written, so they carry exactly the text of the console and the log: the assertion units already keep secrets such as a
   PDF password out of every message, so the record holds none either. Recording does not depend on `--silent`, which
-  only hides the console.- **Warnings never affect the exit code**: `WriteWarning` touches neither the error flag nor
+  only hides the console.
+- **Warnings never affect the exit code**: `WriteWarning` touches neither the error flag nor
   the error count, so a notice cannot fail a run or a named test. The `Warning: ` prefix is added by `Context` so every
   warning is labeled the same way and the log tells it from an error. Warnings go to stderr like errors, so stdout stays
   clean for scripts; there is no warning counter because nothing needs one.

@@ -32,6 +32,11 @@ namespace DemaConsulting.FileAssert.Configuration;
 internal sealed class FileAssertConfig
 {
     /// <summary>
+    ///     Tool name used consistently in results serialization.
+    /// </summary>
+    private const string ToolName = "FileAssert";
+
+    /// <summary>
     ///     Path to the configuration file, used to compute the base directory for file patterns.
     /// </summary>
     private readonly string _configPath;
@@ -114,9 +119,6 @@ internal sealed class FileAssertConfig
         // Materialize the filter list to avoid repeated enumeration
         var filterList = filters.ToList();
 
-        // Tool name used consistently in results serialization
-        const string ToolName = "FileAssert";
-
         // Create a results collection when results serialization is requested
         DemaConsulting.TestResults.TestResults? testResults = context.ResultsFile != null
             ? new DemaConsulting.TestResults.TestResults { Name = ToolName }
@@ -133,25 +135,13 @@ internal sealed class FileAssertConfig
             test.Run(context, basePath);
 
             // Record the per-test outcome when results serialization is active
-            if (testResults != null)
-            {
-                // The messages and output raised while this test ran; none leaves the property empty
-                var errorMessage = string.Join(Environment.NewLine, context.ErrorMessages.Skip(errorMessagesBefore));
-                var systemOutput = string.Join(Environment.NewLine, context.OutputLines.Skip(outputLinesBefore));
-
-                testResults.Results.Add(new DemaConsulting.TestResults.TestResult
-                {
-                    Name = test.Name,
-                    ClassName = ToolName,
-                    CodeBase = ToolName,
-                    Outcome = context.ErrorCount > errorsBefore
-                        ? DemaConsulting.TestResults.TestOutcome.Failed
-                        : DemaConsulting.TestResults.TestOutcome.Passed,
-                    Duration = DateTime.UtcNow - startTime,
-                    ErrorMessage = errorMessage,
-                    SystemOutput = systemOutput
-                });
-            }
+            testResults?.Results.Add(CreateResult(
+                context,
+                test.Name,
+                DateTime.UtcNow - startTime,
+                errorsBefore,
+                errorMessagesBefore,
+                outputLinesBefore));
         }
 
         // Write the results file after all tests have completed
@@ -159,6 +149,41 @@ internal sealed class FileAssertConfig
         {
             WriteResultsFile(context, testResults);
         }
+    }
+
+    /// <summary>
+    ///     Creates the result of one test from what the context recorded while the test ran.
+    /// </summary>
+    /// <param name="context">The context that recorded the errors and output.</param>
+    /// <param name="name">The name of the test.</param>
+    /// <param name="duration">How long the test ran.</param>
+    /// <param name="errorsBefore">The <see cref="Context.ErrorCount"/> before the test ran.</param>
+    /// <param name="errorMessagesBefore">The number of <see cref="Context.ErrorMessages"/> before the test ran.</param>
+    /// <param name="outputLinesBefore">The number of <see cref="Context.OutputLines"/> before the test ran.</param>
+    /// <returns>
+    ///     A result that is failed when an error was recorded, with the error messages joined as its message and the
+    ///     output lines joined as its standard output; each is empty when the test recorded none.
+    /// </returns>
+    internal static DemaConsulting.TestResults.TestResult CreateResult(
+        Context context,
+        string name,
+        TimeSpan duration,
+        int errorsBefore,
+        int errorMessagesBefore,
+        int outputLinesBefore)
+    {
+        return new DemaConsulting.TestResults.TestResult
+        {
+            Name = name,
+            ClassName = ToolName,
+            CodeBase = ToolName,
+            Outcome = context.ErrorCount > errorsBefore
+                ? DemaConsulting.TestResults.TestOutcome.Failed
+                : DemaConsulting.TestResults.TestOutcome.Passed,
+            Duration = duration,
+            ErrorMessage = string.Join(Environment.NewLine, context.ErrorMessages.Skip(errorMessagesBefore)),
+            SystemOutput = string.Join(Environment.NewLine, context.OutputLines.Skip(outputLinesBefore))
+        };
     }
 
     /// <summary>

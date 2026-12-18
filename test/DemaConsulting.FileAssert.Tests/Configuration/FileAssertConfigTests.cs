@@ -363,6 +363,42 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that the output a test wrote is the standard output of its result, in both result formats.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_CreateResult_OutputLines_AreSerializedAsStandardOutput()
+    {
+        // Arrange - no assertion writes output today, so the context records lines as a running test would
+        using var context = Context.Create(["--silent"]);
+        context.WriteLine("before the test");
+        var errorsBefore = context.ErrorCount;
+        var errorMessagesBefore = context.ErrorMessages.Count;
+        var outputLinesBefore = context.OutputLines.Count;
+        context.WriteLine("first output line");
+        context.WriteLine("second output line");
+
+        // Act
+        var result = FileAssertConfig.CreateResult(
+            context, "OutputCheck", TimeSpan.FromSeconds(1), errorsBefore, errorMessagesBefore, outputLinesBefore);
+        var results = new DemaConsulting.TestResults.TestResults { Name = "FileAssert" };
+        results.Results.Add(result);
+        var trx = DemaConsulting.TestResults.IO.TrxSerializer.Serialize(results);
+        var junit = DemaConsulting.TestResults.IO.JUnitSerializer.Serialize(results);
+
+        // Assert - only the lines of the test are the output, and a passing test has no failure message
+        Assert.Equal(DemaConsulting.TestResults.TestOutcome.Passed, result.Outcome);
+        Assert.Equal("", result.ErrorMessage);
+        var expected = $"first output line{Environment.NewLine}second output line";
+        Assert.Equal(expected, result.SystemOutput);
+        var stdOut = XDocument.Parse(trx).Descendants().First(e => e.Name.LocalName == "StdOut").Value;
+        // XML parsing normalizes line breaks, so the parsed text is compared with line feeds
+        Assert.Equal("first output line\nsecond output line", stdOut);
+        var systemOut = XDocument.Parse(junit).Descendants("system-out").Single().Value;
+        Assert.Contains("first output line", systemOut);
+        Assert.DoesNotContain("before the test", trx + junit);
+    }
+
+    /// <summary>
     ///     Verifies that Run writes the results file into a folder that does not exist yet.
     /// </summary>
     [Fact]

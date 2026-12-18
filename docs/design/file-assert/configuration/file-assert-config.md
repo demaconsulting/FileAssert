@@ -57,7 +57,7 @@ Execution proceeds as follows:
    a. The test's start time, the current `context.ErrorCount`, and the counts of
       `context.ErrorMessages` and `context.OutputLines` are recorded.
    b. The test is executed.
-   c. If results serialization is active, a `TestResult` is appended with outcome
+   c. If results serialization is active, a `TestResult` is appended, built by `CreateResult`, with outcome
       `Passed` when no new errors were recorded, or `Failed` when
       `context.ErrorCount` increased during the test's execution. Its `ErrorMessage` is
       the error messages recorded during the test joined with line breaks, and its
