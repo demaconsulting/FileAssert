@@ -153,3 +153,52 @@ invoked against a file whose content is not valid JSON.
 short-circuited (the parse failure is reported once, not once per query).
 
 **Boundary / error path**: Multi-query parse-error short-circuit.
+
+##### FileAssertJsonAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError
+
+**Scenario**: `FileAssertJsonAssert.Run` is called with a query for a missing property that declares none of `Count`,
+`Min`, and `Max`, against a document that has no such property.
+
+**Expected**: Exactly one error is written: `query '<query>' matched nothing` followed by `a query that declares
+none of count, min, or max must match at least once`. This is the implicit minimum of one match.
+
+##### FileAssertJsonAssert_Run_QueryWithoutConstraint_Matches_NoError
+
+**Scenario**: `FileAssertJsonAssert.Run` is called with a query for a property that exists that declares no constraint.
+
+**Expected**: No error is written to the context.
+
+##### FileAssertJsonAssert_Run_CountZero_MatchesNothing_NoError
+
+**Scenario**: `FileAssertJsonAssert.Run` is called with a query that matches nothing and declares `Count = 0`.
+
+**Expected**: No error is written; a declared constraint replaces the implicit minimum.
+
+##### FileAssertJsonAssert_Run_MinZero_MatchesNothing_NoError
+
+**Scenario**: `FileAssertJsonAssert.Run` is called with a query that matches nothing and declares `Min = 0`.
+
+**Expected**: No error is written; `min: 0` is the documented opt-out of the implicit minimum.
+
+##### FileAssertJsonAssert_Run_MaxOnly_MatchesNothing_NoError
+
+**Scenario**: `FileAssertJsonAssert.Run` is called with a query that matches nothing and declares only `Max = 5`.
+
+**Expected**: No error is written; any declared constraint, including a lone maximum, replaces the default.
+
+##### FileAssertJsonAssert_Run_QueryWithoutConstraint_EmptyArray_WritesError
+
+**Scenario**: `FileAssertJsonAssert.Run` is called with a query that declares no constraint and names a property
+that holds an empty array.
+
+**Expected**: The `matched nothing` error is written, because an empty array counts 0 matches.
+
+**Boundary / error path**: Zero-length array against the implicit minimum.
+
+##### FileAssertJsonAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertJsonAssert.Create` is called with an empty list of queries.
+
+**Expected**: An `InvalidOperationException` with the message `JSON assertion must specify at least one query`.
+
+**Boundary / error path**: A block with no query would check nothing.

@@ -229,6 +229,60 @@ sections:
         tests:
           - IntegrationTest_MultiKeyRule_ReportsKeys
 
+      - id: FileAssert-System-NoMatchingQuery
+        title: |
+          The FileAssert tool shall report an error that names the file and the query and return exit
+          code 1 when an xml, html, json, or yaml query matches nothing and declares none of count, min,
+          or max, and shall record that message in the TRX or JUnit XML results file; a query that
+          declares count 0, max 0, or min 0 shall pass without a match.
+        justification: |
+          A query that matches nothing would otherwise check nothing and pass, so a misspelled path or a
+          missing element would keep a CI/CD pipeline green. A query that declares a constraint keeps
+          the ability to state that no match is expected, and the message in the results file lets a
+          reader of a CI test report see the cause beside the failed test.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-NoMatchingQueries
+        tests:
+          - IntegrationTest_NoMatchingQuery_ReportsErrorAndReturnsNonZero
+          - IntegrationTest_NoMatchingQuery_CountZero_ReturnsZero
+          - IntegrationTest_NoMatchingQuery_ResultsFilesCarryFailureMessage
+
+      - id: FileAssert-System-EmptySection
+        title: |
+          The FileAssert tool shall report an error that names the section or key, its path, and its
+          line and column, and return exit code 1, for a section, list item, or key of the configuration
+          file that is written with no value, as an empty list, or as an empty mapping; an empty tests
+          or files list shall keep its own message, and no results file shall be written for the
+          rejected configuration.
+        justification: |
+          A section with nothing in it is read as an absent key, so the check it names never runs and
+          a CI/CD pipeline stays green. Naming the place makes the mistake quick to fix. The tests and
+          files lists already have messages that describe them, and a configuration that is rejected
+          before any test runs has no per-test result to record.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-EmptySection
+        tests:
+          - IntegrationTest_EmptySection_ReportsLocationAndReturnsNonZero
+          - IntegrationTest_EmptyKey_ReportsNoValue
+          - IntegrationTest_EmptySection_WithResults_WritesNoResultsFile
+
+      - id: FileAssert-System-NoCheckSection
+        title: |
+          The FileAssert tool shall report an error and return exit code 1 for a pdf block that declares
+          no check, including one that holds only a password, and for a rule whose value is an empty
+          string.
+        justification: |
+          Each of these opens or reads a file and passes whatever it holds. A pdf password is the means
+          of opening a document and is not a check, so a block with only a password is rejected as well.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-NoCheckSection
+        tests:
+          - IntegrationTest_PdfWithoutChecks_ReportsError
+          - IntegrationTest_EmptyRuleValue_ReportsError
+
       - id: FileAssert-System-MinCountConstraint
         title: |
           The FileAssert tool shall return a non-zero exit code when the number of files

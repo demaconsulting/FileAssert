@@ -75,9 +75,10 @@ tasks. Any other extension is an error after the tests ran (example:
 The tests have stable names, such as `FileAssert_VersionDisplay` and
 `FileAssert_Pdf`, so a requirements file can list them as the tests that
 prove the tool works in its environment. There is one test for each kind
-of check: file, text, XML, HTML, YAML, JSON, PDF, and zip. Four more tests
+of check: file, text, XML, HTML, YAML, JSON, PDF, and zip. Five more tests
 prove that the tool fails when nothing was checked: a pattern that matches
-no file, an empty test suite, a filter that selects no test, and a missing
-configuration file. Two further tests prove that the tool rejects
-configuration that it would otherwise ignore: an unknown key, and a text
-rule with more than one key.
+no file, a query that matches nothing, an empty test suite, a filter that
+selects no test, and a missing configuration file. Three further tests prove
+that the tool rejects configuration that it would otherwise ignore: an
+unknown key, a text rule with more than one key, and a section written with
+nothing in it.

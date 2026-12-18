@@ -111,6 +111,65 @@ internal static partial class Validation
     }
 
     /// <summary>
+    ///     Runs a test that a query matching nothing is reported as an error.
+    /// </summary>
+    /// <remarks>
+    ///     Verifies that an XML query that declares none of <c>count</c>, <c>min</c>, and <c>max</c> and
+    ///     matches nothing fails with a message that names the query, and that an explicit <c>count: 0</c>
+    ///     still passes.
+    /// </remarks>
+    /// <param name="context">The context for output.</param>
+    /// <param name="testResults">The test results collection.</param>
+    private static void RunNoMatchingQueryTest(Context context, DemaConsulting.TestResults.TestResults testResults)
+    {
+        RunValidationTest(context, testResults, "FileAssert_NoMatchingQuery", () =>
+        {
+            using var tempDir = new TemporaryDirectory();
+            var configFile = tempDir.GetFilePath("no-match-query.yaml");
+            var zeroFile = tempDir.GetFilePath("count-zero-query.yaml");
+
+            // A document that holds no 'missing' element
+            File.WriteAllText(tempDir.GetFilePath("present.xml"), "<root/>");
+
+            // A query with no count, min, or max that matches nothing
+            File.WriteAllText(configFile,
+                """
+                tests:
+                  - name: FileAssert_NoMatchingQuery
+                    files:
+                      - pattern: "present.xml"
+                        count: 1
+                        xml:
+                          - query: "//missing"
+                """);
+
+            // The same query with an explicit count of zero, which states the emptiness is intended
+            File.WriteAllText(zeroFile,
+                """
+                tests:
+                  - name: FileAssert_NoMatchingQuery
+                    files:
+                      - pattern: "present.xml"
+                        count: 1
+                        xml:
+                          - query: "//missing"
+                            count: 0
+                """);
+
+            // The unconstrained query must fail and name what matched nothing
+            var unconstrained = RunExpectingFailure(
+                ["--config", configFile], "query '//missing' matched nothing", "Query matching nothing");
+            if (unconstrained != null)
+            {
+                return unconstrained;
+            }
+
+            // The explicit count: 0 must still pass
+            var (exitCode, _) = RunCapturing(["--config", zeroFile]);
+            return exitCode == 0 ? null : $"Query with count: 0 exited with code {exitCode}";
+        });
+    }
+    /// <summary>
     ///     Runs a test that a configuration with nothing to run is reported as an error.
     /// </summary>
     /// <remarks>

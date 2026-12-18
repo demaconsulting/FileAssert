@@ -133,6 +133,45 @@ level (line 1, column 1) - did you mean 'tests'?`, and not the missing or empty 
 
 **Boundary / error path**: Order of checks; unknown keys are reported before a missing tests list.
 
+##### FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation
+
+**Scenario**: `ReadFromFile` is called with a file whose file entry has `text:` with no value.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Empty section 'text' in
+tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it`.
+
+**Boundary / error path**: A key that the deserializer reads as an absent key.
+
+##### FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+
+**Scenario**: `ReadFromFile` is called with two files: one whose entry has `pdf: {}` before a misspelled key,
+and one with the misspelled key before `pdf: {}`.
+
+**Expected**: The first file reports `Empty section 'pdf'`; the second reports `Unknown key 'szie'`. The one that
+comes first in the document wins.
+
+##### FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with a file whose `pdf` block has `signatures: {}`.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Empty section 'signatures' in
+tests[0].files[0].pdf (line 6`, because the schema walk reports the empty section before the modeling check
+for a `signatures` block with no check can run.
+
+##### FileAssertConfig_ReadFromFile_PdfWithoutCheck_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with a file whose `pdf` block holds only a `password`.
+
+**Expected**: An `InvalidOperationException` with the message `PDF assertion must specify at least one check,
+such as 'pages', 'metadata', 'text', or 'well-formed'`.
+
+##### FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsInvalidOperationException
+
+**Scenario**: A theory with one file per rule key, each with a quoted empty string as the value.
+
+**Expected**: An `InvalidOperationException` with the message `Rule '<key>' must not be empty`. A quoted empty
+string passes the schema walk, so the rule judges it.
+
 ##### FileAssertConfig_ReadFromFile_MultiKeyRule_ThrowsNamingKeys
 
 **Scenario**: `ReadFromFile` is called with a file whose `text` rule item sets two keys (`contains` and

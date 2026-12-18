@@ -64,3 +64,26 @@ sections:
                 tests:
                   - FileAssertConfigSchema_Validate_AllKnownKeys_NoError
                   - FileAssertConfigSchema_Validate_EveryDtoPropertyHasAlias
+
+              - id: FileAssert-FileAssertConfigSchema-EmptySection
+                title: |
+                  The FileAssertConfigSchema class shall report the first section, key, or list item of a
+                  configuration document that is written with no value, as an empty list, or as an empty
+                  mapping, with its path and its line and column, in document order, and shall not report
+                  the tests, files, and tags lists, a quoted empty string, or a value of the wrong shape.
+                justification: |
+                  Only the node graph can tell a section written with nothing in it from an absent key, and
+                  only it knows the position. The tests and files lists already have messages of their own,
+                  tags are not checks, and a quoted empty string is a value that the check which reads it
+                  judges. The null forms of YAML (a bare key, a tilde, and the null spellings) are all
+                  recognized, so that none of them slips through as a missing check.
+                children:
+                  - FileAssert-OTS-YamlDotNet
+                tests:
+                  - FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn
+                  - FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_TestNameWithoutValue_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine
+                  - FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
+                  - FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue
+                  - FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported

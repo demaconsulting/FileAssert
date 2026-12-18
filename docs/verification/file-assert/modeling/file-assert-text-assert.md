@@ -69,3 +69,11 @@ meets the project minimum threshold.
 **Scenario**: `FileAssertTextAssert.Run` is called on a file that violates multiple rules.
 
 **Expected**: A separate error is written for each violation; exit code is non-zero.
+
+##### FileAssertTextAssert_Create_EmptyRuleList_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertTextAssert.Create` is called with an empty list of rules.
+
+**Expected**: An `InvalidOperationException` with the message `Text assertion must specify at least one rule`.
+
+**Boundary / error path**: A text block with no rule would check nothing.

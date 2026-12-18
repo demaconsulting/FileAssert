@@ -63,18 +63,20 @@ internal sealed class FileAssertConfig
     /// </summary>
     /// <remarks>
     ///     The checks run in a fixed order, which is the documented precedence: first the YAML is parsed and
-    ///     checked for unknown keys (<see cref="FileAssertConfigSchema.Validate"/>), then it is deserialized,
-    ///     then the structure is checked (at least one test, each test with a file entry). An unknown key is
-    ///     therefore always reported before a missing or empty <c>tests</c> list.
+    ///     checked for unknown keys and for empty sections, keys, and list items
+    ///     (<see cref="FileAssertConfigSchema.Validate"/>), then it is deserialized, then the structure is
+    ///     checked (at least one test, each test with a file entry). An unknown key or empty section is
+    ///     therefore always reported before a missing or empty <c>tests</c> or <c>files</c> list, which keep
+    ///     their own messages; of two problems the one that comes first in the document is reported.
     /// </remarks>
     /// <param name="path">Path to the YAML configuration file to load.</param>
     /// <returns>A new <see cref="FileAssertConfig"/> instance with all tests created.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
     /// <exception cref="FileNotFoundException">Thrown when the specified configuration file does not exist.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the file contains an unknown key, defines no test (no <c>tests</c> key, an empty
-    ///     list, or an empty file), or a test is invalid, for example because it declares no entry under
-    ///     <c>files:</c>.
+    ///     Thrown when the file contains an unknown key or an empty section, key, or list item (the message
+    ///     gives its path, line, and column), defines no test (no <c>tests</c> key, an empty list, or an
+    ///     empty file), or a test is invalid, for example because it declares no entry under <c>files:</c>.
     /// </exception>
     /// <exception cref="YamlDotNet.Core.YamlException">
     ///     Thrown when the file is not valid YAML or a value has the wrong type.
@@ -93,8 +95,9 @@ internal sealed class FileAssertConfig
         // Read the full YAML text from the configuration file
         var text = File.ReadAllText(path);
 
-        // Reject any key that is not part of the schema before anything else is judged, so that a
-        // misspelled key is reported as such (for example 'teests') rather than as a missing 'tests'
+        // Reject any key that is not part of the schema, and any section written with nothing in it, before
+        // anything else is judged, so that a misspelled key is reported as such (for example 'teests')
+        // rather than as a missing 'tests'
         FileAssertConfigSchema.Validate(text);
 
         // Build a strict deserializer: unknown properties are errors, never ignored. The schema check above

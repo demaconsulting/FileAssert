@@ -82,6 +82,25 @@ sections:
               - Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError
 
+          - id: FileAssert-Configuration-EmptySection
+            title: |
+              The Configuration subsystem shall reject, when the file is loaded, a section, key, or list
+              item of the configuration file that is written with no value, as an empty list, or as an
+              empty mapping, naming it with its path, line, and column, and shall leave an empty tests or
+              files list to its own message.
+            justification: |
+              A section with nothing in it would be read as an absent key and the check it names would
+              never run, so the pipeline stays green. Rejecting it while the file is loaded, with its
+              position, reports the mistake before any test runs, and the tests and files lists keep the
+              messages that already describe them.
+            children:
+              - FileAssert-FileAssertConfigSchema-EmptySection
+              - FileAssert-FileAssertConfig-EmptySections
+            tests:
+              - Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
+
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
             justification: |

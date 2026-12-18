@@ -45,3 +45,12 @@ sections:
                   file-type assert units.
                 tests:
                   - FileAssertTextAssert_Run_NonExistentFile_WritesError
+
+              - id: FileAssert-FileAssertTextAssert-NoRules
+                title: |
+                  The FileAssertTextAssert class shall reject an empty list of rules when it is created.
+                justification: |
+                  A text block with no rule would check nothing and pass, so it is reported as a
+                  configuration error before any file is read.
+                tests:
+                  - FileAssertTextAssert_Create_EmptyRuleList_ThrowsInvalidOperationException

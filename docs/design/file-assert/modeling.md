@@ -33,6 +33,10 @@ executable domain objects and drives the assertion logic.
 - Enforce minimum and maximum file count constraints.
 - Report a pattern that matches no file, and declares none of `min`, `max`, and `count`, as an error that
   names the pattern, the test, and (inside a zip archive) the archive.
+- Report a structured-document query that matches nothing, and declares none of `count`, `min`, and `max`, as
+  an error that names the file and the query.
+- Reject a block that would check nothing: a `pdf` block with no check (a password is not a check), a `pdf.pages`
+  block with no bound, an empty list of rules or queries, and a rule whose value is an empty string.
 - Apply positive (contains/matches) and negative (does-not-contain/does-not-match) content rules to matched file text.
 - Parse matched files as PDF, XML, HTML, YAML, or JSON documents when the corresponding assertion block is declared.
 - Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, PDF/A and
@@ -149,6 +153,15 @@ Domain objects are constructed and executed in the following layers:
   intended emptiness. The test name is passed to `FileAssertFile.Create` and the archive name to
   `FileAssertFile.Run`, so the message names the test and the archive without changing `IFileContainer`.
   Entries of a `zip:` block use the same code path and so follow the same rule.
+- **A query that matches nothing is an error**: A query that declares none of `count`, `min`, and `max` means
+  `min: 1`, in each of `FileAssertXmlAssert`, `FileAssertHtmlAssert`, `FileAssertJsonAssert`, and
+  `FileAssertYamlAssert`, so a wrong query cannot pass without checking anything; `count: 0`, `max`, or an
+  explicit `min: 0` states that no match is acceptable. The message reaches the results files like any other
+  failure, because it is written through `context.WriteError` while the test runs.
+- **A block that checks nothing is a configuration error**: The `Create` factories reject what is visible in the
+  data objects and would otherwise open or read a file and pass: an empty list of rules or queries, a `pdf` block
+  with no check, a `pages` block with no bound, and an empty rule value. What is explicit and syntactic in the
+  YAML (`text:` with no value) is rejected earlier, with its position, by the Configuration subsystem.
 - **Full assertion suite in zip archives**: `FileAssertZipAssert` wraps the zip entry stream in
   a `ZipFileContainer`, then runs `FileAssertFile` against it. This means every asserter (text,
   xml, html, yaml, json, pdf, and recursive zip) is available for zip entry validation without

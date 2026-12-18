@@ -5,9 +5,10 @@
 #### Overview
 
 The `FileAssertConfigSchema` class checks a YAML configuration document against the configuration
-schema before the document is deserialized. Its one job is to make a key that the tool does not know an
-error, with the path and position of the key and a suggestion, so that a misspelled optional key
-cannot silently drop a check.
+schema before the document is deserialized. It makes two kinds of mistake an error, each with the path
+and position of the offending node: a key that the tool does not know (with a suggestion), so that a
+misspelled optional key cannot silently drop a check, and a section, key, or list item that is written
+with nothing in it, so that a check that is present in the file but empty cannot silently pass.
 
 #### Class Structure
 
@@ -17,7 +18,7 @@ cannot silently drop a check.
 
 | Method | Description |
 | :----- | :---------- |
-| `Validate(string yamlText)` | Parses the text and throws for the first unknown key. |
+| `Validate(string yamlText)` | Parses the text and throws for the first unknown key or empty section, key, or item. |
 | `Suggest(string key, IReadOnlyList<string> known)` | Returns the closest known key, or `null`. |
 | `EditDistance(string first, string second)` | Optimal string alignment distance of two strings. |
 
@@ -35,10 +36,17 @@ Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-s
 Unknown key 'mincount' in tests[0].files[0] (line 7, column 9)
 Unknown key 'teests' at the top level (line 10, column 1) - did you mean 'tests'?
 Unknown key '<non-scalar key>' in tests[0] (line 4, column 5)
+Empty section 'text' in tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it
+Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it
+Empty item in tests[0].files[0].text[1] (line 7, column 12) - add a check or remove it
 ```
 
 The first form has a close match, the second has none, the third is a top-level key, and the fourth is a
-key that is not a plain scalar (which never gets a suggestion).
+key that is not a plain scalar (which never gets a suggestion). The fifth is a section (a schema class, or
+a list of schema classes) written with no value, as `[]`, or as `{}`; the sixth is a scalar key written with
+no value; the seventh is a list item that is null or `{}`. For the empty-section and no-value forms the
+position is that of the key, and for the empty item it is that of the item node. `at the top level`
+replaces `in <path>` for a key of the document root, in the empty-section and no-value forms as well.
 
 The path is the full path from the top of the document: `.` joins mapping keys and `[n]` is the
 zero-based index of a list item, so a user can find the key even in a long file. Line and column are
@@ -55,14 +63,38 @@ one-based and are those of the key.
    not walked either. The deserializer that runs afterwards decides what such a file means.
 3. Walks the first document depth-first with `(node, schema type, path)`:
    - A sequence node for a `List<T>` property: each item is walked as `T` with the path `{path}[{index}]`.
+     Before an item is walked, an item of a list of schema classes that is a null scalar or an empty
+     mapping is thrown as an empty item.
    - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties
      of the class that carry a `[YamlMember(Alias = ...)]`, in declaration order. Each key is checked in
-     document order. A key that is not a scalar, or whose text is not an alias, is unknown; otherwise the
+     document order. A key that is not a scalar, or whose text is not an alias, is unknown. For a known key
+     the value is tested for emptiness (see *Empty Values*) and, when it is empty, thrown; otherwise the
      value is walked with the type of the property and the path `{path}.{alias}`.
    - Anything else (a scalar where a mapping is expected, `files: foo`, a `List<string>`) ends the descent
      without an error. The deserializer reports the type error.
-4. The first unknown key in document order is thrown. Nesting such as `zip.files[n].zip.files[m]` needs no
-   special case because the recursion follows the nodes of the document.
+4. The first problem in document order, an unknown key or an empty value, is thrown. Nesting such as
+   `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document.
+
+##### Empty Values
+
+The deserializer maps a bare `key:` to null, the same as an absent key, so only the node graph can tell the
+two apart. `IsEmptyValue` decides by the type of the property that the key names:
+
+| Property type | Reported when the value is | Message |
+| :------------ | :------------------------- | :------ |
+| A schema class (`pdf`, `pages`, `version`, `zip`, ...) | null or `{}` | `Empty section` |
+| A list of schema classes (`text`, `xml`, `metadata`, ...) | null or `[]` | `Empty section` |
+| `tests` and `files` lists (also in `zip`) | never | none; their own messages stay |
+| `List<string>` (`tags`) | never | none; tags are not checks |
+| Any scalar property (`min-size`, `tagged`, `query`, `name`, ...) | null | `Key ... has no value` |
+
+A list item of a list of schema classes (including `tests` and `files`) that is null or `{}` is an empty item.
+`IsNullScalar` recognizes the YAML null forms: a plain scalar whose text is empty (the bare `key:`), `~`,
+`null`, `Null`, or `NULL`, and a scalar explicitly tagged `!!null`. The test is made on the scalar style as
+well as the text: the quoted `""`, `''`, `"null"`, and `'~'` are strings, not nulls, so they are values that the
+modeling classes judge (an empty rule value is rejected by `FileAssertRule`). YamlDotNet represents the bare
+`key:`, `key: ~`, and `key: null` as plain scalars with the text `""`, `~`, and `null`, and `key: ""` and
+`key: ''` as double and single quoted scalars with the text `""`; the tests cover each form.
 
 ##### Schema Source
 
@@ -92,6 +124,7 @@ wrong suggestion misleads more than none does, so `mincount` gets no suggestion.
 | :----- | :--- | :---------- |
 | `ShortKeyLength` | `const int` (4) | Longest key for which a whole-key suggestion may be at most one edit away. |
 | `MinSegmentKeyLength` | `const int` (3) | Shortest key for which a hyphen-segment suggestion is attempted. |
+| `NullTag` | `const string` | The YAML tag `tag:yaml.org,2002:null` that marks a scalar as null whatever its text. |
 
 The class has no instance data.
 
@@ -99,7 +132,7 @@ The class has no instance data.
 
 | Method | Preconditions | Postconditions |
 | :----- | :------------ | :------------- |
-| `Validate(yamlText)` | `yamlText` is not null. | Returns, or throws for the first unknown key. |
+| `Validate(yamlText)` | `yamlText` is not null. | Returns, or throws for the first problem. |
 | `Suggest(key, known)` | Neither argument is null. | Returns a member of `known`, or `null`. |
 | `EditDistance(first, second)` | Neither argument is null. | Returns `0` to the longer length. |
 
@@ -110,7 +143,9 @@ The class has no instance data.
 | Null argument | `ArgumentNullException` propagated to the caller. |
 | Invalid YAML or a repeated key | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Unknown key | `InvalidOperationException` with the message above (`Error:`, exit 1). |
-| Value of the wrong shape | Not reported here; the deserializer reports it. |
+| Empty section, key with no value, or item | `InvalidOperationException` as above (`Error:`, exit 1). |
+| Value of the wrong shape (for example `text: foo`) | Not reported here; the deserializer reports it. |
+| Empty `tests` or `files` list, empty `tags` | Not reported here; their own messages apply. |
 
 #### Design Decisions
 
@@ -123,8 +158,19 @@ The class has no instance data.
   the classes that the deserializer fills. A unit test checks that every property has an alias.
 - **Full path in the message**: The path starts at the document root, so the message locates the key
   without the reader counting indentation.
-- **Only the first unknown key**: One precise message is easier to act on than a list, and the next run
-  reports the next key.
+- **Only the first problem**: One precise message is easier to act on than a list, and the next run
+  reports the next problem. Unknown keys and empty values are found in one pass, so the file order decides
+  which is reported first.
+- **The walk owns what is explicit and syntactic**: A key with no value, `[]`, or `{}` can be seen only in the
+  node graph, which also has the position. What is semantic and visible in the data objects (a `pdf` block with
+  only a `password`, a `pages` block with no bound, an empty rule value) is left to the `Create` methods of the
+  modeling classes. A custom type converter or a "was set" flag on every data object was rejected as invasive
+  and because it loses the line and column.
+- **`tests`, `files`, and `tags` are exempt**: An absent or empty `tests` or `files` list already has a
+  message (`Configuration must specify at least one test`, `Test '...' must specify at least one entry under
+  'files:'`), so reporting it here would change a message that users and tests rely on. Tags are labels, not
+  checks. A null or `{}` item of any list of schema classes, including `files`, is still an empty item,
+  because it would otherwise crash the deserializer with a null reference.
 - **Known limitation**: YAML merge keys (`<<`) are not supported; they would be reported as an unknown key.
 
 #### Dependencies
@@ -137,4 +183,4 @@ The class has no instance data.
 #### Callers
 
 - **Caller**: `FileAssertConfig.ReadFromFile` calls `Validate` with the text of the file before it
-  deserializes, so an unknown key is reported before a missing or empty `tests` list.
+  deserializes, so an unknown key or an empty section is reported before a missing or empty `tests` list.

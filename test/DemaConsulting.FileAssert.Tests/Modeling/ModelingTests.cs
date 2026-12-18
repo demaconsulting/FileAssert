@@ -144,6 +144,123 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem reports an xml, html, json, or yaml query that declares no
+    ///     count, min, or max and matches nothing as an error that names the query, and accepts the same
+    ///     query when it states the emptiness with <c>count: 0</c>.
+    /// </summary>
+    [Fact]
+    public void Modeling_NoMatchingQueries_AllKinds_ReportError()
+    {
+        // Arrange - one document per query kind, and a query that matches nothing in each
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("data.xml"), "<root><item/></root>");
+        File.WriteAllText(tempDir.GetFilePath("data.html"), "<html><body><p>x</p></body></html>");
+        File.WriteAllText(tempDir.GetFilePath("data.json"), "{\"items\":[1]}");
+        File.WriteAllText(tempDir.GetFilePath("data.yaml"), "items:\n  - a\n");
+
+        static FileAssertTest CreateTest(int? count) => FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Queries",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "data.xml",
+                    Count = 1,
+                    Xml = [new FileAssertQueryData { Query = "//missing-xml", Count = count }]
+                },
+                new FileAssertFileData
+                {
+                    Pattern = "data.html",
+                    Count = 1,
+                    Html = [new FileAssertQueryData { Query = "//missing-html", Count = count }]
+                },
+                new FileAssertFileData
+                {
+                    Pattern = "data.json",
+                    Count = 1,
+                    Json = [new FileAssertQueryData { Query = "missing-json", Count = count }]
+                },
+                new FileAssertFileData
+                {
+                    Pattern = "data.yaml",
+                    Count = 1,
+                    Yaml = [new FileAssertQueryData { Query = "missing-yaml", Count = count }]
+                }
+            ]
+        });
+
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act - run the unconstrained queries, then the same queries with count 0
+        int unconstrainedExit;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            CreateTest(null).Run(context, tempDir.DirectoryPath);
+            unconstrainedExit = context.ExitCode;
+        }
+
+        int zeroExit;
+        using (var context = Context.Create(["--silent"]))
+        {
+            CreateTest(0).Run(context, tempDir.DirectoryPath);
+            zeroExit = context.ExitCode;
+        }
+
+        // Assert - each unconstrained query is reported by name; the count: 0 queries pass
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, unconstrainedExit);
+        foreach (var query in new[] { "//missing-xml", "//missing-html", "missing-json", "missing-yaml" })
+        {
+            Assert.Contains($"query '{query}' matched nothing", log);
+        }
+
+        Assert.Equal(0, zeroExit);
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem rejects, when the test is created, every section that would
+    ///     check nothing: a pdf block with no check, a pdf pages block with no bound, an empty list of
+    ///     rules or queries, and an empty rule value.
+    /// </summary>
+    [Fact]
+    public void Modeling_NoCheckSections_AreRejected()
+    {
+        // Arrange - one file entry per kind of section that checks nothing
+        var entries = new (FileAssertFileData File, string Message)[]
+        {
+            (new FileAssertFileData { Pattern = "a.pdf", Pdf = new FileAssertPdfData { Password = "pw" } },
+                "PDF assertion must specify at least one check"),
+            (new FileAssertFileData
+                {
+                    Pattern = "a.pdf",
+                    Pdf = new FileAssertPdfData { Pages = new FileAssertPdfPagesData() }
+                },
+                "PDF 'pages' must specify at least one of 'min' or 'max'"),
+            (new FileAssertFileData { Pattern = "a.txt", Text = [] },
+                "Text assertion must specify at least one rule"),
+            (new FileAssertFileData { Pattern = "a.xml", Xml = [] },
+                "XML assertion must specify at least one query"),
+            (new FileAssertFileData { Pattern = "a.html", Html = [] },
+                "HTML assertion must specify at least one query"),
+            (new FileAssertFileData { Pattern = "a.json", Json = [] },
+                "JSON assertion must specify at least one query"),
+            (new FileAssertFileData { Pattern = "a.yaml", Yaml = [] },
+                "YAML assertion must specify at least one query"),
+            (new FileAssertFileData { Pattern = "a.txt", Text = [new FileAssertRuleData { Contains = string.Empty }] },
+                "Rule 'contains' must not be empty")
+        };
+
+        // Act & Assert - creating the test fails for each entry, with the message that names the problem
+        foreach (var (file, message) in entries)
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                FileAssertTest.Create(new FileAssertTestData { Name = "Empty", Files = [file] }));
+            Assert.Contains(message, exception.Message);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that the Modeling subsystem reports a pattern inside a zip block that matches no
     ///     entry, and declares no count constraint, as an error that names the test and the archive.
     /// </summary>

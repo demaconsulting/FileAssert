@@ -274,6 +274,65 @@ column 9) - did you mean 'min-size'?`.
 **Expected**: Exit code 1; the output contains `Error: Rule must specify only one key, but specifies
 'contains' and 'matches'`, so the rule is refused and not partly applied.
 
+### IntegrationTest_NoMatchingQuery_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration has an `xml`, an `html`, a `json`, and a `yaml` query, each for something absent
+from its document and each declaring none of `count`, `min`, and `max`.
+
+**Expected**: Exit code 1; the output contains one message per query of the form `query '<query>' matched
+nothing`, followed by `a query that declares none of count, min, or max must match at least once`.
+
+### IntegrationTest_NoMatchingQuery_CountZero_ReturnsZero
+
+**Scenario**: A configuration has queries for something absent that declare `count: 0` (xml), `max: 0` (json),
+and `min: 0` (yaml).
+
+**Expected**: Exit code 0; no `matched nothing` message is written.
+
+### IntegrationTest_NoMatchingQuery_ResultsFilesCarryFailureMessage
+
+**Scenario**: The configuration of an xml query that matches nothing is run twice with `--silent`, once with
+`--results <path>.trx` and once with `--results <path>.xml`.
+
+**Expected**: Exit code 1 for both; the TRX `Message` and the JUnit `failure` `message` attribute contain
+`query '//missing' matched nothing`.
+
+### IntegrationTest_EmptySection_ReportsLocationAndReturnsNonZero
+
+**Scenario**: A configuration whose file entry has `text:` with no value is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty section 'text' in tests[0].files[0] (line 6,
+column 9) - it would check nothing; add a check or remove it`.
+
+### IntegrationTest_EmptyKey_ReportsNoValue
+
+**Scenario**: A configuration whose file entry has `min-size:` with no value is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Key 'min-size' in tests[0].files[0] has no value (line
+6, column 9) - give it a value or remove it`.
+
+### IntegrationTest_EmptySection_WithResults_WritesNoResultsFile
+
+**Scenario**: A configuration with `text: []` is run with `--results <path>.trx`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty section 'text'` and no results file exists,
+because the configuration is rejected before any test runs.
+
+**Boundary / error path**: Pins the documented behavior that a configuration error has no per-test result.
+
+### IntegrationTest_PdfWithoutChecks_ReportsError
+
+**Scenario**: A configuration whose `pdf` block holds only a `password` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: PDF assertion must specify at least one check, such as
+'pages', 'metadata', 'text', or 'well-formed'` and does not contain the password.
+
+### IntegrationTest_EmptyRuleValue_ReportsError
+
+**Scenario**: A configuration whose `text` rule has `contains: ""` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Rule 'contains' must not be empty`.
+
 ### IntegrationTest_PassingAssertions_WritesTrxWithPassedResults
 
 **Scenario**: All assertions pass and `--results <path>.trx` is specified.

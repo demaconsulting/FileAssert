@@ -446,6 +446,28 @@ public class ValidationTests
     }
 
     /// <summary>
+    ///     Test that Run logs a passing FileAssert_EmptySection result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertEmptySection()
+    {
+        // Act & Assert
+        // Proves that a section written with nothing in it is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_EmptySection - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_NoMatchingQuery result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingQuery()
+    {
+        // Act & Assert
+        // Proves that a query that matches nothing is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_NoMatchingQuery - Passed");
+    }
+
+    /// <summary>
     ///     Test that Run uses the specified depth for the markdown heading.
     /// </summary>
     [Fact]

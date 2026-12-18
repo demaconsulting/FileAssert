@@ -2,7 +2,7 @@ package FileAssert_FileAssertConfigSchema {
     private import SoftwareItemMetadata::*;
 
     part def FileAssertConfigSchema {
-        doc /* Checks a YAML configuration document against the schema and rejects unknown keys. */
+        doc /* Checks a YAML configuration document against the schema and rejects unknown keys and empty sections. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.FileAssert/Configuration/FileAssertConfigSchema.cs");

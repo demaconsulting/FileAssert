@@ -51,3 +51,30 @@ sections:
                   - FileAssertJsonAssert_Run_ScalarValue_CountsAsOne_NoError
                   - FileAssertJsonAssert_Run_MinCount_BelowMinimum_WritesError
                   - FileAssertJsonAssert_Run_MaxCount_ExceedsMaximum_WritesError
+
+              - id: FileAssert-FileAssertJsonAssert-NoMatchingQuery
+                title: |
+                  The FileAssertJsonAssert class shall report an error that names the file and the query when a
+                  query that declares none of count, min, or max matches nothing, and shall accept a
+                  query that declares count 0, max, or min 0 without a match.
+                justification: |
+                  A query that matches nothing would otherwise pass without checking anything, so a
+                  misspelled path or a missing element would keep a CI/CD pipeline green. Any
+                  declared constraint replaces the default of at least one match, so the user can still
+                  state that no match is expected.
+                tests:
+                  - FileAssertJsonAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError
+                  - FileAssertJsonAssert_Run_QueryWithoutConstraint_Matches_NoError
+                  - FileAssertJsonAssert_Run_CountZero_MatchesNothing_NoError
+                  - FileAssertJsonAssert_Run_MinZero_MatchesNothing_NoError
+                  - FileAssertJsonAssert_Run_MaxOnly_MatchesNothing_NoError
+                  - FileAssertJsonAssert_Run_QueryWithoutConstraint_EmptyArray_WritesError
+
+              - id: FileAssert-FileAssertJsonAssert-NoQueries
+                title: |
+                  The FileAssertJsonAssert class shall reject an empty list of queries when it is created.
+                justification: |
+                  A JSON block with no query would check nothing and pass, so it is reported as a
+                  configuration error before any file is read.
+                tests:
+                  - FileAssertJsonAssert_Create_EmptyQueryList_ThrowsInvalidOperationException

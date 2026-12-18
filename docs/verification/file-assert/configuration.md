@@ -84,6 +84,33 @@ a misspelled key silently.
 
 **Expected**: The load completes without an exception; the check for unknown keys has no false positives.
 
+#### Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation
+
+**Scenario** (negative): Configuration files are loaded that each hold an empty section in a different block:
+`text:` with no value, `text: []`, `pdf: {}`, `pdf.pages: {}`, `pdf.signatures.count: {}`, an `xml`, `html`,
+`yaml`, or `json` list, `zip: {}`, and a `zip:` with no value inside a zip entry.
+
+**Expected**: Each load throws an `InvalidOperationException` whose message starts with `Empty section '<key>' in
+<path> (line ` for its own block, so that no block of the schema accepts a section that checks nothing.
+
+#### Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation
+
+**Scenario** (negative): A configuration file with `min-size:` with no value is loaded, then one whose `text`
+list has a null second item.
+
+**Expected**: The first load throws `Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it
+a value or remove it`; the second throws a message that starts with `Empty item in tests[0].files[0].text[1] (line
+7, column `.
+
+#### Configuration_LoadYaml_ContainerLists_KeepOwnMessages
+
+**Scenario** (negative): A file with `tests:` and no value is loaded, then a test whose `files` list is `[]` and
+one whose `files` has no value.
+
+**Expected**: The first load throws `Configuration must specify at least one test under 'tests:'`; the others
+throw `Test 'Alpha' must specify at least one entry under 'files:'`. These lists keep the messages that existed
+before the check for empty sections.
+
 #### Configuration_Run_NoMatchingFilter_ReportsError
 
 **Scenario**: A valid configuration is loaded and run with a filter that names no test or tag.

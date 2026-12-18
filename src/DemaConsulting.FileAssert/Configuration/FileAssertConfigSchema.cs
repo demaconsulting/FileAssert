@@ -19,13 +19,15 @@
 // SOFTWARE.
 
 using System.Reflection;
+using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 
 namespace DemaConsulting.FileAssert.Configuration;
 
 /// <summary>
-///     Checks a YAML configuration document against the configuration schema and rejects unknown keys.
+///     Checks a YAML configuration document against the configuration schema and rejects unknown keys and
+///     sections, keys, and list items that are written with nothing in them.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -37,8 +39,19 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///     <para>
 ///         The check walks the YAML node graph rather than a deserialized object because only the node graph
 ///         keeps the line and column of each key and the path to it, which the error message reports.
-///         Only the first unknown key in document order is reported. The class holds no state and is
+///         Only the first problem in document order is reported. The class holds no state and is
 ///         safe for concurrent use.
+///     </para>
+///     <para>
+///         The node graph is also the only place where a section written with no value (<c>text:</c>), as
+///         <c>[]</c>, or as <c>{}</c> can be told from a key that is absent, because the deserializer maps
+///         both to null. Such a section would check nothing, so it is reported as an empty section; a
+///         scalar key written with no value (<c>min-size:</c>) is reported as a key with no value; and a
+///         null or <c>{}</c> item of a list of sections is reported as an empty item. The <c>tests</c> and
+///         <c>files</c> lists are exempt, because the configuration loader already reports an absent or
+///         empty one with its own message, and so is a list of plain strings such as <c>tags</c>, which are
+///         not checks. A quoted empty string (<c>""</c>) is a value, not a null, and is judged by the
+///         modeling classes.
 ///     </para>
 /// </remarks>
 internal static class FileAssertConfigSchema
@@ -56,6 +69,11 @@ internal static class FileAssertConfigSchema
     private const int MinSegmentKeyLength = 3;
 
     /// <summary>
+    ///     The explicit YAML tag that marks a scalar as null whatever its text (<c>!!null</c>).
+    /// </summary>
+    private const string NullTag = "tag:yaml.org,2002:null";
+
+    /// <summary>
     ///     Checks that every key of a YAML configuration document is part of the configuration schema.
     /// </summary>
     /// <remarks>
@@ -71,8 +89,10 @@ internal static class FileAssertConfigSchema
     ///     the position of the problem.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown for the first unknown key in document order. The message names the key, its path, its line
-    ///     and column, and a suggestion when a known key is close.
+    ///     Thrown for the first problem in document order: an unknown key (the message names the key, its
+    ///     path, its line and column, and a suggestion when a known key is close), an empty section, a key
+    ///     with no value, or an empty list item (each message names the key or item, its path, and its
+    ///     line and column).
     /// </exception>
     internal static void Validate(string yamlText)
     {
@@ -204,7 +224,7 @@ internal static class FileAssertConfigSchema
     /// <param name="node">The YAML node to check.</param>
     /// <param name="type">The type of the property that holds the node.</param>
     /// <param name="path">The path of the node from the document root; empty for the root.</param>
-    /// <exception cref="InvalidOperationException">Thrown for the first unknown key found below the node.</exception>
+    /// <exception cref="InvalidOperationException">Thrown for the first problem found below the node.</exception>
     private static void WalkNode(YamlNode node, Type type, string path)
     {
         // A list of schema objects: check each item and number it in the path
@@ -215,7 +235,15 @@ internal static class FileAssertConfigSchema
             var itemType = type.GetGenericArguments()[0];
             for (var index = 0; index < sequence.Children.Count; index++)
             {
-                WalkNode(sequence.Children[index], itemType, $"{path}[{index}]");
+                // An item that is null or {} in a list of schema objects would check nothing
+                var item = sequence.Children[index];
+                var itemPath = $"{path}[{index}]";
+                if (IsSchemaType(itemType) && (IsNullScalar(item) || IsEmptyMapping(item)))
+                {
+                    throw EmptyItem(item, itemPath);
+                }
+
+                WalkNode(item, itemType, itemPath);
             }
 
             return;
@@ -234,7 +262,7 @@ internal static class FileAssertConfigSchema
     /// <param name="mapping">The mapping node to check.</param>
     /// <param name="type">The schema type that the mapping stands for.</param>
     /// <param name="path">The path of the mapping from the document root; empty for the root.</param>
-    /// <exception cref="InvalidOperationException">Thrown for the first unknown key found in or below the mapping.</exception>
+    /// <exception cref="InvalidOperationException">Thrown for the first problem found in or below the mapping.</exception>
     private static void WalkMapping(YamlMappingNode mapping, Type type, string path)
     {
         // The schema of this mapping: key name to property type, in declaration order
@@ -252,6 +280,14 @@ internal static class FileAssertConfigSchema
             if (key == null || property.Alias == null)
             {
                 throw UnknownKey(keyNode, key, properties.Select(p => p.Alias!).ToList(), path);
+            }
+
+            // A section or key written with nothing in it would check nothing, so it is rejected here
+            if (IsEmptyValue(valueNode, property.PropertyType))
+            {
+                throw IsSchemaType(property.PropertyType) || IsListOfSchemaType(property.PropertyType)
+                    ? EmptySection(keyNode, key, path)
+                    : NoValue(keyNode, key, path);
             }
 
             // Descend into the value with the type of the property that the key names
@@ -274,6 +310,125 @@ internal static class FileAssertConfigSchema
         type.IsClass
         && type != typeof(string)
         && type.Namespace == typeof(FileAssertConfigData).Namespace;
+
+    /// <summary>
+    ///     Determines whether a type is a list whose items are schema classes.
+    /// </summary>
+    /// <param name="type">The type to test.</param>
+    /// <returns>True when the type is a <see cref="List{T}"/> of a schema class.</returns>
+    private static bool IsListOfSchemaType(Type type) =>
+        type.IsGenericType
+        && type.GetGenericTypeDefinition() == typeof(List<>)
+        && IsSchemaType(type.GetGenericArguments()[0]);
+
+    /// <summary>
+    ///     Determines whether a type is one of the two container lists, <c>tests</c> and <c>files</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The loader and the modeling classes already report an absent or empty container list with a
+    ///     message of their own (<c>Configuration must specify at least one test</c>,
+    ///     <c>Test '...' must specify at least one entry under 'files:'</c>), so the walk leaves it to them.
+    /// </remarks>
+    /// <param name="type">The type to test.</param>
+    /// <returns>True when the type is a list of tests or a list of file entries.</returns>
+    private static bool IsContainerList(Type type) =>
+        type == typeof(List<FileAssertTestData>) || type == typeof(List<FileAssertFileData>);
+
+    /// <summary>
+    ///     Determines whether a node is a null scalar: a bare key (<c>key:</c>), <c>~</c>, or a plain
+    ///     <c>null</c> in any of its YAML spellings, or a scalar explicitly tagged as null.
+    /// </summary>
+    /// <remarks>
+    ///     A quoted scalar (<c>""</c>, <c>''</c>, <c>"null"</c>) is a string value, not a null, because
+    ///     only plain scalars are resolved to null by YAML. YamlDotNet keeps the written text and the
+    ///     style, so the test is made on those.
+    /// </remarks>
+    /// <param name="node">The node to test.</param>
+    /// <returns>True when the node is a null scalar.</returns>
+    private static bool IsNullScalar(YamlNode node) =>
+        node is YamlScalarNode scalar
+        && ((!scalar.Tag.IsEmpty && !scalar.Tag.IsNonSpecific && scalar.Tag.Value == NullTag)
+            || (scalar.Style == ScalarStyle.Plain && scalar.Value is null or "" or "~" or "null" or "Null" or "NULL"));
+
+    /// <summary>
+    ///     Determines whether a node is a mapping with no entry (<c>{}</c>).
+    /// </summary>
+    /// <param name="node">The node to test.</param>
+    /// <returns>True when the node is an empty mapping.</returns>
+    private static bool IsEmptyMapping(YamlNode node) =>
+        node is YamlMappingNode { Children.Count: 0 };
+
+    /// <summary>
+    ///     Determines whether the value written for a key is empty in a way that checks nothing.
+    /// </summary>
+    /// <remarks>
+    ///     The rules by property type: a schema class is empty when it is null or <c>{}</c>; a list of schema
+    ///     classes is empty when it is null or <c>[]</c>, except the container lists <c>tests</c> and
+    ///     <c>files</c>, which keep their own messages; a list of strings is never reported; any other
+    ///     (scalar) property is empty when it is null. A value whose shape does not fit its type is not
+    ///     reported here; the deserializer reports it.
+    /// </remarks>
+    /// <param name="value">The value node of the key.</param>
+    /// <param name="type">The type of the property that the key names.</param>
+    /// <returns>True when the value is empty and must be reported.</returns>
+    private static bool IsEmptyValue(YamlNode value, Type type)
+    {
+        // A schema object is empty when it is null or has no entry
+        if (IsSchemaType(type))
+        {
+            return IsNullScalar(value) || IsEmptyMapping(value);
+        }
+
+        // A list of schema objects: null or [], except the container lists that have their own message
+        if (IsListOfSchemaType(type))
+        {
+            return !IsContainerList(type) && (IsNullScalar(value) || value is YamlSequenceNode { Children.Count: 0 });
+        }
+
+        // A list of strings (the tags) is not a check; any other property is a scalar that needs a value
+        return type != typeof(List<string>) && IsNullScalar(value);
+    }
+
+    /// <summary>
+    ///     Builds the exception that reports a section written with nothing in it.
+    /// </summary>
+    /// <param name="keyNode">The key node, which carries the line and column.</param>
+    /// <param name="key">The key text.</param>
+    /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
+    /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
+    private static InvalidOperationException EmptySection(YamlNode keyNode, string key, string path)
+    {
+        var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        return new InvalidOperationException(
+            $"Empty section '{key}' {where} (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
+            " - it would check nothing; add a check or remove it");
+    }
+
+    /// <summary>
+    ///     Builds the exception that reports a scalar key written with no value.
+    /// </summary>
+    /// <param name="keyNode">The key node, which carries the line and column.</param>
+    /// <param name="key">The key text.</param>
+    /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
+    /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
+    private static InvalidOperationException NoValue(YamlNode keyNode, string key, string path)
+    {
+        var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        return new InvalidOperationException(
+            $"Key '{key}' {where} has no value (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
+            " - give it a value or remove it");
+    }
+
+    /// <summary>
+    ///     Builds the exception that reports a list item that is null or <c>{}</c>.
+    /// </summary>
+    /// <param name="itemNode">The item node, which carries the line and column.</param>
+    /// <param name="itemPath">The path of the item from the document root, ending in its index.</param>
+    /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
+    private static InvalidOperationException EmptyItem(YamlNode itemNode, string itemPath) =>
+        new(
+            $"Empty item in {itemPath} (line {itemNode.Start.Line}, column {itemNode.Start.Column})" +
+            " - add a check or remove it");
 
     /// <summary>
     ///     Builds the exception that reports an unknown key.

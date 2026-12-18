@@ -139,6 +139,17 @@ sections:
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingFiles
 
+              - id: FileAssert-Validation-NoMatchingQueryTest
+                title: |
+                  The Validation class shall include a self-test that verifies a query that matches nothing
+                  is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a query that declares none of count, min,
+                  or max and matches nothing fails and names the query instead of passing without checking
+                  anything, and that an explicit count of zero still passes.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingQuery
+
               - id: FileAssert-Validation-EmptySuiteTest
                 title: |
                   The Validation class shall include a self-test that verifies an empty test suite is
@@ -188,6 +199,17 @@ sections:
                   and names the keys instead of silently dropping one of them.
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertMultiKeyRule
+
+              - id: FileAssert-Validation-EmptySectionTest
+                title: |
+                  The Validation class shall include a self-test that verifies a section written with
+                  nothing in it is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that an empty section, written with no value
+                  or as an empty mapping, fails with its path and position instead of being read as an
+                  absent key and skipping a check.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertEmptySection
 
               - id: FileAssert-Validation-NullContext
                 title: The Validation class shall reject a null context argument.

@@ -66,6 +66,7 @@ internal static partial class Validation
 
         // Run the tests for runs that must fail because nothing was checked
         RunNoMatchingFilesTest(context, testResults);
+        RunNoMatchingQueryTest(context, testResults);
         RunEmptySuiteTest(context, testResults);
         RunNoMatchingTestTest(context, testResults);
         RunMissingConfigTest(context, testResults);
@@ -73,6 +74,7 @@ internal static partial class Validation
         // Run the tests for configuration that must be rejected instead of being ignored
         RunUnknownKeyTest(context, testResults);
         RunMultiKeyRuleTest(context, testResults);
+        RunEmptySectionTest(context, testResults);
 
         // Calculate totals
         var totalTests = testResults.Results.Count;

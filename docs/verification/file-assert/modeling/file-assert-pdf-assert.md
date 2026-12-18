@@ -571,3 +571,49 @@ it contains neither password.
 
 **Expected**: The log has the parse error only, there is no message about signatures, and the entry was opened
 once.
+
+##### FileAssertPdfAssert_Create_NoChecks_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertPdfAssert.Create` is called with an empty `FileAssertPdfData`.
+
+**Expected**: An `InvalidOperationException` with the message `PDF assertion must specify at least one check,
+such as 'pages', 'metadata', 'text', or 'well-formed'`.
+
+##### FileAssertPdfAssert_Create_PasswordOnly_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with data that sets only a `Password`.
+
+**Expected**: The same `InvalidOperationException`, and the message does not contain the password: a password
+opens the document but is not a check.
+
+**Boundary / error path**: The block that opens the file and checks nothing.
+
+##### FileAssertPdfAssert_Create_SingleCheck_CreatesPdfAssert
+
+**Scenario**: A theory with one row for each kind of check as the only check of the block: `metadata`, `pages`,
+`text`, `version`, `tagged`, `encrypted`, `conformance`, `pdfa-clean`, `pdfua-clean`, `signatures`, `attachments`,
+`bookmarks`, `form-fields`, `well-formed`, `text-complete`, and `hidden-text`.
+
+**Expected**: An instance is created for every row, so no kind of check is mistaken for "no check".
+
+##### FileAssertPdfAssert_Create_EmptyList_ThrowsInvalidOperationException
+
+**Scenario**: A theory with an empty `metadata` list and with an empty `text` list, each beside a real check.
+
+**Expected**: An `InvalidOperationException` with the message `PDF 'metadata' must specify at least one rule` or
+`PDF 'text' must specify at least one rule`.
+
+##### FileAssertPdfAssert_Create_PagesWithoutBound_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a `pages` block that has neither `Min` nor `Max`.
+
+**Expected**: An `InvalidOperationException` with the message `PDF 'pages' must specify at least one of 'min' or
+'max'`.
+
+##### FileAssertPdfAssert_Create_MetadataEmptyValue_ThrowsInvalidOperationException
+
+**Scenario**: A theory with a metadata rule whose `Contains` is an empty string, and one whose `Matches` is an
+empty string.
+
+**Expected**: An `InvalidOperationException` with the message `PDF metadata rule for field 'Title' must not have
+an empty 'contains' or 'matches'`.

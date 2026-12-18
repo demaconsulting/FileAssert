@@ -483,3 +483,17 @@ with a suspect structure tree.
 
 **Expected**: The tagged claim is true only for the tagged document, and the page statistics report six
 hidden glyphs with the invisible render mode as the reason (PdfKit.Layout evidence).
+
+##### FileAssertPdfDocumentChecks_Create_NoChecks_HasNoChecks
+
+**Scenario**: `Create` is called with an empty `FileAssertPdfData`.
+
+**Expected**: `HasChecks` is false.
+
+##### FileAssertPdfDocumentChecks_Create_AnyDocumentCheck_HasChecks
+
+**Scenario**: `Create` is called once for each kind of document-level check as the only check: `version`,
+`tagged`, `encrypted`, `conformance`, `pdfa-clean`, `pdfua-clean`, `attachments`, `bookmarks`, `form-fields`,
+`well-formed`, `text-complete`, and `hidden-text`.
+
+**Expected**: `HasChecks` is true for every one.

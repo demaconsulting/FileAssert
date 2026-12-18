@@ -57,7 +57,9 @@ examples:
 A `zip` block checks the entries of each matching archive (full file:
 [[#package]]). Its `files` list has the same file entries as a test: a
 `pattern`, counts, sizes, and content blocks, even a `zip` block for an
-archive inside the archive. The list must have at least one entry.
+archive inside the archive. The list must have at least one entry, and a `zip`
+section written with no value or as `{}` is an error that names it
+([[configuration]]).
 
 ```shell
 {{tool}} --config zip.yaml Package

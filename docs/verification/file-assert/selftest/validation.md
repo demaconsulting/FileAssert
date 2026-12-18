@@ -169,6 +169,14 @@ is written to `context` indicating the unsupported format.
 means a pattern that matches no file (top level and inside a zip archive) failed with exit code 1
 and the message `matched no files`, and the same pattern with `count: 0` passed.
 
+##### Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingQuery
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_NoMatchingQuery` self-validation test as passed, which means an
+XML query with no `count`, `min`, or `max` for an element that the document lacks failed with exit code 1 and
+`query '//missing' matched nothing`, and the same query with `count: 0` passed.
+
 ##### Validation_Run_WithSilentContext_LogContainsFileAssertEmptySuite
 
 **Scenario**: `Validation.Run` is called with a context that has logging enabled.
@@ -205,6 +213,14 @@ names the key, its position, and the key that was probably meant.
 **Expected**: The log reports the `FileAssert_MultiKeyRule` self-validation test as passed, which means a
 text rule that sets `contains` and `matches`, in either order, failed with exit code 1 and `Rule must specify
 only one key, but specifies 'contains' and 'matches'`.
+
+##### Validation_Run_WithSilentContext_LogContainsFileAssertEmptySection
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_EmptySection` self-validation test as passed, which means `text:`
+with no value and `pdf: {}` each failed with exit code 1 and `Empty section '<key>' in tests[0].files[0] (line 5,
+column 9)`.
 
 ##### Validation_Run_WithDepth_UsesSpecifiedHeadingDepth
 

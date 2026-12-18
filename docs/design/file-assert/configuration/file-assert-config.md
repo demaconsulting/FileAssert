@@ -30,16 +30,19 @@ The factory:
    to distinguish between a missing default configuration and a missing explicitly
    specified file.
 3. Reads the YAML text and calls `FileAssertConfigSchema.Validate` on it, which throws an
-   `InvalidOperationException` (`Unknown key '<key>' in <path> (line N, column N)`, with a
-   suggestion when a known key is close) for the first key that is not part of the schema.
+   `InvalidOperationException` for the first problem in document order: an unknown key
+   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a
+   section, key, or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
+   `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`).
 4. Deserializes the text using `YamlDotNet` with a strict deserializer (no
    `IgnoreUnmatchedProperties()`), so a key that the schema check did not catch would still fail
    the load instead of being dropped.
 5. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
    when the file has no `tests` key, an empty list, or no content, because such a configuration
-   would run nothing and pass. Steps 3 to 5 are the documented precedence: an unknown key is
-   always reported before a missing or empty `tests` list, so a file whose only key is the
-   misspelled `teests` reports the unknown key and not the missing list.
+   would run nothing and pass. Steps 3 to 5 are the documented precedence: an unknown key or an empty
+   section is always reported before a missing or empty `tests` list, so a file whose only key is the
+   misspelled `teests` reports the unknown key and not the missing list. An empty `tests` or `files` list is
+   not reported by step 3; it keeps the message of step 5 or of `FileAssertTest.Create`.
 6. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
    `FileAssertTest.Create`.
 7. Stores the config file path internally so the base directory can be resolved
@@ -135,7 +138,8 @@ file is absent, the tool reports `Configuration file not found: '<file>'` and ex
   so the factory first runs the schema walk of `FileAssertConfigSchema`, which reports the key with its
   path, position, and a suggestion, and then deserializes strictly as a fail-closed second layer.
   There is no option to read leniently. Because the schema check runs first, it takes precedence over
-  the empty-suite error.
+  the empty-suite error. The same walk reports a section, key, or list item that is written with nothing in
+  it, because the deserializer reads it as an absent key and the check would silently not run.
 - **Base directory from config path**: Resolving glob patterns relative to the
   configuration file location is more intuitive than using the working directory,
   particularly when the tool is invoked from a build script in a different directory.
@@ -181,6 +185,7 @@ serialization.
 | Configuration file does not exist | `FileNotFoundException` propagated to `Program.RunToolLogic`. |
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
+| Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `ReadFromFile` (`Error:`, exit 1). |
 | Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |

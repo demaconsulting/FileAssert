@@ -130,4 +130,55 @@ internal static partial class Validation
                    ?? RunExpectingFailure(["--config", matchesFirst], Expected, "Rule with matches first");
         });
     }
+
+    /// <summary>
+    ///     Runs a test that a section written with nothing in it is reported as an error.
+    /// </summary>
+    /// <remarks>
+    ///     Verifies that a <c>text</c> key with no value and a <c>pdf</c> section written as <c>{}</c> are
+    ///     each rejected with a message that names the section, its path, and its line and column, instead of
+    ///     passing without checking anything.
+    /// </remarks>
+    /// <param name="context">The context for output.</param>
+    /// <param name="testResults">The test results collection.</param>
+    private static void RunEmptySectionTest(Context context, DemaConsulting.TestResults.TestResults testResults)
+    {
+        RunValidationTest(context, testResults, "FileAssert_EmptySection", () =>
+        {
+            using var tempDir = new TemporaryDirectory();
+            var noValueFile = tempDir.GetFilePath("empty-text.yaml");
+            var emptyMappingFile = tempDir.GetFilePath("empty-pdf.yaml");
+
+            // A text section with no value, which the deserializer would treat as an absent key
+            File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+            File.WriteAllText(noValueFile,
+                """
+                tests:
+                  - name: FileAssert_EmptySection
+                    files:
+                      - pattern: "present.txt"
+                        text:
+                """);
+
+            // A pdf section written as an empty mapping
+            File.WriteAllText(emptyMappingFile,
+                """
+                tests:
+                  - name: FileAssert_EmptySection
+                    files:
+                      - pattern: "present.txt"
+                        pdf: {}
+                """);
+
+            // Each configuration must fail, naming the section and where it is written
+            return RunExpectingFailure(
+                       ["--config", noValueFile],
+                       "Empty section 'text' in tests[0].files[0] (line 5, column 9)",
+                       "Text section with no value")
+                   ?? RunExpectingFailure(
+                       ["--config", emptyMappingFile],
+                       "Empty section 'pdf' in tests[0].files[0] (line 5, column 9)",
+                       "Pdf section written as an empty mapping");
+        });
+    }
 }

@@ -96,3 +96,11 @@ Give every rule its own list item. An item with more than one of contains,
 does-not-contain, matches, and does-not-contain-regex is an error that
 names the keys, and the run exits 1 (example: [[#two-keys-run]]). The same
 holds for the rules in `pdf` ([[pdf]]) and in zip archives ([[zip]]).
+
+## Nothing to check
+
+A `text` block needs at least one rule: `text:` with no value, or `text: []`,
+is an error that names the section and its position, and so is a rule item
+with no key. A value must not be an empty string: `contains: ""` and
+`matches: ""` are always true and `does-not-contain: ""` is always false, so
+each is an error, `Rule 'KEY' must not be empty`.

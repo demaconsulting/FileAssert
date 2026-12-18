@@ -58,12 +58,21 @@ Execution proceeds in the following steps:
 File '<fileName>' could not be parsed as an HTML document
 ```
 
+###### FileAssertHtmlAssert Implicit Minimum
+
+A query that declares none of `Count`, `Min`, and `Max` is treated as `Min = 1`: when it matches nothing the
+constraint step writes the `matched nothing` message below and applies no other constraint. Any declared
+constraint replaces that default, so `Count = 0`, `Max`, and an explicit `Min = 0` accept a query that matches
+nothing. The check lives in the private `ApplyConstraints` method that applies all constraints, so every query
+follows it, including the zero count of an empty document or an empty array.
+
 ###### FileAssertHtmlAssert Query Error Messages
 
 ```text
 File '<fileName>' query '<query>' returned <n> result(s) which is below the minimum of <Min>
 File '<fileName>' query '<query>' returned <n> result(s) which exceeds the maximum of <Max>
 File '<fileName>' query '<query>' returned <n> result(s) but expected exactly <Count>
+File '<fileName>' query '<query>' matched nothing (a query that declares none of count, min, or max must match at least once)
 ```
 
 #### YAML Configuration
@@ -90,6 +99,11 @@ files:
   inaccessible file; `IOException` and `UnauthorizedAccessException` from `Load` are
   caught and reported immediately so users receive a clear, actionable error message
   rather than silent XPath results against an empty document.
+- **A query that matches nothing is an error**: A query without `Count`, `Min`, or `Max` means `Min = 1`, as an
+  entry without `min`, `max`, or `count` does for a file pattern, so a wrong path or a missing element
+  cannot pass without checking anything. A declared constraint replaces the default, so intended emptiness is
+  written `Count = 0` or `Max = 0`. The default is applied in this unit, in each of the four structured-document
+  units, because the units share no code by design (see *Independent query model*).
 - **Independent query model**: `HtmlQuery` is a private nested record in this unit so that HTML
   assertion behavior can evolve independently of the other structured-document assert units.
 
@@ -131,6 +145,8 @@ Each `HtmlQuery` (private nested record) holds:
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |
+| No `Count`, `Min`, `Max`; no match | Error via `context.WriteError` (implicit `Min = 1`); queries continue. |
+| Empty query list passed to `Create` | `InvalidOperationException` thrown before any file access. |
 
 #### Dependencies
 

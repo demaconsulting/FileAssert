@@ -29,9 +29,14 @@ The factory counts the non-null properties among `Contains`, `DoesNotContain`, `
 three or more are listed as `'a', 'b' and 'c'`), so a key is never dropped silently. Exactly one
 determines the concrete type returned. If no property is set the factory
 throws `InvalidOperationException` with a descriptive message listing all four
-supported rule types. The check lives here, and not in the YAML reading, so that it covers every
-place that takes a text rule (`text`, `pdf.text`, and the entries of a `zip:` block) and can be
-tested without YAML.
+supported rule types. When the single key holds an empty string the factory throws
+`InvalidOperationException` with `Rule '<key>' must not be empty`: an empty `contains` or `matches` is always
+true and an empty `does-not-contain` or `does-not-contain-regex` is always false, so such a rule would pass or
+fail whatever the file holds. The empty-value check runs after the more-than-one-key check, and only the empty
+string is rejected (a value of white space is a real value). A rule can then be vacuous only through the
+content of a regular expression, such as `.*`, which is not policed. The checks live here, and not in the YAML
+reading, so that they cover every place that takes a text rule (`text`, `pdf.text`, and the entries of a
+`zip:` block) and can be tested without YAML.
 
 ##### Abstract Method
 
@@ -159,6 +164,7 @@ Regex objects are compiled at construction with a ten-second evaluation timeout.
 | :-------------------------------------------- | :------------------------------------------------------------------- |
 | No rule type set in `FileAssertRuleData` | `InvalidOperationException` thrown by `Create`. |
 | More than one rule type set in `FileAssertRuleData` | `InvalidOperationException` from `Create`, naming the keys. |
+| Empty string as the value of a rule key | `InvalidOperationException` from `Create`, naming the key. |
 | Invalid regex pattern in `FileAssertRuleData` | `ArgumentException` from `Regex` constructor in `Create`. |
 | Regex evaluation timeout (>10 seconds) | `RegexMatchTimeoutException` propagated to `Apply` caller. |
 | Rule check fails at `Apply` time | Error written via `context.WriteError`; no exception thrown. |

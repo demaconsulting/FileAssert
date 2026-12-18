@@ -64,6 +64,20 @@ sections:
                   - FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation
                   - FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests
 
+              - id: FileAssert-FileAssertConfig-EmptySections
+                title: |
+                  The FileAssertConfig class shall reject a section, key, or list item written with nothing
+                  in it when the file is loaded, and report the first problem in document order, whether
+                  it is an empty section or an unknown key.
+                justification: |
+                  An empty section must never reach the test hierarchy, where it would be indistinguishable
+                  from an absent key. The file order decides which of two mistakes is reported first, so
+                  the message is predictable.
+                tests:
+                  - FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation
+                  - FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+                  - FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
+
               - id: FileAssert-FileAssertConfig-NoMatchingFilter
                 title: |
                   The FileAssertConfig class shall report each name or tag filter that selects no test as

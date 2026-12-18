@@ -210,13 +210,14 @@ by YamlDotNet.
 | `FileAssertPdfConformanceData` | `Pdfa: string?`, `Pdfua: int?` |
 | `FileAssertPdfCountData` | `Min: int?`, `Max: int?` |
 | `FileAssertPdfSignaturesData` | `Count?, Valid?, Trusted?, CoversWholeFile?` |
-| `FileAssertQueryData` | `Query?, Count?, Min?, Max?` |
+| `FileAssertQueryData` | `Query?, Count?, Min?, Max?` (none of `Count`, `Min`, `Max` means at least one match) |
 | `FileAssertZipData` | `Files: List<FileAssertFileData>?` (deserialized from the YAML `files:` key) |
 
 All properties are nullable so that absent YAML keys deserialize cleanly to `null`. Every property
 carries a `[YamlMember(Alias = ...)]`: the aliases are the YAML key names and also the schema of
 the configuration file. `FileAssertConfigSchema` reads them by reflection to reject an unknown key,
-so a new key needs only a property with an alias here.
+so a new key needs only a property with an alias here. The same walk reports a property written with no
+value, as `[]`, or as `{}`, because the deserializer cannot tell that from an absent key.
 
 #### Key Methods
 

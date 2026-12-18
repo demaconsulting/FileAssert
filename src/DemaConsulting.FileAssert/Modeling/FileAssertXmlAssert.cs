@@ -61,7 +61,9 @@ internal sealed class FileAssertXmlAssert
     /// <param name="data">The list of query data objects from YAML configuration.</param>
     /// <returns>A new <see cref="FileAssertXmlAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when a query does not specify a query string.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when no query is given or when a query does not specify a query string.
+    /// </exception>
     internal static FileAssertXmlAssert Create(IEnumerable<FileAssertQueryData> data)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -75,6 +77,12 @@ internal sealed class FileAssertXmlAssert
 
             return new XmlQuery(d.Query, d.Count, d.Min, d.Max);
         }).ToList();
+
+        // A list with no query would check nothing
+        if (queries.Count == 0)
+        {
+            throw new InvalidOperationException("XML assertion must specify at least one query");
+        }
 
         return new FileAssertXmlAssert(queries.AsReadOnly());
     }
@@ -128,6 +136,12 @@ internal sealed class FileAssertXmlAssert
     /// <summary>
     ///     Applies count constraints to the given node count, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     A query that declares none of count, min, or max means "at least one match" (an implicit
+    ///     <c>min: 1</c>), because a query that matches nothing would otherwise pass without checking anything.
+    ///     Any declared constraint replaces that default, so <c>count: 0</c>, <c>max: N</c>, and an explicit
+    ///     <c>min: 0</c> remain available to state that no match is acceptable.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="fileName">The file being validated.</param>
     /// <param name="query">The XPath query string.</param>
@@ -139,6 +153,19 @@ internal sealed class FileAssertXmlAssert
         IContext context, string fileName, string query,
         int? count, int? min, int? max, int n)
     {
+        // No constraint declared: the query must match at least once, so that it cannot pass checking nothing
+        if (count == null && min == null && max == null)
+        {
+            if (n == 0)
+            {
+                context.WriteError(
+                    $"File '{fileName}' query '{query}' matched nothing " +
+                    "(a query that declares none of count, min, or max must match at least once)");
+            }
+
+            return;
+        }
+
         if (count.HasValue && n != count.Value)
         {
             context.WriteError(

@@ -215,6 +215,93 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a section written with no value, as <c>[]</c>,
+    ///     or as <c>{}</c> in the blocks of the file, and reports its path and its position, so that no
+    ///     block of the schema silently accepts a section that checks nothing.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation()
+    {
+        // Arrange - the same kind of empty section in each of several nested blocks
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var variants = new (string Block, string Key, string Path)[]
+        {
+            ("    text:", "text", "tests[0].files[0]"),
+            ("    text: []", "text", "tests[0].files[0]"),
+            ("    pdf: {}", "pdf", "tests[0].files[0]"),
+            ("    pdf:\n      pages: {}", "pages", "tests[0].files[0].pdf"),
+            ("    pdf:\n      signatures:\n        count: {}", "count", "tests[0].files[0].pdf.signatures"),
+            ("    xml: []", "xml", "tests[0].files[0]"),
+            ("    html:", "html", "tests[0].files[0]"),
+            ("    yaml: []", "yaml", "tests[0].files[0]"),
+            ("    json: []", "json", "tests[0].files[0]"),
+            ("    zip: {}", "zip", "tests[0].files[0]"),
+            ("    zip:\n      files:\n        - pattern: b\n          zip:", "zip", "tests[0].files[0].zip.files[0]")
+        };
+
+        // Act & Assert - each variant fails to load and names its own section and path
+        foreach (var (block, key, path) in variants)
+        {
+            var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
+            File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
+            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            Assert.StartsWith($"Empty section '{key}' in {path} (line ", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a key written with no value and a list item
+    ///     written with nothing in it, and reports each with its path and its position.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation()
+    {
+        // Arrange - a scalar key with no value, then a null list item
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+
+        // Act & Assert - the key with no value
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a\n        min-size:\n");
+        var noValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it",
+            noValue.Message);
+
+        // Act & Assert - the null item of the text list
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: x\n          -\n");
+        var emptyItem = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.StartsWith("Empty item in tests[0].files[0].text[1] (line 7, column ", emptyItem.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem leaves an absent or empty <c>tests</c> or <c>files</c>
+    ///     list to the messages that those lists already have.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_ContainerLists_KeepOwnMessages()
+    {
+        // Arrange - an empty tests list, then a test whose files list is empty or has no value
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+
+        // Act & Assert - the tests list
+        File.WriteAllText(configPath, "tests:\n");
+        var noTests = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", noTests.Message);
+
+        // Act & Assert - the files list, empty and without a value
+        foreach (var files in new[] { "files: []", "files:" })
+        {
+            File.WriteAllText(configPath, $"tests:\n  - name: Alpha\n    {files}\n");
+            var noFiles = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            Assert.Equal("Test 'Alpha' must specify at least one entry under 'files:'", noFiles.Message);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem loads a document that uses every block of the schema.
     /// </summary>
     [Fact]

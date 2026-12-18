@@ -8,7 +8,11 @@ defines the test scenarios, dependency usage, and requirement coverage for
 
 `FileAssertConfigSchema` is verified with unit tests defined in `FileAssertConfigSchemaTests.cs`. The tests
 pass YAML text directly to `Validate`, and plain strings to `Suggest` and `EditDistance`, and assert on the
-thrown exception and its message. Nothing is mocked: the unit has no collaborators other than YamlDotNet.
+thrown exception and its message. Nothing is mocked: the unit has no collaborators other than YamlDotNet. The
+empty-section tests cover each way that YAML writes "nothing": a bare `key:`, `key: ~`, `key: null`, `Null`,
+`NULL`, and `!!null x` (all reported), the quoted `""`, `''`, `"null"`, and `'~'` (values, not reported), and
+`[]` and `{}` for lists and sections. The first tests of that group were written against YamlDotNet itself to
+confirm how it represents each form (a plain scalar with the text `""`, `~`, or `null`, or a quoted scalar).
 
 #### Test Environment
 
@@ -71,6 +75,69 @@ and a zip block nested in a zip block. Each row has the key `bogus` in that bloc
 **Scenario**: A document has two unknown keys in the first file entry and one in a second test.
 
 **Expected**: Only the first key in document order is reported.
+
+##### FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn
+
+**Scenario**: A theory with one row for every section of the schema written with nothing in it: `text:`,
+`text: []`, `text: ~`, `xml: []`, `html: []`, `yaml: []`, `json: []`, `json:`, `pdf:`, `pdf: {}`, and in `pdf`
+the `metadata: []`, `text: []`, `pages: {}`, `version: {}`, `conformance: {}`, `signatures: {}`,
+`signatures.count: {}`, `attachments: {}`, `bookmarks:`, and `form-fields: {}` sections, then `zip:`, `zip: {}`,
+and a `zip: {}` nested in a zip entry.
+
+**Expected**: The message is `Empty section '<key>' in <path> (line L, column C) - it would check nothing; add
+a check or remove it`, with the path, line, and column of the key in every row.
+
+**Boundary / error path**: Lists (`[]`), mappings (`{}`), and null spellings are all rejected for a section;
+the nested rows prove that the path follows the document.
+
+##### FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue
+
+**Scenario**: A theory with scalar keys written with no value or a null: `min-size:`, `max-size: ~`,
+`count: null`, `min: Null`, `max: NULL`, `min-size: !!null x`, and in the nested blocks `tagged:`,
+`password: ~`, `pages.min:`, `version.max:`, `signatures.valid:`, `metadata[].field:`, `text[].contains:`,
+`xml[].query:`, and `xml[].min:`.
+
+**Expected**: `Key '<key>' in <path> has no value (line L, column C) - give it a value or remove it`.
+
+##### FileAssertConfigSchema_Validate_TestNameWithoutValue_ThrowsNoValue
+
+**Scenario**: A test written as `- name:` with no value.
+
+**Expected**: `Key 'name' in tests[0] has no value (line 2, column 5) - give it a value or remove it`.
+
+##### FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine
+
+**Scenario**: A theory of list items that are null or `{}`: in `tests`, in `files`, in `text` (second item null,
+first item `{}`), in `pdf.metadata`, in `xml` (`~`), and in `zip.files`.
+
+**Expected**: The message starts with `Empty item in <path>[<i>] (line L, column ` and ends with `- add a check or
+remove it`; the path ends in the index of the item.
+
+##### FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
+
+**Scenario**: Documents with `tests:`, `tests: []`, a test with `files:` or `files: []`, `tags:` and `tags: []`,
+and a zip block with `files:` and `files: []`.
+
+**Expected**: The walk raises nothing for any of them, so the existing messages for an empty `tests` or `files`
+list keep applying, and tags, which are not checks, may be empty.
+
+**Boundary / error path**: The exemption is the one place where the walk deliberately leaves an empty value
+alone.
+
+##### FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue
+
+**Scenario**: A theory with `contains: ""`, `contains: ''`, `contains: "null"`, `contains: '~'`, and
+`password: ""` in the places where a string is expected.
+
+**Expected**: The walk raises no `InvalidOperationException`: a quoted scalar is a value, which the modeling
+classes judge (an empty rule value is rejected there).
+
+##### FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+
+**Scenario**: A theory with an unknown key before an empty section, an empty section before an unknown key, and
+a key with no value before an empty section.
+
+**Expected**: Only the first problem in document order is reported, whichever kind it is.
 
 ##### FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
 

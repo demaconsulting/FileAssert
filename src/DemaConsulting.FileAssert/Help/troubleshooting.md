@@ -59,6 +59,24 @@ examples:
     content: '{{tool}} --config ns.yaml'
     exit: 1
     expect: 'returned 0 result(s)'
+  - name: empty-key
+    kind: source
+    language: yaml
+    save-as: empty-key.yaml
+    description: A test suite with a key that has no value, min-size.
+    content: |
+      tests:
+        - name: Report
+          files:
+            - pattern: report.md
+              min-size:
+  - name: empty-key-run
+    kind: command
+    language: shell
+    description: Run it. A key with no value is an error, with its position. Exits 1.
+    content: '{{tool}} --config empty-key.yaml'
+    exit: 1
+    expect: "Key 'min-size'"
   - name: no-match
     kind: command
     language: shell
@@ -89,6 +107,13 @@ Find the message you see, then apply the fix below it.
   ([[configuration]]).
 - `Error: Rule must specify only one key, but specifies 'A' and 'B'`: A text rule has more than one of `contains`,
   `does-not-contain`, `matches`, and `does-not-contain-regex`. Write one rule item per check ([[text]]).
+- `File 'FILE' query 'QUERY' matched nothing`: A query has none of count, min, and max, which means `min: 1`, and it
+  matches nothing. Fix the query, or write `count: 0` or `max: 0` when no match is expected ([[xml-html]]).
+- `Error: Empty section 'KEY' in PATH`, `Error: Key 'KEY' in PATH has no value`, or `Error: Empty item in PATH`, each
+  with `(line N, column N)`: A block, key, or list item is written with nothing in it (example: [[#empty-key]]). Add
+  the check, give the value, or remove it ([[configuration]]).
+- `Error: PDF assertion must specify at least one check`: A `pdf` block has no check; a `password` is not one ([[pdf]]).
+- `Error: Rule 'KEY' must not be empty`: A text rule has `""` as its value ([[text]]).
 - `Error: Test must specify a name`, `Error: File assertion must specify a pattern`, or `Error: Rule must specify`:
   A test without `name`, an entry without `pattern`, or a text rule without a known key.
 - `Error:` followed by a parser message and `(line N, column N)`: The configuration file is not valid YAML. Check the

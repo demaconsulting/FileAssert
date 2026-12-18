@@ -145,3 +145,18 @@ specifies 'contains', 'does-not-contain', 'matches' and 'does-not-contain-regex'
 **Scenario**: A `DoesNotMatchRule` is applied to content that does not match the forbidden pattern.
 
 **Expected**: No error is written to the context; exit code is 0.
+
+##### FileAssertRule_Create_EmptyValue_ThrowsInvalidOperationException
+
+**Scenario**: A theory with one row for each of the four rule keys, each set to an empty string and no other key.
+
+**Expected**: An `InvalidOperationException` with the message `Rule '<key>' must not be empty`: an empty
+`contains` or `matches` is always true and an empty `does-not-contain` or `does-not-contain-regex` is always false.
+
+##### FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule
+
+**Scenario**: `contains` is set to a single space.
+
+**Expected**: A `FileAssertContainsRule` is returned; only the empty string is rejected.
+
+**Boundary / error path**: The boundary between an empty and a white-space value.

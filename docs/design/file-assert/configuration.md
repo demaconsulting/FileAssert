@@ -14,7 +14,7 @@ and runs the tests.
 | Unit | File | Responsibility |
 | :----------------- | :--------------------- | :---------------------------------------------------------- |
 | `FileAssertConfig` | `FileAssertConfig.cs` | Loads the YAML file and runs the filtered test suite. |
-| `FileAssertConfigSchema` | `FileAssertConfigSchema.cs` | Rejects unknown keys, with location and suggestion. |
+| `FileAssertConfigSchema` | `FileAssertConfigSchema.cs` | Rejects unknown keys and empty sections, with location. |
 | `FileAssertData` | `FileAssertData.cs` | Data transfer objects for YAML deserialization. |
 
 ### Subsystem Responsibilities
@@ -22,6 +22,8 @@ and runs the tests.
 - Read and deserialize a YAML configuration file using YamlDotNet.
 - Reject unknown YAML keys at any depth, with their path, position, and a suggestion, instead of
   ignoring them.
+- Reject a section, key, or list item that is written with no value, as `[]`, or as `{}`, with its path
+  and position, because it would check nothing; an empty `tests` or `files` list keeps its own message.
 - Construct the full `FileAssertTest → FileAssertFile → FileAssertRule` hierarchy from the
   deserialized data.
 - Resolve the base directory for glob patterns from the configuration file path.
@@ -36,7 +38,7 @@ and runs the tests.
 | :--------------------------------------- | :------------------------------------------------------------------------ |
 | `FileAssertConfig.ReadFromFile(path)` | Reads the file, rejects unknown keys, deserializes it; returns the config. |
 | `FileAssertConfig.Run(context, filters)` | Executes filtered tests; writes results if `context.ResultsFile` is set. |
-| `FileAssertConfigSchema.Validate(yamlText)` | Throws for the first unknown key, with path, position, and hint. |
+| `FileAssertConfigSchema.Validate(yamlText)` | Throws for the first unknown key or empty section, with position. |
 | `FileAssertData` DTO classes | Intermediate data holders produced during deserialization; consumed by Modeling. |
 
 #### Consumed

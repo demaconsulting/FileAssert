@@ -99,6 +99,25 @@ examples:
     content: '{{tool}} --config unknown-key.yaml'
     exit: 1
     expect: "Unknown key 'szie'"
+  - name: empty-section
+    kind: source
+    language: yaml
+    save-as: empty-section.yaml
+    description: A test suite with a text section that has no rules.
+    content: |
+      tests:
+        - name: Report
+          files:
+            - pattern: report.md
+              count: 1
+              text:
+  - name: empty-section-run
+    kind: command
+    language: shell
+    description: Run it. A section with nothing in it is an error, with its position. Exits 1.
+    content: '{{tool}} --config empty-section.yaml'
+    exit: 1
+    expect: "Empty section 'text'"
 ---
 A test suite is a YAML file with one key, `tests`, which holds a list of
 tests. Each test has a `name` and a list of `files` entries; each entry has
@@ -161,6 +180,10 @@ A run that checks nothing is an error and exits 1:
   test is reported as `Error: no test matches 'FILTER'`, and the tests that
   other filters select still run.
 - A missing .fileassert.yaml when --config is not given ([[command-line]]).
+- A query that matches nothing and has none of count, min, and max
+  ([[xml-html]], [[json-yaml]]).
+- A section, key, or list item with nothing in it (see *Empty sections*).
+- A `pdf` block with no check ([[pdf]]).
 
 ## Unknown keys
 
@@ -184,3 +207,21 @@ first unknown key is reported; fix it and run again for the next
 keys. A text rule with more than one key is an error as well ([[text]]).
 When a suite fails after an upgrade because of an unused key, such as
 `description`, remove the key or write it as a YAML comment.
+
+## Empty sections
+
+A block or list written with nothing in it (`text:`, `pdf: {}`, `xml: []`), a
+key with no value (`min-size:`), and an empty list item check nothing, and
+the tool cannot tell them from a key that was left out. Each is an error that
+exits 1 and names its path and position, ahead of the checks for nothing to
+run (example: [[#empty-section-run]]):
+
+```text
+Error: Empty section 'text' in tests[0].files[0] (line 6, column 9) - it would check nothing; add a check or remove it
+```
+
+The other forms are `Key 'min-size' in PATH has no value (line N, column N)`
+and `Empty item in PATH[N] (line N, column N)`. The `tests`, `files`, and
+`tags` lists are not reported this way: an empty `tests` or `files` list
+keeps its own message, above. A quoted `""` is a value, which the check that
+reads it judges ([[text]]).

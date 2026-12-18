@@ -90,3 +90,16 @@ sections:
                 tests:
                   - FileAssertDoesNotMatchRule_Apply_ContentMatchesPattern_WritesError
                   - FileAssertDoesNotMatchRule_Apply_ContentDoesNotMatchPattern_NoError
+
+              - id: FileAssert-FileAssertRule-EmptyValue
+                title: |
+                  The FileAssertRule class shall reject rule data whose contains, does-not-contain, matches,
+                  or does-not-contain-regex value is an empty string and name the key in the error.
+                justification: |
+                  An empty contains or matches value is always true and an empty does-not-contain or
+                  does-not-contain-regex value is always false, so the rule would pass or fail whatever
+                  the file holds. Refusing it, and naming the key, reports the mistake before any file
+                  is read.
+                tests:
+                  - FileAssertRule_Create_EmptyValue_ThrowsInvalidOperationException
+                  - FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule

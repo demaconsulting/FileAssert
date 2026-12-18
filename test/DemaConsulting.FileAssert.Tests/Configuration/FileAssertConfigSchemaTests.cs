@@ -199,6 +199,222 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
+    ///     Verifies that Validate reports a section written with no value, as <c>[]</c>, or as <c>{}</c>,
+    ///     naming the section, its path, and its line and column.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    /// <param name="key">The key of the empty section.</param>
+    /// <param name="path">The path of the mapping that holds the key.</param>
+    /// <param name="line">The line of the key (1-based).</param>
+    /// <param name="column">The column of the key (1-based).</param>
+    [Theory]
+    [InlineData("text:", "text", "tests[0].files[0]", 5, 9)]
+    [InlineData("text: []", "text", "tests[0].files[0]", 5, 9)]
+    [InlineData("text: ~", "text", "tests[0].files[0]", 5, 9)]
+    [InlineData("xml: []", "xml", "tests[0].files[0]", 5, 9)]
+    [InlineData("html: []", "html", "tests[0].files[0]", 5, 9)]
+    [InlineData("yaml: []", "yaml", "tests[0].files[0]", 5, 9)]
+    [InlineData("json: []", "json", "tests[0].files[0]", 5, 9)]
+    [InlineData("json:", "json", "tests[0].files[0]", 5, 9)]
+    [InlineData("pdf:", "pdf", "tests[0].files[0]", 5, 9)]
+    [InlineData("pdf: {}", "pdf", "tests[0].files[0]", 5, 9)]
+    [InlineData("pdf:\n  metadata: []", "metadata", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  text: []", "text", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  pages: {}", "pages", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  version: {}", "version", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  conformance: {}", "conformance", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  signatures: {}", "signatures", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  signatures:\n    count: {}", "count", "tests[0].files[0].pdf.signatures", 7, 13)]
+    [InlineData("pdf:\n  attachments: {}", "attachments", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  bookmarks:", "bookmarks", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  form-fields: {}", "form-fields", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("zip:", "zip", "tests[0].files[0]", 5, 9)]
+    [InlineData("zip: {}", "zip", "tests[0].files[0]", 5, 9)]
+    [InlineData(
+        "zip:\n  files:\n    - pattern: b\n      zip: {}",
+        "zip",
+        "tests[0].files[0].zip.files[0]",
+        8,
+        15)]
+    public void FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn(
+        string fileEntryBody, string key, string path, int line, int column)
+    {
+        // Arrange
+        var yaml = ConfigWithFileEntry(fileEntryBody);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(
+            $"Empty section '{key}' in {path} (line {line}, column {column})" +
+            " - it would check nothing; add a check or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a scalar key written with no value, naming the key, its path, and
+    ///     its line and column.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    /// <param name="key">The key that has no value.</param>
+    /// <param name="path">The path of the mapping that holds the key.</param>
+    /// <param name="line">The line of the key (1-based).</param>
+    /// <param name="column">The column of the key (1-based).</param>
+    [Theory]
+    [InlineData("min-size:", "min-size", "tests[0].files[0]", 5, 9)]
+    [InlineData("max-size: ~", "max-size", "tests[0].files[0]", 5, 9)]
+    [InlineData("count: null", "count", "tests[0].files[0]", 5, 9)]
+    [InlineData("min: Null", "min", "tests[0].files[0]", 5, 9)]
+    [InlineData("max: NULL", "max", "tests[0].files[0]", 5, 9)]
+    [InlineData("min-size: !!null x", "min-size", "tests[0].files[0]", 5, 9)]
+    [InlineData("pdf:\n  tagged:", "tagged", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  password: ~", "password", "tests[0].files[0].pdf", 6, 11)]
+    [InlineData("pdf:\n  pages:\n    min:", "min", "tests[0].files[0].pdf.pages", 7, 13)]
+    [InlineData("pdf:\n  version:\n    max:", "max", "tests[0].files[0].pdf.version", 7, 13)]
+    [InlineData("pdf:\n  signatures:\n    valid:", "valid", "tests[0].files[0].pdf.signatures", 7, 13)]
+    [InlineData("pdf:\n  metadata:\n    - field:", "field", "tests[0].files[0].pdf.metadata[0]", 7, 15)]
+    [InlineData("text:\n  - contains:", "contains", "tests[0].files[0].text[0]", 6, 13)]
+    [InlineData("xml:\n  - query:", "query", "tests[0].files[0].xml[0]", 6, 13)]
+    [InlineData("xml:\n  - query: //a\n    min:", "min", "tests[0].files[0].xml[0]", 7, 13)]
+    public void FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue(
+        string fileEntryBody, string key, string path, int line, int column)
+    {
+        // Arrange
+        var yaml = ConfigWithFileEntry(fileEntryBody);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(
+            $"Key '{key}' in {path} has no value (line {line}, column {column})" +
+            " - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a test entry written with no name value.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TestNameWithoutValue_ThrowsNoValue()
+    {
+        // Arrange - 'name:' has no value, which the deserializer would read as an absent name
+        const string Yaml = "tests:\n  - name:\n    files:\n      - pattern: a\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        Assert.Equal(
+            "Key 'name' in tests[0] has no value (line 2, column 5) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a list item that is null or <c>{}</c>, naming the item's path and line.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    /// <param name="path">The path of the empty item, ending in its index.</param>
+    /// <param name="line">The line of the item (1-based).</param>
+    [Theory]
+    [InlineData("tests:\n  -\n", "tests[0]", 2)]
+    [InlineData("tests:\n  - {}\n", "tests[0]", 2)]
+    [InlineData("tests:\n  - name: t\n    files:\n      -\n", "tests[0].files[0]", 4)]
+    [InlineData("tests:\n  - name: t\n    files:\n      - {}\n", "tests[0].files[0]", 4)]
+    [InlineData(
+        "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: x\n          -\n",
+        "tests[0].files[0].text[1]",
+        7)]
+    [InlineData(
+        "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - {}\n",
+        "tests[0].files[0].text[0]",
+        6)]
+    [InlineData(
+        "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            -\n",
+        "tests[0].files[0].pdf.metadata[0]",
+        7)]
+    [InlineData(
+        "tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - ~\n",
+        "tests[0].files[0].xml[0]",
+        6)]
+    [InlineData(
+        "tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            -\n",
+        "tests[0].files[0].zip.files[0]",
+        7)]
+    public void FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine(string yaml, string path, int line)
+    {
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.StartsWith($"Empty item in {path} (line {line}, column ", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - add a check or remove it", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate leaves the <c>tests</c> and <c>files</c> lists, and a list of tags, to the
+    ///     messages that the loader and the modeling classes already give for them.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported()
+    {
+        // Arrange - documents with an absent or empty container list or tag list
+        string[] documents =
+        [
+            "tests:",
+            "tests: []",
+            "tests:\n  - name: t\n    files:",
+            "tests:\n  - name: t\n    files: []",
+            "tests:\n  - name: t\n    tags:\n    files:\n      - pattern: a",
+            "tests:\n  - name: t\n    tags: []\n    files:\n      - pattern: a",
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:",
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files: []"
+        ];
+
+        // Act - collect the documents that the walk reports
+        var reported = documents
+            .Where(yaml => Record.Exception(() => FileAssertConfigSchema.Validate(yaml)) != null)
+            .ToList();
+
+        // Assert - none is reported by the walk
+        Assert.Empty(reported);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate treats a quoted empty string, and a quoted spelling of null, as a value
+    ///     rather than as a missing value, because only a plain scalar resolves to null.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    [Theory]
+    [InlineData("text:\n  - contains: \"\"")]
+    [InlineData("text:\n  - contains: ''")]
+    [InlineData("text:\n  - contains: \"null\"")]
+    [InlineData("text:\n  - contains: '~'")]
+    [InlineData("pdf:\n  password: \"\"")]
+    public void FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue(string fileEntryBody)
+    {
+        // Act
+        var exception = Record.Exception(() => FileAssertConfigSchema.Validate(ConfigWithFileEntry(fileEntryBody)));
+
+        // Assert - the walk raises none of its errors; the modeling classes judge the value itself
+        Assert.IsNotType<InvalidOperationException>(exception);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports the first problem in document order when an unknown key and an
+    ///     empty section are both present.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    /// <param name="expectedStart">The start of the message that must be reported.</param>
+    [Theory]
+    [InlineData("bogus: 1\ntext:", "Unknown key 'bogus' in tests[0].files[0] (line 5")]
+    [InlineData("text:\nbogus: 1", "Empty section 'text' in tests[0].files[0] (line 5")]
+    [InlineData("min-size:\ntext:", "Key 'min-size' in tests[0].files[0] has no value (line 5")]
+    public void FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported(
+        string fileEntryBody, string expectedStart)
+    {
+        // Arrange
+        var yaml = ConfigWithFileEntry(fileEntryBody);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.StartsWith(expectedStart, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that Validate accepts every key of the schema in its place.
     /// </summary>
     [Fact]

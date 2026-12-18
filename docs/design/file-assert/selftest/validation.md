@@ -16,8 +16,8 @@ file.
 `ValidationXml.cs`, `ValidationYaml.cs`, `ValidationJson.cs`, `ValidationPdf.cs`,
 `ValidationZip.cs`, `ValidationNothingChecked.cs`, and `ValidationInvalidConfig.cs`. The orchestrating
 `Run()` method and shared utilities remain in `Validation.cs`; each per-type test method lives in its own
-file, the four tests for runs that must fail because nothing was checked share
-`ValidationNothingChecked.cs`, and the two tests for configuration that must be rejected share
+file, the five tests for runs that must fail because nothing was checked share
+`ValidationNothingChecked.cs`, and the three tests for configuration that must be rejected share
 `ValidationInvalidConfig.cs`.
 
 ##### Run Method
@@ -52,17 +52,21 @@ Entry point for self-validation. Executes the following steps:
 | `FileAssert_Pdf` |
 | `FileAssert_Zip` |
 | `FileAssert_NoMatchingFiles` |
+| `FileAssert_NoMatchingQuery` |
 | `FileAssert_EmptySuite` |
 | `FileAssert_NoMatchingTest` |
 | `FileAssert_MissingConfig` |
 | `FileAssert_UnknownKey` |
 | `FileAssert_MultiKeyRule` |
+| `FileAssert_EmptySection` |
 
-The first eleven tests exercise success paths. The next four expect the run to fail with exit code 1 and to
+The first eleven tests exercise success paths. The next five expect the run to fail with exit code 1 and to
 write a specific message, which proves that a run that checks nothing is not reported as a pass:
 
 - `FileAssert_NoMatchingFiles`: a pattern matching no file, and a zip entry pattern matching nothing
   (`matched no files in`), fail; the same pattern with `count: 0` passes.
+- `FileAssert_NoMatchingQuery`: an XML query `//missing` with no `count`, `min`, or `max`, against `<root/>`,
+  fails with `query '//missing' matched nothing`; the same query with `count: 0` passes.
 - `FileAssert_EmptySuite`: `tests: []`, a test without `files`, and an empty mapping (`{}`, a file without
   a `tests` key) fail with `at least one`.
 - `FileAssert_NoMatchingTest`: a filter that names no test fails with `no test matches 'nonexistent'`.
@@ -70,7 +74,7 @@ write a specific message, which proves that a run that checks nothing is not rep
   `No configuration file found`. The current directory is process-wide, so the test restores it in a
   `finally` block before its temporary directory is removed.
 
-The last two expect the run to fail for configuration that the tool would otherwise ignore:
+The last three expect the run to fail for configuration that the tool would otherwise ignore:
 
 - `FileAssert_UnknownKey`: a misspelled `szie` in a file entry fails with
   `Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, and a file
@@ -79,6 +83,9 @@ The last two expect the run to fail for configuration that the tool would otherw
   unknown key is reported before the missing `tests` list.
 - `FileAssert_MultiKeyRule`: a text rule with `contains` and `matches`, in either order, fails with
   `Rule must specify only one key, but specifies 'contains' and 'matches'`.
+- `FileAssert_EmptySection`: `text:` with no value fails with
+  `Empty section 'text' in tests[0].files[0] (line 5, column 9)`, and `pdf: {}` fails with
+  `Empty section 'pdf' in tests[0].files[0] (line 5, column 9)`.
 
 Each test is dispatched via `RunValidationTest`, which handles the common boilerplate:
 
@@ -196,11 +203,13 @@ width of the value column of the information table.
 | `RunPdfTest(Context, TestResults)` *(private)* |
 | `RunZipTest(Context, TestResults)` *(private)* |
 | `RunNoMatchingFilesTest(Context, TestResults)` *(private)* |
+| `RunNoMatchingQueryTest(Context, TestResults)` *(private)* |
 | `RunEmptySuiteTest(Context, TestResults)` *(private)* |
 | `RunNoMatchingTestTest(Context, TestResults)` *(private)* |
 | `RunMissingConfigTest(Context, TestResults)` *(private)* |
 | `RunUnknownKeyTest(Context, TestResults)` *(private)* |
 | `RunMultiKeyRuleTest(Context, TestResults)` *(private)* |
+| `RunEmptySectionTest(Context, TestResults)` *(private)* |
 | `RunCapturing(string[])` *(private)* |
 | `RunExpectingFailure(string[], string, string)` *(private)* |
 | `RunValidationTest(Context, TestResults, string, Func<string?>)` *(private)* |

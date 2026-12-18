@@ -58,7 +58,7 @@ internal sealed class FileAssertJsonAssert
     /// <returns>A new <see cref="FileAssertJsonAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when a query does not specify a query string, or when the query path is malformed
+    ///     Thrown when no query is given, when a query does not specify a query string, or when the query path is malformed
     ///     (contains leading/trailing dots or consecutive dots).
     /// </exception>
     internal static FileAssertJsonAssert Create(IEnumerable<FileAssertQueryData> data)
@@ -80,6 +80,12 @@ internal sealed class FileAssertJsonAssert
 
             return new JsonQuery(d.Query, d.Count, d.Min, d.Max);
         }).ToList();
+
+        // A list with no query would check nothing
+        if (queries.Count == 0)
+        {
+            throw new InvalidOperationException("JSON assertion must specify at least one query");
+        }
 
         return new FileAssertJsonAssert(queries.AsReadOnly());
     }
@@ -183,6 +189,13 @@ internal sealed class FileAssertJsonAssert
     /// <summary>
     ///     Applies count constraints to the given element count, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     A query that declares none of count, min, or max means "at least one match" (an implicit
+    ///     <c>min: 1</c>), because a query that matches nothing would otherwise pass without checking anything.
+    ///     An empty array counts as zero elements and so fails that default too. Any declared constraint
+    ///     replaces the default, so <c>count: 0</c>, <c>max: N</c>, and an explicit <c>min: 0</c> remain
+    ///     available to state that no match is acceptable.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="fileName">The file being validated.</param>
     /// <param name="query">The dot-notation path string.</param>
@@ -194,6 +207,19 @@ internal sealed class FileAssertJsonAssert
         IContext context, string fileName, string query,
         int? count, int? min, int? max, int n)
     {
+        // No constraint declared: the query must match at least once, so that it cannot pass checking nothing
+        if (count == null && min == null && max == null)
+        {
+            if (n == 0)
+            {
+                context.WriteError(
+                    $"File '{fileName}' query '{query}' matched nothing " +
+                    "(a query that declares none of count, min, or max must match at least once)");
+            }
+
+            return;
+        }
+
         if (count.HasValue && n != count.Value)
         {
             context.WriteError(

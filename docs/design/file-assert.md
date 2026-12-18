@@ -289,7 +289,12 @@ Outputs:
   error unless its entry declares `min`, `max`, or `count` (an entry with none of them means `min: 1`;
   `count: 0` or `max: 0` states that no file is expected). A configuration with no `tests`, and a test
   with no `files`, are rejected when the file is loaded. Each name-or-tag filter that selects no test is
-  reported. A missing default configuration file is an error as well.
+  reported. A missing default configuration file is an error as well. A query of an `xml`, `html`, `json`,
+  or `yaml` block follows the same rule as a pattern: a query with none of `count`, `min`, and `max` means
+  `min: 1`, so a query that matches nothing is an error that names the file and the query. A section, key,
+  or list item written with no value, as `[]`, or as `{}` is rejected when the file is loaded, and so are
+  a `pdf` block with no check (a `password` is not a check), a `pdf.pages` block with no bound, and an
+  empty rule value.
 - **Missing default configuration file**: When no `--config` flag is provided and the
   default `.fileassert.yaml` file does not exist, the tool reports an error that keeps the guidance
   on creating a configuration file, and exits with code 1, so a CI step run from the wrong folder

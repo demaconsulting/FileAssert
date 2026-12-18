@@ -168,7 +168,8 @@ internal sealed class FileAssertPdfAssert
         /// <returns>A new <see cref="PdfMetadataRule"/> instance.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
         /// <exception cref="InvalidOperationException">
-        ///     Thrown when the field name is missing, or when neither contains nor matches is specified.
+        ///     Thrown when the field name is missing, when neither contains nor matches is specified, or when
+        ///     one of them is an empty string.
         /// </exception>
         internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data, TimeSpan regexTimeout)
         {
@@ -182,6 +183,13 @@ internal sealed class FileAssertPdfAssert
             {
                 throw new InvalidOperationException(
                     $"PDF metadata rule for field '{data.Field}' must specify at least one of 'contains' or 'matches'");
+            }
+
+            // An empty 'contains' is always true and an empty 'matches' matches everything, so they check nothing
+            if (data.Contains?.Length == 0 || data.Matches?.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    $"PDF metadata rule for field '{data.Field}' must not have an empty 'contains' or 'matches'");
             }
 
             return new PdfMetadataRule(data.Field, data.Contains, data.Matches, regexTimeout);
@@ -253,9 +261,17 @@ internal sealed class FileAssertPdfAssert
         /// <param name="data">The pages data from YAML configuration.</param>
         /// <returns>A new <see cref="PdfPages"/> instance.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when neither a minimum nor a maximum is given.</exception>
         internal static PdfPages FromData(FileAssertPdfPagesData data)
         {
             ArgumentNullException.ThrowIfNull(data);
+
+            // At least one bound is needed, otherwise the key would check nothing
+            if (data.Min == null && data.Max == null)
+            {
+                throw new InvalidOperationException("PDF 'pages' must specify at least one of 'min' or 'max'");
+            }
+
             return new PdfPages(data.Min, data.Max);
         }
 
@@ -359,9 +375,11 @@ internal sealed class FileAssertPdfAssert
     /// <returns>A new <see cref="FileAssertPdfAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when a metadata rule does not specify a field name or constraint, when a document-level
-    ///     or signature check has an invalid value, or when the password contains a malformed environment
-    ///     variable reference. The message never contains the password.
+    ///     Thrown when a metadata rule does not specify a field name or constraint, when a <c>metadata</c> or
+    ///     <c>text</c> list is empty, when <c>pages</c> specifies no bound, when a document-level or
+    ///     signature check has an invalid value, when the password contains a malformed environment variable
+    ///     reference, or when the block specifies no check at all (a <c>password</c> alone is not a check).
+    ///     The message never contains the password.
     /// </exception>
     internal static FileAssertPdfAssert Create(
         FileAssertPdfData data,
@@ -372,6 +390,12 @@ internal sealed class FileAssertPdfAssert
         ArgumentNullException.ThrowIfNull(data);
 
         // Build metadata rules from configuration data
+        // A metadata list that is written but empty would check nothing
+        if (data.Metadata is { Count: 0 })
+        {
+            throw new InvalidOperationException("PDF 'metadata' must specify at least one rule");
+        }
+
         var timeout = regexTimeout ?? RegexTimeout.Default;
         var metadata = (data.Metadata ?? [])
             .Select(rule => PdfMetadataRule.FromData(rule, timeout))
@@ -380,7 +404,12 @@ internal sealed class FileAssertPdfAssert
         // Build page count constraints when declared
         var pages = data.Pages != null ? PdfPages.FromData(data.Pages) : null;
 
-        // Build body text rules from configuration data
+        // Build body text rules from configuration data; a text list that is written but empty would check nothing
+        if (data.Text is { Count: 0 })
+        {
+            throw new InvalidOperationException("PDF 'text' must specify at least one rule");
+        }
+
         var text = (data.Text ?? [])
             .Select(FileAssertRule.Create)
             .ToList();
@@ -401,14 +430,28 @@ internal sealed class FileAssertPdfAssert
             }
         }
 
+        // Build the document-level and signature checks
+        var documentChecks = FileAssertPdfDocumentChecks.Create(data);
+        var signatureChecks = data.Signatures != null
+            ? FileAssertPdfSignatureChecks.Create(data.Signatures, chainPolicyFactory)
+            : null;
+
+        // A block with only a password (or nothing) opens the file but checks nothing, so it is rejected
+        if (metadata.Count == 0 && pages == null && text.Count == 0 && !documentChecks.HasChecks
+            && signatureChecks == null)
+        {
+            throw new InvalidOperationException(
+                "PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or 'well-formed'");
+        }
+
         return new FileAssertPdfAssert(
             metadata.AsReadOnly(),
             pages,
             text.AsReadOnly(),
             password,
             environmentLookup ?? (name => Environment.GetEnvironmentVariable(name)),
-            FileAssertPdfDocumentChecks.Create(data),
-            data.Signatures != null ? FileAssertPdfSignatureChecks.Create(data.Signatures, chainPolicyFactory) : null);
+            documentChecks,
+            signatureChecks);
     }
 
     /// <summary>

@@ -388,6 +388,93 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that ReadFromFile rejects a section written with no value and reports where it is.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation()
+    {
+        // Arrange - 'text:' has no value, which the deserializer would read as an absent key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files:
+                  - pattern: "*.txt"
+                    text:
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Empty section 'text' in tests[0].files[0] (line 5, column 9)" +
+            " - it would check nothing; add a check or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile reports the first problem in document order when an empty section
+    ///     comes before an unknown key, and the unknown key when it comes first.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument()
+    {
+        // Arrange - one file with the empty section first, one with the unknown key first
+        using var tempDir = new TemporaryDirectory();
+        var emptyFirst = tempDir.GetFilePath("empty-first.yaml");
+        var unknownFirst = tempDir.GetFilePath("unknown-first.yaml");
+        File.WriteAllText(emptyFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf: {}\n        szie: 1\n");
+        File.WriteAllText(unknownFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        szie: 1\n        pdf: {}\n");
+
+        // Act & Assert
+        var first = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(emptyFirst));
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 5", first.Message, StringComparison.Ordinal);
+        var second = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(unknownFirst));
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5", second.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects a PDF block that holds only a password, which checks nothing.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfWithoutCheck_ThrowsInvalidOperationException()
+    {
+        // Arrange - a block with only a password opens the file but checks nothing
+        using var tempDir = new TemporaryDirectory();
+        var passwordOnly = tempDir.GetFilePath("password-only.yaml");
+        File.WriteAllText(passwordOnly, "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          password: x\n");
+
+        // Act & Assert
+        var noCheck = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(passwordOnly));
+        Assert.Equal(
+            "PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or 'well-formed'",
+            noCheck.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects an empty string as the value of each rule key.
+    /// </summary>
+    /// <param name="key">The rule key that is given an empty string.</param>
+    [Theory]
+    [InlineData("contains")]
+    [InlineData("does-not-contain")]
+    [InlineData("matches")]
+    [InlineData("does-not-contain-regex")]
+    public void FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsInvalidOperationException(string key)
+    {
+        // Arrange - a quoted empty string is a value, so the walk accepts it and the rule rejects it
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            $"tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - {key}: \"\"\n");
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal($"Rule '{key}' must not be empty", exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that ReadFromFile throws when the tests list is empty or has no value.
     /// </summary>
     [Theory]
@@ -1004,8 +1091,8 @@ public class FileAssertConfigTests
         // Act
         var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
 
-        // Assert
-        Assert.Contains("'signatures' must specify at least one of", ex.Message);
+        // Assert - the schema walk reports the empty section before the modeling check can run
+        Assert.StartsWith("Empty section 'signatures' in tests[0].files[0].pdf (line 6", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

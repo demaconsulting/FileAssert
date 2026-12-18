@@ -25,6 +25,11 @@ namespace DemaConsulting.FileAssert.Configuration;
 /// <summary>
 ///     YAML data transfer object representing a single file assertion rule.
 /// </summary>
+/// <remarks>
+///     A rule states exactly one of its four keys, and the value must not be an empty string (an empty
+///     <c>contains</c> or <c>matches</c> is always true and an empty <c>does-not-contain</c> or
+///     <c>does-not-contain-regex</c> is always false).
+/// </remarks>
 internal sealed class FileAssertRuleData
 {
     /// <summary>
@@ -163,6 +168,10 @@ internal sealed class FileAssertPdfMetadataRuleData
 /// <summary>
 ///     YAML data transfer object for PDF page count constraints.
 /// </summary>
+/// <remarks>
+///     At least one of <c>min</c> and <c>max</c> must be given; a <c>pages</c> block with neither would
+///     check nothing.
+/// </remarks>
 internal sealed class FileAssertPdfPagesData
 {
     /// <summary>
@@ -276,6 +285,10 @@ internal sealed class FileAssertPdfSignaturesData
 /// <summary>
 ///     YAML data transfer object for the PDF assertion block.
 /// </summary>
+/// <remarks>
+///     The block must declare at least one check (metadata, pages, text, signatures, or a document-level
+///     check). A block with only a <c>password</c> opens the file but checks nothing and is rejected.
+/// </remarks>
 internal sealed class FileAssertPdfData
 {
     /// <summary>
@@ -412,6 +425,10 @@ internal sealed class FileAssertZipData
 /// <summary>
 ///     YAML data transfer object for a structured-document query assertion (XML, HTML, YAML, JSON).
 /// </summary>
+/// <remarks>
+///     A query that declares none of <c>count</c>, <c>min</c>, and <c>max</c> must match at least once
+///     (an implicit <c>min: 1</c>); any declared constraint replaces that default.
+/// </remarks>
 internal sealed class FileAssertQueryData
 {
     /// <summary>
@@ -421,19 +438,22 @@ internal sealed class FileAssertQueryData
     public string? Query { get; set; }
 
     /// <summary>
-    ///     Gets or sets the exact count of matching nodes expected.
+    ///     Gets or sets the exact count of matching nodes expected. Declaring it replaces the implicit
+    ///     minimum of one match.
     /// </summary>
     [YamlMember(Alias = "count")]
     public int? Count { get; set; }
 
     /// <summary>
-    ///     Gets or sets the minimum number of matching nodes required.
+    ///     Gets or sets the minimum number of matching nodes required. Declaring it replaces the implicit
+    ///     minimum of one match, so <c>min: 0</c> accepts a query that matches nothing.
     /// </summary>
     [YamlMember(Alias = "min")]
     public int? Min { get; set; }
 
     /// <summary>
-    ///     Gets or sets the maximum number of matching nodes allowed.
+    ///     Gets or sets the maximum number of matching nodes allowed. Declaring it replaces the implicit
+    ///     minimum of one match.
     /// </summary>
     [YamlMember(Alias = "max")]
     public int? Max { get; set; }

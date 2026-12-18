@@ -44,7 +44,10 @@ internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data, Tim
 ```
 
 The `Matches` regular expression is compiled with `regexTimeout`, which `FileAssertPdfAssert.Create`
-takes from its own `regexTimeout` parameter (the shared default of 10 seconds when null).
+takes from its own `regexTimeout` parameter (the shared default of 10 seconds when null). The factory rejects
+a rule with no `Field`, a rule with neither `Contains` nor `Matches`, and a rule whose `Contains` or `Matches`
+is an empty string (`PDF metadata rule for field '<Field>' must not have an empty 'contains' or
+'matches'`): an empty substring is always contained and an empty pattern matches everything.
 
 ###### PdfMetadataRule Apply
 
@@ -80,6 +83,10 @@ An inner modeling class that enforces page count constraints.
 ```csharp
 internal static PdfPages FromData(FileAssertPdfPagesData data)
 ```
+
+Throws `InvalidOperationException` (`PDF 'pages' must specify at least one of 'min' or 'max'`) when neither
+bound is given, because a `pages` block with no bound would check nothing. This is the same shape as the
+`CountConstraint` of the document checks.
 
 ###### PdfPages Apply
 
@@ -137,6 +144,14 @@ the reason names only the kind of mistake, never the password. The `environmentL
 selects the environment the password is resolved against; null selects the process environment.
 Tests pass a lookup over a dictionary; the production path (through `FileAssertFile`) uses the
 default.
+
+A block that checks nothing is rejected, after everything else is validated, so that a specific error
+comes first. A `metadata` or `text` list that is present but empty throws `PDF 'metadata' must specify at
+least one rule` or `PDF 'text' must specify at least one rule`. When no metadata rule, no `pages`, no text
+rule, no document-level check (`FileAssertPdfDocumentChecks.HasChecks`), and no `signatures` block is
+declared, `Create` throws `PDF assertion must specify at least one check, such as 'pages', 'metadata',
+'text', or 'well-formed'`. A `password` is the means of opening the document, not a check, so a block with
+only a password is rejected too; the message never contains it.
 
 ###### FileAssertPdfAssert Run
 
@@ -536,6 +551,10 @@ Inner class `PdfPages` holds:
 | Metadata `matches` regex times out | Error "could not be evaluated"; other rules continue. |
 | Unrecognized metadata field name | Result is `null`; `Contains`/`Matches` run against null. |
 | Document check has an invalid value | `Create` throws `InvalidOperationException` (a configuration error). |
+| Block has no check, or only a password | `Create` throws `InvalidOperationException`. |
+| `metadata` or `text` list is empty | `Create` throws `InvalidOperationException`. |
+| `pages` has neither `min` nor `max` | `PdfPages.FromData` throws `InvalidOperationException`. |
+| Metadata `contains` or `matches` is empty | `PdfMetadataRule.FromData` throws `InvalidOperationException`. |
 | Any exception while the assertions run | Error "could not be fully checked"; the run continues. |
 | Any exception while the signatures are verified | Error "signatures could not be checked"; the run continues. |
 

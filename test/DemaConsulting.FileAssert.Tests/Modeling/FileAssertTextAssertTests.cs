@@ -64,6 +64,22 @@ public sealed class FileAssertTextAssertTests
     }
 
     /// <summary>
+    ///     Verifies that Create throws <see cref="InvalidOperationException"/> when the rule list is empty.
+    /// </summary>
+    [Fact]
+    public void FileAssertTextAssert_Create_EmptyRuleList_ThrowsInvalidOperationException()
+    {
+        // Arrange - no rules declared at all
+        var data = new List<FileAssertRuleData>();
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertTextAssert.Create(data));
+
+        // Assert
+        Assert.Equal("Text assertion must specify at least one rule", ex.Message);
+    }
+
+    /// <summary>
     ///     Verifies that Run produces no error when the file contains the required text.
     /// </summary>
     [Fact]

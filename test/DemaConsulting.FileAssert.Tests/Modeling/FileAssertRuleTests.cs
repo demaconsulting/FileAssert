@@ -65,6 +65,49 @@ public class FileAssertRuleTests
     }
 
     /// <summary>
+    ///     Verifies that the factory rejects an empty string for each of the four rule keys and names the key.
+    /// </summary>
+    /// <param name="key">The key that is given as an empty string.</param>
+    [Theory]
+    [InlineData("contains")]
+    [InlineData("does-not-contain")]
+    [InlineData("matches")]
+    [InlineData("does-not-contain-regex")]
+    public void FileAssertRule_Create_EmptyValue_ThrowsInvalidOperationException(string key)
+    {
+        // Arrange - the key under test is an empty string, which would always or never hold
+        var data = new FileAssertRuleData
+        {
+            Contains = key == "contains" ? string.Empty : null,
+            DoesNotContain = key == "does-not-contain" ? string.Empty : null,
+            Matches = key == "matches" ? string.Empty : null,
+            DoesNotContainRegex = key == "does-not-contain-regex" ? string.Empty : null
+        };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertRule.Create(data));
+
+        // Assert
+        Assert.Equal($"Rule '{key}' must not be empty", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the factory accepts a value made only of white space, which is a real (if odd) value.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule()
+    {
+        // Arrange - only the empty string is rejected
+        var data = new FileAssertRuleData { Contains = " " };
+
+        // Act
+        var rule = FileAssertRule.Create(data);
+
+        // Assert
+        Assert.IsType<FileAssertContainsRule>(rule);
+    }
+
+    /// <summary>
     ///     Verifies that the factory throws <see cref="InvalidOperationException"/> when no rule type is specified.
     /// </summary>
     [Fact]

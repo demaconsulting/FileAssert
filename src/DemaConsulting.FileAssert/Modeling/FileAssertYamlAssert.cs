@@ -60,8 +60,9 @@ internal sealed class FileAssertYamlAssert
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when no queries are specified, when a query does not specify a query string, when
-    ///     the query path is malformed (contains leading/trailing dots or consecutive dots), when a
-    ///     query specifies none of count/min/max, or when a query's min exceeds its max.
+    ///     the query path is malformed (contains leading/trailing dots or consecutive dots), or when a
+    ///     query's min exceeds its max. A query that declares none of count, min, or max is accepted and
+    ///     means "at least one match" at run time.
     /// </exception>
     internal static FileAssertYamlAssert Create(IEnumerable<FileAssertQueryData> data)
     {
@@ -78,12 +79,6 @@ internal sealed class FileAssertYamlAssert
             {
                 throw new InvalidOperationException(
                     $"YAML query assertion has malformed path '{d.Query}'");
-            }
-
-            if (d.Count == null && d.Min == null && d.Max == null)
-            {
-                throw new InvalidOperationException(
-                    $"YAML query '{d.Query}' must specify count, min, or max");
             }
 
             if (d.Min.HasValue && d.Max.HasValue && d.Min.Value > d.Max.Value)
@@ -208,6 +203,13 @@ internal sealed class FileAssertYamlAssert
     /// <summary>
     ///     Applies count constraints to the given node count, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     A query that declares none of count, min, or max means "at least one match" (an implicit
+    ///     <c>min: 1</c>), because a query that matches nothing would otherwise pass without checking anything.
+    ///     An empty document counts as zero matches and so fails that default too. Any declared constraint
+    ///     replaces the default, so <c>count: 0</c>, <c>max: N</c>, and an explicit <c>min: 0</c> remain
+    ///     available to state that no match is acceptable.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="fileName">The file being validated.</param>
     /// <param name="query">The dot-notation path string.</param>
@@ -219,6 +221,19 @@ internal sealed class FileAssertYamlAssert
         IContext context, string fileName, string query,
         int? count, int? min, int? max, int n)
     {
+        // No constraint declared: the query must match at least once, so that it cannot pass checking nothing
+        if (count == null && min == null && max == null)
+        {
+            if (n == 0)
+            {
+                context.WriteError(
+                    $"File '{fileName}' query '{query}' matched nothing " +
+                    "(a query that declares none of count, min, or max must match at least once)");
+            }
+
+            return;
+        }
+
         if (count.HasValue && n != count.Value)
         {
             context.WriteError(

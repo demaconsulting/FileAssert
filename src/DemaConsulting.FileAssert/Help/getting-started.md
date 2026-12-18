@@ -71,8 +71,8 @@ examples:
 {{tool}} checks files against a test suite written in YAML: how many files
 match a pattern, how large they are, and what they contain. It exits 0 when
 every assertion passes and 1 when one fails, so a build step can fail on it.
-A run that checks nothing, such as a pattern that matches no file, is a
-failure too.
+A run that checks nothing, such as a pattern that matches no file or a query
+that matches nothing, is a failure too.
 
 1. Install it in your repository as a local tool (needs the .NET 10 SDK or
    later). A local tool runs as `dotnet {{tool}}`, as in every command below:
