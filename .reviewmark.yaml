@@ -289,6 +289,7 @@ reviews:
       - "docs/verification/file-assert/modeling/file-assert-file.md"  # verification
       - "src/**/Modeling/FileAssertFile.cs"                          # implementation
       - "test/**/Modeling/FileAssertFileTests.cs"                    # unit tests
+      - "test/**/Modeling/FileAssertFileGlobTests.cs"                # glob characterization tests
 
   # FileAssert-Modeling-FileAssertTest Review (one per unit)
   - id: FileAssert-Modeling-FileAssertTest
