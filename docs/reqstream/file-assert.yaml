@@ -197,6 +197,38 @@ sections:
         tests:
           - IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
 
+      - id: FileAssert-System-UnknownKeys
+        title: |
+          The FileAssert tool shall report a key that is not part of the configuration schema, at any
+          depth of the file including the top level, as 'Unknown key <key> in <path> (line N, column N)'
+          with a 'did you mean' suggestion when a known key is close, and return exit code 1; an unknown
+          key shall be reported before a missing tests key.
+        justification: |
+          A misspelled optional key would otherwise be ignored and the check it names would never run, so
+          a CI/CD pipeline stays green while a requirement goes unchecked. Reporting the key with its
+          location and the key that was probably meant makes the mistake quick to fix, and reporting it
+          before a missing tests key keeps a misspelled top-level key from looking like an empty suite.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-UnknownKeys
+        tests:
+          - IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
+          - IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey
+
+      - id: FileAssert-System-MultiKeyRule
+        title: |
+          The FileAssert tool shall report a text rule item that specifies more than one of contains,
+          does-not-contain, matches, and does-not-contain-regex as an error that names the keys, and
+          return exit code 1.
+        justification: |
+          Keeping only the first of several keys silently drops the others, so a rule that can fail
+          never runs. Rejecting the item and naming its keys makes the user write one item per check.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-MultiKeyRule
+        tests:
+          - IntegrationTest_MultiKeyRule_ReportsKeys
+
       - id: FileAssert-System-MinCountConstraint
         title: |
           The FileAssert tool shall return a non-zero exit code when the number of files

@@ -38,7 +38,7 @@ one or more units:
 | FileAssert | System | — |
 | Program | Unit | — |
 | Cli | Subsystem | IContext, Context, HelpCommand |
-| Configuration | Subsystem | FileAssertConfig, FileAssertData |
+| Configuration | Subsystem | FileAssertConfig, FileAssertConfigSchema, FileAssertData |
 | Modeling | Subsystem | FileAssertTest, FileAssertFile, FileAssertRule, |
 | | | FileAssertTextAssert, FileAssertPdfAssert, FileAssertXmlAssert, |
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
@@ -66,9 +66,11 @@ The following sequence describes the normal execution path:
 3. `RunToolLogic` resolves the configuration file from `context.ConfigFile` (default:
    `.fileassert.yaml`; overridden by `--config`). If absent, it reports an error (the default
    path with guidance on creating a configuration file) and exits with code 1.
-4. `FileAssertConfig.ReadFromFile` deserializes the YAML configuration into a hierarchy of
+4. `FileAssertConfig.ReadFromFile` checks the YAML text for unknown keys (`FileAssertConfigSchema`),
+   then deserializes it into a hierarchy of
    `FileAssertTest`, `FileAssertFile`, `FileAssertTextAssert`, and `FileAssertRule` instances.
-   A configuration with no test, and a test with no `files` entry, are rejected here.
+   An unknown key, a text rule with more than one key, a configuration with no test, and a test
+   with no `files` entry are rejected here. An unknown key is reported before a missing `tests` key.
 5. `FileAssertConfig.Run` filters the test list against `context.Filters` (the positional
    name-or-tag arguments) and executes each matching test. An empty filter list runs all tests.
    Each filter that selects no test is reported as an error.
@@ -125,7 +127,7 @@ system-level code; the system boundary is defined by the combination of its part
 | Program | Unit | Entry point; offers `help` to `HelpCommand`; creates `Context`; dispatches. |
 | Cli | Subsystem | Contains `IContext`/`Context`; owns arg parsing, I/O references, filter list, exit. |
 | | | Contains `HelpCommand`; answers the `help` command from the built-in help cards. |
-| Configuration | Subsystem | Contains `FileAssertConfig`/`FileAssertData`; YAML deserialization, tests. |
+| Configuration | Subsystem | Contains `FileAssertConfig`, `FileAssertConfigSchema`, `FileAssertData`; reads YAML. |
 | Modeling | Subsystem | Contains assertion classes; pure domain objects evaluating file rules. |
 | Utilities | Subsystem | Contains `IFileContainer`, `DirectoryFileContainer`, `ZipFileContainer`, |
 | | | `PathHelpers`, `TemporaryDirectory`, and `EnvironmentTemplate`; shared utilities. |
@@ -226,7 +228,8 @@ Command-line arguments
               ├─► config file path (from Context.ConfigFile)
               │
               └─► FileAssertConfig.ReadFromFile
-                    │   YAML file ──────────────────────────► FileAssertData deserialization
+                    │   YAML file ──► FileAssertConfigSchema (unknown-key check)
+                    │        └──────────────────────────────► FileAssertData deserialization
                     │                                              │
                     │                              FileAssertTest[] hierarchy
                     │
@@ -302,7 +305,8 @@ Outputs:
 - **Single-assembly tool**: All logic is compiled into one assembly and published as a .NET
   global tool, simplifying installation and avoiding DLL management.
 - **YAML configuration**: YAML is human-readable, widely supported, and natively handled by
-  YamlDotNet. The `IgnoreUnmatchedProperties` setting provides forward compatibility.
+  YamlDotNet. Unknown keys are errors, not ignored: a misspelled key would otherwise drop the check
+  that it names (see *FileAssertConfigSchema Design*).
 - **Internal visibility**: All classes except test-facing members are `internal`, limiting the
   public API surface to what is strictly necessary.
 - **Error accumulation**: Failures are accumulated via `Context.WriteError` rather than

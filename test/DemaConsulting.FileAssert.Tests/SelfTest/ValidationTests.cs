@@ -424,6 +424,28 @@ public class ValidationTests
     }
 
     /// <summary>
+    ///     Test that Run logs a passing FileAssert_UnknownKey result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertUnknownKey()
+    {
+        // Act & Assert
+        // Proves that an unknown configuration key is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_UnknownKey - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_MultiKeyRule result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertMultiKeyRule()
+    {
+        // Act & Assert
+        // Proves that a text rule with more than one key is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_MultiKeyRule - Passed");
+    }
+
+    /// <summary>
     ///     Test that Run uses the specified depth for the markdown heading.
     /// </summary>
     [Fact]

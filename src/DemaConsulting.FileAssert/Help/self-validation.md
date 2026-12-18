@@ -78,4 +78,6 @@ prove the tool works in its environment. There is one test for each kind
 of check: file, text, XML, HTML, YAML, JSON, PDF, and zip. Four more tests
 prove that the tool fails when nothing was checked: a pattern that matches
 no file, an empty test suite, a filter that selects no test, and a missing
-configuration file.
+configuration file. Two further tests prove that the tool rejects
+configuration that it would otherwise ignore: an unknown key, and a text
+rule with more than one key.

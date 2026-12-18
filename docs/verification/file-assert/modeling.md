@@ -66,6 +66,15 @@ exit code is 1.
 
 **Expected**: The message names the pattern, the test, and the archive; exit code is 1.
 
+#### Modeling_MultiKeyRule_TextAndPdfText_ThrowsInvalidOperationException
+
+**Scenario** (negative): `FileAssertTest.Create` is called with a rule that sets two keys (`contains` and
+`matches`), once with the rule in `text`, once in `pdf.text`, and once in the `text` of an entry of a `zip:`
+block.
+
+**Expected**: Each call throws an `InvalidOperationException` whose message contains `Rule must specify only
+one key, but specifies 'contains' and 'matches'`, wherever the rule is declared.
+
 #### Modeling_FileTypeParsing_InvalidXml_ReportsParseError
 
 **Scenario**: A `FileAssertFile` with an XML assertion is configured to evaluate a file that is

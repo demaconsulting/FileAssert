@@ -51,6 +51,19 @@ sections:
                   - FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException
                   - FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException
 
+              - id: FileAssert-FileAssertConfig-StrictRead
+                title: |
+                  The FileAssertConfig class shall reject an unknown key when the file is loaded, before it
+                  reports a missing or empty tests list.
+                justification: |
+                  A key that the deserializer would ignore silently must never reach the test hierarchy.
+                  Checking the keys first also means that a misspelled top-level key, which leaves the
+                  file without a tests key, is reported as the misspelling that it is and not as an empty
+                  suite.
+                tests:
+                  - FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation
+                  - FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests
+
               - id: FileAssert-FileAssertConfig-NoMatchingFilter
                 title: |
                   The FileAssertConfig class shall report each name or tag filter that selects no test as

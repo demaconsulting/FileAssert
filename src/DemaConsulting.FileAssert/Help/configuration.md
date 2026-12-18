@@ -80,6 +80,25 @@ examples:
     content: '{{tool}} --config no-match.yaml'
     exit: 1
     expect: 'matched no files'
+  - name: unknown-key
+    kind: source
+    language: yaml
+    save-as: unknown-key.yaml
+    description: A test suite with a misspelled key, szie for min-size.
+    content: |
+      tests:
+        - name: Report
+          files:
+            - pattern: report.md
+              count: 1
+              szie: 10
+  - name: unknown-key-run
+    kind: command
+    language: shell
+    description: Run it. An unknown key is an error, with a suggestion. Exits 1.
+    content: '{{tool}} --config unknown-key.yaml'
+    exit: 1
+    expect: "Unknown key 'szie'"
 ---
 A test suite is a YAML file with one key, `tests`, which holds a list of
 tests. Each test has a `name` and a list of `files` entries; each entry has
@@ -145,7 +164,23 @@ A run that checks nothing is an error and exits 1:
 
 ## Unknown keys
 
-Unknown keys are ignored, so a misspelled key such as `counts` checks
-nothing. When the misspelling leaves out a required key, such as `name`,
-`pattern`, or the one key of a text rule, the run stops with an error
-([[troubleshooting]]).
+An unknown key is an error at any depth of the file, including the top
+level, so a misspelled key such as `szie` cannot silently skip a check.
+The run exits 1 and prints the first unknown key in the file, its path
+from the top of the file, its position, and the closest known key when
+there is one:
+
+```text
+Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?
+```
+
+A top-level key is reported as `Unknown key 'teests' at the top level
+(line 1, column 1) - did you mean 'tests'?`. The check covers every
+block of the file, including `pdf`, `xml`, `html`, `json`, `yaml`, and
+nested `zip` blocks, and it runs before the checks for nothing to run
+(above), so a misspelled `tests` is reported as an unknown key. Only the
+first unknown key is reported; fix it and run again for the next
+(example: [[#unknown-key-run]]). There is no option to ignore unknown
+keys. A text rule with more than one key is an error as well ([[text]]).
+When a suite fails after an upgrade because of an unused key, such as
+`description`, remove the key or write it as a YAML comment.

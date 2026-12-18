@@ -93,6 +93,11 @@ words:
   - yamldotnet
   - yamlfix
 
+# Misspelled configuration keys that the documentation, the self-tests, and the tests show on purpose as
+# examples of an unknown key (they are not words to correct; the tool must reject them)
+ignoreRegExpList:
+  - /\b(?:szie|teests|mincount|patern|sise|pagez)\b/
+
 ignorePaths:
   - '**/.git/**'
   - '**/node_modules/**'

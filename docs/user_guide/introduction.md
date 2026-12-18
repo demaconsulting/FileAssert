@@ -187,9 +187,11 @@ Example validation report:
 ✓ FileAssert_EmptySuite - Passed
 ✓ FileAssert_NoMatchingTest - Passed
 ✓ FileAssert_MissingConfig - Passed
+✓ FileAssert_UnknownKey - Passed
+✓ FileAssert_MultiKeyRule - Passed
 
-Total Tests: 15
-Passed: 15
+Total Tests: 17
+Passed: 17
 Failed: 0
 ```
 
@@ -214,6 +216,9 @@ Each test proves specific functionality works correctly:
   reported as errors.
 - **`FileAssert_NoMatchingTest`** - a filter that selects no test is reported as an error.
 - **`FileAssert_MissingConfig`** - a missing default `.fileassert.yaml` is reported as an error.
+- **`FileAssert_UnknownKey`** - an unknown key, in a file entry or at the top level, is reported as an error with its
+  path, its line and column, and a suggestion.
+- **`FileAssert_MultiKeyRule`** - a text rule with more than one key is reported as an error that names the keys.
 
 ## Silent Mode
 
@@ -243,7 +248,8 @@ counts as a missing value, so `fileassert --log --silent` reports
 
 Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log`
 take effect, so they are always printed and never logged. The same applies to a configuration
-file that is not valid YAML, that misses a required key, that defines no test, or that has a test
+file that is not valid YAML, that misses a required key, that has an unknown key, that has a text rule with
+more than one key, that defines no test, or that has a test
 without `files`: the tool prints `Error: ...` and exits
 with code 1. A malformed environment variable reference in a PDF `password` (see *PDF Passwords*) is
 reported the same way. Errors found later, such as a failed assertion, a pattern that matches no file
@@ -385,6 +391,35 @@ tool reports `Error: no test matches 'typo'`, still runs the `smoke` tests, and 
 that matches no file marks its test as failed in the `--results` file, and the other tests still run.
 There is no option to turn these checks off.
 
+## Unknown Keys and Rules with Several Keys
+
+Configuration that the tool would otherwise ignore is an error too, so a misspelled key cannot silently skip a
+check. The tool prints `Error: ...` and exits with code 1 for each of these:
+
+- **An unknown key, at any depth of the file, including the top level.** The message gives the first unknown key in
+  the file, its path from the top of the file, its position, and the closest known key when there is one:
+
+  ```text
+  Error: Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-size'?
+  Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?
+  Error: Unknown key 'mincount' in tests[0].files[0] (line 5, column 9)
+  ```
+
+  The check covers every block of the format: tests, file entries, `text` rules, `pdf` and its sub-blocks, `xml`,
+  `html`, `json`, `yaml`, and `zip` blocks at any nesting depth. Only the first unknown key is reported, so fix
+  it and run again for the next one. Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
+  A key that is written for another tool, such as `description` on a test, is an unknown key: remove it or write it
+  as a YAML comment. YAML merge keys (`<<`) are not supported.
+- **A text rule with more than one key.** An item of a `text` list (including `pdf.text` and the `text` list of a
+  zip entry) must have exactly one of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`. The
+  message names the keys, for example `Error: Rule must specify only one key, but specifies 'contains' and
+  'matches'`; write one list item per check. The `pdf.metadata[]` rules are not affected: a rule with `field`,
+  `contains`, and `matches` checks both.
+
+The unknown key check runs before the checks for a run that checks nothing, so a file whose only key is the
+misspelled `teests` is reported as an unknown key, not as a missing `tests` list. There is no option to ignore
+unknown keys.
+
 ## Acceptance Criteria Reference
 
 | Criterion | Description |
@@ -494,8 +529,8 @@ next section.
 Besides the metadata, the page count, and the body text, a `pdf:` block can check properties of the
 document as a whole. Every key is optional: a key that is not written is not checked, and a value that
 is not valid is a configuration error that is reported when the file is loaded (`Error: ...`, exit
-code 1). The key names are written with hyphens, as in `form-fields`; a misspelled key is ignored and
-checks nothing.
+code 1). The key names are written with hyphens, as in `form-fields`; a misspelled key is an error
+(see *Unknown Keys and Rules with Several Keys*).
 
 ```yaml
 tests:

@@ -180,6 +180,134 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects an unknown key in the blocks of the file, and
+    ///     reports its path and its position, so that no block of the schema silently ignores a misspelled key.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation()
+    {
+        // Arrange - a document with the same misspelled key in each of several nested blocks
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var variants = new (string Block, string Path)[]
+        {
+            ("    szie: 1", "tests[0].files[0]"),
+            ("    text:\n      - contains: a\n        txt: b", "tests[0].files[0].text[0]"),
+            ("    pdf:\n      pagez:\n        min: 1", "tests[0].files[0].pdf"),
+            ("    pdf:\n      signatures:\n        count:\n          mn: 1", "tests[0].files[0].pdf.signatures.count"),
+            ("    xml:\n      - query: /a\n        cnt: 1", "tests[0].files[0].xml[0]"),
+            ("    html:\n      - query: //a\n        cnt: 1", "tests[0].files[0].html[0]"),
+            ("    yaml:\n      - query: a\n        cnt: 1", "tests[0].files[0].yaml[0]"),
+            ("    json:\n      - query: $.a\n        cnt: 1", "tests[0].files[0].json[0]"),
+            ("    zip:\n      files:\n        - pattern: b\n          zip:\n            files:\n              - pattern: c\n                szie: 1",
+                "tests[0].files[0].zip.files[0].zip.files[0]")
+        };
+
+        // Act & Assert - each variant fails to load and names its own path
+        foreach (var (block, path) in variants)
+        {
+            // The blocks are written as keys of a file entry; indent them to sit beside 'pattern'
+            var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
+            File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
+            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            Assert.Contains($" in {path} (line ", exception.Message);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem loads a document that uses every block of the schema.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError()
+    {
+        // Arrange - every block and key of the schema, with values that are valid
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Everything"
+                tags: [a, b]
+                files:
+                  - pattern: "*.x"
+                    min: 1
+                    max: 2
+                    count: 1
+                    min-size: 1
+                    max-size: 2
+                    text:
+                      - contains: a
+                      - does-not-contain: b
+                      - matches: c
+                      - does-not-contain-regex: d
+                    pdf:
+                      metadata:
+                        - field: Title
+                          contains: a
+                          matches: b
+                      pages:
+                        min: 1
+                        max: 2
+                      text:
+                        - contains: a
+                      password: p
+                      version:
+                        min: "1.4"
+                        max: "2.0"
+                      tagged: true
+                      encrypted: false
+                      conformance:
+                        pdfa: 3
+                        pdfua: 1
+                      pdfa-clean: true
+                      pdfua-clean: false
+                      signatures:
+                        count:
+                          min: 1
+                          max: 2
+                        valid: true
+                        trusted: true
+                        covers-whole-file: true
+                      attachments:
+                        min: 0
+                        max: 1
+                      bookmarks:
+                        min: 0
+                        max: 1
+                      form-fields:
+                        min: 0
+                        max: 1
+                      well-formed: true
+                      text-complete: true
+                      hidden-text: false
+                    xml:
+                      - query: /a
+                        count: 1
+                        min: 1
+                        max: 1
+                    html:
+                      - query: //a
+                        count: 1
+                    yaml:
+                      - query: a
+                        min: 1
+                    json:
+                      - query: $.a
+                        max: 1
+                    zip:
+                      files:
+                        - pattern: inner
+                          count: 1
+            """);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert - the document loads and the test is built
+        var test = Assert.Single(config.Tests);
+        Assert.Equal("Everything", test.Name);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem reports a filter that selects no test as an error.
     /// </summary>
     [Fact]

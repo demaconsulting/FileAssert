@@ -127,7 +127,9 @@ cannot be opened prints `Error: ...` and exits 1 (example:
 [[#unknown-option]]). These errors are found before --silent and --log
 take effect, so they are always printed and never logged; so is a test
 suite that is not valid YAML or that has no test, and a test without
-files. Errors found later, such as a failed assertion, a pattern that
+files. A test suite with an unknown key or with a text rule that has more
+than one key is rejected the same way, as soon as the file is read
+([[configuration]]). Errors found later, such as a failed assertion, a pattern that
 matches no file, a filter that selects no test, a missing default
 configuration file, or a results file that cannot be written, follow
 --silent and --log, and also exit 1.

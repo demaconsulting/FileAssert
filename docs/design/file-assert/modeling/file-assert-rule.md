@@ -23,11 +23,15 @@ correct concrete implementation based on the deserialized YAML data.
 internal static FileAssertRule Create(FileAssertRuleData data)
 ```
 
-The factory inspects the `Contains`, `DoesNotContain`, `Matches`, and
-`DoesNotContainRegex` properties of the data object in order. The first non-null
-property determines the concrete type returned. If no property is set the factory
+The factory counts the non-null properties among `Contains`, `DoesNotContain`, `Matches`, and
+`DoesNotContainRegex`. More than one is an error: it throws `InvalidOperationException` with
+`Rule must specify only one key, but specifies 'contains' and 'matches'` (the keys in declaration order;
+three or more are listed as `'a', 'b' and 'c'`), so a key is never dropped silently. Exactly one
+determines the concrete type returned. If no property is set the factory
 throws `InvalidOperationException` with a descriptive message listing all four
-supported rule types.
+supported rule types. The check lives here, and not in the YAML reading, so that it covers every
+place that takes a text rule (`text`, `pdf.text`, and the entries of a `zip:` block) and can be
+tested without YAML.
 
 ##### Abstract Method
 
@@ -113,6 +117,11 @@ passed to `FileAssertRule.Create` to produce the concrete rule instance.
   comparison avoids subtle failures when CI runners have different cultural settings.
 - **Regex timeout**: A ten-second timeout prevents a single malformed pattern from
   blocking the entire test run indefinitely.
+- **One key per rule**: An item that states several checks is rejected instead of keeping the first
+  key, because a dropped check can never fail. This applies to the text rules only. The other items
+  that combine keys apply all of them and drop none: a `pdf.metadata` rule with `contains` and `matches`
+  checks both, a query with `count`, `min`, and `max` checks each, and the keys of a file entry or of
+  the other `pdf` blocks are independent checks. Those need no error.
 - **No exception on failure**: Rules report failures via `context.WriteError` rather
   than throwing, so all rules are applied to all files and all failures are reported
   in a single run.
@@ -149,6 +158,7 @@ Regex objects are compiled at construction with a ten-second evaluation timeout.
 | Scenario | Handling |
 | :-------------------------------------------- | :------------------------------------------------------------------- |
 | No rule type set in `FileAssertRuleData` | `InvalidOperationException` thrown by `Create`. |
+| More than one rule type set in `FileAssertRuleData` | `InvalidOperationException` from `Create`, naming the keys. |
 | Invalid regex pattern in `FileAssertRuleData` | `ArgumentException` from `Regex` constructor in `Create`. |
 | Regex evaluation timeout (>10 seconds) | `RegexMatchTimeoutException` propagated to `Apply` caller. |
 | Rule check fails at `Apply` time | Error written via `context.WriteError`; no exception thrown. |

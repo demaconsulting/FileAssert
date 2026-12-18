@@ -138,8 +138,8 @@ internal static partial class Validation
                   - name: FileAssert_EmptySuite
                 """);
 
-            // A file with content but no tests key
-            File.WriteAllText(noTestsKey, "other: value");
+            // An empty mapping has no tests key; any other key would be reported as an unknown key instead
+            File.WriteAllText(noTestsKey, "{}");
 
             // Each configuration must fail and say that something is required
             return RunExpectingFailure(["--config", emptyTests], "at least one", "Empty tests list")

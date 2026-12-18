@@ -190,6 +190,22 @@ a filter that names no test failed with exit code 1 and `no test matches 'nonexi
 **Expected**: The log reports the `FileAssert_MissingConfig` self-validation test as passed, which means a
 run from an empty folder with no `--config` failed with exit code 1 and `No configuration file found`.
 
+##### Validation_Run_WithSilentContext_LogContainsFileAssertUnknownKey
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_UnknownKey` self-validation test as passed, which means a
+misspelled key in a file entry and a misspelled top-level key each failed with exit code 1 and an error that
+names the key, its position, and the key that was probably meant.
+
+##### Validation_Run_WithSilentContext_LogContainsFileAssertMultiKeyRule
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_MultiKeyRule` self-validation test as passed, which means a
+text rule that sets `contains` and `matches`, in either order, failed with exit code 1 and `Rule must specify
+only one key, but specifies 'contains' and 'matches'`.
+
 ##### Validation_Run_WithDepth_UsesSpecifiedHeadingDepth
 
 **Scenario**: `Validation.Run` is called with a context created with `["--depth", "3"]`.

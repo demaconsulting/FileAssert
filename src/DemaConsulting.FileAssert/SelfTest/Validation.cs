@@ -69,6 +69,11 @@ internal static partial class Validation
         RunEmptySuiteTest(context, testResults);
         RunNoMatchingTestTest(context, testResults);
         RunMissingConfigTest(context, testResults);
+
+        // Run the tests for configuration that must be rejected instead of being ignored
+        RunUnknownKeyTest(context, testResults);
+        RunMultiKeyRuleTest(context, testResults);
+
         // Calculate totals
         var totalTests = testResults.Results.Count;
         var passedTests = testResults.Results.Count(t => t.Outcome == DemaConsulting.TestResults.TestOutcome.Passed);

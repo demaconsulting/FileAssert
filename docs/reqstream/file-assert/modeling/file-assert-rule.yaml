@@ -27,6 +27,19 @@ sections:
                   - FileAssertRule_Create_WithNoType_ThrowsInvalidOperationException
                   - FileAssertRule_Create_WithNullData_ThrowsArgumentNullException
 
+              - id: FileAssert-FileAssertRule-MultiKeyRule
+                title: |
+                  The FileAssertRule class shall reject rule data that specifies more than one rule key and
+                  name the keys in the error.
+                justification: |
+                  A rule item states exactly one check. Keeping the first key and dropping the rest would
+                  hide a check that can never fail, so the factory refuses the item and lists the keys so
+                  that the user can split it into one item per check.
+                tests:
+                  - FileAssertRule_Create_TwoKeys_ThrowsNamingKeys
+                  - FileAssertRule_Create_ThreeKeys_ThrowsNamingAllKeys
+                  - FileAssertRule_Create_AllFourKeys_ThrowsNamingAllKeys
+
               - id: FileAssert-FileAssertRule-ContainsRule
                 title: |
                   The FileAssertContainsRule class shall report an error when file content does not

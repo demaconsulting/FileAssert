@@ -770,6 +770,87 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that an unknown key is reported with its path, its location, and a suggestion.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownKey_ReportsLocationAndSuggestion()
+    {
+        // Arrange: a file entry with a misspelled optional key, which used to be ignored silently
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    szie: 100
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?", output);
+    }
+
+    /// <summary>
+    ///     Test that a misspelled top-level key is reported as an unknown key, not as a missing tests list.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey()
+    {
+        // Arrange: the only key is 'teests', so the file has no 'tests' key either
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            teests:
+              - name: "Present"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?", output);
+        Assert.DoesNotContain("at least one test", output);
+    }
+
+    /// <summary>
+    ///     Test that a text rule with more than one key is reported as an error that names the keys.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MultiKeyRule_ReportsKeys()
+    {
+        // Arrange: a rule that would pass on 'contains' alone and fail on 'matches' alone
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "hello");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    text:
+                      - contains: "hello"
+                        matches: "qqq"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Rule must specify only one key, but specifies 'contains' and 'matches'", output);
+    }
+
+    /// <summary>
     ///     Test that a missing default configuration file is reported as an error that keeps the guidance.
     /// </summary>
     [Fact]

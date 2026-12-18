@@ -29,15 +29,20 @@ The factory:
 2. Throws `FileNotFoundException` if the file does not exist, allowing the caller
    to distinguish between a missing default configuration and a missing explicitly
    specified file.
-3. Reads the YAML text and deserializes it using `YamlDotNet` with
-   `IgnoreUnmatchedProperties()` to allow forward-compatible configuration files
-   that contain future keys not yet understood by this version of the tool.
-4. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
+3. Reads the YAML text and calls `FileAssertConfigSchema.Validate` on it, which throws an
+   `InvalidOperationException` (`Unknown key '<key>' in <path> (line N, column N)`, with a
+   suggestion when a known key is close) for the first key that is not part of the schema.
+4. Deserializes the text using `YamlDotNet` with a strict deserializer (no
+   `IgnoreUnmatchedProperties()`), so a key that the schema check did not catch would still fail
+   the load instead of being dropped.
+5. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
    when the file has no `tests` key, an empty list, or no content, because such a configuration
-   would run nothing and pass.
-5. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
+   would run nothing and pass. Steps 3 to 5 are the documented precedence: an unknown key is
+   always reported before a missing or empty `tests` list, so a file whose only key is the
+   misspelled `teests` reports the unknown key and not the missing list.
+6. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
    `FileAssertTest.Create`.
-6. Stores the config file path internally so the base directory can be resolved
+7. Stores the config file path internally so the base directory can be resolved
    at run time.
 
 ##### Execution Method
@@ -125,9 +130,12 @@ file is absent, the tool reports `Configuration file not found: '<file>'` and ex
 - **Static factory with stored path**: Storing the configuration file path in the
   object avoids threading the path through every method signature while still
   allowing the base directory to be resolved correctly at run time.
-- **IgnoreUnmatchedProperties**: Forward-compatible deserialization prevents the
-  tool from failing when configuration files contain keys introduced in later
-  versions.
+- **Strict reading**: Unknown keys are errors. A tolerant deserializer
+  (`IgnoreUnmatchedProperties()`) would drop a misspelled optional key and the check that it names,
+  so the factory first runs the schema walk of `FileAssertConfigSchema`, which reports the key with its
+  path, position, and a suggestion, and then deserializes strictly as a fail-closed second layer.
+  There is no option to read leniently. Because the schema check runs first, it takes precedence over
+  the empty-suite error.
 - **Base directory from config path**: Resolving glob patterns relative to the
   configuration file location is more intuitive than using the working directory,
   particularly when the tool is invoked from a build script in a different directory.
@@ -172,6 +180,7 @@ serialization.
 | Null `path` passed to `ReadFromFile` | `ArgumentNullException` propagated to caller. |
 | Configuration file does not exist | `FileNotFoundException` propagated to `Program.RunToolLogic`. |
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
+| Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `ReadFromFile` (`Error:`, exit 1). |
 | Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |
@@ -182,7 +191,8 @@ serialization.
 #### Dependencies
 
 - **Creates**: `FileAssertTest` instances via `FileAssertTest.Create` during `ReadFromFile`.
-- **Calls**: `FileAssertTest.MatchesFilter` and `FileAssertTest.Run` for each qualifying test.
+- **Calls**: `FileAssertConfigSchema.Validate` before deserializing; `FileAssertTest.MatchesFilter` and
+  `FileAssertTest.Run` for each qualifying test.
 - **Uses**: `Context` for output and error reporting; `DemaConsulting.TestResults.IO.TrxSerializer`
   and `JUnitSerializer` for results serialization; `YamlDotNet.Serialization.DeserializerBuilder`
   for configuration parsing; `PathHelpers.CreateParentDirectory` to create the folder of the

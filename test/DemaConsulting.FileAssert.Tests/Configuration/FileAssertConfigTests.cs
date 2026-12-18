@@ -288,14 +288,103 @@ public class FileAssertConfigTests
     [Fact]
     public void FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException()
     {
-        // Arrange - a file with content but no tests key
+        // Arrange - an empty mapping has no tests key (any other key would be an unknown key)
         using var tempDir = new TemporaryDirectory();
         var configPath = tempDir.GetFilePath("config.yaml");
-        File.WriteAllText(configPath, "other: value");
+        File.WriteAllText(configPath, "{}");
 
         // Act & Assert
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects an unknown key and reports where it is.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation()
+    {
+        // Arrange - a file entry with a misspelled optional key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files:
+                  - pattern: "*.txt"
+                    szie: 1
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key is reported before a missing tests list, so a misspelled top-level key
+    ///     is not reported as an empty suite.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests()
+    {
+        // Arrange - the only key is 'teests', so the file also has no 'tests' key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            teests:
+              - name: "Sample Test"
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a text rule item with two keys makes the whole file fail to load.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MultiKeyRule_ThrowsNamingKeys()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files:
+                  - pattern: "*.txt"
+                    text:
+                      - contains: "hello"
+                        matches: "qqq"
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Rule must specify only one key, but specifies 'contains' and 'matches'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a value of the wrong shape still fails, with the deserializer's own error.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_WrongShape_ThrowsYamlException()
+    {
+        // Arrange - 'files' must be a list, not a scalar
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files: foo
+            """);
+
+        // Act & Assert
+        Assert.ThrowsAny<YamlDotNet.Core.YamlException>(() => FileAssertConfig.ReadFromFile(configPath));
     }
 
     /// <summary>

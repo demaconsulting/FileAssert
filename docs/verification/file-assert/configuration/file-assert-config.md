@@ -112,6 +112,47 @@ filter selects does not; exit code is 1.
 
 **Expected**: The same `InvalidOperationException` is thrown.
 
+##### FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation
+
+**Scenario**: `ReadFromFile` is called with a file whose file entry has a misspelled optional key
+(`szie` beside `pattern`).
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Unknown key 'szie' in
+tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, which gives the path, the position, and a
+suggestion.
+
+**Boundary / error path**: A key that the deserializer would otherwise ignore silently.
+
+##### FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests
+
+**Scenario**: `ReadFromFile` is called with a file whose only top-level key is the misspelled `teests`, so
+the file also has no `tests` key.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Unknown key 'teests' at the top
+level (line 1, column 1) - did you mean 'tests'?`, and not the missing or empty tests list message.
+
+**Boundary / error path**: Order of checks; unknown keys are reported before a missing tests list.
+
+##### FileAssertConfig_ReadFromFile_MultiKeyRule_ThrowsNamingKeys
+
+**Scenario**: `ReadFromFile` is called with a file whose `text` rule item sets two keys (`contains` and
+`matches`).
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Rule must specify only one key, but
+specifies 'contains' and 'matches'`, so the whole file fails to load.
+
+**Boundary / error path**: A rule item with more than one key.
+
+##### FileAssertConfig_ReadFromFile_WrongShape_ThrowsYamlException
+
+**Scenario**: `ReadFromFile` is called with a file in which `files` is a scalar (`files: foo`) and not a
+list.
+
+**Expected**: A `YamlDotNet.Core.YamlException` (or a derived type) is thrown by the deserializer; the
+key check does not replace the error for a value of the wrong shape.
+
+**Boundary / error path**: Value of the wrong shape, as opposed to an unknown key.
+
 ##### FileAssertConfig_Run_WithResultsFile_WritesTrxWithPassedOutcome
 
 **Scenario**: `FileAssertConfig.Run` is called with a context whose `ResultsFile` points to a

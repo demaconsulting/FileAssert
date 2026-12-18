@@ -24,6 +24,7 @@ This document covers the verification design for the same software items describ
   - **HelpCommand** — built-in help command
 - **Configuration** — configuration loading subsystem
   - **FileAssertConfig** — configuration file reader
+  - **FileAssertConfigSchema** — unknown-key check of the configuration file
   - **FileAssertData** — deserialization data transfer objects
 - **Modeling** — assertion execution subsystem
   - **FileAssertTest** — test definition and filter evaluation

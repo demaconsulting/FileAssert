@@ -63,6 +63,25 @@ sections:
             tests:
               - Configuration_Run_NoMatchingFilter_ReportsError
 
+          - id: FileAssert-Configuration-UnknownKeys
+            title: |
+              The Configuration subsystem shall reject an unknown key in every block of the configuration
+              file (tests, files, text rules, pdf and its sub-blocks, xml, html, yaml, json, zip, and
+              nested zip) when the file is loaded.
+            justification: |
+              A misspelled key in any block would otherwise be ignored and the check it names would never
+              run. Rejecting it while the file is loaded, with its path and position, reports the mistake
+              before any test runs. The schema is read from the data transfer objects, so every block
+              that the file format has is covered.
+            children:
+              - FileAssert-FileAssertConfigSchema-UnknownKeys
+              - FileAssert-FileAssertConfigSchema-Suggestion
+              - FileAssert-FileAssertConfigSchema-KnownKeys
+              - FileAssert-FileAssertConfig-StrictRead
+            tests:
+              - Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError
+
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
             justification: |

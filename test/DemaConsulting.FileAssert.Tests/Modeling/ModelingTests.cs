@@ -191,6 +191,38 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem rejects a text rule that specifies more than one rule key,
+    ///     wherever the rule is declared: in <c>text</c>, in <c>pdf.text</c>, and in a zip entry.
+    /// </summary>
+    [Fact]
+    public void Modeling_MultiKeyRule_TextAndPdfText_ThrowsInvalidOperationException()
+    {
+        // Arrange - the same two-key rule in each of the three places a text rule can be declared
+        var twoKeys = new FileAssertRuleData { Contains = "hello", Matches = "qqq" };
+        var inText = new FileAssertFileData { Pattern = "a.txt", Count = 1, Text = [twoKeys] };
+        var inPdfText = new FileAssertFileData
+        {
+            Pattern = "a.pdf",
+            Count = 1,
+            Pdf = new FileAssertPdfData { Text = [twoKeys] }
+        };
+        var inZip = new FileAssertFileData
+        {
+            Pattern = "a.zip",
+            Count = 1,
+            Zip = new FileAssertZipData { Files = [inText] }
+        };
+
+        // Act & Assert - creating the test fails for each, naming both keys
+        foreach (var file in new[] { inText, inPdfText, inZip })
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                FileAssertTest.Create(new FileAssertTestData { Name = "Rules", Files = [file] }));
+            Assert.Contains("Rule must specify only one key, but specifies 'contains' and 'matches'", exception.Message);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that the Modeling subsystem reports a parse error when a file-type
     ///     assertion block is declared but the file cannot be parsed as the declared format.
     /// </summary>

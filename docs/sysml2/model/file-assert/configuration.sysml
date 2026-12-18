@@ -1,5 +1,6 @@
 package FileAssert_ConfigurationSubsystem {
     public import FileAssert_FileAssertConfig::*;
+    public import FileAssert_FileAssertConfigSchema::*;
     public import FileAssert_FileAssertData::*;
     private import SoftwareItemMetadata::*;
 
@@ -14,6 +15,7 @@ package FileAssert_ConfigurationSubsystem {
         }
 
         part fileAssertConfig : FileAssertConfig;
+        part fileAssertConfigSchema : FileAssertConfigSchema;
         part fileAssertData : FileAssertData;
     }
 }

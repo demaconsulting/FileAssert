@@ -250,6 +250,30 @@ and declares none of `min`, `max`, and `count`.
 **Expected**: Exit code 1; the output contains `Error: No configuration file found at '.fileassert.yaml'`
 and the guidance to specify a file with `--config`.
 
+### IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
+
+**Scenario**: A configuration whose file entry has a misspelled optional key (`szie` beside `pattern` and
+`count`) is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Unknown key 'szie' in tests[0].files[0] (line 6,
+column 9) - did you mean 'min-size'?`.
+
+### IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey
+
+**Scenario**: A configuration whose only top-level key is the misspelled `teests` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Unknown key 'teests' at the top level (line 1, column
+
+1) - did you mean 'tests'?` and does not contain the missing tests list message.
+
+### IntegrationTest_MultiKeyRule_ReportsKeys
+
+**Scenario**: A configuration whose `text` rule item sets both `contains` (which the file satisfies) and
+`matches` (which it does not) is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Rule must specify only one key, but specifies
+'contains' and 'matches'`, so the rule is refused and not partly applied.
+
 ### IntegrationTest_PassingAssertions_WritesTrxWithPassedResults
 
 **Scenario**: All assertions pass and `--results <path>.trx` is specified.

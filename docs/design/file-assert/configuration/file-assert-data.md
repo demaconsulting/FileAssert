@@ -213,7 +213,10 @@ by YamlDotNet.
 | `FileAssertQueryData` | `Query?, Count?, Min?, Max?` |
 | `FileAssertZipData` | `Files: List<FileAssertFileData>?` (deserialized from the YAML `files:` key) |
 
-All properties are nullable so that absent YAML keys deserialize cleanly to `null`.
+All properties are nullable so that absent YAML keys deserialize cleanly to `null`. Every property
+carries a `[YamlMember(Alias = ...)]`: the aliases are the YAML key names and also the schema of
+the configuration file. `FileAssertConfigSchema` reads them by reflection to reject an unknown key,
+so a new key needs only a property with an alias here.
 
 #### Key Methods
 
@@ -225,7 +228,8 @@ are defined.
 N/A — DTOs contain no validation logic. Any malformed YAML causes `YamlDotNet` to throw
 a `YamlException` that propagates directly to `FileAssertConfig.ReadFromFile`. Constraint
 validation (e.g. exactly one rule type per `FileAssertRuleData`) is the responsibility of
-the Modeling subsystem factory methods.
+the Modeling subsystem factory methods. An unknown key is reported before deserialization by
+`FileAssertConfigSchema`, and the strict deserializer rejects one that slipped past it.
 
 #### Dependencies
 
@@ -234,7 +238,8 @@ the Modeling subsystem factory methods.
 #### Callers
 
 - **Populated by**: `YamlDotNet.Serialization.Deserializer` inside `FileAssertConfig.ReadFromFile`
-  via `DeserializerBuilder().IgnoreUnmatchedProperties().Build()`.
+  via `DeserializerBuilder().Build()` (strict: unknown keys are errors).
+- **Read by reflection**: `FileAssertConfigSchema` reads the `[YamlMember]` aliases of these classes.
 - **Consumed by**:
   - `FileAssertTest.Create(FileAssertTestData)` in the Modeling subsystem.
   - `FileAssertFile.Create(FileAssertFileData)` in the Modeling subsystem.

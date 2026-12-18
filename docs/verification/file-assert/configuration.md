@@ -68,6 +68,22 @@ a filter naming one tag is passed to `FileAssertConfig.Run`.
 **Expected**: An `InvalidOperationException` that names the test and says a `files:` entry is required is
 thrown.
 
+#### Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation
+
+**Scenario** (negative): Configuration files are loaded that each place the same kind of misspelled key in
+a different block: a file entry, a `text` rule, `pdf`, `pdf.signatures.count`, an `xml`, `html`, `yaml`, or
+`json` query, and a file entry nested two levels deep in `zip`.
+
+**Expected**: Each load throws an `InvalidOperationException` whose message names the path of its own block
+(for example `tests[0].files[0].text[0]`) and the line of the key, so that no block of the schema ignores
+a misspelled key silently.
+
+#### Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError
+
+**Scenario**: A configuration file that uses every block and key of the schema, with valid values, is loaded.
+
+**Expected**: The load completes without an exception; the check for unknown keys has no false positives.
+
 #### Configuration_Run_NoMatchingFilter_ReportsError
 
 **Scenario**: A valid configuration is loaded and run with a filter that names no test or tag.

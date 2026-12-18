@@ -97,8 +97,9 @@ results files. Use a reference to keep a secret out of the configuration file.
 Each rule has a `field`, one of Title, Author, Subject, Keywords, Creator,
 Producer, or Language (the case matters; the language is the one the document
 declares, for example `en-US`), and `contains` (text, compared exactly) or
-`matches` (a .NET regular expression), or both. A field that is not set, or
-not in that list, fails every rule.
+`matches` (a .NET regular expression), or both; with both, the field must
+satisfy both. A field that is not set, or not in that list, fails every
+rule.
 
 ## Document checks
 

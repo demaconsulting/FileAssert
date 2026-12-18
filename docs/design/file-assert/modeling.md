@@ -98,7 +98,8 @@ Domain objects are constructed and executed in the following layers:
    `FileAssertFile.Create` for each entry. `FileAssertFile.Create` in turn creates any
    declared assert units (`FileAssertTextAssert`, `FileAssertPdfAssert`, etc.).
 2. `FileAssertTextAssert.Create` iterates rule data, calling `FileAssertRule.Create` for
-   each entry to produce the correct concrete rule subclass.
+   each entry to produce the correct concrete rule subclass. A rule with more than one key is
+   rejected there, for `text`, for `pdf.text`, and for the entries of a `zip:` block alike.
 3. During execution, `FileAssertConfig.Run` calls `FileAssertTest.Run` → `FileAssertFile.Run`
    → assert unit `Run` methods, threading `IContext` through every layer so all failures are
    reported via a single path. `FileAssertTest.Run` wraps the base path in a
@@ -139,6 +140,10 @@ Domain objects are constructed and executed in the following layers:
 - **Immediate failure on parse error**: If a file-type assertion block is declared and the file
   cannot be parsed, an error is written immediately and no further assertions for that file are
   evaluated.
+- **One key per text rule**: A text rule that specifies more than one key is an error, because keeping
+  the first would silently drop the others. Items that combine keys but apply all of them (a PDF
+  metadata rule, a query with `count`, `min`, and `max`) are left unchanged
+  (see *FileAssertRule Design*).
 - **A pattern that matches nothing is an error**: An entry that declares none of `min`, `max`, and `count`
   means `min: 1`, so a wrong pattern cannot pass without checking anything; `count: 0` or `max: 0` states
   intended emptiness. The test name is passed to `FileAssertFile.Create` and the archive name to

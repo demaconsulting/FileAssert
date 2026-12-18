@@ -69,6 +69,35 @@ meets the project minimum threshold.
 
 **Boundary / error path**: Null data guard.
 
+##### FileAssertRule_Create_TwoKeys_ThrowsNamingKeys
+
+**Scenario**: `FileAssertRule.Create` is called with data that sets exactly two rule keys, once for each of
+the six pairs of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`.
+
+**Expected**: An `InvalidOperationException` is thrown for each pair with the message `Rule must specify only
+one key, but specifies '<first>' and '<second>'`, naming both keys.
+
+**Boundary / error path**: Two keys set; every pair is covered.
+
+##### FileAssertRule_Create_ThreeKeys_ThrowsNamingAllKeys
+
+**Scenario**: `FileAssertRule.Create` is called with data that sets `contains`, `matches`, and
+`does-not-contain-regex`.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Rule must specify only one key, but
+specifies 'contains', 'matches' and 'does-not-contain-regex'`.
+
+**Boundary / error path**: Three keys set; the list of keys is joined with commas and `and`.
+
+##### FileAssertRule_Create_AllFourKeys_ThrowsNamingAllKeys
+
+**Scenario**: `FileAssertRule.Create` is called with data that sets all four rule keys.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Rule must specify only one key, but
+specifies 'contains', 'does-not-contain', 'matches' and 'does-not-contain-regex'`.
+
+**Boundary / error path**: All four keys set (upper bound).
+
 ##### FileAssertContainsRule_Apply_ContentContainsValue_NoError
 
 **Scenario**: A `ContainsRule` is applied to content that contains the expected value.

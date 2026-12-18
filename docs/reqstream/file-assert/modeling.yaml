@@ -69,6 +69,19 @@ sections:
               - Modeling_NoMatchingFiles_PatternMatchesNothing_ReportsError
               - Modeling_NoMatchingFiles_ZipEntryPatternMatchesNothing_ReportsError
 
+          - id: FileAssert-Modeling-MultiKeyRule
+            title: |
+              The Modeling subsystem shall reject a text rule that specifies more than one rule key,
+              wherever the rule is declared (text, pdf text, and zip entries).
+            justification: |
+              Keeping only the first of several keys would silently drop the others, so a rule that can
+              fail would never run. Rejecting the rule when the test is built, for every place that
+              takes a text rule, reports the mistake before any test runs.
+            children:
+              - FileAssert-FileAssertRule-MultiKeyRule
+            tests:
+              - Modeling_MultiKeyRule_TextAndPdfText_ThrowsInvalidOperationException
+
           - id: FileAssert-Modeling-FileTypeParsing-Text
             title: The Modeling subsystem shall read matched files as plain text when a `text:` block is declared.
             justification: |

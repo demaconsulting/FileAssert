@@ -35,10 +35,10 @@ examples:
   - name: typo-run
     kind: command
     language: shell
-    description: Run it. The rule has no known key, which is an error. Exits 1.
+    description: Run it. The first unknown key is an error, with a suggestion. Exits 1.
     content: '{{tool}} --config broken.yaml'
     exit: 1
-    expect: 'Rule must specify'
+    expect: "Unknown key 'counts'"
   - name: namespace
     kind: source
     language: yaml
@@ -83,8 +83,14 @@ Find the message you see, then apply the fix below it.
 - `Error: Unsupported argument 'X'`: An unknown or misspelled option.
 - `Error: --log requires a filename argument`: An option that takes a value was last, or another option took the
   place of its value.
+- `Error: Unknown key 'KEY' in PATH (line N, column N)`, with `- did you mean 'KEY'?` when a known key is close: The
+  file has a key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]). Only the
+  first unknown key is reported, so fix it and run again. A top-level key is reported as `at the top level`
+  ([[configuration]]).
+- `Error: Rule must specify only one key, but specifies 'A' and 'B'`: A text rule has more than one of `contains`,
+  `does-not-contain`, `matches`, and `does-not-contain-regex`. Write one rule item per check ([[text]]).
 - `Error: Test must specify a name`, `Error: File assertion must specify a pattern`, or `Error: Rule must specify`:
-  A test without `name`, an entry without `pattern`, or a text rule without a known key (example: [[#typo]]).
+  A test without `name`, an entry without `pattern`, or a text rule without a known key.
 - `Error:` followed by a parser message and `(line N, column N)`: The configuration file is not valid YAML. Check the
   indentation there, and quote values that start with `*`.
 - `Pattern 'GLOB' matched N file(s), but expected ...`: The number of matching files is wrong. Patterns are relative
@@ -108,7 +114,6 @@ exit code 1.
 ## A check passes that should fail
 
 - Patterns are relative to the folder of the configuration file.
-- Unknown keys are ignored, so a misspelled `counts` checks nothing (example: [[#typo]]).
 - An XML query in a document with a default namespace, such as SVG, selects nothing unless it uses `local-name()`
   ([[xml-html]]).
 

@@ -169,6 +169,26 @@ sections:
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertMissingConfig
 
+              - id: FileAssert-Validation-UnknownKeyTest
+                title: |
+                  The Validation class shall include a self-test that verifies an unknown configuration
+                  key is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a misspelled key fails with its location
+                  and a suggestion instead of being ignored and skipping a check.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertUnknownKey
+
+              - id: FileAssert-Validation-MultiKeyRuleTest
+                title: |
+                  The Validation class shall include a self-test that verifies a text rule with more than
+                  one key is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a rule that states two checks fails
+                  and names the keys instead of silently dropping one of them.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertMultiKeyRule
+
               - id: FileAssert-Validation-NullContext
                 title: The Validation class shall reject a null context argument.
                 justification: |
