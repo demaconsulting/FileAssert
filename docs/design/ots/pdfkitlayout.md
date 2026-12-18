@@ -30,7 +30,9 @@ organization as FileAssert and depends only on PdfKit.Core.
   `PdfBlockTextOptions.LineBreaks` off and `Dehyphenate` on). PdfKit's dehyphenation keeps the
   hyphen of a compound word that breaks at its own hyphen (`well-known`) and joins a break between
   digits or alphanumerics without a space (`10-20`, `ISO-9001`); FileAssert adds no hyphenation
-  rule of its own.
+  rule of its own. All block text options are pinned (the unmapped character is U+FFFD) except the
+  dehyphenation compound-prefix list, which deliberately follows PdfKit's default so library
+  improvements apply; a PdfKit update may therefore change which compounds keep their hyphen.
 
 ### Integration Pattern
 

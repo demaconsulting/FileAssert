@@ -163,7 +163,8 @@ as a reader would read them: from the tagged structure of the document when it i
 from the page geometry otherwise.
 
 The layout options are a static field stated in full, so a PdfKit update cannot change the
-content contract silently:
+content contract silently (the single deliberate exception, the dehyphenation compound
+prefixes, is described below the table):
 
 | Option | Value | Reason |
 | :--- | :--- | :--- |
@@ -179,8 +180,13 @@ content contract silently:
 
 The paragraph text options are a second static field, `Dehyphenate = true` with `LineBreaks =
 false`; `ExcludeHiddenText` is `false`, `ExpandLigatures` is `false`, `UnicodeNormalization` is
-none, and `UnmappedCharacter` is PdfKit's default replacement, all stated explicitly. The default compound prefixes of
-PdfKit are used.
+none, and `UnmappedCharacter` is U+FFFD (the Unicode replacement character, built from its code
+point in a named constant), all pinned explicitly.
+
+Every option is pinned except one: `CompoundPrefixes`, the list of prefixes whose hyphen survives
+dehyphenation, deliberately follows PdfKit's default. Special-case dehyphenation knowledge belongs to
+PdfKit, and FileAssert inherits its improvements; a PdfKit update may therefore change which
+compound words keep their hyphen, which is the intended behavior.
 
 ###### FileAssertPdfAssert Tagged Documents
 
@@ -330,7 +336,7 @@ files:
   hyphen of compound words and joins digit and alphanumeric breaks without a space.
 - **Tagged structure first**: `Mode = Automatic` reads a page from its tagged structure when it is
   usable, and falls back to geometry page by page; the settings are pinned so a PdfKit update
-  cannot change them silently.
+  cannot change them silently. (Only the dehyphenation compound prefixes follow PdfKit.)
 - **Paragraph text (`LineBreaks = false`)**: A wrapped paragraph reads as continuous text, as a
   reader sees it.
 - **Encrypted documents**: A document that needs a user password is opened with the configured

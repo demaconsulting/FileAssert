@@ -49,8 +49,10 @@ internal sealed class FileAssertPdfAssert
     ///     The layout options used to extract body text.
     /// </summary>
     /// <remarks>
-    ///     Stated explicitly, even where a value equals PdfKit's default, so a PdfKit update cannot silently
-    ///     change what text the assertions see. Hidden text (such as the invisible OCR layer of a scanned
+    ///     Every option is stated explicitly, even where a value equals PdfKit's default, so a PdfKit update
+    ///     cannot silently change what text the assertions see. The one deliberate exception is the
+    ///     dehyphenation compound-prefix list of <see cref="ParagraphTextOptions"/>, which follows PdfKit.
+    ///     Hidden text (such as the invisible OCR layer of a scanned
     ///     document) is included, annotation appearance text is not body text, and images are not text.
     ///     Content marked as an artifact is kept out of the body and reported as a decoration
     ///     (<c>HonorArtifacts</c> is true), because the page text appends the decorations itself.
@@ -78,16 +80,31 @@ internal sealed class FileAssertPdfAssert
     };
 
     /// <summary>
+    ///     The Unicode replacement character (code point U+FFFD) that stands in for a glyph PdfKit cannot map
+    ///     to text. It is the value PdfKit 0.1.0-beta.11 uses by default, pinned here so a change of the
+    ///     PdfKit default cannot change the extracted text. It is built from its code point rather than
+    ///     written as an escape sequence so the spell checker has no token to flag.
+    /// </summary>
+    private static readonly string UnmappedCharacterReplacement = char.ConvertFromUtf32(0xFFFD);
+
+    /// <summary>
     ///     The block text options: a wrapped paragraph reads as continuous text with its lines joined by a
     ///     single space, as a reader sees it, and a word hyphenated across a line break is joined by
     ///     PdfKit's own dehyphenation (no hyphenation heuristics of FileAssert's own).
     /// </summary>
     /// <remarks>
     ///     PdfKit's dehyphenation keeps the hyphen of a compound word broken at its hyphen and joins a
-    ///     break between digits or alphanumerics without a space; its default compound prefixes are used.
-    ///     Hidden text is not dropped from the block text (<c>ExcludeHiddenText</c> is false), ligatures are
-    ///     not expanded, no Unicode normalization is applied, and an unmapped character keeps PdfKit's default
-    ///     replacement, all stated explicitly so the text is what it was before those options existed.
+    ///     break between digits or alphanumerics without a space. Hidden text is not dropped from the block
+    ///     text (<c>ExcludeHiddenText</c> is false), ligatures are not expanded, no Unicode normalization is
+    ///     applied, and an unmapped character is the Unicode replacement character
+    ///     (<see cref="UnmappedCharacterReplacement"/>), all pinned explicitly so the text is what it was
+    ///     before those options existed.
+    ///     <para>
+    ///         The one option deliberately NOT pinned is <c>CompoundPrefixes</c>, the list of prefixes whose
+    ///         hyphen survives dehyphenation. Knowledge of such special cases belongs to PdfKit, so it keeps
+    ///         PdfKit's default and FileAssert inherits every improvement to it. A PdfKit update may therefore
+    ///         change which compound words keep their hyphen; that is the intended behavior.
+    ///     </para>
     /// </remarks>
     private static readonly PdfBlockTextOptions ParagraphTextOptions = new()
     {
@@ -96,7 +113,7 @@ internal sealed class FileAssertPdfAssert
         ExcludeHiddenText = false,
         ExpandLigatures = false,
         UnicodeNormalization = PdfUnicodeNormalization.None,
-        UnmappedCharacter = PdfTextExtractionOptions.Default.UnmappedCharacter
+        UnmappedCharacter = UnmappedCharacterReplacement
     };
 
     /// <summary>
