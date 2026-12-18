@@ -63,15 +63,15 @@ one-based and are those of the key.
    not walked either. The deserializer that runs afterwards decides what such a file means.
 3. Walks the first document depth-first with `(node, schema type, path)`:
    - A sequence node for a `List<T>` property: each item is walked as `T` with the path `{path}[{index}]`.
-     Before an item is walked, an item of a list of schema classes that is a null scalar or an empty
-     mapping is thrown as an empty item.
+     Before an item is walked, a null scalar item of any list (a list of schema classes or of plain strings
+     such as `tags`), and an empty mapping item of a list of schema classes, is thrown as an empty item.
    - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties
      of the class that carry a `[YamlMember(Alias = ...)]`, in declaration order. Each key is checked in
      document order. A key that is not a scalar, or whose text is not an alias, is unknown. For a known key
      the value is tested for emptiness (see *Empty Values*) and, when it is empty, thrown; otherwise the
      value is walked with the type of the property and the path `{path}.{alias}`.
-   - Anything else (a scalar where a mapping is expected, `files: foo`, a `List<string>`) ends the descent
-     without an error. The deserializer reports the type error.
+   - Anything else (a scalar where a mapping is expected, `files: foo`, a scalar where a list is expected)
+     ends the descent without an error. The deserializer reports the type error.
 4. The first problem in document order, an unknown key or an empty value, is thrown. Nesting such as
    `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document.
 
@@ -85,16 +85,19 @@ two apart. `IsEmptyValue` decides by the type of the property that the key names
 | A schema class (`pdf`, `pages`, `version`, `zip`, ...) | null or `{}` | `Empty section` |
 | A list of schema classes (`text`, `xml`, `metadata`, ...) | null or `[]` | `Empty section` |
 | `tests` and `files` lists (also in `zip`) | never | none; their own messages stay |
-| `List<string>` (`tags`) | never | none; tags are not checks |
+| `List<string>` (`tags`) | never (absent, null, or `[]` is allowed) | none; tags are not checks |
 | Any scalar property (`min-size`, `tagged`, `query`, `name`, ...) | null | `Key ... has no value` |
 
-A list item of a list of schema classes (including `tests` and `files`) that is null or `{}` is an empty item.
-`IsNullScalar` recognizes the YAML null forms: a plain scalar whose text is empty (the bare `key:`), `~`,
-`null`, `Null`, or `NULL`, and a scalar explicitly tagged `!!null`. The test is made on the scalar style as
-well as the text: the quoted `""`, `''`, `"null"`, and `'~'` are strings, not nulls, so they are values that the
-modeling classes judge (an empty rule value is rejected by `FileAssertRule`). YamlDotNet represents the bare
-`key:`, `key: ~`, and `key: null` as plain scalars with the text `""`, `~`, and `null`, and `key: ""` and
-`key: ''` as double and single quoted scalars with the text `""`; the tests cover each form.
+A list item that is null is an empty item in every list: the message is
+`Empty item in <path>[<i>] (line L, column C) - add a check or remove it` for a list of schema classes (including
+`tests` and `files`, where an `{}` item is also empty) and `... - give it a value or remove it` for a list of plain
+strings, so `tags: [null]` never deserializes a null tag. `IsEmptyItem` makes that decision and `IsNullScalar`
+recognizes the YAML null forms: a plain scalar whose text is empty (the bare `key:`), `~`, `null`, `Null`, or `NULL`
+(`NullSpellings`), and a scalar explicitly tagged `!!null`. The test is made on the scalar style as well as the text:
+the quoted `""`, `''`, `"null"`, and `'~'` are strings, not nulls, so they are values that the modeling classes judge
+(an empty rule value is rejected by `FileAssertRule`). YamlDotNet represents the bare `key:`, `key: ~`, and `key: null`
+as plain scalars with the text `""`, `~`, and `null`, and `key: ""` and `key: ''` as double and single quoted scalars
+with the text `""`; the tests cover each form.
 
 ##### Schema Source
 
@@ -125,6 +128,7 @@ wrong suggestion misleads more than none does, so `mincount` gets no suggestion.
 | `ShortKeyLength` | `const int` (4) | Longest key for which a whole-key suggestion may be at most one edit away. |
 | `MinSegmentKeyLength` | `const int` (3) | Shortest key for which a hyphen-segment suggestion is attempted. |
 | `NullTag` | `const string` | The YAML tag `tag:yaml.org,2002:null` that marks a scalar as null whatever its text. |
+| `NullSpellings` | `string[]` | The plain scalar texts that mean null: empty, `~`, `null`, `Null`, `NULL`. |
 
 The class has no instance data.
 
@@ -166,10 +170,13 @@ The class has no instance data.
   only a `password`, a `pages` block with no bound, an empty rule value) is left to the `Create` methods of the
   modeling classes. A custom type converter or a "was set" flag on every data object was rejected as invasive
   and because it loses the line and column.
-- **`tests`, `files`, and `tags` are exempt**: An absent or empty `tests` or `files` list already has a
+- **`tests`, `files`, and an absent `tags` are exempt**: An absent or empty `tests` or `files` list already has a
   message (`Configuration must specify at least one test`, `Test '...' must specify at least one entry under
-  'files:'`), so reporting it here would change a message that users and tests rely on. Tags are labels, not
-  checks. A null or `{}` item of any list of schema classes, including `files`, is still an empty item,
+  'files:'`), so reporting it here would change a message that users and tests rely on. An absent or empty
+  `tags` list holds no check and is allowed, but a null item of it is reported, because a null tag has no
+  meaning and a filtered run would have to dereference it (`FileAssertTest.Create` also rejects a blank tag, and
+  `MatchesFilter` compares with the static, null-tolerant `string.Equals`). A null or `{}` item of any list of
+  schema classes, including `files`, is still an empty item,
   because it would otherwise crash the deserializer with a null reference.
 - **Known limitation**: YAML merge keys (`<<`) are not supported; they would be reported as an unknown key.
 

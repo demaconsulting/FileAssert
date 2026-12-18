@@ -434,6 +434,98 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that ReadFromFile rejects a null tag with its location, so that a filtered run can never
+    ///     reach a null tag.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation()
+    {
+        // Arrange - 'tags: [null]' deserializes to a list holding a null string
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: Tagged\n    tags: [null]\n    files:\n      - pattern: a.txt\n");
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.StartsWith("Empty item in tests[0].tags[0] (line 3, column ", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - give it a value or remove it", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile reports a YAML null written for a scalar key at every level of the
+    ///     configuration as a key with no value, with its path and line, and never as a null reference.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    /// <param name="expectedStart">The start of the message that must be reported.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: ~\n    files:\n      - pattern: a\n", "Key 'name' in tests[0] has no value (line 2")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: ~\n", "Key 'pattern' in tests[0].files[0] has no value (line 4")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: !!null\n", "Key 'pattern' in tests[0].files[0] has no value (line 4")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        min: ~\n", "Key 'min' in tests[0].files[0] has no value (line 5")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        max-size: null\n", "Key 'max-size' in tests[0].files[0] has no value (line 5")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: ~\n", "Key 'contains' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - does-not-contain: ~\n", "Key 'does-not-contain' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - matches: ~\n", "Key 'matches' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - does-not-contain-regex: ~\n", "Key 'does-not-contain-regex' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - query: ~\n", "Key 'query' in tests[0].files[0].xml[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        html:\n          - query: ~\n", "Key 'query' in tests[0].files[0].html[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        yaml:\n          - query: ~\n", "Key 'query' in tests[0].files[0].yaml[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: ~\n", "Key 'query' in tests[0].files[0].json[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: $.a\n            count: ~\n", "Key 'count' in tests[0].files[0].json[0] has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: ~\n", "Key 'field' in tests[0].files[0].pdf.metadata[0] has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              contains: ~\n", "Key 'contains' in tests[0].files[0].pdf.metadata[0] has no value (line 8")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              matches: ~\n", "Key 'matches' in tests[0].files[0].pdf.metadata[0] has no value (line 8")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          password: ~\n", "Key 'password' in tests[0].files[0].pdf has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          pages:\n            max: ~\n", "Key 'max' in tests[0].files[0].pdf.pages has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          version:\n            min: ~\n", "Key 'min' in tests[0].files[0].pdf.version has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          conformance:\n            pdfa: ~\n", "Key 'pdfa' in tests[0].files[0].pdf.conformance has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          conformance:\n            pdfua: ~\n", "Key 'pdfua' in tests[0].files[0].pdf.conformance has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          well-formed: ~\n", "Key 'well-formed' in tests[0].files[0].pdf has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          signatures:\n            trusted: ~\n", "Key 'trusted' in tests[0].files[0].pdf.signatures has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            - pattern: ~\n", "Key 'pattern' in tests[0].files[0].zip.files[0] has no value (line 7")]
+    public void FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation(string yaml, string expectedStart)
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.StartsWith(expectedStart, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects a quoted empty or blank string where a value is required with a
+    ///     message that names what is missing, never with a null reference or an obscure exception.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    /// <param name="expectedMessage">The message that must be reported.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: ''\n    files:\n      - pattern: a\n", "Test must specify a name")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: ''\n", "File assertion must specify a pattern")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: '  '\n", "File assertion must specify a pattern")]
+    [InlineData("tests:\n  - name: t\n    tags: ['']\n    files:\n      - pattern: a\n", "Test 't' has an empty tag at index 0 of 'tags:' - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n", "Test 't' has an empty tag at index 1 of 'tags:' - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - query: ''\n", "XML query assertion must specify a 'query'")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        html:\n          - query: ''\n", "HTML query assertion must specify a 'query'")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        yaml:\n          - query: ''\n", "YAML query assertion must specify a 'query'")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: ''\n", "JSON query assertion must specify a 'query'")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: ''\n", "PDF metadata rule must specify a 'field'")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            - pattern: ''\n", "File assertion must specify a pattern")]
+    public void FileAssertConfig_ReadFromFile_BlankString_ThrowsNamedMessage(string yaml, string expectedMessage)
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(expectedMessage, exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that ReadFromFile rejects a PDF block that holds only a password, which checks nothing.
     /// </summary>
     [Fact]

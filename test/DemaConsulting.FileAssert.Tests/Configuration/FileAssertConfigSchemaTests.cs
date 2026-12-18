@@ -40,6 +40,187 @@ public class FileAssertConfigSchemaTests
     ];
 
     /// <summary>
+    ///     The scalar property types of the schema classes: text, numbers, and flags, each of which a YAML
+    ///     null can stand for.
+    /// </summary>
+    private static readonly Type[] ScalarTypes = [typeof(string), typeof(int?), typeof(long?), typeof(bool?)];
+
+    /// <summary>
+    ///     Determines whether a type is one of the schema classes (a mapping in the YAML).
+    /// </summary>
+    /// <param name="type">The type to test.</param>
+    /// <returns>True when the type is a schema class.</returns>
+    private static bool IsSchemaClass(Type type) =>
+        type.IsClass && type != typeof(string) && type.Namespace == typeof(FileAssertConfigData).Namespace;
+
+    /// <summary>
+    ///     Determines whether a type is a <see cref="List{T}"/>.
+    /// </summary>
+    /// <param name="type">The type to test.</param>
+    /// <returns>True when the type is a list.</returns>
+    private static bool IsListType(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
+
+    /// <summary>
+    ///     Determines whether a property type is one the schema walk knows how to judge.
+    /// </summary>
+    /// <param name="type">The property type.</param>
+    /// <returns>True for a scalar, a schema class, a list of schema classes, or a list of strings.</returns>
+    private static bool IsKnownPropertyType(Type type)
+    {
+        if (IsListType(type))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            return itemType == typeof(string) || IsSchemaClass(itemType);
+        }
+
+        return ScalarTypes.Contains(type) || IsSchemaClass(type);
+    }
+
+    /// <summary>
+    ///     Lists the properties of a schema class as their YAML key and their type, in declaration order.
+    /// </summary>
+    /// <param name="type">The schema class.</param>
+    /// <returns>The alias and the type of every property.</returns>
+    private static List<(string Alias, Type Type)> DtoProperties(Type type) =>
+        type.GetProperties()
+            .OrderBy(property => property.MetadataToken)
+            .Select(property => (Alias: property.GetCustomAttribute<YamlMemberAttribute>()!.Alias!, Type: property.PropertyType))
+            .ToList();
+
+    /// <summary>
+    ///     Finds, for every schema class, the shortest path of keys from the document root to a mapping of
+    ///     that class.
+    /// </summary>
+    /// <returns>The path of every schema class; each step is a key and whether the key holds a list.</returns>
+    private static Dictionary<Type, List<(string Alias, bool IsList)>> FindDtoPaths()
+    {
+        // Breadth-first from the root class; the first path found to a class is the shortest
+        var paths = new Dictionary<Type, List<(string Alias, bool IsList)>>
+        {
+            [typeof(FileAssertConfigData)] = []
+        };
+        var queue = new Queue<Type>();
+        queue.Enqueue(typeof(FileAssertConfigData));
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var (alias, type) in DtoProperties(current))
+            {
+                var isList = IsListType(type);
+                var target = isList ? type.GetGenericArguments()[0] : type;
+                if (IsSchemaClass(target) && !paths.ContainsKey(target))
+                {
+                    paths[target] = [.. paths[current], (alias, isList)];
+                    queue.Enqueue(target);
+                }
+            }
+        }
+
+        return paths;
+    }
+
+    /// <summary>
+    ///     Builds a one-line (flow style) document that reaches a schema class through its path and puts the
+    ///     given content into its mapping.
+    /// </summary>
+    /// <param name="path">The keys from the document root to the mapping.</param>
+    /// <param name="content">The content of the innermost mapping, for example <c>min: ~</c>.</param>
+    /// <returns>The YAML text.</returns>
+    private static string FlowDocument(IReadOnlyList<(string Alias, bool IsList)> path, string content)
+    {
+        // Wrap the content from the innermost key outwards
+        var text = "{" + content + "}";
+        for (var index = path.Count - 1; index >= 0; index--)
+        {
+            var value = path[index].IsList ? "[" + text + "]" : text;
+            text = "{" + path[index].Alias + ": " + value + "}";
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    ///     Gives the start of the message that a null written for a property must produce.
+    /// </summary>
+    /// <param name="alias">The key of the property.</param>
+    /// <param name="type">The type of the property.</param>
+    /// <returns>The start of the message, or null when the property is a documented exemption.</returns>
+    /// <exception cref="NotSupportedException">Thrown for a property type that the schema does not know.</exception>
+    private static string? ExpectedNullMessage(string alias, Type type)
+    {
+        // A section is empty when it is null
+        if (IsSchemaClass(type))
+        {
+            return $"Empty section '{alias}' ";
+        }
+
+        // A list of sections is empty when it is null, except the container lists; a list of strings is exempt
+        if (IsListType(type))
+        {
+            var isContainer = type == typeof(List<FileAssertTestData>) || type == typeof(List<FileAssertFileData>);
+            var holdsSections = IsSchemaClass(type.GetGenericArguments()[0]);
+            return holdsSections && !isContainer ? $"Empty section '{alias}' " : null;
+        }
+
+        // Any other property is a scalar that needs a value
+        if (ScalarTypes.Contains(type))
+        {
+            return $"Key '{alias}' ";
+        }
+
+        throw new NotSupportedException($"Unknown property type {type.Name} for '{alias}'");
+    }
+
+    /// <summary>
+    ///     Writes a null for one property and checks the result against the rules.
+    /// </summary>
+    /// <param name="path">The keys from the document root to the mapping that holds the property.</param>
+    /// <param name="alias">The key of the property.</param>
+    /// <param name="type">The type of the property.</param>
+    /// <returns>A description of the misbehavior, or null when the property behaves as the rules say.</returns>
+    private static string? CheckNullProperty(IReadOnlyList<(string Alias, bool IsList)> path, string alias, Type type)
+    {
+        var yaml = FlowDocument(path, $"{alias}: ~");
+        var expectedStart = ExpectedNullMessage(alias, type);
+        var exception = Record.Exception(() => FileAssertConfigSchema.Validate(yaml));
+
+        // An exemption raises nothing
+        if (expectedStart == null)
+        {
+            return exception == null ? null : $"{yaml} should be accepted but raised: {exception.Message}";
+        }
+
+        // Everything else is reported as the first problem of its kind
+        var message = (exception as InvalidOperationException)?.Message;
+        var isExpected = message != null && message.StartsWith(expectedStart, StringComparison.Ordinal);
+        return isExpected ? null : $"{yaml} should report '{expectedStart}' but gave: {exception?.Message ?? "no error"}";
+    }
+
+    /// <summary>
+    ///     Writes a null item into one list property and checks that it is reported as an empty item.
+    /// </summary>
+    /// <param name="path">The keys from the document root to the mapping that holds the property.</param>
+    /// <param name="alias">The key of the list property.</param>
+    /// <param name="type">The list type of the property.</param>
+    /// <returns>A description of the misbehavior, or null when the item is reported as it must be.</returns>
+    private static string? CheckNullItem(IReadOnlyList<(string Alias, bool IsList)> path, string alias, Type type)
+    {
+        var yaml = FlowDocument(path, $"{alias}: [~]");
+        var segments = path.Select(step => step.IsList ? $"{step.Alias}[0]" : step.Alias).Append($"{alias}[0]");
+        var itemPath = string.Join(".", segments);
+        var advice = IsSchemaClass(type.GetGenericArguments()[0])
+            ? "add a check or remove it"
+            : "give it a value or remove it";
+        var exception = Record.Exception(() => FileAssertConfigSchema.Validate(yaml));
+
+        var message = (exception as InvalidOperationException)?.Message;
+        var startsRight = message != null && message.StartsWith($"Empty item in {itemPath} (line ", StringComparison.Ordinal);
+        var endsRight = message != null && message.EndsWith($" - {advice}", StringComparison.Ordinal);
+        return startsRight && endsRight ? null : $"{yaml} should report an empty item at {itemPath} but gave: {exception?.Message ?? "no error"}";
+    }
+
+    /// <summary>
     ///     Builds a configuration document with one test whose single file entry holds the given body.
     /// </summary>
     /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
@@ -342,6 +523,133 @@ public class FileAssertConfigSchemaTests
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.StartsWith($"Empty item in {path} (line {line}, column ", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(" - add a check or remove it", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a null item of the <c>tags</c> list, a list of plain strings, as an
+    ///     empty item with its path and line, so that a null tag never reaches a filtered run.
+    /// </summary>
+    /// <param name="tagsLines">The lines that declare the tags, placed under the test name on line 3.</param>
+    /// <param name="path">The path of the empty item, ending in its index.</param>
+    /// <param name="line">The line of the item (1-based).</param>
+    [Theory]
+    [InlineData("tags: [null]", "tests[0].tags[0]", 3)]
+    [InlineData("tags: [~]", "tests[0].tags[0]", 3)]
+    [InlineData("tags: [Null]", "tests[0].tags[0]", 3)]
+    [InlineData("tags: [NULL]", "tests[0].tags[0]", 3)]
+    [InlineData("tags: [!!null x]", "tests[0].tags[0]", 3)]
+    [InlineData("tags: [a, ~]", "tests[0].tags[1]", 3)]
+    [InlineData("tags: [a, b, null]", "tests[0].tags[2]", 3)]
+    [InlineData("tags:\n      - a\n      -", "tests[0].tags[1]", 5)]
+    [InlineData("tags:\n      -", "tests[0].tags[0]", 4)]
+    public void FileAssertConfigSchema_Validate_NullTag_ThrowsEmptyItem(string tagsLines, string path, int line)
+    {
+        // Arrange - the tags sit under the test name; the files entry follows them
+        var yaml = $"tests:\n  - name: t\n    {tagsLines}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.StartsWith($"Empty item in {path} (line {line}, column ", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - give it a value or remove it", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a null tag of a later test with the path of that test.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_NullTagInSecondTest_ReportsSecondTestPath()
+    {
+        // Arrange - the first test is fine, the second has a null tag on line 7
+        const string Yaml = "tests:\n  - name: one\n    tags: [a]\n    files:\n      - pattern: a\n" +
+                            "  - name: two\n    tags: [~]\n    files:\n      - pattern: b\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        Assert.StartsWith("Empty item in tests[1].tags[0] (line 7, column ", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a null written for every property of every schema class is either reported
+    ///     (a scalar as a key with no value, a section or a list of sections as an empty section) or is one
+    ///     of the documented exemptions (the <c>tests</c> and <c>files</c> container lists and the list of
+    ///     plain strings), so that no null scalar can reach the deserializer unnoticed.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_NullForEveryDtoProperty_ReportedOrExempt()
+    {
+        // Arrange - the path from the document root to every schema class
+        var paths = FindDtoPaths();
+
+        // Act - write a null for each property and collect the cases that behave differently from the rules
+        var problems = paths
+            .SelectMany(entry => DtoProperties(entry.Key).Select(property => (Path: entry.Value, property.Alias, property.Type)))
+            .Select(item => CheckNullProperty(item.Path, item.Alias, item.Type))
+            .Where(problem => problem != null)
+            .ToList();
+
+        // Assert - every property was probed and none misbehaved
+        Assert.True(paths.Count > 10);
+        Assert.Empty(problems);
+    }
+
+    /// <summary>
+    ///     Verifies that a null item written in every list property of every schema class (including the
+    ///     <c>tests</c> and <c>files</c> lists and the list of plain strings) is reported as an empty item,
+    ///     so that a list can never hold a null that code reading the list would dereference.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_NullItemInEveryDtoList_ThrowsEmptyItem()
+    {
+        // Arrange - the path from the document root to every schema class
+        var paths = FindDtoPaths();
+
+        // Act - write a null item into each list property and collect the cases that are not reported
+        var problems = paths
+            .SelectMany(entry => DtoProperties(entry.Key).Select(property => (Path: entry.Value, property.Alias, property.Type)))
+            .Where(item => IsListType(item.Type))
+            .Select(item => CheckNullItem(item.Path, item.Alias, item.Type))
+            .Where(problem => problem != null)
+            .ToList();
+
+        // Assert - the tags list and the sections lists were probed and none was missed
+        Assert.True(paths.Values.Count(path => path.Count > 0) > 10);
+        Assert.Empty(problems);
+    }
+
+    /// <summary>
+    ///     Verifies that a null scalar reached through a YAML alias is reported like one written in place.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue()
+    {
+        // Arrange - 'tags' is an exempt (absent) list that is anchored as a null; 'pattern' is an alias of it
+        const string Yaml = "tests:\n  - name: t\n    tags: &none ~\n    files:\n      - pattern: *none\n";
+
+        // Act & Assert - the aliased null is a null scalar at the place of the alias
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        Assert.StartsWith("Key 'pattern' in tests[0].files[0] has no value (line 5", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that every property of every schema class is a type that the schema walk knows how to
+    ///     judge, so that a new kind of property (a dictionary, a list of numbers) fails here until the walk
+    ///     and its tests cover it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown()
+    {
+        // Arrange
+        var paths = FindDtoPaths();
+
+        // Act - collect the properties whose type is neither a scalar, a section, nor a list of those
+        var unknown = paths.Keys
+            .SelectMany(type => DtoProperties(type).Select(property => (type, property)))
+            .Where(item => !IsKnownPropertyType(item.property.Type))
+            .Select(item => $"{item.type.Name}.{item.property.Alias}: {item.property.Type.Name}")
+            .ToList();
+
+        // Assert
+        Assert.Empty(unknown);
     }
 
     /// <summary>

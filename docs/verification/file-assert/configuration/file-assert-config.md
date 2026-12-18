@@ -150,6 +150,41 @@ and one with the misspelled key before `pdf: {}`.
 **Expected**: The first file reports `Empty section 'pdf'`; the second reports `Unknown key 'szie'`. The one that
 comes first in the document wins.
 
+##### FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
+
+**Scenario**: `ReadFromFile` is called with a file whose test has `tags: [null]`.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Empty item in tests[0].tags[0] (line 3,
+column ` and ends with `- give it a value or remove it`. The configuration is rejected when it is loaded, so a
+filtered run never meets a null tag.
+
+##### FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation
+
+**Scenario**: A theory with one row for each scalar key of the format at every level, each written as `~`, `null`,
+or `!!null`: `name`, `pattern`, `min`, `max-size`, the `contains`, `does-not-contain`, `matches`, and
+`does-not-contain-regex` of a text rule, the `query` of an `xml`, `html`, `yaml`, and `json` entry, the `count` of
+a query, the `field`, `contains`, and `matches` of a PDF metadata rule, and the `password`, `pages.max`,
+`version.min`, `conformance.pdfa`, `conformance.pdfua`, `well-formed`, and `signatures.trusted` keys of a `pdf`
+block, and the `pattern` of a zip entry.
+
+**Expected**: `ReadFromFile` throws an `InvalidOperationException` whose message starts with `Key '<key>' in <path>
+has no value (line L`, never a `NullReferenceException` or an `ArgumentNullException`.
+
+**Boundary / error path**: The null reaches no code that dereferences it.
+
+##### FileAssertConfig_ReadFromFile_BlankString_ThrowsNamedMessage
+
+**Scenario**: A theory with a quoted empty or blank string where a value is required: the test `name`, the file
+`pattern` (also in a zip entry), a tag (empty or blank, after a valid tag), the `query` of an `xml`, `html`,
+`yaml`, and `json` entry, and the `field` of a PDF metadata rule.
+
+**Expected**: `ReadFromFile` throws an `InvalidOperationException` with the exact message of the missing item (for
+example `File assertion must specify a pattern` or `Test 't' has an empty tag at index 0 of 'tags:' - give it a
+value or remove it`).
+
+**Boundary / error path**: A quoted empty string is a value, so the schema walk leaves it to the modeling classes,
+which reject it with a message that names what is missing.
+
 ##### FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
 
 **Scenario**: `ReadFromFile` is called with a file whose `pdf` block has `signatures: {}`.

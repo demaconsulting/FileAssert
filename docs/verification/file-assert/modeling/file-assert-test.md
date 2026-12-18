@@ -75,6 +75,23 @@ meets the project minimum threshold.
 
 **Expected**: The same `InvalidOperationException` is thrown.
 
+##### FileAssertTest_Create_NullOrBlankTag_ThrowsInvalidOperationException
+
+**Scenario**: A theory calls `FileAssertTest.Create` with the tags `smoke` followed by a null, an empty, or a
+whitespace-only tag.
+
+**Expected**: An `InvalidOperationException` with `Test 'Alpha' has an empty tag at index 1 of 'tags:' - give it a
+value or remove it` is thrown.
+
+**Boundary / error path**: A tag that no filter can select and that a filtered run would dereference.
+
+##### FileAssertTest_Create_NullFileEntry_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertTest.Create` is called with a `Files` list whose only entry is null.
+
+**Expected**: An `InvalidOperationException` with `Test 'Alpha' has an empty entry under 'files:' - add a pattern
+or remove it` is thrown, not a `NullReferenceException`.
+
 ##### FileAssertTest_Create_ValidData_PassesTestNameToFiles
 
 **Scenario**: `FileAssertTest.Create` is called with valid data.
@@ -120,6 +137,12 @@ from the test name.
 from a test tag.
 
 **Expected**: Returns `true`.
+
+##### FileAssertTest_MatchesFilter_NullFilterEntry_ReturnsFalse
+
+**Scenario**: `FileAssertTest.MatchesFilter` is called with a filter list whose only entry is null.
+
+**Expected**: Returns `false` and does not throw: the comparison is null-tolerant.
 
 ##### FileAssertTest_Create_NullFilters_ThrowsArgumentNullException
 

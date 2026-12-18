@@ -437,8 +437,9 @@ internal sealed class FileAssertPdfAssert
             : null;
 
         // A block with only a password (or nothing) opens the file but checks nothing, so it is rejected
-        if (metadata.Count == 0 && pages == null && text.Count == 0 && !documentChecks.HasChecks
-            && signatureChecks == null)
+        var hasRuleCheck = metadata.Count > 0 || text.Count > 0 || pages != null;
+        var hasOtherCheck = documentChecks.HasChecks || signatureChecks != null;
+        if (!hasRuleCheck && !hasOtherCheck)
         {
             throw new InvalidOperationException(
                 "PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or 'well-formed'");

@@ -69,14 +69,17 @@ sections:
                 title: |
                   The FileAssertConfigSchema class shall report the first section, key, or list item of a
                   configuration document that is written with no value, as an empty list, or as an empty
-                  mapping, with its path and its line and column, in document order, and shall not report
-                  the tests, files, and tags lists, a quoted empty string, or a value of the wrong shape.
+                  mapping, with its path and its line and column, in document order, including a null item
+                  of the tags list, and shall not report an absent or empty tests, files, or tags list, a
+                  quoted empty string, or a value of the wrong shape.
                 justification: |
                   Only the node graph can tell a section written with nothing in it from an absent key, and
                   only it knows the position. The tests and files lists already have messages of their own,
-                  tags are not checks, and a quoted empty string is a value that the check which reads it
-                  judges. The null forms of YAML (a bare key, a tilde, and the null spellings) are all
-                  recognized, so that none of them slips through as a missing check.
+                  an absent or empty tags list holds no check, and a quoted empty string is a value that the
+                  check which reads it judges. A null tag, however, would deserialize to a null string that
+                  a filtered run would dereference, so a null item is reported in every list. The null forms
+                  of YAML (a bare key, a tilde, and the null spellings) are all recognized, so that none of
+                  them slips through as a missing check.
                 children:
                   - FileAssert-OTS-YamlDotNet
                 tests:
@@ -84,6 +87,12 @@ sections:
                   - FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue
                   - FileAssertConfigSchema_Validate_TestNameWithoutValue_ThrowsNoValue
                   - FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine
+                  - FileAssertConfigSchema_Validate_NullTag_ThrowsEmptyItem
+                  - FileAssertConfigSchema_Validate_NullTagInSecondTest_ReportsSecondTestPath
+                  - FileAssertConfigSchema_Validate_NullForEveryDtoProperty_ReportedOrExempt
+                  - FileAssertConfigSchema_Validate_NullItemInEveryDtoList_ThrowsEmptyItem
+                  - FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
                   - FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
                   - FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue
                   - FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported

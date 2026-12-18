@@ -96,6 +96,7 @@ sections:
             children:
               - FileAssert-FileAssertConfigSchema-EmptySection
               - FileAssert-FileAssertConfig-EmptySections
+              - FileAssert-FileAssertTest-EmptyTagsAndEntries
             tests:
               - Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation

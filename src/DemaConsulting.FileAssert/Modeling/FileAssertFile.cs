@@ -250,7 +250,8 @@ internal sealed class FileAssertFile
 
         // An entry without any count constraint must match at least one file; a pattern that
         // matches nothing would otherwise run its per-file checks over zero files and pass vacuously
-        if (!Min.HasValue && !Max.HasValue && !Count.HasValue && count == 0)
+        var hasCountConstraint = Min.HasValue || Max.HasValue || Count.HasValue;
+        if (!hasCountConstraint && count == 0)
         {
             var inTest = TestName != null ? $" in test '{TestName}'" : string.Empty;
             var inArchive = archive != null ? $" in '{archive}'" : string.Empty;
@@ -284,11 +285,9 @@ internal sealed class FileAssertFile
 
         // Skip the per-file loop entirely when no size or file-type assertions are configured,
         // avoiding unnecessary container reads for purely count-constrained patterns.
-        var hasPerFileChecks = MinSize.HasValue || MaxSize.HasValue ||
-                               TextAssert != null || PdfAssert != null ||
-                               XmlAssert != null || HtmlAssert != null ||
-                               YamlAssert != null || JsonAssert != null ||
-                               ZipAssert != null;
+        var hasSizeCheck = MinSize.HasValue || MaxSize.HasValue;
+        object?[] typeAsserts = [TextAssert, PdfAssert, XmlAssert, HtmlAssert, YamlAssert, JsonAssert, ZipAssert];
+        var hasPerFileChecks = hasSizeCheck || typeAsserts.Any(assert => assert != null);
 
         if (hasPerFileChecks)
         {

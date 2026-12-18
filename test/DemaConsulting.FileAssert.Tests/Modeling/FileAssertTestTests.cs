@@ -138,6 +138,62 @@ public class FileAssertTestTests
     }
 
     /// <summary>
+    ///     Verifies that Create rejects a null or blank tag, which no filter can select and which a filtered
+    ///     run would otherwise have to dereference.
+    /// </summary>
+    /// <param name="tag">The tag text, or null.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void FileAssertTest_Create_NullOrBlankTag_ThrowsInvalidOperationException(string? tag)
+    {
+        // Arrange - a valid first tag followed by the empty one at index 1
+        var data = new FileAssertTestData { Name = "Alpha", Tags = ["smoke", tag!], Files = AnyFiles() };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal(
+            "Test 'Alpha' has an empty tag at index 1 of 'tags:' - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a null entry under <c>files:</c> with a clear message.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_NullFileEntry_ThrowsInvalidOperationException()
+    {
+        // Arrange - a files list that holds a null entry
+        var data = new FileAssertTestData { Name = "Alpha", Files = [null!] };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal("Test 'Alpha' has an empty entry under 'files:' - add a pattern or remove it", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that MatchesFilter does not dereference a null filter entry.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_MatchesFilter_NullFilterEntry_ReturnsFalse()
+    {
+        // Arrange
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Alpha",
+            Tags = ["smoke"],
+            Files = AnyFiles()
+        });
+
+        // Act
+        var matches = test.MatchesFilter([null!]);
+
+        // Assert - a null filter selects nothing and does not throw
+        Assert.False(matches);
+    }
+
+    /// <summary>
     ///     Verifies that MatchesFilter returns true when the filter list is empty.
     /// </summary>
     [Fact]

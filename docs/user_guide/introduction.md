@@ -445,10 +445,13 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   ```
 
   The `tests` and `files` lists keep their own messages (see *What Counts as Checked*), and a `tags` list may be
-  empty, because tags are not checks. A quoted empty string (`""`) is a value, not a missing one, and is judged by
+  absent or empty, because tags are not checks. A null tag is an error, because no filter can select it:
+  `Error: Empty item in tests[0].tags[0] (line 3, column 12) - give it a value or remove it`. A quoted empty string
+  (`""`) is a value, not a missing one, and is judged by
   the check that reads it: `contains: ""` and `matches: ""` are always true and `does-not-contain: ""` is always
   false, so an empty value of any of the four rule keys is an error, `Error: Rule 'contains' must not be empty`. The
-  same holds for the `contains` and `matches` of a `pdf.metadata[]` rule.
+  same holds for the `contains` and `matches` of a `pdf.metadata[]` rule, and a blank tag (`''`) is rejected as well,
+  `Error: Test 'NAME' has an empty tag at index 0 of 'tags:' - give it a value or remove it`.
 - **A `pdf` block that checks nothing.** A `pdf` block needs at least one check: `metadata`, `pages`, `text`,
   `signatures`, or one of the document checks. A block with only a `password` opens the file but checks nothing, so
   it is an error, `Error: PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or

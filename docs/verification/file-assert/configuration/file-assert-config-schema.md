@@ -113,13 +113,65 @@ first item `{}`), in `pdf.metadata`, in `xml` (`~`), and in `zip.files`.
 **Expected**: The message starts with `Empty item in <path>[<i>] (line L, column ` and ends with `- add a check or
 remove it`; the path ends in the index of the item.
 
+##### FileAssertConfigSchema_Validate_NullTag_ThrowsEmptyItem
+
+**Scenario**: A theory of null items in the `tags` list of a test, a list of plain strings: `[null]`, `[~]`,
+`[Null]`, `[NULL]`, `[!!null x]`, `[a, ~]`, `[a, b, null]`, and the block forms with a bare `-` item.
+
+**Expected**: The message starts with `Empty item in tests[0].tags[<i>] (line L, column ` and ends with `- give it
+a value or remove it`.
+
+**Boundary / error path**: A list of plain strings is not exempt, so a null tag never deserializes.
+
+##### FileAssertConfigSchema_Validate_NullTagInSecondTest_ReportsSecondTestPath
+
+**Scenario**: `Validate` is called with a valid first test and a second test with `tags: [~]`.
+
+**Expected**: The message starts with `Empty item in tests[1].tags[0] (line 7, column `.
+
+##### FileAssertConfigSchema_Validate_NullForEveryDtoProperty_ReportedOrExempt
+
+**Scenario**: For every property of every data class, found by reflection over `FileAssertData.cs`, a one-line
+document reaches the class through the shortest path of keys and writes `~` as the value of the property.
+
+**Expected**: A scalar property (text, number, or flag) is reported as `Key '<alias>' ... has no value`; a section
+and a list of sections as `Empty section '<alias>' ...`; only the `tests` and `files` container lists (also in
+`zip`) and the list of strings (`tags`) are accepted. A property of any other type fails the test.
+
+**Boundary / error path**: This is the guard that no scalar or section that can be null is missed, now or when a
+key is added.
+
+##### FileAssertConfigSchema_Validate_NullItemInEveryDtoList_ThrowsEmptyItem
+
+**Scenario**: For every list property of every data class (`tests`, `files`, `text`, `xml`, `html`, `yaml`, `json`,
+`metadata`, the `files` of `zip`, and `tags`), a one-line document writes `[~]` as its value.
+
+**Expected**: Each is reported as `Empty item in <path>[0] (line L, column C)` with the advice `add a check or
+remove it` for a list of sections and `give it a value or remove it` for the list of strings.
+
+##### FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
+
+**Scenario**: `Validate` is called with a document that anchors a null (`tags: &none ~`) and reads it through an
+alias (`pattern: *none`).
+
+**Expected**: The aliased null is a null scalar at the alias: `Key 'pattern' in tests[0].files[0] has no value
+(line 5`.
+
+##### FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
+
+**Scenario**: The property types of all data classes are collected by reflection.
+
+**Expected**: Each is a string, a nullable number or flag, a data class, or a list of strings or of data classes.
+A new kind of property (a dictionary, a list of numbers) fails this test until the walk and its null tests cover
+it.
+
 ##### FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
 
 **Scenario**: Documents with `tests:`, `tests: []`, a test with `files:` or `files: []`, `tags:` and `tags: []`,
 and a zip block with `files:` and `files: []`.
 
 **Expected**: The walk raises nothing for any of them, so the existing messages for an empty `tests` or `files`
-list keep applying, and tags, which are not checks, may be empty.
+list keep applying, and an absent or empty `tags` list, which holds no check, is allowed.
 
 **Boundary / error path**: The exemption is the one place where the walk deliberately leaves an empty value
 alone.

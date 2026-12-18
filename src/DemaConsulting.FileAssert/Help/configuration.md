@@ -221,7 +221,6 @@ Error: Empty section 'text' in tests[0].files[0] (line 6, column 9) - it would c
 ```
 
 The other forms are `Key 'min-size' in PATH has no value (line N, column N)`
-and `Empty item in PATH[N] (line N, column N)`. The `tests`, `files`, and
-`tags` lists are not reported this way: an empty `tests` or `files` list
-keeps its own message, above. A quoted `""` is a value, which the check that
-reads it judges ([[text]]).
+and `Empty item in PATH[N] (line N, column N)`, also for a null tag. An
+empty `tests` or `files` list keeps its own message, above. A quoted `""`
+is a value, which the check that reads it judges ([[text]]).

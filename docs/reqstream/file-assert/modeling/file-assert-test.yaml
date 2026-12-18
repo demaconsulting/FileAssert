@@ -35,6 +35,20 @@ sections:
                   - FileAssertTest_Create_NoFiles_ThrowsInvalidOperationException
                   - FileAssertTest_Create_EmptyFiles_ThrowsInvalidOperationException
 
+              - id: FileAssert-FileAssertTest-EmptyTagsAndEntries
+                title: |
+                  The FileAssertTest class shall reject a null, empty, or whitespace tag and a null entry
+                  under files when it is created, naming the test.
+                justification: |
+                  A null tag has no meaning, no filter can select it, and a filtered run would dereference
+                  it. A null files entry would fail inside the entry factory with an obscure message.
+                  Rejecting both when the test is created, with a message that names the test, keeps every
+                  tag and entry that a run reads a usable value, even when the data does not come from the
+                  configuration schema check.
+                tests:
+                  - FileAssertTest_Create_NullOrBlankTag_ThrowsInvalidOperationException
+                  - FileAssertTest_Create_NullFileEntry_ThrowsInvalidOperationException
+
               - id: FileAssert-FileAssertTest-Filtering
                 title: The FileAssertTest class shall match test filters by name or tag using case-insensitive comparison.
                 justification: |
@@ -49,6 +63,7 @@ sections:
                   - FileAssertTest_MatchesFilter_NonMatchingFilter_ReturnsFalse
                   - FileAssertTest_MatchesFilter_CaseInsensitiveName_ReturnsTrue
                   - FileAssertTest_MatchesFilter_CaseInsensitiveTag_ReturnsTrue
+                  - FileAssertTest_MatchesFilter_NullFilterEntry_ReturnsFalse
 
               - id: FileAssert-FileAssertTest-Execution
                 title: The FileAssertTest class shall execute all of its file assertions when run.

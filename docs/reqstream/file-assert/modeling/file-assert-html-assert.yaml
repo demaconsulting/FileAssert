@@ -74,7 +74,7 @@ sections:
                 title: |
                   The FileAssertHtmlAssert class shall reject an empty list of queries when it is created.
                 justification: |
-                  A HTML block with no query would check nothing and pass, so it is reported as a
+                  An HTML block with no query would check nothing and pass, so it is reported as a
                   configuration error before any file is read.
                 tests:
                   - FileAssertHtmlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException

@@ -28,7 +28,11 @@ internal static FileAssertTest Create(FileAssertTestData data)
 The factory validates that `Name` is not null or whitespace, and that `Files` holds at least one entry:
 a missing or empty `Files` list throws `InvalidOperationException` with
 `Test '<name>' must specify at least one entry under 'files:'`, because a test without files would pass
-without checking anything. An empty or null `Tags` list is treated as an empty collection. Each file
+without checking anything. A `Files` list that holds a null entry throws `InvalidOperationException` with
+`Test '<name>' has an empty entry under 'files:' - add a pattern or remove it`. An empty or null `Tags` list
+is treated as an empty collection, but a tag that is null, empty, or whitespace throws
+`InvalidOperationException` with `Test '<name>' has an empty tag at index <i> of 'tags:' - give it a value or
+remove it`, because no filter can select it and a filtered run would otherwise dereference a null tag. Each file
 assertion is created with the test name (`FileAssertFile.Create(data, name)`) so that its messages can name the
 test. Passing a null `data` argument throws `ArgumentNullException`.
 
@@ -43,6 +47,8 @@ Returns `true` when:
 - The `filters` collection is empty (run-all default), or
 - Any filter string matches `Name` using `OrdinalIgnoreCase` comparison, or
 - Any filter string matches any element of `Tags` using `OrdinalIgnoreCase` comparison.
+
+The comparison uses the static `string.Equals`, so a null filter entry selects nothing and never throws.
 
 ##### Execution Method
 
@@ -110,6 +116,7 @@ filter criteria for selective execution, and drive execution of its assertions.
 | Null `data` passed to `Create` | `ArgumentNullException` thrown. |
 | Null or whitespace `Name` in data | `InvalidOperationException` thrown by `Create`. |
 | Null or empty `Files` in data | `InvalidOperationException` thrown by `Create`. |
+| Null entry in `Files` or a null, empty, or whitespace tag | `InvalidOperationException` thrown by `Create`. |
 | Null `filters` passed to `MatchesFilter` | `ArgumentNullException` thrown. |
 | Null `context` or `basePath` in `Run` | `ArgumentNullException` thrown. |
 | Individual file assertion failures | Accumulated in `context`; subsequent files continue. |
