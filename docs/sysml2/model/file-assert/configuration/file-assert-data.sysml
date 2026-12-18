@@ -1,5 +1,6 @@
 package FileAssert_FileAssertData {
     private import SoftwareItemMetadata::*;
+    private import ScalarValues::*;
 
     part def FileAssertData {
         doc /* YAML data transfer objects for configuration deserialization. */
@@ -11,6 +12,27 @@ package FileAssert_FileAssertData {
             verificationFiles = ("docs/verification/file-assert/configuration/file-assert-data.md");
             requirementFiles = ("docs/reqstream/file-assert/configuration/file-assert-data.yaml");
         }
+
+        // The attributes below model the `pdf:` block (FileAssertPdfData and its nested data objects); the
+        // other data objects of this unit are not modeled as attributes yet.
+        attribute pdfPassword : String [0..1];
+        attribute pdfVersionMin : String [0..1];
+        attribute pdfVersionMax : String [0..1];
+        attribute pdfTagged : Boolean [0..1];
+        attribute pdfEncrypted : Boolean [0..1];
+        attribute pdfConformancePdfa : String [0..1];
+        attribute pdfConformancePdfua : Integer [0..1];
+        attribute pdfAttachmentsMin : Integer [0..1];
+        attribute pdfAttachmentsMax : Integer [0..1];
+        attribute pdfBookmarksMin : Integer [0..1];
+        attribute pdfBookmarksMax : Integer [0..1];
+        attribute pdfFormFieldsMin : Integer [0..1];
+        attribute pdfFormFieldsMax : Integer [0..1];
+        attribute pdfWellFormed : Boolean [0..1];
+        attribute pdfTextComplete : Boolean [0..1];
+        attribute pdfHiddenText : Boolean [0..1];
+        attribute pdfPagesMin : Integer [0..1];
+        attribute pdfPagesMax : Integer [0..1];
     }
 
     // Maps the YAML test-suite keys onto the data transfer objects

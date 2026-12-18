@@ -354,7 +354,7 @@ tests:
 | `text[].does-not-contain-regex` | File must not match the specified regular expression |
 | `pdf:` | PDF document assertions (fails if file is not a valid PDF, or needs a password that is not given) |
 | `pdf.password` | Password that opens a PDF document that needs one; may contain `${NAME}` references |
-| `pdf.metadata[].field` | PDF metadata field name to assert |
+| `pdf.metadata[].field` | PDF metadata field name (Title, Author, Subject, Keywords, Creator, Producer, Language) |
 | `pdf.metadata[].contains` | PDF metadata field must contain the specified text |
 | `pdf.metadata[].matches` | PDF metadata field must match the regular expression |
 | `pdf.pages.min` | Minimum number of pages in the PDF document |
@@ -363,6 +363,21 @@ tests:
 | `pdf.text[].does-not-contain` | PDF body text must not contain the specified text |
 | `pdf.text[].matches` | PDF body text must match the specified regular expression |
 | `pdf.text[].does-not-contain-regex` | PDF body text must not match the specified regular expression |
+| `pdf.version.min` | Lowest PDF version, written as text such as `"1.4"` |
+| `pdf.version.max` | Highest PDF version, written as text such as `"2.0"` |
+| `pdf.tagged` | `true`: the document is a tagged PDF; `false`: it is not |
+| `pdf.encrypted` | `true`: the document is encrypted; `false`: it is not |
+| `pdf.conformance.pdfa` | PDF/A part (1 to 4) with an optional level, such as `3b`, that the document claims |
+| `pdf.conformance.pdfua` | PDF/UA part (1 or 2) that the document claims |
+| `pdf.attachments.min` | Minimum number of attachments (embedded files) |
+| `pdf.attachments.max` | Maximum number of attachments |
+| `pdf.bookmarks.min` | Minimum number of bookmarks, at every level |
+| `pdf.bookmarks.max` | Maximum number of bookmarks, at every level |
+| `pdf.form-fields.min` | Minimum number of form fields that hold a value |
+| `pdf.form-fields.max` | Maximum number of form fields that hold a value |
+| `pdf.well-formed` | `true`: the document needed no repair and has no error in its pages |
+| `pdf.text-complete` | `true`: no page has too much text to analyze or characters that cannot be mapped |
+| `pdf.hidden-text` | `false`: the document has no hidden text; `true`: it has some |
 | `xml:` | XML document assertions (fails if file is not valid XML) |
 | `xml[].query` | XPath expression selecting nodes |
 | `xml[].count` | Exact number of matched XML nodes |
@@ -419,6 +434,71 @@ change the exit code; `--silent` hides it from the console and `--log` records i
 A PDF document that has only an owner password (it restricts printing or copying but opens without
 a password) is read normally. A PDF document that needs a user password to open is covered in the
 next section.
+
+## PDF Document Checks
+
+Besides the metadata, the page count, and the body text, a `pdf:` block can check properties of the
+document as a whole. Every key is optional: a key that is not written is not checked, and a value that
+is not valid is a configuration error that is reported when the file is loaded (`Error: ...`, exit
+code 1). The key names are written with hyphens, as in `form-fields`; a misspelled key is ignored and
+checks nothing.
+
+```yaml
+tests:
+  - name: Archive copy
+    files:
+      - pattern: "output/report.pdf"
+        count: 1
+        pdf:
+          version: { min: "1.7", max: "2.0" }
+          tagged: true
+          encrypted: false
+          conformance: { pdfa: "3b", pdfua: 1 }
+          attachments: { max: 0 }
+          bookmarks: { min: 1 }
+          form-fields: { max: 0 }
+          well-formed: true
+          text-complete: true
+          hidden-text: false
+          metadata:
+            - field: Language
+              matches: "^en"
+```
+
+- **`version`**: `min` and `max` (at least one), written as `major.minor` text. Write the version as
+  text, such as `"1.4"`; versions are compared as numbers, so `1.10` is above `1.9`. A bound that is not
+  of that form, or a `min` above the `max`, is a configuration error.
+- **`tagged`**: `true` requires a tagged PDF and `false` requires one that is not. A document counts as
+  tagged when it has a structure tree that is marked as tagged.
+- **`encrypted`**: `true` or `false`. A document that was opened with its password, and one that has only
+  an owner password, are encrypted.
+- **`conformance`**: the PDF/A and PDF/UA conformance that the document *claims* in its XMP metadata.
+  The claim is only read; the document is not validated, so a claim does not mean the document
+  conforms. `pdfa` is a part from 1 to 4 optionally followed by a level (`a`, `b`, or `u`; `e` or `f` for
+  part 4), such as `3b`; a part alone, such as `3`, accepts any level of that part, and the case does not
+  matter. `pdfua` is 1 or 2. The failure message tells apart a document without XMP metadata, XMP
+  metadata that is not well formed, a document that makes no such claim, and a different claim.
+- **`attachments`, `bookmarks`, `form-fields`**: `min` and `max` (at least one; they must not be
+  negative). Attachments are embedded files, file attachment annotations, and associated files.
+  Bookmarks are counted at every level, whether or not branches are open. Form fields are the fields
+  that hold a value; a group of fields is not counted. When the PDF library stops reading entries at
+  its limit the count is not known, so the check fails with a message that the number could not be
+  fully determined, and the bounds are not compared.
+- **`well-formed`**: only `true`. The check fails when the PDF library had to repair the document or
+  found an error in its pages, and the message quotes at most five of them. Warnings do not fail.
+- **`text-complete`**: only `true`. The check fails for a page that has too much text to analyze fully
+  or characters that cannot be mapped to text, and the message names the pages.
+- **`hidden-text`**: `false` fails when the document has hidden text, and the message names the pages
+  and the reasons; `true` fails when it has none. Hidden text is text that the PDF library finds
+  invisible, for example text drawn in the invisible render mode (as in the text layer of a scan), in the
+  color of the background, covered by other content, or too small to read. Text with low contrast is not
+  counted. A page with too much text to analyze fully cannot show that there is no hidden text, so the
+  check fails for it.
+
+A failure while one file is checked, such as an unexpected error in the PDF library, or a metadata
+`matches` expression that takes too long, fails only the test of that file: the message says that the
+file could not be fully checked or that the expression could not be evaluated, and the other files are
+still checked.
 
 ## PDF Passwords
 

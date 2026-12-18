@@ -267,4 +267,79 @@ public class ConfigurationTests
         // Assert
         Assert.Equal(0, context.ExitCode);
     }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem loads the document-level keys of a <c>pdf:</c> block,
+    ///     builds the hierarchy, and applies the checks to a generated PDF.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfDocumentChecks_BuildsAndRuns_NoError()
+    {
+        // Arrange - a PDF/A-3B document with one attachment and a language
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.Language = "en-US";
+            document.AddPage(PdfPageSize.A4);
+            document.EmbeddedFileBuilder.Add("data.txt", "data"u8.ToArray(), PdfEmbeddedFileOptions.Default);
+            document.EnablePdfA(PdfAConformance.A3b);
+            File.WriteAllBytes(tempDir.GetFilePath("checks.pdf"), document.ToArray());
+        }
+
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Checks"
+                files:
+                  - pattern: "checks.pdf"
+                    min: 1
+                    pdf:
+                      version:
+                        min: "1.4"
+                      encrypted: false
+                      conformance:
+                        pdfa: 3
+                      attachments:
+                        min: 1
+                      form-fields:
+                        max: 0
+                      well-formed: true
+                      metadata:
+                        - field: Language
+                          matches: "^en"
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects an invalid document-check value while loading.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfDocumentChecksInvalidValue_ThrowsInvalidOperationException()
+    {
+        // Arrange - the attachment range is empty
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Invalid"
+                files:
+                  - pattern: "checks.pdf"
+                    pdf:
+                      attachments:
+                        min: 3
+                        max: 1
+            """);
+
+        // Act & Assert
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Contains("'attachments' has min greater than max", ex.Message);
+    }
 }

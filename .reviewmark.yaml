@@ -365,6 +365,21 @@ reviews:
       - "src/**/Modeling/FileAssertPdfAssert.cs"                                 # implementation
       - "test/**/Modeling/FileAssertPdfAssertTests.cs"                           # unit tests
 
+  # FileAssert-Modeling-FileAssertPdfDocumentChecks Review (one per unit)
+  - id: FileAssert-Modeling-FileAssertPdfDocumentChecks
+    title: Review that FileAssert Modeling FileAssertPdfDocumentChecks Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/modeling.md"
+      - "docs/reqstream/file-assert/modeling.yaml"
+    paths:
+      - "docs/reqstream/file-assert/modeling/file-assert-pdf-document-checks.yaml"   # requirements
+      - "docs/design/file-assert/modeling/file-assert-pdf-document-checks.md"        # design
+      - "docs/verification/file-assert/modeling/file-assert-pdf-document-checks.md"  # verification
+      - "src/**/Modeling/FileAssertPdfDocumentChecks.cs"                             # implementation
+      - "test/**/Modeling/FileAssertPdfDocumentChecksTests.cs"                       # unit tests
+
   # FileAssert-Modeling-FileAssertXmlAssert Review (one per unit)
   - id: FileAssert-Modeling-FileAssertXmlAssert
     title: Review that FileAssert Modeling FileAssertXmlAssert Implementation is Correct

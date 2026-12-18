@@ -7,7 +7,9 @@ Requirements for this OTS item are defined in the PdfKit.Core OTS Software Requi
 
 PdfKit.Core is the PDF reading and writing library used by FileAssert. FileAssert reads PDF
 documents under test for `pdf:` assertions, and requires opening a document from a stream, the page
-count, the document metadata, and the detection of files that are not valid PDF documents and of
+count, the document metadata, the version, the language, the tagged claim, the XMP conformance
+identification, the encryption status, the attachments, the bookmarks, the form fields, the repair status
+and issues, and the detection of files that are not valid PDF documents and of
 documents that need a user password, while a document with only an owner password must open and a
 document with a user password must open when given that password or the owner password. The
 missing-password and incorrect-password failures must be distinct. It
@@ -146,5 +148,132 @@ test fixture needs to check how tagged pages are read.
 
 **Scenario**: The `FileAssert_Pdf` self-validation test creates a PDF file with PdfKit.Core, with a
 title and body text, and FileAssert asserts both.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_Version_ComparesMajorAndMinor
+
+**Scenario**: FileAssert reads the effective version of documents written as PDF 1.4 and 2.0 from PdfKit.Core and
+compares it with bounds.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_PdfKitLanguage_RoundTripsThroughSaveAndOpen
+
+**Scenario**: A document with its language set is saved and opened again; PdfKit.Core returns the language.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_MetadataLanguage_Matches_NoError
+
+**Scenario**: FileAssert reads the language of a document from PdfKit.Core and a regular expression matches it.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_MetadataLanguage_NotSet_WritesError
+
+**Scenario**: FileAssert reads the language of a document without one; PdfKit.Core returns null and does not throw.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_Tagged_ReportsMismatch
+
+**Scenario**: FileAssert reads the tagged claim of a tagged document and of an untagged document from the PdfKit.Core
+structure tree.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_ConformancePdfaMatching_NoError
+
+**Scenario**: FileAssert reads the PDF/A part and level from the XMP metadata of a PDF/A-3B document written by
+PdfKit.Core.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_ConformancePdfaHandWrittenXmp_NoError
+
+**Scenario**: FileAssert reads the PDF/A part and level (in the case stored) from hand-written XMP metadata for parts 1,
+2, and 4.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_ConformancePdfuaMatching_NoError
+
+**Scenario**: FileAssert reads the PDF/UA part from the XMP metadata of a document written with PDF/UA enabled.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_ConformanceNoXmp_ReportsNoXmp
+
+**Scenario**: PdfKit.Core returns no XMP information for a document without a metadata stream.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_ConformanceMalformedXmp_ReportsUndeterminable
+
+**Scenario**: PdfKit.Core reports XMP information that is not well formed for a metadata stream that is not XML.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_Encrypted_ReportsMismatch
+
+**Scenario**: PdfKit.Core reports a plain document as not encrypted and a user-password document (opened with its
+password) and an owner-only document as encrypted.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_Attachments_ComparesCount
+
+**Scenario**: PdfKit.Core reports the number of embedded files of documents with none, one, and two attachments.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_Bookmarks_CountsEveryLevel
+
+**Scenario**: PdfKit.Core reports a total outline count of three for two top-level bookmarks, one with a child.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_BookmarksNestedBeyondLimit_ReportsCouldNotBeDetermined
+
+**Scenario**: PdfKit.Core flags an outline nested beyond its reading limit as truncated.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
+
+**Scenario**: PdfKit.Core reports the terminal fields of a form built from low-level objects and does not count a group
+node.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_WellFormedCleanDocument_NoError
+
+**Scenario**: PdfKit.Core reports a clean document as not repaired with no error-severity issues.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_WellFormedRepairedDocument_ReportsRepair
+
+**Scenario**: PdfKit.Core reports a document with a wrong end-of-file pointer as repaired.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_WellFormedErrorIssue_ReportsIssueMessage
+
+**Scenario**: PdfKit.Core reports error-severity issues, with messages, for a document whose page tree is unusable.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_WellFormedWarningOnly_NoError
+
+**Scenario**: PdfKit.Core reports only a warning-severity issue for a page whose contents is not a stream.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+
+**Scenario**: FileAssert creates a document with invisible text through the PdfKit.Core content builder, which the test
+fixture needs to check hidden text.
 
 **Expected**: The test passes and the result appears in the TRX output.

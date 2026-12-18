@@ -79,7 +79,10 @@ The following sequence describes the normal execution path:
    c. If a `pdf:` block is defined, resolves its optional `password` (environment variable
       references are replaced at this point; an undefined variable fails the file), attempts to
       parse the file using PdfKit with that password; reports an immediate error if parsing fails,
-      otherwise applies metadata, page, and body text assertions.
+      otherwise applies metadata, page, body text, and document-level assertions (version,
+      tagging, encryption, claimed conformance, attachments, bookmarks, form fields,
+      well-formedness, text completeness, hidden text). An error while one PDF is checked fails
+      only that file.
    d. If an `xml:` block is defined, attempts to parse the file using `System.Xml.Linq`; reports
       an immediate error if parsing fails, otherwise applies XPath node count assertions.
    e. If an `html:` block is defined, attempts to parse the file using HtmlAgilityPack; reports
@@ -100,10 +103,11 @@ The following sequence describes the normal execution path:
    `context.ExitCode` reflects whether any errors occurred.
 10. When `--validate` is used with `--results`, `Validation.Run` writes TRX or JUnit XML
     results to the file specified by `context.ResultsFile`.
-11. `Program.Main` returns `context.ExitCode`. An expected failure that escapes to
-    `Program.Main` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception;
-    see `Program.IsExpectedError`) is written to stderr as `Error: {message}` and causes exit
-    code 1; any other exception is written as `Unexpected error: {message}` and re-thrown.
+11. `Program.Main` returns `context.ExitCode`. An expected failure that escapes to `Program.Main` (an argument,
+    operation, file-system, bad-data, YAML, or PDF parser exception; see `Program.IsExpectedError`; a failure while a
+    PDF is being checked does not escape, because `FileAssertPdfAssert` reports it as a failure of that file) is written
+    to stderr as `Error: {message}` and causes exit code 1; any other exception is written as
+    `Unexpected error: {message}` and re-thrown.
 
 ## Architecture
 
@@ -171,9 +175,11 @@ results file, which reports test outcomes.
 Runtime library dependencies used by the FileAssert system:
 
 - **YamlDotNet**: YAML configuration file deserialization and YAML-document content assertions.
-- **PdfKit.Core**: PDF document parsing (with an optional password) for metadata and page count, and PDF
-  creation for the self-test.
-- **PdfKit.Layout**: reading-order body text extraction from PDF documents.
+- **PdfKit.Core**: PDF document parsing (with an optional password) for metadata, page count, version,
+  language, tagging, XMP conformance identification, encryption, attachments, bookmarks, form fields, and
+  repair status, and PDF creation for the self-test.
+- **PdfKit.Layout**: reading-order body text extraction and text statistics (unmapped and hidden text) from
+  PDF documents.
 - **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions.
 - **Microsoft.Extensions.FileSystemGlobbing**: cross-platform glob pattern evaluation for file discovery.
 - **DemaConsulting.TestResults**: serialization of test results to TRX and JUnit XML formats.
@@ -293,7 +299,7 @@ Outputs:
   cannot be parsed as the declared format, an error is written immediately and no further
   assertions for that file are evaluated. This prevents misleading partial results.
 - **Library selection**: PdfKit is chosen for PDF parsing because it exposes metadata, pages,
-  and reading-order text with a managed .NET API. `System.Xml.Linq` and `System.Xml.XPath` are
+  document properties, and reading-order text with a managed .NET API. `System.Xml.Linq` and `System.Xml.XPath` are
   used for XML because they are part of the .NET BCL and require no additional dependencies.
   HtmlAgilityPack is chosen for HTML because it is the de-facto standard for lenient HTML parsing
   in .NET. YamlDotNet is already a project dependency and is reused for YAML parsing.

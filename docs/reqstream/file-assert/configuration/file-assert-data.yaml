@@ -25,6 +25,21 @@ sections:
                   - FileAssertConfig_ReadFromFile_ValidFile_ReturnsConfig
                   - FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
 
+              - id: FileAssert-FileAssertData-PdfDocumentChecks
+                title: |
+                  The FileAssertData classes shall map the document-level keys of the `pdf:` block
+                  (`version`, `tagged`, `encrypted`, `conformance`, `attachments`, `bookmarks`,
+                  `form-fields`, `well-formed`, `text-complete`, and `hidden-text`) to nullable typed
+                  properties.
+                justification: |
+                  Every document-level check is optional, so each key must be absent when not written.
+                  Version bounds are kept as text so an unquoted `2.0` keeps its trailing zero, and the
+                  kebab-case names follow the existing keys.
+                tests:
+                  - FileAssertConfig_ReadFromFile_PdfDocumentChecks_ParsesAllKeys_NoError
+                  - FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException
+                  - FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException
+
               - id: FileAssert-FileAssertData-PdfPassword
                 title: |
                   The FileAssertData classes shall map the `password` key of the `pdf:` block to a

@@ -10,7 +10,10 @@ defines the test scenarios, dependency usage, and requirement coverage for
 generate PDF documents dynamically with PdfKit (`PdfDocument.Create`), write them to temporary
 files, and assert on page-count constraints, metadata field assertions, and text content
 assertions, including reading order, tagged structure, hyphenated line breaks, page furniture,
-truncated pages (a warning, with the text rules still applied), and encrypted documents (owner
+truncated pages (a warning, with the text rules still applied), the `Language` metadata field, the
+document-level checks sharing one layout, failure isolation (a document that fails when it is read is
+reported without throwing, a metadata regular expression that times out is an assertion failure with an
+injected short timeout), and encrypted documents (owner
 password only and user password, in each encryption scheme PdfKit writes: AES-256, AES-128, and RC4
 with 128-bit and 40-bit keys). Passwords come from an injected environment lookup (a dictionary), so
 no test changes the process environment; a lookup that throws proves where the environment is not
@@ -447,3 +450,72 @@ defined.
 **Scenario**: `Run` opens a document with the right password.
 
 **Expected**: Exit code is 0 and the log is empty.
+
+##### FileAssertPdfAssert_Run_MetadataLanguage_Matches_NoError
+
+**Scenario**: A document with its language set to `en-US` is asserted with a `Language` metadata rule
+that matches `^en`.
+
+**Expected**: Exit code is 0 and the log is empty.
+
+##### FileAssertPdfAssert_Run_MetadataLanguage_NotSet_WritesError
+
+**Scenario**: A document without a language is asserted with a `Language` metadata `contains` rule.
+
+**Expected**: Exit code is 1 and the log says the `Language` metadata does not contain the text.
+
+##### FileAssertPdfAssert_Run_MetadataMatchesRule_RegexTimesOut_WritesErrorAndContinues
+
+**Scenario**: `Create` is given a regex timeout of 50 milliseconds. A `Title` `matches` rule with a
+catastrophically backtracking pattern runs against a 41-character title, followed by a second rule that
+fails.
+
+**Expected**: Exit code is 1; the log says the first regular expression timed out and also reports the
+second rule, so the remaining rules still run.
+
+##### FileAssertPdfAssert_RunDocumentAssertions_DisposedDocument_WritesErrorAndRunContinues
+
+**Scenario**: A document that was disposed (so every read throws `ObjectDisposedException`) is passed to
+`RunDocumentAssertions`, and then a good file is run with the same context.
+
+**Expected**: The call does not throw; the log has exactly one failure, "could not be fully checked:
+ObjectDisposedException", for the broken file; the good file adds no failure.
+
+##### FileAssertPdfAssert_RunDocumentAssertions_FailureOnProtectedDocument_LogOmitsPassword
+
+**Scenario**: A password-protected document opened with its password is disposed and passed to
+`RunDocumentAssertions` with that password configured.
+
+**Expected**: The failure is reported and the log does not contain the password.
+
+##### FileAssertPdfAssert_DescribeFailure_PdfException_IncludesTypeAndMessage
+
+**Scenario**: `DescribeFailure` is called with a `PdfFormatException`.
+
+**Expected**: The text is the type name, a colon, and the message.
+
+##### FileAssertPdfAssert_Create_InvalidDocumentCheck_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is given data with a malformed `version` bound.
+
+**Expected**: An `InvalidOperationException` is thrown, so the document checks are validated by `Create`.
+
+##### FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
+
+**Scenario**: A tagged document with invisible text is asserted with `tagged`, `hidden-text: true`,
+`text-complete`, `well-formed`, and a text rule.
+
+**Expected**: Exit code is 0 and the log is empty: the checks and the text rules read one shared layout.
+
+##### FileAssertPdfAssert_Run_OnlyDocumentChecks_NoTextWork_NoWarning
+
+**Scenario**: A document with a page above the text analysis limit is asserted with `attachments` and
+`encrypted` only.
+
+**Expected**: Exit code is 0 and the log is empty: no text analysis ran, so there is no truncation warning.
+
+##### FileAssertPdfAssert_Run_TextCompleteOnOversizedPage_WritesError
+
+**Scenario**: The same oversized document is asserted with `text-complete`.
+
+**Expected**: Exit code is 1 and the log says the text is not complete.

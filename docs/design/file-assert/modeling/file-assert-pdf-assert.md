@@ -6,8 +6,13 @@
 
 The `FileAssertPdfAssert` class attempts to parse a matched file as a PDF document using
 PdfKit. If parsing fails, an error is reported and no further assertions are evaluated.
-Otherwise it applies metadata field assertions, page count constraints, and body text rules.
-The body text is extracted in reading order: a tagged page reads in the order and paragraphs of
+Otherwise it applies metadata field assertions, page count constraints, body text rules, and the
+document-level checks (version, tagging, encryption, claimed conformance, attachments, bookmarks,
+form fields, well-formedness, text completeness, and hidden text), which it delegates to
+`FileAssertPdfDocumentChecks`. The page layout analysis is created lazily and shared by the text
+rules and the checks that need it, so it runs once and only when something uses it. An error
+that occurs while the assertions read an opened document fails only that file (see *Failure
+Isolation* below). The body text is extracted in reading order: a tagged page reads in the order and paragraphs of
 its structure, a multi-column page without usable tags reads column by column, a word hyphenated
 across a line break is joined, and headers, footers, and page numbers are included. A page with
 more text than the analysis limit does not fail the file: its text rules run on the text that
@@ -32,8 +37,11 @@ An inner modeling class that applies a single PDF metadata field assertion.
 ###### PdfMetadataRule Factory
 
 ```csharp
-internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data)
+internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data, TimeSpan regexTimeout)
 ```
+
+The `Matches` regular expression is compiled with `regexTimeout`, which `FileAssertPdfAssert.Create`
+takes from its own `regexTimeout` parameter (the shared default of 10 seconds when null).
 
 ###### PdfMetadataRule Apply
 
@@ -41,13 +49,16 @@ internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data)
 internal void Apply(IContext context, string fileName, string? value)
 ```
 
-Checks `Contains` substring presence (ordinal) and `Matches` regex against `fieldValue`.
+Checks `Contains` substring presence (ordinal) and `Matches` regex against `fieldValue`. A
+`RegexMatchTimeoutException` from the `Matches` regex is caught and reported as an assertion failure
+of that rule; the other rules still run.
 
 ###### PdfMetadataRule Error Messages
 
 ```text
 File '<fileName>' PDF metadata '<Field>' does not contain '<Contains>'
 File '<fileName>' PDF metadata '<Field>' does not match '<Matches>'
+File '<fileName>' PDF metadata '<Field>' could not be evaluated: the regular expression '<Matches>' timed out
 ```
 
 ##### PdfPages
@@ -84,7 +95,8 @@ File '<fileName>' PDF has <n> page(s) which exceeds the maximum of <Max>
 
 ##### FileAssertPdfAssert
 
-The main class coordinating metadata, page count, and body text assertions for a PDF file.
+The main class coordinating metadata, page count, body text, and document-level assertions for a PDF
+file.
 
 ###### FileAssertPdfAssert Properties
 
@@ -95,14 +107,21 @@ The main class coordinating metadata, page count, and body text assertions for a
 | `_text` | `IReadOnlyList<FileAssertRule>` | Body text rules. |
 | `_password` | `EnvironmentTemplate?` | Parsed password text (null if not declared); a secret. |
 | `_environmentLookup` | `Func<string, string?>` | Reads an environment variable; null result = not defined. |
+| `_documentChecks` | `FileAssertPdfDocumentChecks` | The document-level checks; validated at creation. |
 
 ###### FileAssertPdfAssert Factory
 
 ```csharp
-internal static FileAssertPdfAssert Create(FileAssertPdfData data, Func<string, string?>? environmentLookup = null)
+internal static FileAssertPdfAssert Create(
+    FileAssertPdfData data,
+    Func<string, string?>? environmentLookup = null,
+    TimeSpan? regexTimeout = null)
 ```
 
-Creates metadata rules, page constraints, and text rules from the DTO. When a password is declared
+Creates metadata rules, page constraints, text rules, and the document-level checks from the DTO; an
+invalid document check is rejected here with an `InvalidOperationException`. The `regexTimeout`
+parameter is the evaluation timeout of the metadata `matches` regular expressions (null selects
+`RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. When a password is declared
 it is parsed with `EnvironmentTemplate.Parse`, so a malformed reference is rejected here, when the
 configuration is loaded; a `FormatException` is rethrown as an `InvalidOperationException` whose
 message is `PDF 'password' contains a malformed environment variable reference: <reason>`, where
@@ -140,12 +159,39 @@ Execution proceeds in the following steps:
    - `catch (Exception)` — fallback for `PdfFormatException`, `PdfUnsupportedFeatureException`,
      and any unforeseen parse failure. Writes
      `"File '<displayPath>' could not be parsed as a PDF document"`.
-4. Applies each metadata rule for each declared field.
-5. If `Pages` is defined, applies page count assertions using `PdfDocument.PageCount`, which
-   does not read any page content.
-6. If `Text` rules are defined, analyzes all pages in one `PdfLayoutAnalyzer.Analyze` call (see
-   Text Extraction below), writes a warning (and still continues) when a page was truncated, and
-   applies each rule to the resulting string.
+4. Calls `RunDocumentAssertions` (see *Failure Isolation*), which:
+   1. Creates a `Lazy<PdfLayoutDocument>` over one `PdfLayoutAnalyzer.Analyze` call for all pages. It
+      is evaluated only when the text rules or a document check needs it.
+   2. Applies each metadata rule for each declared field.
+   3. If `Pages` is defined, applies page count assertions using `PdfDocument.PageCount`, which
+      does not read any page content.
+   4. If `Text` rules are defined, evaluates the layout (see Text Extraction below), writes a
+      warning (and still continues) when a page was truncated, and applies each rule to the
+      resulting string.
+   5. Calls `FileAssertPdfDocumentChecks.Apply` with the document and the lazy layout.
+
+###### FileAssertPdfAssert Failure Isolation
+
+```csharp
+internal void RunDocumentAssertions(IContext context, string displayPath, PdfDocument document)
+internal static string DescribeFailure(Exception exception)
+```
+
+PdfKit is tolerant of damaged documents after they are opened, but a parse or runtime error can still
+surface while the assertions read the document. `RunDocumentAssertions` wraps the assertions in a
+generic `catch (Exception)` (justified, like the fallback of the open path: any failure type must fail
+only this file) and writes
+
+```text
+File '<displayPath>' PDF could not be fully checked: <ExceptionTypeName>: <message>
+```
+
+through `context.WriteError`, so the test fails and the run continues with the next file.
+`DescribeFailure` builds the type-and-message text. The text comes from PdfKit and the runtime, which
+describe the document and never carry the configured password; the password is only ever a local
+variable passed to `PdfDocument.Open`. `RunDocumentAssertions` is `internal` so the unit tests can
+drive it with a document that fails when read (a disposed document), because PdfKit raises no error
+for any damaged document a test can build with its writer.
 
 ###### FileAssertPdfAssert Parse Error Message
 
@@ -287,6 +333,7 @@ Recognized field names:
 | `Keywords` | `document.Info.Keywords` |
 | `Creator` | `document.Info.Creator` |
 | `Producer` | `document.Info.Producer` |
+| `Language` | `document.Language` (the catalog `/Lang` entry, not the information dictionary) |
 
 Any other field name returns `null`.
 
@@ -308,7 +355,20 @@ files:
       text:
         - contains: "Executive Summary"
         - does-not-contain: "DRAFT"
+      version: { min: "1.4", max: "2.0" }
+      tagged: true
+      encrypted: false
+      conformance: { pdfa: "3b", pdfua: 1 }
+      attachments: { max: 0 }
+      bookmarks: { min: 1 }
+      form-fields: { max: 0 }
+      well-formed: true
+      text-complete: true
+      hidden-text: false
 ```
+
+The `metadata` field names are `Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and
+`Language`. The other keys are described in the design of `FileAssertPdfDocumentChecks`.
 
 #### Design Decisions
 
@@ -353,15 +413,25 @@ files:
 - **Owner-only protection is supported**: A document with only an owner password opens without a
   password, because the protection restricts permissions and not reading, so it is asserted like
   any other document.
+- **Failure isolation**: A run often checks many files. A parse or runtime error while one document
+  is read is reported as an assertion failure of that file (exception type and message) instead of
+  propagating to `Program`, so the other files are still checked and recorded. The same holds for a
+  metadata `matches` regular expression that times out, which fails that rule only.
+- **Lazy shared layout**: The page layout analysis is the expensive step. A `Lazy<PdfLayoutDocument>`
+  lets the text rules, the `tagged` check, and the text-statistics checks share one analysis, and a
+  configuration that needs none of them does no layout work at all.
+- **Document checks in their own unit**: Ten optional checks need validation and evaluation code of
+  their own, so they live in `FileAssertPdfDocumentChecks` and this class keeps the open, password,
+  metadata, page, text, and isolation flow.
 - **Shared text rule hierarchy**: Body text assertions delegate to the same `FileAssertRule`
   hierarchy used by `FileAssertTextAssert`, ensuring consistent rule behavior across all
   assertion types.
 
 #### Purpose
 
-`FileAssertPdfAssert` is responsible for validating one PDF file. It coordinates three
-assertion categories — metadata field rules, page count constraints, and body text rules —
-using PdfKit as the PDF library.
+`FileAssertPdfAssert` is responsible for validating one PDF file. It coordinates four
+assertion categories — metadata field rules, page count constraints, body text rules, and
+document-level checks — using PdfKit as the PDF library, and contains any failure to the file.
 
 #### Data Model
 
@@ -372,6 +442,7 @@ using PdfKit as the PDF library.
 | `_text` | `IReadOnlyList<FileAssertRule>` | Body text rules applied to extracted page text. |
 | `_password` | `EnvironmentTemplate?` | Parsed password text; `null` if not declared. A secret. |
 | `_environmentLookup` | `Func<string, string?>` | Environment variable lookup used to resolve the password. |
+| `_documentChecks` | `FileAssertPdfDocumentChecks` | Document-level checks. |
 
 Inner class `PdfMetadataRule` holds:
 
@@ -392,8 +463,12 @@ Inner class `PdfPages` holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertPdfData data, lookup)` | Builds metadata/page/text rules and the password template from DTO. |
-| `Run(IContext, IFileContainer, string)` | Resolves the password; opens PDF; applies metadata/page/text rules. |
+| `Create(FileAssertPdfData, lookup, regexTimeout)` | Builds the rules, checks, and password template. |
+| `Run(IContext, IFileContainer, string)` | Resolves the password; opens PDF; runs the assertions. |
+| `RunDocumentAssertions(IContext, string, PdfDocument)` | Applies all assertions; reports an exception as a failure. |
+| `DescribeFailure(Exception)` | Builds the exception type and message text. |
+| `ApplyAssertions(...)` *(private)* | Metadata, pages, text rules, then the document checks. |
+| `ApplyTextRules(...)` *(private)* | Truncation warning, then each text rule on the page text. |
 | `TryResolvePassword(...)` *(private)* | Resolves the password; reports an undefined variable by name. |
 | `BuildPageText(PdfLayoutDocument)` *(private)* | Assembles the reading-order text of all pages. |
 | `GetMetadataField(PdfDocument doc, string field)` *(private)* | Maps field to `Info` property. |
@@ -416,16 +491,21 @@ Inner class `PdfPages` holds:
 | Metadata field value fails `Matches` check | Error written via `context.WriteError`; other rules continue. |
 | Page count below `Min` or above `Max` | Error written via `context.WriteError`; text rules continue. |
 | Body text rule failure | Delegated to `FileAssertRule.Apply`; errors reported individually. |
+| Metadata `matches` regex times out | Error "could not be evaluated"; other rules continue. |
 | Unrecognized metadata field name | Result is `null`; `Contains`/`Matches` run against null. |
+| Document check has an invalid value | `Create` throws `InvalidOperationException` (a configuration error). |
+| Any exception while the assertions run | Error "could not be fully checked"; the run continues. |
 
 #### Dependencies
 
-- **Delegates to**: `FileAssertRule.Apply` for body text validation.
+- **Delegates to**: `FileAssertRule.Apply` for body text validation and `FileAssertPdfDocumentChecks`
+  for the document-level checks.
 - **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password.
 - **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs (with the password) and reading the
-  page count and metadata, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text extraction.
+  page count, metadata, and language, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text
+  extraction.
 - **Configuration dependency**: `FileAssertPdfData`, `FileAssertPdfMetadataRuleData`,
-  `FileAssertPdfPagesData`, and `FileAssertRuleData` DTOs from the Configuration subsystem.
+  `FileAssertPdfPagesData`, the document-check DTOs, and `FileAssertRuleData` DTOs from the Configuration subsystem.
 
 #### Callers
 

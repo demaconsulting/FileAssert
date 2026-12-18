@@ -1,0 +1,363 @@
+### FileAssertPdfDocumentChecks Verification
+
+This document describes the unit-level verification design for the `FileAssertPdfDocumentChecks` unit.
+It defines the test scenarios, dependency usage, and requirement coverage for
+`Modeling/FileAssertPdfDocumentChecks.cs`.
+
+#### Verification Approach
+
+`FileAssertPdfDocumentChecks` is verified with unit tests defined in
+`FileAssertPdfDocumentChecksTests.cs`. Every document is generated in memory with PdfKit and opened
+again, so no binary file is checked in: plain, tagged, encrypted (user password and owner-only), PDF/A-3B
+and PDF/UA documents made by the writer, documents with attachments and bookmarks, and documents with
+invisible text. The writer cannot produce some documents, so the tests build them with PdfKit's low-level
+object model: XMP metadata of other PDF/A parts and levels and of PDF/UA part 2 (hand-written XMP
+packets), XMP that is not well-formed XML, form fields (the writer has no form builder), a font without a
+mapping to Unicode, an outline nested beyond the library's reading limit, a damaged end-of-file pointer
+(a repaired document), and a page tree that cannot be used (error-severity issues). Truncated text uses a
+page above the letter limit. The count comparison is also driven directly through the internal
+`ApplyCount` method with a truncation flag, and the bounded well-formed message through
+`DescribeWellFormedProblems`, because a bounded list of issues cannot be produced with the writer.
+
+The tests apply the checks to the opened document with a lazy layout and read the error log of the
+context, which is flushed when the context is disposed. A "no layout work" test checks that the lazy
+layout was never evaluated. The tests that read a PDF feature through PdfKit also serve as the evidence
+for the PdfKit.Core and PdfKit.Layout OTS requirements that name them.
+
+#### Test Environment
+
+Tests execute in the standard CI pipeline environment using the xUnit test runner. No special hardware,
+peripherals, or environment configuration is required.
+
+#### Acceptance Criteria
+
+All listed unit test scenarios pass on every supported platform and runtime combination. No test
+failures, unhandled exceptions, or assertion errors occur. Code coverage for
+`FileAssertPdfDocumentChecks.cs` meets the project minimum threshold.
+
+#### Dependencies
+
+| Dependency | Usage in Tests |
+| ------------ | ------------------------------------------------------------- |
+| `Context` | Used directly (not mocked) — created with a log file. |
+| PdfKit.Core, PdfKit.Layout | Used directly to create the documents and the layout analysis. |
+
+#### Test Scenarios
+
+##### FileAssertPdfDocumentChecks_Create_NullData_ThrowsArgumentNullException
+
+**Scenario**: `Create` is called with `null` data.
+
+**Expected**: An `ArgumentNullException` is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_NoChecks_DoesNotRequireLayout
+
+**Scenario**: `Create` is called with data that configures no check.
+
+**Expected**: `RequiresLayout` is false.
+
+##### FileAssertPdfDocumentChecks_Create_TextStatisticsChecks_RequireLayout
+
+**Scenario**: `Create` is called for `text-complete`, for `hidden-text`, and for `tagged` with
+`well-formed`.
+
+**Expected**: `RequiresLayout` is true for the first two and false for the last.
+
+##### FileAssertPdfDocumentChecks_Create_VersionMalformed_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a version bound that is not `major.minor` (`1`, `1.x`, `v1.7`, an
+empty text, `1.7.1`, `-1.0`).
+
+**Expected**: An `InvalidOperationException` naming the `version` key is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_VersionMinGreaterThanMax_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a minimum of `1.7` and a maximum of `1.4`.
+
+**Expected**: An `InvalidOperationException` saying min is greater than max is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_VersionNoBound_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a `version` block without a bound.
+
+**Expected**: An `InvalidOperationException` is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_PdfaMalformed_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with an invalid `pdfa` text (`5`, `3x`, `b`, `1u`, `4a`, `3bb`, empty).
+
+**Expected**: An `InvalidOperationException` naming `pdfa` is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_PdfaValid_Creates
+
+**Scenario**: `Create` is called with each valid form (`1a`, `2b`, `3u`, `4e`, `4f`, `3`, `4`, `3B`).
+
+**Expected**: An instance is returned.
+
+##### FileAssertPdfDocumentChecks_Create_PdfuaOutOfRange_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a `pdfua` of 0 and of 3.
+
+**Expected**: An `InvalidOperationException` naming `pdfua` is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_ConformanceEmpty_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a `conformance` block that has neither claim.
+
+**Expected**: An `InvalidOperationException` is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_CountMinGreaterThanMax_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a minimum of 3 and a maximum of 2 for `attachments`, `bookmarks`,
+and `form-fields`.
+
+**Expected**: An `InvalidOperationException` naming the key and saying min is greater than max is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_CountNegative_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a negative minimum for each count key.
+
+**Expected**: An `InvalidOperationException` mentioning a negative bound is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_CountNoBound_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with a count block without a bound for each count key.
+
+**Expected**: An `InvalidOperationException` saying at least one bound is needed is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_TrueOnlyCheckFalse_ThrowsInvalidOperationException
+
+**Scenario**: `Create` is called with `well-formed: false` and with `text-complete: false`.
+
+**Expected**: An `InvalidOperationException` saying the value must be true is thrown.
+
+##### FileAssertPdfDocumentChecks_Create_ValidFullData_Creates
+
+**Scenario**: `Create` is called with every key and valid values.
+
+**Expected**: An instance that requires the layout is returned.
+
+##### FileAssertPdfDocumentChecks_Apply_AllKeysAbsent_ReportsNothingAndBuildsNoLayout
+
+**Scenario**: `Apply` is called with no key configured on a repaired document.
+
+**Expected**: Nothing is reported, the exit code is 0, and the lazy layout was not created.
+
+##### FileAssertPdfDocumentChecks_FormatPageList_LongList_IsBounded
+
+**Scenario**: `FormatPageList` is called with two pages and with 25 pages.
+
+**Expected**: The first gives `3, 5`; the second names pages 1 to 20 and ends with `and others`.
+
+##### FileAssertPdfDocumentChecks_Apply_Version_ComparesMajorAndMinor
+
+**Scenario**: Documents written as 1.4 and 2.0 are checked against bounds, including equal bounds, a
+minimum only, a maximum only, and `1.10`, which is above `1.9` numerically.
+
+**Expected**: A version inside the bounds reports nothing; a lower or higher one reports the matching
+"below the minimum" or "exceeds the maximum" message.
+
+##### FileAssertPdfDocumentChecks_Apply_Tagged_ReportsMismatch
+
+**Scenario**: A tagged and an untagged document are checked for `tagged` true and false.
+
+**Expected**: A matching claim reports nothing; a mismatch reports "is not a tagged PDF but is required to
+be" or "is a tagged PDF but is required not to be". The layout is never created.
+
+##### FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+
+**Scenario**: The tagged check is applied with a layout that was already evaluated.
+
+**Expected**: The check passes using the existing layout, whose tagged claim is true.
+
+##### FileAssertPdfDocumentChecks_Apply_Encrypted_ReportsMismatch
+
+**Scenario**: A plain, a user-password (opened with the password), and an owner-only document are checked
+for `encrypted` true and false.
+
+**Expected**: Plain is not encrypted; both protected documents are; a mismatch reports "is not encrypted
+but is required to be" or "is encrypted but is required not to be".
+
+##### FileAssertPdfDocumentChecks_Apply_ConformancePdfaMatching_NoError
+
+**Scenario**: A PDF/A-3B document made by the writer is checked for `3b`, `3B`, and `3`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformancePdfaHandWrittenXmp_NoError
+
+**Scenario**: Documents with hand-written XMP for parts 1 (B), 2 (u), and 4 (F) are checked against
+matching claims in either letter case, and part 4 without a level.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformancePdfaDifferent_ReportsClaimedAndExpected
+
+**Scenario**: A PDF/A-3B document is checked for `3a`, `2b`, and `2`.
+
+**Expected**: The message says the document claims PDF/A-3B, not the expected claim.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformanceNoXmp_ReportsNoXmp
+
+**Scenario**: A document without XMP metadata is checked for PDF/A `3b` and PDF/UA 1.
+
+**Expected**: Two failures, each saying the document has no XMP metadata.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformanceMalformedXmp_ReportsUndeterminable
+
+**Scenario**: A document whose XMP stream is not well-formed XML is checked for PDF/A `3b`.
+
+**Expected**: The message says the claim could not be determined because the XMP metadata is not well
+formed.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformanceNoClaimInXmp_ReportsNoClaim
+
+**Scenario**: A document whose XMP claims only PDF/UA is checked for PDF/A `3b`.
+
+**Expected**: The message says the document does not claim PDF/A conformance and does not mention missing
+XMP metadata.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformancePdfuaMatching_NoError
+
+**Scenario**: A document written with PDF/UA enabled is checked for PDF/UA 1.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformancePdfuaDifferent_ReportsClaimedAndExpected
+
+**Scenario**: A document claiming PDF/UA part 1 is checked for part 2.
+
+**Expected**: The message says the document claims PDF/UA-1, not the expected PDF/UA-2.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformancePdfuaNoClaim_ReportsNoClaim
+
+**Scenario**: A document that claims PDF/A only is checked for PDF/UA 1.
+
+**Expected**: The message says the document does not claim PDF/UA conformance.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformanceBothConfiguredOneFails_ReportsOneError
+
+**Scenario**: A document claiming PDF/A-3B and PDF/UA-1 is checked for `3b` and PDF/UA 2.
+
+**Expected**: Exactly one failure, about PDF/UA.
+
+##### FileAssertPdfDocumentChecks_Apply_Attachments_ComparesCount
+
+**Scenario**: Documents with 0, 1, and 2 attachments are checked against bounds.
+
+**Expected**: A count inside the bounds reports nothing; otherwise the message gives the count and the
+violated bound.
+
+##### FileAssertPdfDocumentChecks_Apply_Bookmarks_CountsEveryLevel
+
+**Scenario**: A document with two top-level bookmarks, one with a child, is checked against bounds.
+
+**Expected**: The count is 3, so the nested bookmark counts and the messages state 3.
+
+##### FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
+
+**Scenario**: Documents with 0, 2, and 3 form fields, with and without a group node holding the fields, are
+checked against bounds.
+
+**Expected**: Only the value-holding fields are counted; the group node does not count.
+
+##### FileAssertPdfDocumentChecks_ApplyCount_Truncated_ReportsCouldNotBeDetermined
+
+**Scenario**: `ApplyCount` is called with a truncation flag and bounds that the count would violate or
+satisfy.
+
+**Expected**: Exactly one "could not be fully determined" failure and no minimum or maximum message.
+
+##### FileAssertPdfDocumentChecks_ApplyCount_NotTruncatedWithinBounds_NoError
+
+**Scenario**: `ApplyCount` is called with a complete count inside its bounds.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_BookmarksNestedBeyondLimit_ReportsCouldNotBeDetermined
+
+**Scenario**: A document whose outline is nested 100 levels deep is checked for a bookmark minimum.
+
+**Expected**: PdfKit flags the outline as truncated and the check reports that the count could not be
+fully determined.
+
+##### FileAssertPdfDocumentChecks_Apply_WellFormedCleanDocument_NoError
+
+**Scenario**: A clean document is checked for `well-formed`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_WellFormedRepairedDocument_ReportsRepair
+
+**Scenario**: A document with a wrong end-of-file pointer is checked for `well-formed`.
+
+**Expected**: The message says the file structure had to be repaired.
+
+##### FileAssertPdfDocumentChecks_Apply_WellFormedErrorIssue_ReportsIssueMessage
+
+**Scenario**: A document with an unusable page tree is checked for `well-formed`.
+
+**Expected**: The message says the document is not well formed and quotes the error issues.
+
+##### FileAssertPdfDocumentChecks_Apply_WellFormedWarningOnly_NoError
+
+**Scenario**: A document whose only problem is a warning-severity issue is checked for `well-formed`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_DescribeWellFormedProblems_ManyIssues_AreBounded
+
+**Scenario**: The problem text is built for eight issues.
+
+**Expected**: Five issues are quoted, followed by `and 3 more`.
+
+##### FileAssertPdfDocumentChecks_Apply_TextCompleteCleanDocument_NoError
+
+**Scenario**: A document with plain text is checked for `text-complete`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_TextCompleteTruncatedPage_NamesPage
+
+**Scenario**: A document with a page above the letter limit is checked for `text-complete`.
+
+**Expected**: The message names page 1 as containing too much text to analyze fully.
+
+##### FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
+
+**Scenario**: A document drawn with a font that has no mapping to Unicode is checked for `text-complete`.
+
+**Expected**: The message names page 1 as containing characters that cannot be mapped to text.
+
+##### FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+
+**Scenario**: A document with and without invisible text is checked for `hidden-text` true and false.
+
+**Expected**: A matching result reports nothing; hidden text where it is forbidden is reported with the page
+and the reason (`invisible render mode: 6`), and missing hidden text where it is required is reported.
+
+##### FileAssertPdfDocumentChecks_Apply_HiddenTextTruncatedPage_ReportsCouldNotBeDetermined
+
+**Scenario**: A document with a truncated page is checked for `hidden-text` true and false.
+
+**Expected**: The message says hidden text could not be fully determined.
+
+##### FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce
+
+**Scenario**: A repaired, untagged document with invisible text and no attachments is checked for
+`tagged`, `attachments`, `hidden-text`, and `well-formed`.
+
+**Expected**: Four failures, one per check.
+
+##### FileAssertPdfDocumentChecks_PdfKitLanguage_RoundTripsThroughSaveAndOpen
+
+**Scenario**: A document with its language set is saved and opened again.
+
+**Expected**: The language reads back unchanged (PdfKit.Core evidence).
+
+##### FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
+
+**Scenario**: The layout of a tagged document and of a document with invisible text are analyzed.
+
+**Expected**: The tagged claim is true only for the tagged document, and the page statistics report six
+hidden glyphs with the invisible render mode as the reason (PdfKit.Layout evidence).

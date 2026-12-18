@@ -22,11 +22,24 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
   (`PdfDocument.Info`).
 - Opening a document that has only an owner password (an empty user password) without a password;
   its content and encrypted metadata read normally.
+- The effective PDF version (`PdfDocument.Version`: the catalog version when later than the header), the
+  document language (`PdfDocument.Language`), and whether the document is encrypted
+  (`PdfDocument.IsEncrypted`, which stays true when it was opened with its password).
+- The tagged claim from the structure tree (`PdfStructureTree.Read`, `IsTagged`).
+- The XMP metadata (`PdfDocument.GetXmpInfo`) with its well-formedness, the PDF/A part and conformance
+  level, and the PDF/UA part; null when the document has no metadata stream.
+- The embedded files (`PdfDocument.EmbeddedFiles`), the outline (`PdfDocument.Outline`, with the total
+  count at every level), and the interactive form (`PdfDocument.Form`, with its terminal fields), each
+  with a truncation flag that is set when the library stopped reading at its limit.
+- The repair status (`PdfDocument.IsRepaired`) and the issues found when the pages are validated
+  (`PdfDocument.ValidatePages`), each with a severity and a message.
 - Creating a document with pages, text, and document information (`PdfDocument.Create`,
   `AddPage`, the page content builder, the `Info` setters, and `ToArray`), used by the
   self-validation test and the test fixtures only. The fixtures also use the structure builder
   (`PdfDocument.StructureBuilder`) to write tagged documents and `PdfEncryptionOptions` to write
-  encrypted documents.
+  encrypted documents, and the language setter, the PDF/A and PDF/UA identification, the embedded file
+  and outline builders, invisible text, and the low-level object model to write documents with
+  attachments, bookmarks, hidden text, form fields, and fonts without a text mapping.
 - The `PdfException` family: `PdfFormatException` for input that is not a valid PDF,
   `PdfPasswordException` for a document that needs a user password and is opened without it or
   with a wrong one, and `PdfUnsupportedFeatureException`; `PdfException` is the single base type
@@ -39,12 +52,13 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
 
 PdfKit.Core is referenced as a NuGet package by the main `DemaConsulting.FileAssert` project. The
 PDF types are confined to the `FileAssertPdfAssert` unit (open, metadata, page count, and error
-classification), the `Validation` unit (fixture creation), and `Program` (`PdfException` is an
-expected failure that is reported as a plain error). The asserter opens the document under test,
-reads the page, metadata, and text information, and applies the configured rules. A parse failure
-is caught at the asserter boundary and reported through the context; a failure raised later, while
-the document information of a malformed PDF is read, reaches `Program`, which reports it as a plain
-error.
+classification), the `FileAssertPdfDocumentChecks` unit (the document-level checks), the `Validation`
+unit (fixture creation), and `Program` (`PdfException` is an expected failure that is reported as a
+plain error). The asserter opens the document under test, reads the page, metadata, and text
+information, and applies the configured rules and checks. A parse failure is caught at the asserter
+boundary and reported through the context; a failure raised later, while the assertions read the
+document, is caught around the assertions and reported as a failure of that file, so the run
+continues. PdfKit messages describe the file and never carry the password FileAssert passed to it.
 
 PdfKit is pre-1.0 and its API can change in any pre-release. The package reference is therefore
 pinned to an exact version, with a comment in the project file, and is bumped together with

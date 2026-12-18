@@ -21,6 +21,7 @@ input-files:
   - docs/verification/file-assert/modeling/file-assert-rule.md
   - docs/verification/file-assert/modeling/file-assert-text-assert.md
   - docs/verification/file-assert/modeling/file-assert-pdf-assert.md
+  - docs/verification/file-assert/modeling/file-assert-pdf-document-checks.md
   - docs/verification/file-assert/modeling/file-assert-xml-assert.md
   - docs/verification/file-assert/modeling/file-assert-html-assert.md
   - docs/verification/file-assert/modeling/file-assert-yaml-assert.md

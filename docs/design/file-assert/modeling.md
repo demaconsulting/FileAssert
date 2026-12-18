@@ -16,7 +16,8 @@ executable domain objects and drives the assertion logic.
 | `FileAssertFile` | `FileAssertFile.cs` | Glob pattern matcher; count constraints and rules. |
 | `FileAssertRule` | `FileAssertRule.cs` | Abstract content validation rule hierarchy. |
 | `FileAssertTextAssert` | `FileAssertTextAssert.cs` | Applies text content rules to matched file text. |
-| `FileAssertPdfAssert` | `FileAssertPdfAssert.cs` | Parses PDF; applies metadata, page, and text rules. |
+| `FileAssertPdfAssert` | `FileAssertPdfAssert.cs` | Parses PDF; applies metadata, page, text, and document checks. |
+| `FileAssertPdfDocumentChecks` | `FileAssertPdfDocumentChecks.cs` | Applies the document-level PDF checks. |
 | `FileAssertXmlAssert` | `FileAssertXmlAssert.cs` | Parses XML; applies XPath node count assertions. |
 | `FileAssertHtmlAssert` | `FileAssertHtmlAssert.cs` | Parses HTML; applies XPath node count assertions. |
 | `FileAssertYamlAssert` | `FileAssertYamlAssert.cs` | Parses YAML; applies dot-notation path assertions. |
@@ -31,6 +32,9 @@ executable domain objects and drives the assertion logic.
 - Enforce minimum and maximum file count constraints.
 - Apply positive (contains/matches) and negative (does-not-contain/does-not-match) content rules to matched file text.
 - Parse matched files as PDF, XML, HTML, YAML, or JSON documents when the corresponding assertion block is declared.
+- Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, attachments,
+  bookmarks, form fields, well-formedness, text completeness, hidden text) and contain a failure while one PDF is
+  checked to that file, so the run continues.
 - Report an immediate error when a file cannot be parsed as the declared format.
 - Apply structured-document query assertions (XPath or dot-notation) to parsed document nodes.
 - Open zip archives, wrap them in `ZipFileContainer`, and apply the full assertion suite to their entries.
@@ -49,6 +53,7 @@ FileAssertTest
     │       ├── FileAssertMatchesRule
     │       └── FileAssertDoesNotMatchRule
     ├── FileAssertPdfAssert? (zero or one)
+    │   └── FileAssertPdfDocumentChecks (one)
     ├── FileAssertXmlAssert? (zero or one)
     ├── FileAssertHtmlAssert? (zero or one)
     ├── FileAssertYamlAssert? (zero or one)
@@ -100,6 +105,7 @@ Domain objects are constructed and executed in the following layers:
 
 | Dependency | Usage |
 | :------------ | :------------------------------------------------------------- |
+| OTS: PdfKit | `FileAssertPdfAssert` and `FileAssertPdfDocumentChecks` read PDF documents. |
 | Cli | Receives `IContext` to report assertion failures. |
 | Utilities | Accesses files via `IFileContainer` and `ZipFileContainer`; resolves the PDF password with |
 | | `EnvironmentTemplate`. |
@@ -132,6 +138,9 @@ Domain objects are constructed and executed in the following layers:
   a `ZipFileContainer`, then runs `FileAssertFile` against it. This means every asserter (text,
   xml, html, yaml, json, pdf, and recursive zip) is available for zip entry validation without
   any per-asserter changes.
+- **Failure isolation for PDF files**: A parse or runtime error while one PDF is checked, and a metadata regular
+  expression that times out, are reported as an assertion failure of that file, so the remaining files are
+  still checked and recorded (see *FileAssertPdfAssert Design*).
 - **Secrets never reach a message**: The password of a `pdf:` block is a secret. It is resolved at
   run time from the environment, and no failure message, exception, or warning of the subsystem
   contains it (see *FileAssertPdfAssert Design*).

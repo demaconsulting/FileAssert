@@ -2,7 +2,8 @@
 # Software Unit Requirements for the FileAssertPdfAssert Class
 #
 # The FileAssertPdfAssert class parses matched files as PDF documents using PdfKit and
-# applies metadata field assertions, page count constraints, and body text rules.
+# applies metadata field assertions, page count constraints, body text rules, and the
+# document-level checks, and contains any failure to the file under test.
 
 sections:
   - title: FileAssert Requirements
@@ -231,3 +232,61 @@ sections:
                   - FileAssertPdfAssert_Run_UndefinedVariable_LogDoesNotContainPasswordText
                   - FileAssertPdfAssert_Create_MalformedPasswordReference_MessageOmitsPasswordText
                   - FileAssertPdfAssert_Run_ValidPassword_LogIsEmpty
+                  - FileAssertPdfAssert_RunDocumentAssertions_FailureOnProtectedDocument_LogOmitsPassword
+
+              - id: FileAssert-FileAssertPdfAssert-LanguageMetadata
+                title: |
+                  The FileAssertPdfAssert class shall accept `Language` as a metadata field and apply
+                  its rules to the language declared in the catalog of the PDF document, failing every
+                  rule when no language is declared.
+                justification: |
+                  The document language drives screen readers and hyphenation and is checked in
+                  accessibility reviews. It is stored in the catalog rather than the information
+                  dictionary, but users think of it as metadata, so it is a metadata field.
+                tests:
+                  - FileAssertPdfAssert_Run_MetadataLanguage_Matches_NoError
+                  - FileAssertPdfAssert_Run_MetadataLanguage_NotSet_WritesError
+
+              - id: FileAssert-FileAssertPdfAssert-MetadataRegexTimeout
+                title: |
+                  The FileAssertPdfAssert class shall report a metadata `matches` rule whose regular
+                  expression times out as an assertion failure of that rule and shall go on applying
+                  the remaining rules.
+                justification: |
+                  A pattern that backtracks catastrophically must not abort the run with an unhandled
+                  exception. The timeout is a property of the pattern and the value, so it fails that
+                  rule only.
+                tests:
+                  - FileAssertPdfAssert_Run_MetadataMatchesRule_RegexTimesOut_WritesErrorAndContinues
+
+              - id: FileAssert-FileAssertPdfAssert-CheckErrorIsolation
+                title: |
+                  The FileAssertPdfAssert class shall report a parse or runtime error that occurs
+                  while it applies the assertions to an opened PDF document as an assertion failure of
+                  that file, naming the exception type and message, without throwing, so the run
+                  continues with the next file.
+                justification: |
+                  One damaged or unusual document must not stop a run that checks many files, nor hide
+                  the results of the others. The failure is reported on the file it belongs to, and the
+                  text comes from the PDF library and the runtime, never from the configured password.
+                tests:
+                  - FileAssertPdfAssert_RunDocumentAssertions_DisposedDocument_WritesErrorAndRunContinues
+                  - FileAssertPdfAssert_RunDocumentAssertions_FailureOnProtectedDocument_LogOmitsPassword
+                  - FileAssertPdfAssert_DescribeFailure_PdfException_IncludesTypeAndMessage
+
+              - id: FileAssert-FileAssertPdfAssert-DocumentChecks
+                title: |
+                  The FileAssertPdfAssert class shall create the document-level checks from the PDF
+                  assertion data, rejecting an invalid check when it is created, and shall apply them
+                  to the opened document sharing one page layout analysis with the text rules, so no
+                  layout work is done when neither the text rules nor a check needs it.
+                justification: |
+                  The document-level checks belong to the same `pdf:` block as the metadata, page, and
+                  text assertions, so the class that opens the document applies them. Sharing the
+                  layout avoids analyzing every page twice, and skipping it when unused keeps simple
+                  configurations as fast as before.
+                tests:
+                  - FileAssertPdfAssert_Create_InvalidDocumentCheck_ThrowsInvalidOperationException
+                  - FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
+                  - FileAssertPdfAssert_Run_OnlyDocumentChecks_NoTextWork_NoWarning
+                  - FileAssertPdfAssert_Run_TextCompleteOnOversizedPage_WritesError

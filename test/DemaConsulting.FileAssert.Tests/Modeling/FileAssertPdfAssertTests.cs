@@ -1572,6 +1572,269 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
+    ///     Verifies that the Language metadata field is read from the document catalog.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_MetadataLanguage_Matches_NoError()
+    {
+        // Arrange
+        using var document = PdfDocument.Create();
+        document.Language = "en-US";
+        document.AddPage(PdfPageSize.A4);
+        var data = new FileAssertPdfData
+        {
+            Metadata = [new FileAssertPdfMetadataRuleData { Field = "Language", Matches = "^en" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that an unset Language fails every rule on that field.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_MetadataLanguage_NotSet_WritesError()
+    {
+        // Arrange
+        var data = new FileAssertPdfData
+        {
+            Metadata = [new FileAssertPdfMetadataRuleData { Field = "Language", Contains = "en" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(BuildPdf([null]), data);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF metadata 'Language' does not contain 'en'", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a metadata regular expression that times out fails that rule only, and the rules
+    ///     after it still run.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_MetadataMatchesRule_RegexTimesOut_WritesErrorAndContinues()
+    {
+        // Arrange - a pattern that backtracks catastrophically on the title, then a second rule that fails
+        var title = new string('a', 40) + "b";
+        var data = new FileAssertPdfData
+        {
+            Metadata =
+            [
+                new FileAssertPdfMetadataRuleData { Field = "Title", Matches = "^(a+)+$" },
+                new FileAssertPdfMetadataRuleData { Field = "Title", Contains = "missing" }
+            ]
+        };
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), BuildPdf([null], title));
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(data, null, TimeSpan.FromMilliseconds(50));
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.Run(context, container, "input.pdf");
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF metadata 'Title' could not be evaluated: the regular expression '^(a+)+$' timed out", log, StringComparison.Ordinal);
+        Assert.Contains("PDF metadata 'Title' does not contain 'missing'", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an error while the assertions read an opened document fails that file only: the
+    ///     error is reported without throwing, and the next file is checked normally.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_RunDocumentAssertions_DisposedDocument_WritesErrorAndRunContinues()
+    {
+        // Arrange - a document that fails as soon as it is read, then a good file
+        var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
+        var pdfAssert = FileAssertPdfAssert.Create(data);
+        using var brokenStream = new MemoryStream(BuildPdf([null]));
+        var broken = PdfDocument.Open(brokenStream);
+        broken.Dispose();
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("good.pdf"), BuildPdf([null]));
+        var logPath = tempDir.GetFilePath("errors.log");
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.RunDocumentAssertions(context, "broken.pdf", broken);
+            var exitAfterBroken = context.ExitCode;
+            pdfAssert.Run(context, container, "good.pdf");
+            exitCode = context.ExitCode;
+            Assert.Equal(1, exitAfterBroken);
+        }
+
+        // Assert - exactly one failure, for the broken file, naming the exception
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("File 'broken.pdf' PDF could not be fully checked: ObjectDisposedException:", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("good.pdf", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the isolation message never carries the configured password.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_RunDocumentAssertions_FailureOnProtectedDocument_LogOmitsPassword()
+    {
+        // Arrange
+        const string password = "never-log-this-7f3a";
+        var data = ProtectedPdfAssertions(password);
+        var pdfAssert = FileAssertPdfAssert.Create(data);
+        using var protectedStream = new MemoryStream(BuildProtectedPdf(PdfEncryptionOptions.Aes256(password)));
+        var protectedDocument = PdfDocument.Open(protectedStream, password);
+        protectedDocument.Dispose();
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.RunDocumentAssertions(context, "input.pdf", protectedDocument);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("could not be fully checked", log, StringComparison.Ordinal);
+        Assert.DoesNotContain(password, log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the failure description names the exception type and message.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_DescribeFailure_PdfException_IncludesTypeAndMessage()
+    {
+        // Act
+        var text = FileAssertPdfAssert.DescribeFailure(new PdfFormatException("broken xref"));
+
+        // Assert
+        Assert.Equal("PdfFormatException: broken xref", text);
+    }
+
+    /// <summary>
+    ///     Verifies that an invalid document check is a configuration error raised by Create.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_InvalidDocumentCheck_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var data = new FileAssertPdfData
+        {
+            Version = new FileAssertPdfVersionData { Min = "not-a-version" }
+        };
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+    }
+
+    /// <summary>
+    ///     Verifies that the document checks and the text rules share one layout of a tagged document with
+    ///     invisible text: every check reads the same analysis and passes.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError()
+    {
+        // Arrange - a tagged document that also has invisible text
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        var structure = document.StructureBuilder;
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+        var paragraph = structure.BeginElement(PdfStandardStructureType.P, root);
+        using (content.Tag(paragraph))
+        {
+            ShowTextAt(content, "Tagged visible text", 50, 700);
+            content.BeginText()
+                .SetFont(PdfStandardFont.Helvetica, 12)
+                .SetTextRenderingMode(PdfTextRenderingMode.Invisible)
+                .MoveText(50, 600)
+                .ShowText("Hidden")
+                .EndText();
+        }
+
+        paragraph.End();
+        root.End();
+        content.Finish();
+        var data = new FileAssertPdfData
+        {
+            Tagged = true,
+            HiddenText = true,
+            TextComplete = true,
+            WellFormed = true,
+            Text = [new FileAssertRuleData { Contains = "Tagged visible text" }]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that document checks that need no text analysis do no text work: a document whose page
+    ///     is too large to analyze fully gives no truncation warning.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_OnlyDocumentChecks_NoTextWork_NoWarning()
+    {
+        // Arrange
+        using var document = PdfDocument.Create();
+        AddOversizedPage(document, "marker");
+        var data = new FileAssertPdfData
+        {
+            Attachments = new FileAssertPdfCountData { Max = 0 },
+            Encrypted = false
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that the text-complete check fails a document with a page too large to analyze, through Run.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_TextCompleteOnOversizedPage_WritesError()
+    {
+        // Arrange
+        using var document = PdfDocument.Create();
+        AddOversizedPage(document, "marker");
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), new FileAssertPdfData { TextComplete = true });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("text is not complete", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Adds a page of 260 000 letters in tiny type (above the 250 000 letter analysis limit), with a
     ///     marker text drawn first.
     /// </summary>
