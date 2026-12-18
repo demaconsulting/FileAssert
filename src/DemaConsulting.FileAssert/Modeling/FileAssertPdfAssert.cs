@@ -54,6 +54,9 @@ internal sealed class FileAssertPdfAssert
     ///     document) is included, annotation appearance text is not body text, and images are not text.
     ///     Content marked as an artifact is kept out of the body and reported as a decoration
     ///     (<c>HonorArtifacts</c> is true), because the page text appends the decorations itself.
+    ///     Heading levels are not inferred from font statistics (<c>InferHeadings</c> is false) because the
+    ///     assertions read text, not heading levels, and the low-contrast hidden-text check is switched off
+    ///     (<c>MinimumContrast</c> is 1) so the analysis stays what it was before those options existed.
     ///     <see cref="PdfLayoutMode.Automatic"/> lays a page out from its tagged structure when that
     ///     structure is usable and by page geometry otherwise. <c>RegionDetection</c> does not choose between
     ///     the two; it only selects how tables and lists are reported as regions, and is pinned to the tagged
@@ -65,9 +68,11 @@ internal sealed class FileAssertPdfAssert
         RegionDetection = PdfLayoutRegionDetection.Tagged,
         IncludeImages = false,
         HonorArtifacts = true,
+        InferHeadings = false,
         Text = new PdfTextExtractionOptions
         {
             HiddenText = PdfHiddenTextHandling.Include,
+            MinimumContrast = 1,
             AnnotationAppearances = PdfAnnotationAppearanceKinds.None
         }
     };
@@ -77,7 +82,22 @@ internal sealed class FileAssertPdfAssert
     ///     single space, as a reader sees it, and a word hyphenated across a line break is joined by
     ///     PdfKit's own dehyphenation (no hyphenation heuristics of FileAssert's own).
     /// </summary>
-    private static readonly PdfBlockTextOptions ParagraphTextOptions = new() { LineBreaks = false, Dehyphenate = true };
+    /// <remarks>
+    ///     PdfKit's dehyphenation keeps the hyphen of a compound word broken at its hyphen and joins a
+    ///     break between digits or alphanumerics without a space; its default compound prefixes are used.
+    ///     Hidden text is not dropped from the block text (<c>ExcludeHiddenText</c> is false), ligatures are
+    ///     not expanded, no Unicode normalization is applied, and an unmapped character keeps PdfKit's default
+    ///     replacement, all stated explicitly so the text is what it was before those options existed.
+    /// </remarks>
+    private static readonly PdfBlockTextOptions ParagraphTextOptions = new()
+    {
+        LineBreaks = false,
+        Dehyphenate = true,
+        ExcludeHiddenText = false,
+        ExpandLigatures = false,
+        UnicodeNormalization = PdfUnicodeNormalization.None,
+        UnmappedCharacter = PdfTextExtractionOptions.Default.UnmappedCharacter
+    };
 
     /// <summary>
     ///     Represents a single PDF metadata field assertion.

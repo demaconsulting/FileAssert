@@ -106,14 +106,18 @@ sections:
               - id: FileAssert-FileAssertPdfAssert-TextDehyphenation
                 title: |
                   The FileAssertPdfAssert class shall join a word that is hyphenated across a line
-                  break in a paragraph using PdfKit's dehyphenation, without any hyphenation rule of
-                  its own.
+                  break in a paragraph using PdfKit's dehyphenation, keeping the hyphen of a
+                  compound word and joining a digit or alphanumeric break without a space, without
+                  any hyphenation rule of its own.
                 justification: |
                   A word that a producer hyphenates at the end of a line is one word to the reader, so
-                  a `contains` rule that names the word as it reads must find it. The joining is left
-                  to the PDF library, so FileAssert carries no hyphenation heuristics of its own.
+                  a `contains` rule that names the word as it reads (`understanding`, `well-known`,
+                  `ISO-9001`) must find it. The joining is left to the PDF library, so FileAssert
+                  carries no hyphenation heuristics of its own.
                 tests:
                   - FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError
+                  - FileAssertPdfAssert_Run_HyphenatedCompoundBreak_HyphenKept_NoError
+                  - FileAssertPdfAssert_Run_HyphenatedAlphanumericBreak_JoinedWithoutSpace_NoError
 
               - id: FileAssert-FileAssertPdfAssert-TaggedStructure
                 title: |

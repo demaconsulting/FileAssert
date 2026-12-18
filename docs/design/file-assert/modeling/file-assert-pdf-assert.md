@@ -173,10 +173,14 @@ content contract silently:
 | `IncludeImages` | `false` | FileAssert asserts text only; images are not text. |
 | `Text.HiddenText` | include | Keeps the invisible OCR text layer of a scan searchable. |
 | `Text.AnnotationAppearances` | none | Annotation text is not body text. |
+| `Text.MinimumContrast` | `1` (check off) | No low-contrast hidden-text flagging; the analysis is unchanged. |
+| `InferHeadings` | `false` | Heading levels are not text; no font-statistics inference is run. |
 | `HonorArtifacts` | `true` (pinned) | Artifacts become decorations; FileAssert appends them itself. |
 
 The paragraph text options are a second static field, `Dehyphenate = true` with `LineBreaks =
-false`.
+false`; `ExcludeHiddenText` is `false`, `ExpandLigatures` is `false`, `UnicodeNormalization` is
+none, and `UnmappedCharacter` is PdfKit's default replacement, all stated explicitly. The default compound prefixes of
+PdfKit are used.
 
 ###### FileAssertPdfAssert Tagged Documents
 
@@ -206,11 +210,10 @@ false`, no ligature expansion, no Unicode normalization), so a phrase that wraps
 still matches as one phrase. A `contains` rule for an exact line break inside a paragraph does not
 match; this is the intended reading-order contract. A word hyphenated across a line break is
 joined by PdfKit's own `Dehyphenate = true` (`under-` and `standing` read `understanding`);
-FileAssert has no hyphenation heuristics of its own. PdfKit's limits are inherited: a compound
-word that breaks at its own hyphen is joined too (`well-` and `known` read `wellknown`), and a
-digit range such as `10-` and `20` reads `10- 20`, so a rule for such text may need a `matches`
-pattern such as `well-?known`. The page texts are then joined with `"\n"`, which keeps the page
-boundary contract.
+FileAssert has no hyphenation heuristics of its own. PdfKit keeps the hyphen of a compound word
+that breaks at its own hyphen (`well-` and `known` read `well-known`) and joins a break between
+digits or alphanumerics without a space (`10-` and `20` read `10-20`, `ISO-` and `9001` read
+`ISO-9001`). The page texts are then joined with `"\n"`, which keeps the page boundary contract.
 
 When PdfKit flags any page as truncated (a page with more letters than the analysis limit), the
 text it holds is only a part of what the page shows. A `contains` rule may fail wrongly and a
@@ -323,8 +326,8 @@ files:
   says the results may be partial. The warning never changes the exit code. The limit is not
   changed; it protects the host from pathological pages.
 - **Dehyphenation is PdfKit's**: A word hyphenated across a line break reads as one word, using
-  PdfKit's `Dehyphenate` option rather than any heuristics in FileAssert; the PdfKit limits for
-  compound words and digit ranges are documented for users.
+  PdfKit's `Dehyphenate` option rather than any heuristics in FileAssert; PdfKit also keeps the
+  hyphen of compound words and joins digit and alphanumeric breaks without a space.
 - **Tagged structure first**: `Mode = Automatic` reads a page from its tagged structure when it is
   usable, and falls back to geometry page by page; the settings are pinned so a PdfKit update
   cannot change them silently.

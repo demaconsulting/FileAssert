@@ -198,7 +198,25 @@ line ends in `under-` and whose second line starts with `standing of this`. A `c
 `under-standing` and `under- standing`.
 
 **Expected**: All rules pass and exit code is 0, demonstrating that a word hyphenated across a line
-break is joined. A compound word that breaks at its own hyphen is PdfKit's behavior and is not tested.
+break is joined.
+
+##### FileAssertPdfAssert_Run_HyphenatedCompoundBreak_HyphenKept_NoError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF with a paragraph whose first
+line ends in `well-` and whose second line starts with `known fact`. A `contains` rule names
+`well-known`, and two `does-not-contain` rules name `wellknown` and `well- known`.
+
+**Expected**: All rules pass and exit code is 0, demonstrating that the hyphen of a compound word
+broken at its own hyphen is kept.
+
+##### FileAssertPdfAssert_Run_HyphenatedAlphanumericBreak_JoinedWithoutSpace_NoError
+
+**Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF with a paragraph broken after
+`ISO-` (next line starting `9001`) and after `10-` (next line starting `20`). `contains` rules name
+`ISO-9001` and `10-20`, and `does-not-contain` rules name `ISO- 9001` and `10- 20`.
+
+**Expected**: All rules pass and exit code is 0, demonstrating that a hyphenated break between
+letters and digits, or between digits, is joined without a space.
 
 ##### FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
 

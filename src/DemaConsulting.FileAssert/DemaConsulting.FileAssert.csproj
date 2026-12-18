@@ -58,8 +58,8 @@
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <!-- PdfKit is pre-1.0: its API may change in any pre-release, so both packages are pinned to the same
          exact version (a floating reference could substitute an incompatible API) and are bumped together. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.10" />
-    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.10" />
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.11" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.11" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.1" />

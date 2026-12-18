@@ -18,17 +18,19 @@ organization as FileAssert and depends only on PdfKit.Core.
   automatic (a page is laid out from its tagged structure when that is usable, and by page
   geometry otherwise, page by page), the region detection is pinned to tagged (it only selects how
   tables and lists are reported, not whether tags are used), images are not analyzed, hidden
-  text is included (so the invisible OCR layer of a scanned document stays searchable), annotation
-  appearances are excluded, and artifacts are honored so that page furniture is reported apart from
-  the body.
+  text is included (so the invisible OCR layer of a scanned document stays searchable) and is not
+  dropped from the block text, annotation appearances are excluded, heading levels are not
+  inferred, the low-contrast hidden-text check is switched off, and artifacts are honored so that
+  page furniture is reported apart from the body.
 - Per page: the body blocks in reading order (`PdfLayoutPage.Blocks`), the page decorations such as
   headers, footers, and page numbers (`PdfLayoutPage.Decorations`), and the truncation flag
   (`PdfLayoutPage.IsTruncated`).
 - The paragraph text of a block with its wrapped lines joined by a single space and a word
   hyphenated across a line break joined again (`PdfLayoutBlock.GetText` with
-  `PdfBlockTextOptions.LineBreaks` off and `Dehyphenate` on). PdfKit's dehyphenation also joins a
-  compound word that breaks at its own hyphen and leaves a digit range such as `10-` and `20` as
-  `10- 20`; FileAssert does not work around either.
+  `PdfBlockTextOptions.LineBreaks` off and `Dehyphenate` on). PdfKit's dehyphenation keeps the
+  hyphen of a compound word that breaks at its own hyphen (`well-known`) and joins a break between
+  digits or alphanumerics without a space (`10-20`, `ISO-9001`); FileAssert adds no hyphenation
+  rule of its own.
 
 ### Integration Pattern
 
