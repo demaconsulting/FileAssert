@@ -1662,7 +1662,8 @@ public sealed class FileAssertPdfAssertTests
         // Arrange - a document that fails as soon as it is read, then a good file
         var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
         var pdfAssert = FileAssertPdfAssert.Create(data);
-        var broken = PdfDocument.Open(new MemoryStream(BuildPdf([null])));
+        using var brokenStream = new MemoryStream(BuildPdf([null]));
+        var broken = PdfDocument.Open(brokenStream);
         broken.Dispose();
         using var tempDir = new TemporaryDirectory();
         File.WriteAllBytes(tempDir.GetFilePath("good.pdf"), BuildPdf([null]));
@@ -1697,9 +1698,8 @@ public sealed class FileAssertPdfAssertTests
         const string password = "never-log-this-7f3a";
         var data = ProtectedPdfAssertions(password);
         var pdfAssert = FileAssertPdfAssert.Create(data);
-        var protectedDocument = PdfDocument.Open(
-            new MemoryStream(BuildProtectedPdf(PdfEncryptionOptions.Aes256(password))),
-            password);
+        using var protectedStream = new MemoryStream(BuildProtectedPdf(PdfEncryptionOptions.Aes256(password)));
+        var protectedDocument = PdfDocument.Open(protectedStream, password);
         protectedDocument.Dispose();
         using var tempDir = new TemporaryDirectory();
         var logPath = tempDir.GetFilePath("errors.log");

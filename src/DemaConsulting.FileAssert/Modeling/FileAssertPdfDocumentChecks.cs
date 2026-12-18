@@ -619,7 +619,7 @@ internal sealed class FileAssertPdfDocumentChecks
         if (truncated)
         {
             context.WriteError(
-                $"File '{displayPath}' PDF number of {noun} could not be fully determined because the document has more entries than the PDF library reads");
+                $"File '{displayPath}' PDF number of {noun} could not be fully determined because PdfKit could not read the complete list of {noun}");
             return;
         }
 
@@ -760,9 +760,11 @@ internal sealed class FileAssertPdfDocumentChecks
         {
             foreach (var (reasons, count) in page.Statistics.HiddenGlyphReasonCounts)
             {
-                foreach (var name in reasons.ToString().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                var reasonWords = reasons.ToString()
+                    .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .Select(SplitWords);
+                foreach (var words in reasonWords)
                 {
-                    var words = SplitWords(name);
                     totals[words] = totals.GetValueOrDefault(words) + count;
                 }
             }

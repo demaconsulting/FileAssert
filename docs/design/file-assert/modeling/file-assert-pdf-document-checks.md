@@ -122,7 +122,7 @@ bound wrongly, so it is never compared: the check reports one failure instead.
 ```text
 File '<path>' PDF has <n> attachment(s) which is below the minimum of <min>
 File '<path>' PDF has <n> attachment(s) which exceeds the maximum of <max>
-File '<path>' PDF number of attachment(s) could not be fully determined because the document has more entries than the PDF library reads
+File '<path>' PDF number of attachment(s) could not be fully determined because PdfKit could not read the complete list of attachment(s)
 ```
 
 The nouns are `attachment(s)`, `bookmark(s)`, and `form field(s)`.
@@ -183,7 +183,7 @@ File '<path>' PDF is not well formed: the file structure had to be repaired to r
 #### Dependencies
 
 - **Modeling dependency**: `RegexTimeout` (the shared constant of the Modeling subsystem) for the
-  evaluation timeout of the PDF/A text pattern.
+  evaluation timeout of the regular expression of the PDF/A claim parser.
 - **OTS dependency**: PdfKit.Core (`PdfDocument`, `PdfStructureTree`, `PdfXmpInfo`, `PdfIssue`) for the
   document properties, and PdfKit.Layout (`PdfLayoutDocument`, `PdfLayoutPage`, `PdfTextStatistics`) for
   the tagged claim and the text statistics.
