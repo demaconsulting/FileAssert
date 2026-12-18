@@ -38,7 +38,64 @@ sections:
                 tests:
                   - FileAssertConfig_Run_WithNoFilter_RunsAllTests
                   - FileAssertConfig_Run_WithMatchingFilter_RunsMatchingTest
-                  - FileAssertConfig_Run_WithNonMatchingFilter_SkipsTests
+
+              - id: FileAssert-FileAssertConfig-NoTests
+                title: |
+                  The FileAssertConfig class shall reject a configuration file that has no tests key, an
+                  empty tests list, or no content when the file is loaded.
+                justification: |
+                  A configuration with nothing to run would pass without checking anything, so the load
+                  fails with a message that says which key is needed.
+                tests:
+                  - FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
+                  - FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException
+                  - FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertConfig-StrictRead
+                title: |
+                  The FileAssertConfig class shall reject an unknown key when the file is loaded, before it
+                  reports a missing or empty tests list.
+                justification: |
+                  A key that the deserializer would ignore silently must never reach the test hierarchy.
+                  Checking the keys first also means that a misspelled top-level key, which leaves the
+                  file without a tests key, is reported as the misspelling that it is and not as an empty
+                  suite.
+                tests:
+                  - FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation
+                  - FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests
+
+              - id: FileAssert-FileAssertConfig-EmptySections
+                title: |
+                  The FileAssertConfig class shall reject a section, key, or list item written with nothing
+                  in it when the file is loaded, and report the first problem in document order, whether
+                  it is an empty section or an unknown key.
+                justification: |
+                  An empty section must never reach the test hierarchy, where it would be indistinguishable
+                  from an absent key. The file order decides which of two mistakes is reported first, so
+                  the message is predictable.
+                tests:
+                  - FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation
+                  - FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+                  - FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
+                  - FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation
+                  - FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation
+                  - FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsEmptyValueWithLocation
+                  - FileAssertConfig_ReadFromFile_LegitimateBlankValue_Accepted
+                  - FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertConfig-NoMatchingFilter
+                title: |
+                  The FileAssertConfig class shall report each name or tag filter that selects no test as
+                  an error, run the tests that the other filters select, and still write the results file.
+                justification: |
+                  A misspelled filter would otherwise run nothing and pass. Reporting each unmatched
+                  filter on its own keeps a typo visible when other filters match, and the tests that do
+                  match still give their results.
+                tests:
+                  - FileAssertConfig_Run_WithNonMatchingFilter_WritesError
+                  - FileAssertConfig_Run_OneUnmatchedFilterAmongSeveral_WritesErrorAndRunsOthers
+                  - FileAssertConfig_Run_NonMatchingTag_WritesError
+                  - FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile
 
               - id: FileAssert-FileAssertConfig-ResultsTrx
                 title: |

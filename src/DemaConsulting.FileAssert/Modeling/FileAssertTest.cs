@@ -64,7 +64,10 @@ internal sealed class FileAssertTest
     /// <param name="data">The test data deserialized from YAML configuration.</param>
     /// <returns>A new <see cref="FileAssertTest"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the test name is not specified.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the test name is not specified, the test declares no entry under <c>files:</c> or an
+    ///     empty one, or a tag is null or blank.
+    /// </exception>
     internal static FileAssertTest Create(FileAssertTestData data)
     {
         // Validate that data was provided
@@ -76,13 +79,36 @@ internal sealed class FileAssertTest
             throw new InvalidOperationException("Test must specify a name");
         }
 
-        // Build the list of file assertions from the YAML data
-        var files = (data.Files ?? [])
-            .Select(FileAssertFile.Create)
+        // Require at least one file assertion; a test with no files would pass without checking anything
+        if (data.Files is not { Count: > 0 })
+        {
+            throw new InvalidOperationException(
+                $"Test '{data.Name}' must specify at least one entry under 'files:'");
+        }
+
+        // Reject a null or blank tag: it has no meaning and no filter can select it
+        var tagList = data.Tags ?? [];
+        var emptyTagIndex = tagList.FindIndex(string.IsNullOrWhiteSpace);
+        if (emptyTagIndex >= 0)
+        {
+            throw new InvalidOperationException(
+                $"Test '{data.Name}' has an empty tag at index {emptyTagIndex} of 'tags:' - give it a value or remove it");
+        }
+
+        // Reject a null entry under 'files:' with a clear message instead of failing inside the entry factory
+        if (data.Files.Contains(null!))
+        {
+            throw new InvalidOperationException(
+                $"Test '{data.Name}' has an empty entry under 'files:' - add a pattern or remove it");
+        }
+
+        // Build the list of file assertions from the YAML data, naming this test in their messages
+        var files = data.Files
+            .Select(f => FileAssertFile.Create(f, data.Name))
             .ToList();
 
-        // Capture tags, defaulting to empty if not specified
-        var tags = (data.Tags ?? []).AsReadOnly();
+        // Capture the validated tags
+        var tags = tagList.AsReadOnly();
 
         // Return the fully constructed test
         return new FileAssertTest(data.Name, tags, files.AsReadOnly());
@@ -114,10 +140,11 @@ internal sealed class FileAssertTest
             return true;
         }
 
-        // Return true if any filter matches the test name or any tag (case-insensitive)
+        // Return true if any filter matches the test name or any tag (case-insensitive); the static comparison
+        // tolerates a null filter or tag instead of dereferencing it
         return filterList.Any(f =>
-            Name.Equals(f, StringComparison.OrdinalIgnoreCase) ||
-            Tags.Any(t => t.Equals(f, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(Name, f, StringComparison.OrdinalIgnoreCase) ||
+            Tags.Any(t => string.Equals(t, f, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>

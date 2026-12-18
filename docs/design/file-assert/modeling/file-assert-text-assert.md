@@ -34,6 +34,7 @@ Creates a `FileAssertRule` for each entry in the data list via `FileAssertRule.C
 | :--- | :--- |
 | Returns | A new `FileAssertTextAssert` instance. |
 | `ArgumentNullException` | Thrown when `data` is null. |
+| `InvalidOperationException` | Thrown when the list holds no rule, or when a rule is invalid. |
 
 ##### Run Method
 
@@ -116,6 +117,7 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 | Scenario | Handling |
 | :--- | :--- |
 | Null `data` passed to `Create` | `ArgumentNullException` thrown. |
+| Empty rule list passed to `Create` | `InvalidOperationException` thrown before any file access. |
 | Null `context`, `container`, or `entryPath` passed to `Run` | `ArgumentNullException` thrown. |
 | `IOException` or `UnauthorizedAccessException` on read | Error via `context.WriteError`; `Run` returns. |
 | Individual rule check fails | Error via `context` in `Rule.Apply`; rules continue. |

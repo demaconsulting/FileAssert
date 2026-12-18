@@ -35,10 +35,10 @@ examples:
   - name: typo-run
     kind: command
     language: shell
-    description: Run it. The rule has no known key, which is an error. Exits 1.
+    description: Run it. The first unknown key is an error, with a suggestion. Exits 1.
     content: '{{tool}} --config broken.yaml'
     exit: 1
-    expect: 'Rule must specify'
+    expect: "Unknown key 'counts'"
   - name: namespace
     kind: source
     language: yaml
@@ -59,23 +59,64 @@ examples:
     content: '{{tool}} --config ns.yaml'
     exit: 1
     expect: 'returned 0 result(s)'
+  - name: empty-key
+    kind: source
+    language: yaml
+    save-as: empty-key.yaml
+    description: A test suite with a key that has no value, min-size.
+    content: |
+      tests:
+        - name: Report
+          files:
+            - pattern: report.md
+              min-size:
+  - name: empty-key-run
+    kind: command
+    language: shell
+    description: Run it. A key with no value is an error, with its position. Exits 1.
+    content: '{{tool}} --config empty-key.yaml'
+    exit: 1
+    expect: "Key 'min-size'"
   - name: no-match
     kind: command
     language: shell
-    description: A filter that matches no test runs nothing. Exits 0.
+    description: A filter that matches no test is an error. Exits 1.
     content: '{{tool}} --config ns.yaml nightly'
+    exit: 1
+    expect: "no test matches 'nightly'"
 ---
 Find the message you see, then apply the fix below it.
 
-- `No configuration file found` with exit code 0: --config was not given and the current folder has no
-  .fileassert.yaml. Check the folder that the build runs in.
+- `No configuration file found` with exit code 1: --config was not given and the current folder has no
+  .fileassert.yaml. Check the folder that the build runs in, or name the file with --config.
 - `Configuration file not found: 'FILE'`: The file that --config names does not exist (example:
   [[#missing-config]]).
+- `Error: pattern 'GLOB' in test 'NAME' matched no files`: The pattern matches no file and its entry has no min,
+  max, or count, which means `min: 1`. Fix the pattern, or write `count: 0` or `max: 0` when no file is expected
+  ([[configuration]]). In a `zip` block the message ends with `in 'ARCHIVE'`.
+- `Error: no test matches 'FILTER'`: No test has that name or tag. Check the spelling of the filter.
+- `Error: Configuration must specify at least one test under 'tests:'`: The file has no `tests` key, an empty list,
+  or no content.
+- `Error: Test 'NAME' must specify at least one entry under 'files:'`: The test has no `files` or an empty list.
 - `Error: Unsupported argument 'X'`: An unknown or misspelled option.
 - `Error: --log requires a filename argument`: An option that takes a value was last, or another option took the
   place of its value.
+- `Error: Unknown key 'KEY' in PATH (line N, column N)`, with `- did you mean 'KEY'?` when a known key is close: The
+  file has a key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]). Only the
+  first unknown key is reported, so fix it and run again. A top-level key is reported as `at the top level`
+  ([[configuration]]).
+- `Error: Rule must specify only one key, but specifies 'A' and 'B'`: A text rule has more than one of `contains`,
+  `does-not-contain`, `matches`, and `does-not-contain-regex`. Write one rule item per check ([[text]]).
+- `File 'FILE' query 'QUERY' matched nothing`: A query has none of count, min, and max, which means `min: 1`, and it
+  matches nothing. Fix the query, or write `count: 0` or `max: 0` when no match is expected ([[xml-html]]).
+- `Error: Empty section 'KEY' in PATH`, `Error: Key 'KEY' in PATH has no value`, or `Error: Empty item in PATH`, each
+  with `(line N, column N)`: A block, key, or list item is written with nothing in it (example: [[#empty-key]]). Add
+  the check, give the value, or remove it ([[configuration]]).
+- `Error: PDF assertion must specify at least one check`: A `pdf` block has no check; a `password` is not one ([[pdf]]).
+- `Error: Empty value for 'KEY' in PATH (line N, column N)`: A string such as a test `name`, a `pattern`, a `query`,
+  or a text rule value is written as `""` or only blanks ([[configuration]]).
 - `Error: Test must specify a name`, `Error: File assertion must specify a pattern`, or `Error: Rule must specify`:
-  A test without `name`, an entry without `pattern`, or a text rule without a known key (example: [[#typo]]).
+  A test without `name`, an entry without `pattern`, or a text rule without a known key.
 - `Error:` followed by a parser message and `(line N, column N)`: The configuration file is not valid YAML. Check the
   indentation there, and quote values that start with `*`.
 - `Pattern 'GLOB' matched N file(s), but expected ...`: The number of matching files is wrong. Patterns are relative
@@ -91,15 +132,14 @@ Find the message you see, then apply the fix below it.
   Write `$${` for the literal text `${`.
 
 The messages above that start with `Error:` are printed even with --silent
-and are not written to the --log file. Every message above except
-`No configuration file found` comes with exit code 1.
+and are not written to the --log file, except `Error: pattern`, `Error: no
+test matches`, and `Error: No configuration file found`: they follow
+--silent and --log like a failed assertion. Every message above comes with
+exit code 1.
 
 ## A check passes that should fail
 
 - Patterns are relative to the folder of the configuration file.
-- A pattern without min or count passes when no file matches.
-- Unknown keys are ignored, so a misspelled `counts` checks nothing (example: [[#typo]]).
-- A filter that matches no test runs nothing and exits 0.
 - An XML query in a document with a default namespace, such as SVG, selects nothing unless it uses `local-name()`
   ([[xml-html]]).
 

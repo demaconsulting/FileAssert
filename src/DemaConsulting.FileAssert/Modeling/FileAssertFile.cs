@@ -28,12 +28,19 @@ namespace DemaConsulting.FileAssert.Modeling;
 /// <summary>
 ///     Represents a glob file pattern with optional count constraints and file-type assertions.
 /// </summary>
+/// <remarks>
+///     An entry that declares none of <c>min</c>, <c>max</c>, or <c>count</c> must match at least one
+///     file (an implicit <c>min: 1</c>), so a pattern that matches nothing is never a silent pass. Declaring
+///     any of the three replaces that default, which keeps intended emptiness expressible with
+///     <c>count: 0</c>, <c>max: 0</c>, or <c>min: 0</c>.
+/// </remarks>
 internal sealed class FileAssertFile
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertFile"/> class.
     /// </summary>
     /// <param name="pattern">The glob pattern used to match files.</param>
+    /// <param name="testName">The name of the owning test used in messages, or null when unknown.</param>
     /// <param name="min">The minimum number of files that must match, or null for no lower bound.</param>
     /// <param name="max">The maximum number of files that may match, or null for no upper bound.</param>
     /// <param name="count">The exact number of files that must match, or null for no constraint.</param>
@@ -42,6 +49,7 @@ internal sealed class FileAssertFile
     /// <param name="asserts">The file-type assert units, each null when the corresponding block is not declared.</param>
     private FileAssertFile(
         string pattern,
+        string? testName,
         int? min,
         int? max,
         int? count,
@@ -51,6 +59,7 @@ internal sealed class FileAssertFile
     {
         // Store all validated properties for use during execution
         Pattern = pattern;
+        TestName = testName;
         Min = min;
         Max = max;
         Count = count;
@@ -89,6 +98,11 @@ internal sealed class FileAssertFile
     ///     Gets the glob pattern used to match files.
     /// </summary>
     internal string Pattern { get; }
+
+    /// <summary>
+    ///     Gets the name of the test that owns this entry, or null when the entry was created without one.
+    /// </summary>
+    internal string? TestName { get; }
 
     /// <summary>
     ///     Gets the minimum number of files that must match the pattern, or null for no constraint.
@@ -154,10 +168,14 @@ internal sealed class FileAssertFile
     ///     Creates a new <see cref="FileAssertFile"/> from the provided YAML data.
     /// </summary>
     /// <param name="data">The file data deserialized from YAML configuration.</param>
+    /// <param name="testName">
+    ///     The name of the owning test, named in the message written when the pattern matches no
+    ///     file; null omits the test name from the message.
+    /// </param>
     /// <returns>A new <see cref="FileAssertFile"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the pattern is not specified.</exception>
-    internal static FileAssertFile Create(FileAssertFileData data)
+    internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -175,11 +193,11 @@ internal sealed class FileAssertFile
         var htmlAssert = data.Html != null ? FileAssertHtmlAssert.Create(data.Html) : null;
         var yamlAssert = data.Yaml != null ? FileAssertYamlAssert.Create(data.Yaml) : null;
         var jsonAssert = data.Json != null ? FileAssertJsonAssert.Create(data.Json) : null;
-        var zipAssert = data.Zip != null ? FileAssertZipAssert.Create(data.Zip) : null;
+        var zipAssert = data.Zip != null ? FileAssertZipAssert.Create(data.Zip, testName) : null;
 
         // Return the fully constructed file assertion
         return new FileAssertFile(
-            data.Pattern, data.Min, data.Max, data.Count, data.MinSize, data.MaxSize,
+            data.Pattern, testName, data.Min, data.Max, data.Count, data.MinSize, data.MaxSize,
             new FileTypeAsserts(textAssert, pdfAssert, xmlAssert, htmlAssert, yamlAssert, jsonAssert, zipAssert));
     }
 
@@ -195,7 +213,26 @@ internal sealed class FileAssertFile
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container in which to evaluate the glob pattern.</param>
-    internal void Run(IContext context, IFileContainer container)
+    internal void Run(IContext context, IFileContainer container) => Run(context, container, null);
+
+    /// <summary>
+    ///     Executes the file assertion against the provided container, naming the archive that holds
+    ///     the container in the message written when the pattern matches no file.
+    /// </summary>
+    /// <remarks>
+    ///     When none of <c>min</c>, <c>max</c>, or <c>count</c> is declared, the entry must match at least
+    ///     one file and a pattern that matches nothing writes
+    ///     <c>Error: pattern '{pattern}' in test '{test}' matched no files</c> (with <c> in '{archive}'</c>
+    ///     appended for an entry inside a zip archive). Any declared count constraint replaces that default
+    ///     and keeps its own message.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="container">The container in which to evaluate the glob pattern.</param>
+    /// <param name="archive">
+    ///     The display path of the zip archive that holds <paramref name="container"/>, or null when the
+    ///     container is a directory.
+    /// </param>
+    internal void Run(IContext context, IFileContainer container, string? archive)
     {
         // Validate required parameters before performing any container operations
         ArgumentNullException.ThrowIfNull(context);
@@ -210,6 +247,17 @@ internal sealed class FileAssertFile
         var result = matcher.Match(".", allEntries);
         var files = result.Files.Select(f => f.Path).ToList();
         var count = files.Count;
+
+        // An entry without any count constraint must match at least one file; a pattern that
+        // matches nothing would otherwise run its per-file checks over zero files and pass vacuously
+        var hasCountConstraint = Min.HasValue || Max.HasValue || Count.HasValue;
+        if (!hasCountConstraint && count == 0)
+        {
+            var inTest = TestName != null ? $" in test '{TestName}'" : string.Empty;
+            var inArchive = archive != null ? $" in '{archive}'" : string.Empty;
+            context.WriteError($"Error: pattern '{Pattern}'{inTest} matched no files{inArchive}");
+            return;
+        }
 
         // Enforce the minimum file count constraint if specified
         if (Min.HasValue && count < Min.Value)
@@ -237,11 +285,9 @@ internal sealed class FileAssertFile
 
         // Skip the per-file loop entirely when no size or file-type assertions are configured,
         // avoiding unnecessary container reads for purely count-constrained patterns.
-        var hasPerFileChecks = MinSize.HasValue || MaxSize.HasValue ||
-                               TextAssert != null || PdfAssert != null ||
-                               XmlAssert != null || HtmlAssert != null ||
-                               YamlAssert != null || JsonAssert != null ||
-                               ZipAssert != null;
+        var hasSizeCheck = MinSize.HasValue || MaxSize.HasValue;
+        object?[] typeAsserts = [TextAssert, PdfAssert, XmlAssert, HtmlAssert, YamlAssert, JsonAssert, ZipAssert];
+        var hasPerFileChecks = hasSizeCheck || typeAsserts.Any(assert => assert != null);
 
         if (hasPerFileChecks)
         {

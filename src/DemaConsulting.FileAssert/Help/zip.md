@@ -57,14 +57,18 @@ examples:
 A `zip` block checks the entries of each matching archive (full file:
 [[#package]]). Its `files` list has the same file entries as a test: a
 `pattern`, counts, sizes, and content blocks, even a `zip` block for an
-archive inside the archive. The list must have at least one entry.
+archive inside the archive. The list must have at least one entry, and a `zip`
+section written with no value or as `{}` is an error that names it
+([[configuration]]).
 
 ```shell
 {{tool}} --config zip.yaml Package
 ```
 
 Patterns match the paths of the entries inside the archive, such as
-`docs/*.md`. Sizes are the uncompressed sizes of the entries.
+`docs/*.md`. Sizes are the uncompressed sizes of the entries. As in a test,
+an entry that has none of min, max, and count means `min: 1`; use
+`count: 0` or `max: 0` when the archive must not have the entry.
 
 ## Formats
 
@@ -75,4 +79,6 @@ fails with `could not be read as a zip archive`.
 ## Messages
 
 Messages about an entry name the archive and the entry, separated by `>`.
-A wrong number of entries names only the pattern.
+A wrong number of entries names only the pattern. A pattern that matches
+no entry, and has no min, max, or count, is reported as `Error: pattern
+'GLOB' in test 'NAME' matched no files in 'ARCHIVE'`.

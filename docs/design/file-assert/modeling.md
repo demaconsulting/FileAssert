@@ -28,9 +28,15 @@ executable domain objects and drives the assertion logic.
 ### Subsystem Responsibilities
 
 - Construct domain objects from Configuration DTOs via static factory methods.
-- Validate required fields (test name, file pattern, rule type) during construction.
+- Validate required fields (test name, test files, file pattern, rule type) during construction.
 - Execute file glob matching using `Microsoft.Extensions.FileSystemGlobbing`.
 - Enforce minimum and maximum file count constraints.
+- Report a pattern that matches no file, and declares none of `min`, `max`, and `count`, as an error that
+  names the pattern, the test, and (inside a zip archive) the archive.
+- Report a structured-document query that matches nothing, and declares none of `count`, `min`, and `max`, as
+  an error that names the file and the query.
+- Reject a block that would check nothing: a `pdf` block with no check (a password is not a check), a `pdf.pages`
+  block with no bound, an empty list of rules or queries, and a rule whose value is an empty string.
 - Apply positive (contains/matches) and negative (does-not-contain/does-not-match) content rules to matched file text.
 - Parse matched files as PDF, XML, HTML, YAML, or JSON documents when the corresponding assertion block is declared.
 - Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, PDF/A and
@@ -96,7 +102,8 @@ Domain objects are constructed and executed in the following layers:
    `FileAssertFile.Create` for each entry. `FileAssertFile.Create` in turn creates any
    declared assert units (`FileAssertTextAssert`, `FileAssertPdfAssert`, etc.).
 2. `FileAssertTextAssert.Create` iterates rule data, calling `FileAssertRule.Create` for
-   each entry to produce the correct concrete rule subclass.
+   each entry to produce the correct concrete rule subclass. A rule with more than one key is
+   rejected there, for `text`, for `pdf.text`, and for the entries of a `zip:` block alike.
 3. During execution, `FileAssertConfig.Run` calls `FileAssertTest.Run` → `FileAssertFile.Run`
    → assert unit `Run` methods, threading `IContext` through every layer so all failures are
    reported via a single path. `FileAssertTest.Run` wraps the base path in a
@@ -137,6 +144,24 @@ Domain objects are constructed and executed in the following layers:
 - **Immediate failure on parse error**: If a file-type assertion block is declared and the file
   cannot be parsed, an error is written immediately and no further assertions for that file are
   evaluated.
+- **One key per text rule**: A text rule that specifies more than one key is an error, because keeping
+  the first would silently drop the others. Items that combine keys but apply all of them (a PDF
+  metadata rule, a query with `count`, `min`, and `max`) are left unchanged
+  (see *FileAssertRule Design*).
+- **A pattern that matches nothing is an error**: An entry that declares none of `min`, `max`, and `count`
+  means `min: 1`, so a wrong pattern cannot pass without checking anything; `count: 0` or `max: 0` states
+  intended emptiness. The test name is passed to `FileAssertFile.Create` and the archive name to
+  `FileAssertFile.Run`, so the message names the test and the archive without changing `IFileContainer`.
+  Entries of a `zip:` block use the same code path and so follow the same rule.
+- **A query that matches nothing is an error**: A query that declares none of `count`, `min`, and `max` means
+  `min: 1`, in each of `FileAssertXmlAssert`, `FileAssertHtmlAssert`, `FileAssertJsonAssert`, and
+  `FileAssertYamlAssert`, so a wrong query cannot pass without checking anything; `count: 0`, `max`, or an
+  explicit `min: 0` states that no match is acceptable. The message reaches the results files like any other
+  failure, because it is written through `context.WriteError` while the test runs.
+- **A block that checks nothing is a configuration error**: The `Create` factories reject what is visible in the
+  data objects and would otherwise open or read a file and pass: an empty list of rules or queries, a `pdf` block
+  with no check, a `pages` block with no bound, and an empty rule value. What is explicit and syntactic in the
+  YAML (`text:` with no value) is rejected earlier, with its position, by the Configuration subsystem.
 - **Full assertion suite in zip archives**: `FileAssertZipAssert` wraps the zip entry stream in
   a `ZipFileContainer`, then runs `FileAssertFile` against it. This means every asserter (text,
   xml, html, yaml, json, pdf, and recursive zip) is available for zip entry validation without

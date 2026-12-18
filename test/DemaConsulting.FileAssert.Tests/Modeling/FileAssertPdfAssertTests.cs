@@ -106,7 +106,7 @@ public sealed class FileAssertPdfAssertTests
         try
         {
             File.WriteAllText(tempFile, "this is not a PDF file");
-            var data = new FileAssertPdfData();
+            var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
             var pdfAssert = FileAssertPdfAssert.Create(data);
             using var context = Context.Create(["--silent"]);
 
@@ -1087,7 +1087,7 @@ public sealed class FileAssertPdfAssertTests
         var bytes = document.ToArray(new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256("secret") });
 
         // Act
-        var (exitCode, log) = RunOnPdf(bytes, new FileAssertPdfData());
+        var (exitCode, log) = RunOnPdf(bytes, new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } });
 
         // Assert
         Assert.Equal(1, exitCode);
@@ -1411,13 +1411,208 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
-    ///     Verifies that Create accepts a well-formed password reference without reading the environment.
+    ///     Verifies that Create rejects a block that declares no check at all.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_NoChecks_ThrowsInvalidOperationException()
+    {
+        // Arrange - an empty block opens the file but would check nothing
+        var data = new FileAssertPdfData();
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+
+        // Assert
+        Assert.Equal(
+            "PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or 'well-formed'",
+            ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a block with only a password, which opens the file but checks nothing,
+    ///     and that the message does not contain the password.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_PasswordOnly_ThrowsInvalidOperationException()
+    {
+        // Arrange - a password is not a check
+        var data = new FileAssertPdfData { Password = "secret-only-pw" };
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+
+        // Assert
+        Assert.Contains("must specify at least one check", ex.Message);
+        Assert.DoesNotContain("secret-only-pw", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create accepts a block whose only check is of each kind.
+    /// </summary>
+    /// <param name="check">The name of the check that the block declares.</param>
+    [Theory]
+    [InlineData("metadata")]
+    [InlineData("pages")]
+    [InlineData("text")]
+    [InlineData("version")]
+    [InlineData("tagged")]
+    [InlineData("encrypted")]
+    [InlineData("conformance")]
+    [InlineData("pdfa-clean")]
+    [InlineData("pdfua-clean")]
+    [InlineData("signatures")]
+    [InlineData("attachments")]
+    [InlineData("bookmarks")]
+    [InlineData("form-fields")]
+    [InlineData("well-formed")]
+    [InlineData("text-complete")]
+    [InlineData("hidden-text")]
+    public void FileAssertPdfAssert_Create_SingleCheck_CreatesPdfAssert(string check)
+    {
+        // Arrange - a block with exactly one check
+        var data = new FileAssertPdfData();
+        switch (check)
+        {
+            case "metadata":
+                data.Metadata = [new FileAssertPdfMetadataRuleData { Field = "Title", Contains = "x" }];
+                break;
+            case "pages":
+                data.Pages = new FileAssertPdfPagesData { Min = 1 };
+                break;
+            case "text":
+                data.Text = [new FileAssertRuleData { Contains = "x" }];
+                break;
+            case "version":
+                data.Version = new FileAssertPdfVersionData { Min = "1.4" };
+                break;
+            case "tagged":
+                data.Tagged = true;
+                break;
+            case "encrypted":
+                data.Encrypted = false;
+                break;
+            case "conformance":
+                data.Conformance = new FileAssertPdfConformanceData { Pdfua = 1 };
+                break;
+            case "pdfa-clean":
+                data.PdfaClean = true;
+                break;
+            case "pdfua-clean":
+                data.PdfuaClean = true;
+                break;
+            case "signatures":
+                data.Signatures = new FileAssertPdfSignaturesData { Valid = true };
+                break;
+            case "attachments":
+                data.Attachments = new FileAssertPdfCountData { Min = 0 };
+                break;
+            case "bookmarks":
+                data.Bookmarks = new FileAssertPdfCountData { Min = 0 };
+                break;
+            case "form-fields":
+                data.FormFields = new FileAssertPdfCountData { Min = 0 };
+                break;
+            case "well-formed":
+                data.WellFormed = true;
+                break;
+            case "text-complete":
+                data.TextComplete = true;
+                break;
+            default:
+                data.HiddenText = false;
+                break;
+        }
+
+        // Act
+        var pdfAssert = FileAssertPdfAssert.Create(data);
+
+        // Assert
+        Assert.NotNull(pdfAssert);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a metadata or text list that is written but empty.
+    /// </summary>
+    /// <param name="section">The name of the empty list.</param>
+    [Theory]
+    [InlineData("metadata")]
+    [InlineData("text")]
+    public void FileAssertPdfAssert_Create_EmptyList_ThrowsInvalidOperationException(string section)
+    {
+        // Arrange - an empty list beside a real check, so only the empty list can be the cause
+        var data = new FileAssertPdfData { WellFormed = true };
+        if (section == "metadata")
+        {
+            data.Metadata = [];
+        }
+        else
+        {
+            data.Text = [];
+        }
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+
+        // Assert
+        Assert.Equal($"PDF '{section}' must specify at least one rule", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a <c>pages</c> block with neither a minimum nor a maximum.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_PagesWithoutBound_ThrowsInvalidOperationException()
+    {
+        // Arrange - a pages block with no bound would check nothing
+        var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData() };
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+
+        // Assert
+        Assert.Equal("PDF 'pages' must specify at least one of 'min' or 'max'", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a metadata rule whose <c>contains</c> or <c>matches</c> is empty.
+    /// </summary>
+    /// <param name="key">The key that is given as an empty string.</param>
+    [Theory]
+    [InlineData("contains")]
+    [InlineData("matches")]
+    public void FileAssertPdfAssert_Create_MetadataEmptyValue_ThrowsInvalidOperationException(string key)
+    {
+        // Arrange - an empty string is always contained and always matched
+        var rule = new FileAssertPdfMetadataRuleData
+        {
+            Field = "Title",
+            Contains = key == "contains" ? string.Empty : null,
+            Matches = key == "matches" ? string.Empty : null
+        };
+        var data = new FileAssertPdfData { Metadata = [rule] };
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+
+        // Assert
+        Assert.Equal(
+            "PDF metadata rule for field 'Title' must not have an empty 'contains' or 'matches'",
+            ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create accepts a well-formed password reference, together with a check, without
+    ///     reading the environment.
     /// </summary>
     [Fact]
     public void FileAssertPdfAssert_Create_ValidPasswordReference_CreatesPdfAssert()
     {
         // Arrange
-        var data = new FileAssertPdfData { Password = "pw-${TEST_PDF_NOT_YET_READ}" };
+        var data = new FileAssertPdfData
+        {
+            Password = "pw-${TEST_PDF_NOT_YET_READ}",
+            Pages = new FileAssertPdfPagesData { Min = 1 }
+        };
 
         // Act - the lookup throws if Create reads the environment
         var pdfAssert = FileAssertPdfAssert.Create(
@@ -1438,7 +1633,7 @@ public sealed class FileAssertPdfAssertTests
         var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-11"));
 
         // Act
-        var (exitCode, log) = RunOnPdf(bytes, new FileAssertPdfData());
+        var (exitCode, log) = RunOnPdf(bytes, new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } });
 
         // Assert
         Assert.Equal(1, exitCode);
@@ -1480,7 +1675,7 @@ public sealed class FileAssertPdfAssertTests
         var bytes = BuildProtectedPdf(CreateEncryption(scheme, "user-pw-13"));
 
         // Act
-        var (missingExit, missingLog) = RunOnPdf(bytes, new FileAssertPdfData());
+        var (missingExit, missingLog) = RunOnPdf(bytes, new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } });
         var (wrongExit, wrongLog) = RunOnPdf(bytes, ProtectedPdfAssertions("wrong-pw-13"));
 
         // Assert

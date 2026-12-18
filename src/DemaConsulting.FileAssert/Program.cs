@@ -232,22 +232,29 @@ internal static class Program
     /// <summary>
     ///     Runs the main tool logic.
     /// </summary>
+    /// <remarks>
+    ///     A missing configuration file is an error whether it was named with <c>--config</c> or is the
+    ///     default <c>.fileassert.yaml</c>, so a run from the wrong folder cannot pass without checking
+    ///     anything. The message for the missing default keeps the guidance on creating a configuration file.
+    /// </remarks>
     /// <param name="context">The context containing command line arguments and program state.</param>
     private static void RunToolLogic(Context context)
     {
-        // If the configuration file does not exist, provide guidance or report an error
+        // If the configuration file does not exist, report an error
         if (!File.Exists(context.ConfigFile))
         {
             if (context.IsConfigFileExplicit)
             {
-                // User explicitly specified a file that cannot be found - this is an error
+                // User explicitly specified a file that cannot be found
                 context.WriteError($"Configuration file not found: '{context.ConfigFile}'");
             }
             else
             {
-                // No explicit config file; inform the user how to get started
-                context.WriteLine($"No configuration file found at '{context.ConfigFile}'.");
-                context.WriteLine("Create a configuration file or specify one with '--config <file>'.");
+                // No explicit config file; a run that cannot find its configuration checked nothing, so it
+                // is an error, and the message keeps the guidance on how to get started
+                context.WriteError(
+                    $"Error: No configuration file found at '{context.ConfigFile}'. " +
+                    "Create a configuration file or specify one with '--config <file>'.");
             }
 
             return;

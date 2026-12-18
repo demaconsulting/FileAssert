@@ -146,3 +146,59 @@ satisfied.
 exceeded.
 
 **Expected**: An error is written to the context; exit code is non-zero.
+
+##### FileAssertYamlAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError
+
+**Scenario**: `FileAssertYamlAssert.Run` is called with a query for a missing path that declares none of `Count`, `Min`,
+and `Max`, against a document that has no such path.
+
+**Expected**: Exactly one error is written: `query '<query>' matched nothing` followed by `a query that declares
+none of count, min, or max must match at least once`. This is the implicit minimum of one match.
+
+##### FileAssertYamlAssert_Run_QueryWithoutConstraint_Matches_NoError
+
+**Scenario**: `FileAssertYamlAssert.Run` is called with a query for a path that exists that declares no constraint.
+
+**Expected**: No error is written to the context.
+
+##### FileAssertYamlAssert_Run_CountZero_MatchesNothing_NoError
+
+**Scenario**: `FileAssertYamlAssert.Run` is called with a query that matches nothing and declares `Count = 0`.
+
+**Expected**: No error is written; a declared constraint replaces the implicit minimum.
+
+##### FileAssertYamlAssert_Run_MinZero_MatchesNothing_NoError
+
+**Scenario**: `FileAssertYamlAssert.Run` is called with a query that matches nothing and declares `Min = 0`.
+
+**Expected**: No error is written; `min: 0` is the documented opt-out of the implicit minimum.
+
+##### FileAssertYamlAssert_Run_MaxOnly_MatchesNothing_NoError
+
+**Scenario**: `FileAssertYamlAssert.Run` is called with a query that matches nothing and declares only `Max = 5`.
+
+**Expected**: No error is written; any declared constraint, including a lone maximum, replaces the default.
+
+##### FileAssertYamlAssert_Create_QueryWithoutConstraint_CreatesYamlAssert
+
+**Scenario**: `FileAssertYamlAssert.Create` is called with a valid path that declares none of `Count`, `Min`,
+and `Max`.
+
+**Expected**: An instance is created. The former configuration error for this case no longer exists: a YAML
+query follows the same implicit minimum as the other query kinds.
+
+##### FileAssertYamlAssert_Run_QueryWithoutConstraint_EmptyDocument_WritesError
+
+**Scenario**: `FileAssertYamlAssert.Run` is called with a query that declares no constraint against an empty file.
+
+**Expected**: The `matched nothing` error is written, because an empty document counts 0 matches.
+
+**Boundary / error path**: No document at all against the implicit minimum.
+
+##### FileAssertYamlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertYamlAssert.Create` is called with an empty list of queries.
+
+**Expected**: An `InvalidOperationException` with the message `YAML assertion must specify at least one query`.
+
+**Boundary / error path**: A YAML block with no query would check nothing.

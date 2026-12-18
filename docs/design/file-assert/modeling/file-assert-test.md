@@ -25,9 +25,18 @@ from the command line.
 internal static FileAssertTest Create(FileAssertTestData data)
 ```
 
-The factory validates that `Name` is not null or whitespace. An empty or null
-`Tags` or `Files` list is treated as an empty collection rather than an error.
-Passing a null `data` argument throws `ArgumentNullException`.
+The factory validates that `Name` is not null or whitespace, and that `Files` holds at least one entry:
+a missing or empty `Files` list throws `InvalidOperationException` with
+`Test '<name>' must specify at least one entry under 'files:'`, because a test without files would pass
+without checking anything. A `Files` list that holds a null entry throws `InvalidOperationException` with
+`Test '<name>' has an empty entry under 'files:' - add a pattern or remove it`. An empty or null `Tags` list
+is treated as an empty collection, but a tag that is null, empty, or whitespace throws
+`InvalidOperationException` with `Test '<name>' has an empty tag at index <i> of 'tags:' - give it a value or
+remove it`, because no filter can select it and a filtered run would otherwise dereference a null tag. Each file
+assertion is created with the test name (`FileAssertFile.Create(data, name)`) so that its messages can name the
+test. Passing a null `data` argument throws `ArgumentNullException`. The blank name and blank tag checks are a
+backstop for objects that are built without a configuration file: a value read from YAML is reported earlier, with
+its line and column, by `FileAssertConfigSchema`.
 
 ##### Filter Method
 
@@ -40,6 +49,8 @@ Returns `true` when:
 - The `filters` collection is empty (run-all default), or
 - Any filter string matches `Name` using `OrdinalIgnoreCase` comparison, or
 - Any filter string matches any element of `Tags` using `OrdinalIgnoreCase` comparison.
+
+The comparison uses the static `string.Equals`, so a null filter entry selects nothing and never throws.
 
 ##### Execution Method
 
@@ -71,6 +82,8 @@ tests:
 
 - **Non-empty name required**: A name is required so that errors and run logs
   identify which test failed without ambiguity.
+- **At least one files entry required**: A test with no files would pass vacuously, so it is rejected when it
+  is created, with a message that names the test (the same rule as the `zip:` block).
 - **Case-insensitive filter matching**: Users should not need to know the exact
   casing of test names or tags when running from the command line.
 - **Empty filter runs all tests**: Following the principle of least surprise, omitting
@@ -94,7 +107,7 @@ filter criteria for selective execution, and drive execution of its assertions.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertTestData data)` | Validates `Name`; builds `FileAssertFile` list. |
+| `Create(FileAssertTestData data)` | Validates `Name` and `Files`; builds `FileAssertFile` list with the test name. |
 | `MatchesFilter(IEnumerable<string> filters)` | Returns `true` if filters empty or any matches name or tag. |
 | `Run(IContext context, string basePath)` | Wraps basePath in `DirectoryFileContainer`; runs each file. |
 
@@ -104,6 +117,8 @@ filter criteria for selective execution, and drive execution of its assertions.
 | :--- | :--- |
 | Null `data` passed to `Create` | `ArgumentNullException` thrown. |
 | Null or whitespace `Name` in data | `InvalidOperationException` thrown by `Create`. |
+| Null or empty `Files` in data | `InvalidOperationException` thrown by `Create`. |
+| Null entry in `Files` or a null, empty, or whitespace tag | `InvalidOperationException` thrown by `Create`. |
 | Null `filters` passed to `MatchesFilter` | `ArgumentNullException` thrown. |
 | Null `context` or `basePath` in `Run` | `ArgumentNullException` thrown. |
 | Individual file assertion failures | Accumulated in `context`; subsequent files continue. |

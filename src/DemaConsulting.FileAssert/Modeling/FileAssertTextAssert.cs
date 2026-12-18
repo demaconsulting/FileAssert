@@ -49,10 +49,20 @@ internal sealed class FileAssertTextAssert
     /// <param name="data">The list of rule data objects from YAML configuration.</param>
     /// <returns>A new <see cref="FileAssertTextAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the list holds no rule (it would check nothing) or when a rule is invalid.
+    /// </exception>
     internal static FileAssertTextAssert Create(IEnumerable<FileAssertRuleData> data)
     {
         ArgumentNullException.ThrowIfNull(data);
         var rules = data.Select(FileAssertRule.Create).ToList();
+
+        // A list with no rule would check nothing
+        if (rules.Count == 0)
+        {
+            throw new InvalidOperationException("Text assertion must specify at least one rule");
+        }
+
         return new FileAssertTextAssert(rules.AsReadOnly());
     }
 

@@ -380,6 +380,94 @@ public class ValidationTests
     }
 
     /// <summary>
+    ///     Test that Run logs a passing FileAssert_NoMatchingFiles result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingFiles()
+    {
+        // Act & Assert
+        // Proves that a pattern matching no file is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_NoMatchingFiles - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_EmptySuite result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertEmptySuite()
+    {
+        // Act & Assert
+        // Proves that an empty test suite is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_EmptySuite - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_NoMatchingTest result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingTest()
+    {
+        // Act & Assert
+        // Proves that a filter selecting no test is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_NoMatchingTest - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_MissingConfig result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertMissingConfig()
+    {
+        // Act & Assert
+        // Proves that a missing default configuration file is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_MissingConfig - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_UnknownKey result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertUnknownKey()
+    {
+        // Act & Assert
+        // Proves that an unknown configuration key is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_UnknownKey - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_MultiKeyRule result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertMultiKeyRule()
+    {
+        // Act & Assert
+        // Proves that a text rule with more than one key is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_MultiKeyRule - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_EmptySection result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertEmptySection()
+    {
+        // Act & Assert
+        // Proves that a section written with nothing in it is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_EmptySection - Passed");
+    }
+
+    /// <summary>
+    ///     Test that Run logs a passing FileAssert_NoMatchingQuery result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingQuery()
+    {
+        // Act & Assert
+        // Proves that a query that matches nothing is verified to be reported as an error.
+        AssertLogContains("✓ FileAssert_NoMatchingQuery - Passed");
+    }
+
+    /// <summary>
     ///     Test that Run uses the specified depth for the markdown heading.
     /// </summary>
     [Fact]

@@ -41,17 +41,52 @@ internal abstract class FileAssertRule
     /// <summary>
     ///     Creates a concrete <see cref="FileAssertRule"/> from the provided data.
     /// </summary>
+    /// <remarks>
+    ///     A rule item states exactly one check. An item with several keys is rejected instead of keeping
+    ///     the first and silently dropping the rest, because a dropped check can never fail.
+    /// </remarks>
     /// <param name="data">The rule data deserialized from YAML configuration.</param>
     /// <returns>
     ///     A <see cref="FileAssertContainsRule"/>, <see cref="FileAssertDoesNotContainRule"/>,
     ///     <see cref="FileAssertMatchesRule"/>, or <see cref="FileAssertDoesNotMatchRule"/> instance.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the rule data does not specify a rule type.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the rule data does not specify a rule type, specifies more than one (the message names the
+    ///     keys), or gives an empty string as the value (the message names the key).
+    /// </exception>
     internal static FileAssertRule Create(FileAssertRuleData data)
     {
         // Validate input to prevent null reference errors downstream
         ArgumentNullException.ThrowIfNull(data);
+
+        // The four rule keys in declaration order, with the value written for each (null when absent)
+        var pairs = new (string Key, string? Value)[]
+        {
+            ("contains", data.Contains),
+            ("does-not-contain", data.DoesNotContain),
+            ("matches", data.Matches),
+            ("does-not-contain-regex", data.DoesNotContainRegex)
+        };
+
+        // Reject an item with more than one key, naming the keys in declaration order
+        var specified = pairs
+            .Where(pair => pair.Value != null)
+            .Select(pair => $"'{pair.Key}'")
+            .ToList();
+        if (specified.Count > 1)
+        {
+            throw new InvalidOperationException(
+                $"Rule must specify only one key, but specifies {string.Join(", ", specified.SkipLast(1))} and {specified[^1]}");
+        }
+
+        // Reject an empty value: an empty 'contains' or 'matches' is always true and an empty
+        // 'does-not-contain' or 'does-not-contain-regex' is always false, so none of them checks anything useful
+        var empty = pairs.FirstOrDefault(pair => pair.Value?.Length == 0);
+        if (empty.Key != null)
+        {
+            throw new InvalidOperationException($"Rule '{empty.Key}' must not be empty");
+        }
 
         // Create a contains rule when the 'contains' field is specified
         if (data.Contains != null)

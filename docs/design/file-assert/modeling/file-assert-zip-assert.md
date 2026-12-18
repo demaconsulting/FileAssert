@@ -24,15 +24,17 @@ html, yaml, json, pdf, and recursive zip) is now available for zip entry validat
 ##### Factory Method
 
 ```csharp
-internal static FileAssertZipAssert Create(FileAssertZipData data)
+internal static FileAssertZipAssert Create(FileAssertZipData data, string? testName = null)
 ```
 
 Converts each `FileAssertFileData` DTO from `data.Files` into a
-`FileAssertFile` instance after validating that a pattern is specified.
+`FileAssertFile` instance after validating that a pattern is specified. `testName` is forwarded to
+`FileAssertFile.Create` for every entry so that a no-match message names the test.
 
 | Parameter | Description |
 | :--- | :--- |
 | `data` | The zip assertion DTO; must not be null. |
+| `testName` | The owning test name; `null` omits it from messages. |
 
 | Return / Exception | Condition |
 | :-------------------------- | :---------------------------------------------------------- |
@@ -57,13 +59,18 @@ Execution proceeds in the following steps:
 4. If `InvalidDataException`, `IOException`, or `UnauthorizedAccessException` is thrown constructing
    the `ZipFileContainer`, writes the parse error and returns immediately. The stream is disposed in
    a nested `try` block even when the `ZipFileContainer` constructor throws.
-5. Runs each `FileAssertFile` in `Files` against the `ZipFileContainer` and context.
+5. Runs each `FileAssertFile` in `Files` against the `ZipFileContainer` and context, using the overload
+   `FileAssertFile.Run(context, container, displayPath)` so that a pattern that matches no entry names the archive.
 
 ###### Run Error Messages
 
 ```text
 File '<displayPath>' could not be read as a zip archive
+Error: pattern '<Pattern>' in test '<TestName>' matched no files in '<displayPath>'
 ```
+
+The second message is written by the `FileAssertFile` instance of an entry that declares none of
+`min`, `max`, and `count` and matches nothing in the archive.
 
 | Parameter | Description |
 | :---------- | :------------------------------------------------------- |
@@ -112,6 +119,10 @@ pdf, nested zip) against the archive contents.
 - **Forward-slash normalization handled by `ZipFileContainer`**: Entry path normalization is the
   responsibility of `ZipFileContainer.GetEntries`, not `FileAssertZipAssert`. This keeps the
   asserter free of container-specific logic.
+- **Entry patterns follow the file-pattern rule**: Entries run through the same `FileAssertFile` code
+  path, so an entry with none of `min`, `max`, and `count` means `min: 1` and a pattern that matches
+  no entry is an error; `count: 0` or `max: 0` states that an entry must be absent. The archive
+  name is passed through the `Run` overload instead of a change to `IFileContainer`.
 
 #### Purpose
 
@@ -128,7 +139,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertZipData data)` | Factory: builds `FileAssertFile` list from DTO. |
+| `Create(FileAssertZipData data, string? testName = null)` | Factory: builds `FileAssertFile` list from DTO. |
 | `Run(IContext, IFileContainer, string)` | Opens zip entry, wraps in container, runs file assertions. |
 
 #### Error Handling
@@ -142,6 +153,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 | `UnauthorizedAccessException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
 | Entry match count below `Min` | Reported by the `FileAssertFile` instance. |
 | Entry match count above `Max` | Reported by the `FileAssertFile` instance. |
+| Entry pattern matches nothing, no `Min`/`Max`/`Count` | `FileAssertFile` reports it, naming the archive. |
 
 #### Dependencies
 

@@ -37,6 +37,25 @@ examples:
     language: shell
     description: Run the test suite. Exits 0 when every query passes.
     content: '{{tool}} --config markup.yaml'
+  - name: no-match
+    kind: source
+    language: yaml
+    save-as: query-no-match.yaml
+    description: A query without count, min, or max that selects nothing.
+    content: |
+      tests:
+        - name: Diagram
+          files:
+            - pattern: diagram.svg
+              xml:
+                - query: //missing
+  - name: no-match-run
+    kind: command
+    language: shell
+    description: Run it. A query that matches nothing is an error. Exits 1.
+    content: '{{tool}} --config query-no-match.yaml'
+    exit: 1
+    expect: "query '//missing' matched nothing"
 ---
 An `xml` or `html` block is a list of queries. Each query is an XPath
 expression and the number of elements that it must select (full file:
@@ -51,8 +70,13 @@ expression and the number of elements that it must select (full file:
 ```
 
 count is checked first; when it fails, min and max are not checked. A query
-without count, min, or max checks nothing. A query that is not valid XPath
-fails the file with `is not a valid XPath expression`.
+without count, min, or max means `min: 1`: a query that selects nothing is an
+error, `File 'FILE' query 'QUERY' matched nothing`, so a wrong query cannot
+pass without checking anything (example: [[#no-match]]). Any of count, min,
+and max replaces that default. To say that nothing may match, write
+`count: 0` or `max: 0`; `min: 0` accepts any number. A query that is not
+valid XPath fails the file with `is not a valid XPath expression`. An `xml`
+or `html` block needs at least one query.
 
 ## XML
 

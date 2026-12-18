@@ -51,6 +51,49 @@ is not satisfied.
 
 **Expected**: Errors are written to the context; exit code is non-zero.
 
+#### Modeling_NoMatchingFiles_PatternMatchesNothing_ReportsError
+
+**Scenario**: A `FileAssertTest` is created with a pattern that declares no `min`, `max`, or `count`
+and is run against an empty directory.
+
+**Expected**: `Error: pattern '<pattern>' in test '<name>' matched no files` is written to the context;
+exit code is 1.
+
+#### Modeling_NoMatchingFiles_ZipEntryPatternMatchesNothing_ReportsError
+
+**Scenario**: A `FileAssertTest` has a `zip:` block whose entry pattern declares no `min`, `max`, or
+`count` and matches nothing in the archive.
+
+**Expected**: The message names the pattern, the test, and the archive; exit code is 1.
+
+#### Modeling_MultiKeyRule_TextAndPdfText_ThrowsInvalidOperationException
+
+**Scenario** (negative): `FileAssertTest.Create` is called with a rule that sets two keys (`contains` and
+`matches`), once with the rule in `text`, once in `pdf.text`, and once in the `text` of an entry of a `zip:`
+block.
+
+**Expected**: Each call throws an `InvalidOperationException` whose message contains `Rule must specify only
+one key, but specifies 'contains' and 'matches'`, wherever the rule is declared.
+
+#### Modeling_NoMatchingQueries_AllKinds_ReportError
+
+**Scenario**: A `FileAssertTest` has one `xml`, `html`, `json`, and `yaml` query, each for something absent from
+its document and each declaring none of `count`, `min`, and `max`. The test is run, then run again with
+`count: 0` on every query.
+
+**Expected**: The first run exits with code 1 and its log names each query (`query '<query>' matched nothing`);
+the second run exits with code 0.
+
+#### Modeling_NoCheckSections_AreRejected
+
+**Scenario** (negative): `FileAssertTest.Create` is called with one file entry for each section that would check
+nothing: a `pdf` block with only a password, a `pdf.pages` block with no bound, an empty `text`, `xml`, `html`,
+`json`, or `yaml` list, and a text rule with `contains: ""`.
+
+**Expected**: Each call throws an `InvalidOperationException` whose message names what is missing, for example
+`PDF assertion must specify at least one check`, `PDF 'pages' must specify at least one of 'min' or 'max'`,
+`Text assertion must specify at least one rule`, and `Rule 'contains' must not be empty`.
+
 #### Modeling_FileTypeParsing_InvalidXml_ReportsParseError
 
 **Scenario**: A `FileAssertFile` with an XML assertion is configured to evaluate a file that is

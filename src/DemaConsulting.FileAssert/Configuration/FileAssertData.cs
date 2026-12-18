@@ -23,32 +23,91 @@ using YamlDotNet.Serialization;
 namespace DemaConsulting.FileAssert.Configuration;
 
 /// <summary>
+///     Says how the configuration schema walk treats a string value that is written as blank.
+/// </summary>
+internal enum BlankValuePolicy
+{
+    /// <summary>
+    ///     An empty or whitespace-only string is a configuration error. This is the default for a string
+    ///     property that has no <see cref="BlankValueAttribute"/>.
+    /// </summary>
+    Reject,
+
+    /// <summary>
+    ///     Only the empty string is a configuration error; a whitespace-only string is a legitimate value
+    ///     (a text to look for, for example).
+    /// </summary>
+    RejectEmptyOnly,
+
+    /// <summary>
+    ///     Any string, including the empty string, is accepted.
+    /// </summary>
+    Allow
+}
+
+/// <summary>
+///     Marks a string property of a data transfer object whose blank values are judged differently from the
+///     default (<see cref="BlankValuePolicy.Reject"/>).
+/// </summary>
+/// <remarks>
+///     The schema walk reads this attribute, so the data classes stay the single source of truth for the
+///     schema and a blank value is reported with the line and column of its key.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property)]
+internal sealed class BlankValueAttribute : Attribute
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="BlankValueAttribute"/> class.
+    /// </summary>
+    /// <param name="policy">How a blank value of the property is treated.</param>
+    public BlankValueAttribute(BlankValuePolicy policy)
+    {
+        Policy = policy;
+    }
+
+    /// <summary>
+    ///     Gets how a blank value of the property is treated.
+    /// </summary>
+    public BlankValuePolicy Policy { get; }
+}
+
+/// <summary>
 ///     YAML data transfer object representing a single file assertion rule.
 /// </summary>
+/// <remarks>
+///     A rule states exactly one of its four keys, and the value must not be an empty string (an empty
+///     <c>contains</c> or <c>matches</c> is always true and an empty <c>does-not-contain</c> or
+///     <c>does-not-contain-regex</c> is always false). A whitespace-only value is a legitimate text to look
+///     for, so only the empty string is rejected.
+/// </remarks>
 internal sealed class FileAssertRuleData
 {
     /// <summary>
     ///     Gets or sets the substring that the file content must contain.
     /// </summary>
     [YamlMember(Alias = "contains")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Contains { get; set; }
 
     /// <summary>
     ///     Gets or sets the substring that the file content must NOT contain.
     /// </summary>
     [YamlMember(Alias = "does-not-contain")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? DoesNotContain { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern that the file content must match.
     /// </summary>
     [YamlMember(Alias = "matches")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Matches { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern that the file content must NOT match.
     /// </summary>
     [YamlMember(Alias = "does-not-contain-regex")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? DoesNotContainRegex { get; set; }
 }
 
@@ -151,18 +210,24 @@ internal sealed class FileAssertPdfMetadataRuleData
     ///     Gets or sets the substring that the field value must contain.
     /// </summary>
     [YamlMember(Alias = "contains")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Contains { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern the field value must match.
     /// </summary>
     [YamlMember(Alias = "matches")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Matches { get; set; }
 }
 
 /// <summary>
 ///     YAML data transfer object for PDF page count constraints.
 /// </summary>
+/// <remarks>
+///     At least one of <c>min</c> and <c>max</c> must be given; a <c>pages</c> block with neither would
+///     check nothing.
+/// </remarks>
 internal sealed class FileAssertPdfPagesData
 {
     /// <summary>
@@ -276,6 +341,10 @@ internal sealed class FileAssertPdfSignaturesData
 /// <summary>
 ///     YAML data transfer object for the PDF assertion block.
 /// </summary>
+/// <remarks>
+///     The block must declare at least one check (metadata, pages, text, signatures, or a document-level
+///     check). A block with only a <c>password</c> opens the file but checks nothing and is rejected.
+/// </remarks>
 internal sealed class FileAssertPdfData
 {
     /// <summary>
@@ -302,9 +371,13 @@ internal sealed class FileAssertPdfData
     /// <remarks>
     ///     The value is a secret. It may contain <c>${NAME}</c> environment variable references, which are
     ///     resolved when the assertions run, so the secret can be supplied by the environment rather than
-    ///     written in the configuration file. This class deliberately has no member that prints it.
+    ///     written in the configuration file. This class deliberately has no member that prints it. A blank
+    ///     value is accepted: an empty password is the empty user password that PdfKit tries by default, so
+    ///     it is not a mistake, and a reference to an environment variable that is set to nothing resolves
+    ///     to it as well.
     /// </remarks>
     [YamlMember(Alias = "password")]
+    [BlankValue(BlankValuePolicy.Allow)]
     public string? Password { get; set; }
 
     /// <summary>
@@ -412,6 +485,10 @@ internal sealed class FileAssertZipData
 /// <summary>
 ///     YAML data transfer object for a structured-document query assertion (XML, HTML, YAML, JSON).
 /// </summary>
+/// <remarks>
+///     A query that declares none of <c>count</c>, <c>min</c>, and <c>max</c> must match at least once
+///     (an implicit <c>min: 1</c>); any declared constraint replaces that default.
+/// </remarks>
 internal sealed class FileAssertQueryData
 {
     /// <summary>
@@ -421,19 +498,22 @@ internal sealed class FileAssertQueryData
     public string? Query { get; set; }
 
     /// <summary>
-    ///     Gets or sets the exact count of matching nodes expected.
+    ///     Gets or sets the exact count of matching nodes expected. Declaring it replaces the implicit
+    ///     minimum of one match.
     /// </summary>
     [YamlMember(Alias = "count")]
     public int? Count { get; set; }
 
     /// <summary>
-    ///     Gets or sets the minimum number of matching nodes required.
+    ///     Gets or sets the minimum number of matching nodes required. Declaring it replaces the implicit
+    ///     minimum of one match, so <c>min: 0</c> accepts a query that matches nothing.
     /// </summary>
     [YamlMember(Alias = "min")]
     public int? Min { get; set; }
 
     /// <summary>
-    ///     Gets or sets the maximum number of matching nodes allowed.
+    ///     Gets or sets the maximum number of matching nodes allowed. Declaring it replaces the implicit
+    ///     minimum of one match.
     /// </summary>
     [YamlMember(Alias = "max")]
     public int? Max { get; set; }

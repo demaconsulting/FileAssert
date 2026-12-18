@@ -148,16 +148,17 @@ private static void RunToolLogic(Context context)
 
 **Algorithm**: Resolves the configuration file from `context.ConfigFile` (defaulting to
 `.fileassert.yaml`; overridden by `--config`). When the default configuration file is absent,
-prints guidance without setting an error and returns. When an explicitly specified file is absent,
-calls `context.WriteError` to signal failure. When the file exists, calls
+calls `context.WriteError` with `Error: No configuration file found at '<file>'. Create a
+configuration file or specify one with '--config <file>'.`, so the run exits with code 1 (a run that
+cannot find its configuration checked nothing). When an explicitly specified file is absent,
+calls `context.WriteError` with `Configuration file not found: '<file>'`. When the file exists, calls
 `FileAssertConfig.ReadFromFile` and then passes `context.Filters` to `config.Run` so that only
 matching tests are executed.
 
 **Preconditions**: `context` must not be null.
 
-**Post-conditions**: Either an error has been reported via `context.WriteError`, guidance has been
-written for a missing default config, or all matching assertions have been executed and their
-outcomes reflected in `context.ExitCode`.
+**Post-conditions**: Either an error has been reported via `context.WriteError`, or all matching
+assertions have been executed and their outcomes reflected in `context.ExitCode`.
 
 ### Error Handling
 

@@ -431,6 +431,78 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that Run names the test and the archive when an entry pattern with no count
+    ///     constraint matches nothing inside the archive.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EntryPatternMatchesNothing_WritesErrorNamingArchive()
+    {
+        // Arrange - an archive that holds a different entry than the pattern asks for
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFile(tempFile, ["readme.txt"]);
+            var data = new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "missing.txt" }]
+            };
+            var zipAssert = FileAssertZipAssert.Create(data, "Package");
+            var context = new CapturingContext();
+
+            var dir = Path.GetDirectoryName(tempFile)!;
+            var fileName = Path.GetFileName(tempFile);
+            using var container = new DirectoryFileContainer(dir);
+
+            // Act
+            zipAssert.Run(context, container, fileName);
+
+            // Assert - one error that names the pattern, the test, and the archive
+            var error = Assert.Single(context.Errors);
+            Assert.StartsWith("Error: pattern 'missing.txt' in test 'Package' matched no files in '", error);
+            Assert.Contains(fileName, error);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that Run produces no error when an entry pattern declares a count of zero and
+    ///     matches nothing inside the archive.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EntryCountZero_NoError()
+    {
+        // Arrange - count: 0 states that the entry is expected to be absent
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFile(tempFile, ["readme.txt"]);
+            var data = new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "missing.txt", Count = 0 }]
+            };
+            var zipAssert = FileAssertZipAssert.Create(data, "Package");
+            var context = new CapturingContext();
+
+            var dir = Path.GetDirectoryName(tempFile)!;
+            var fileName = Path.GetFileName(tempFile);
+            using var container = new DirectoryFileContainer(dir);
+
+            // Act
+            zipAssert.Run(context, container, fileName);
+
+            // Assert
+            Assert.Empty(context.Errors);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that Run writes an error when the file is not a valid zip archive.
     /// </summary>
     [Fact]

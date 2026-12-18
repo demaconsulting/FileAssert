@@ -131,3 +131,43 @@ result contains the expected value.
 result does not contain the expected value.
 
 **Expected**: An error is written to the context; exit code is non-zero.
+
+##### FileAssertXmlAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError
+
+**Scenario**: `FileAssertXmlAssert.Run` is called with a query for a missing element that declares none of `Count`,
+`Min`, and `Max`, against a document that has no such element.
+
+**Expected**: Exactly one error is written: `query '<query>' matched nothing` followed by `a query that declares
+none of count, min, or max must match at least once`. This is the implicit minimum of one match.
+
+##### FileAssertXmlAssert_Run_QueryWithoutConstraint_Matches_NoError
+
+**Scenario**: `FileAssertXmlAssert.Run` is called with a query for an element that exists that declares no constraint.
+
+**Expected**: No error is written to the context.
+
+##### FileAssertXmlAssert_Run_CountZero_MatchesNothing_NoError
+
+**Scenario**: `FileAssertXmlAssert.Run` is called with a query that matches nothing and declares `Count = 0`.
+
+**Expected**: No error is written; a declared constraint replaces the implicit minimum.
+
+##### FileAssertXmlAssert_Run_MinZero_MatchesNothing_NoError
+
+**Scenario**: `FileAssertXmlAssert.Run` is called with a query that matches nothing and declares `Min = 0`.
+
+**Expected**: No error is written; `min: 0` is the documented opt-out of the implicit minimum.
+
+##### FileAssertXmlAssert_Run_MaxOnly_MatchesNothing_NoError
+
+**Scenario**: `FileAssertXmlAssert.Run` is called with a query that matches nothing and declares only `Max = 5`.
+
+**Expected**: No error is written; any declared constraint, including a lone maximum, replaces the default.
+
+##### FileAssertXmlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertXmlAssert.Create` is called with an empty list of queries.
+
+**Expected**: An `InvalidOperationException` with the message `XML assertion must specify at least one query`.
+
+**Boundary / error path**: A block with no query would check nothing.

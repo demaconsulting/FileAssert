@@ -90,24 +90,187 @@ public class FileAssertFileTests
     }
 
     /// <summary>
-    ///     Verifies that Run produces no error when there are no matching files and no constraints.
+    ///     Verifies that Run reports an error when there are no matching files and no constraints.
     /// </summary>
     [Fact]
-    public void FileAssertFile_Run_NoMatchingFiles_NoConstraints_NoError()
+    public void FileAssertFile_Run_NoMatchingFiles_NoConstraints_WritesError()
     {
-        // Arrange - use an empty temp directory so the pattern matches nothing
-        using var tempDir = new TemporaryDirectory();
+        // Arrange - an empty directory so the pattern matches nothing, and no min, max, or count
         var data = new FileAssertFileData { Pattern = "*.txt" };
-        var file = FileAssertFile.Create(data);
-        using var context = Context.Create(["--silent"]);
 
         // Act
-        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
-        file.Run(context, container);
+        var (exitCode, log) = RunAgainstEmptyDirectory(data);
 
         // Assert
-        Assert.Equal(0, context.ExitCode);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern '*.txt' matched no files", log, StringComparison.Ordinal);
+    }
 
+    /// <summary>
+    ///     Verifies that Run names the owning test when the file was created with a test name.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_WithTestName_NamesTest()
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = "*.txt" };
+
+        // Act
+        var (exitCode, log) = RunAgainstEmptyDirectory(data, "My Test");
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern '*.txt' in test 'My Test' matched no files", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run omits the test name from the message when the file was created without one.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_WithoutTestName_OmitsTest()
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = "*.txt" };
+
+        // Act
+        var (_, log) = RunAgainstEmptyDirectory(data);
+
+        // Assert
+        Assert.DoesNotContain(" in test ", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run produces no error when an explicit minimum of zero is declared.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_ExplicitMinZero_NoError()
+    {
+        // Arrange - an explicit min: 0 replaces the default minimum of one
+        var data = new FileAssertFileData { Pattern = "*.txt", Min = 0 };
+
+        // Act
+        var (exitCode, _) = RunAgainstEmptyDirectory(data);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that Run produces no error when a count of zero is declared.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_CountZero_NoError()
+    {
+        // Arrange - count: 0 states that the pattern is expected to match nothing
+        var data = new FileAssertFileData { Pattern = "*.txt", Count = 0 };
+
+        // Act
+        var (exitCode, _) = RunAgainstEmptyDirectory(data);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that Run produces no error when a maximum of zero is declared.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_MaxZero_NoError()
+    {
+        // Arrange - max: 0 states that the pattern is expected to match nothing
+        var data = new FileAssertFileData { Pattern = "*.txt", Max = 0 };
+
+        // Act
+        var (exitCode, _) = RunAgainstEmptyDirectory(data);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that Run produces no error when only a positive maximum is declared and nothing matches.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_MaxOnly_NoError()
+    {
+        // Arrange - an explicit "at most" bound replaces the default minimum, and zero files satisfy it
+        var data = new FileAssertFileData { Pattern = "*.txt", Max = 5 };
+
+        // Act
+        var (exitCode, _) = RunAgainstEmptyDirectory(data);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that an explicit minimum keeps its own message when nothing matches.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_ExplicitMin_KeepsCountMessage()
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = "*.txt", Min = 2 };
+
+        // Act
+        var (exitCode, log) = RunAgainstEmptyDirectory(data);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Pattern '*.txt' matched 0 file(s), but expected at least 2", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("matched no files", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run names the archive when the container is given with an archive path.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_NoMatchingFiles_WithArchive_NamesArchive()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "*.txt" }, "My Test");
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            file.Run(context, container, "outer.zip");
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: pattern '*.txt' in test 'My Test' matched no files in 'outer.zip'",
+            File.ReadAllText(logPath),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Runs a file assertion against an empty directory and returns its exit code and error log.
+    /// </summary>
+    /// <param name="data">The file data to create the assertion from.</param>
+    /// <param name="testName">The owning test name, or null.</param>
+    /// <returns>The exit code and the text written to the log.</returns>
+    private static (int ExitCode, string Log) RunAgainstEmptyDirectory(FileAssertFileData data, string? testName = null)
+    {
+        // The context is disposed before the log is read so that the log writer is flushed
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var file = FileAssertFile.Create(data, testName);
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            file.Run(context, container);
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty);
     }
 
     /// <summary>

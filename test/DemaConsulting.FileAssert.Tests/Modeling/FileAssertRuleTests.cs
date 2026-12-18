@@ -65,6 +65,49 @@ public class FileAssertRuleTests
     }
 
     /// <summary>
+    ///     Verifies that the factory rejects an empty string for each of the four rule keys and names the key.
+    /// </summary>
+    /// <param name="key">The key that is given as an empty string.</param>
+    [Theory]
+    [InlineData("contains")]
+    [InlineData("does-not-contain")]
+    [InlineData("matches")]
+    [InlineData("does-not-contain-regex")]
+    public void FileAssertRule_Create_EmptyValue_ThrowsInvalidOperationException(string key)
+    {
+        // Arrange - the key under test is an empty string, which would always or never hold
+        var data = new FileAssertRuleData
+        {
+            Contains = key == "contains" ? string.Empty : null,
+            DoesNotContain = key == "does-not-contain" ? string.Empty : null,
+            Matches = key == "matches" ? string.Empty : null,
+            DoesNotContainRegex = key == "does-not-contain-regex" ? string.Empty : null
+        };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertRule.Create(data));
+
+        // Assert
+        Assert.Equal($"Rule '{key}' must not be empty", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the factory accepts a value made only of white space, which is a real (if odd) value.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule()
+    {
+        // Arrange - only the empty string is rejected
+        var data = new FileAssertRuleData { Contains = " " };
+
+        // Act
+        var rule = FileAssertRule.Create(data);
+
+        // Assert
+        Assert.IsType<FileAssertContainsRule>(rule);
+    }
+
+    /// <summary>
     ///     Verifies that the factory throws <see cref="InvalidOperationException"/> when no rule type is specified.
     /// </summary>
     [Fact]
@@ -79,6 +122,94 @@ public class FileAssertRuleTests
         Assert.Contains("does-not-contain", exception.Message);
         Assert.Contains("matches", exception.Message);
         Assert.Contains("does-not-contain-regex", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the factory rejects every pair of rule keys and names both keys, in declaration order.
+    /// </summary>
+    [Theory]
+    [InlineData("contains", "does-not-contain")]
+    [InlineData("contains", "matches")]
+    [InlineData("contains", "does-not-contain-regex")]
+    [InlineData("does-not-contain", "matches")]
+    [InlineData("does-not-contain", "does-not-contain-regex")]
+    [InlineData("matches", "does-not-contain-regex")]
+    public void FileAssertRule_Create_TwoKeys_ThrowsNamingKeys(string firstKey, string secondKey)
+    {
+        // Arrange - rule data with exactly the two keys set
+        var data = new FileAssertRuleData();
+        SetKey(data, firstKey);
+        SetKey(data, secondKey);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertRule.Create(data));
+        Assert.Equal(
+            $"Rule must specify only one key, but specifies '{firstKey}' and '{secondKey}'",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the factory names all three keys when three are set.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Create_ThreeKeys_ThrowsNamingAllKeys()
+    {
+        // Arrange
+        var data = new FileAssertRuleData { Contains = "a", Matches = "b", DoesNotContainRegex = "c" };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertRule.Create(data));
+        Assert.Equal(
+            "Rule must specify only one key, but specifies 'contains', 'matches' and 'does-not-contain-regex'",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the factory names all four keys when all four are set.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Create_AllFourKeys_ThrowsNamingAllKeys()
+    {
+        // Arrange
+        var data = new FileAssertRuleData
+        {
+            Contains = "a",
+            DoesNotContain = "b",
+            Matches = "c",
+            DoesNotContainRegex = "d"
+        };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertRule.Create(data));
+        Assert.Equal(
+            "Rule must specify only one key, but specifies 'contains', 'does-not-contain', 'matches' and "
+            + "'does-not-contain-regex'",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Sets one rule key on the rule data by its YAML name.
+    /// </summary>
+    /// <param name="data">The rule data to modify.</param>
+    /// <param name="key">The YAML name of the key to set.</param>
+    private static void SetKey(FileAssertRuleData data, string key)
+    {
+        // Set the property that the key names, with a value that is valid for every rule type
+        switch (key)
+        {
+            case "contains":
+                data.Contains = "x";
+                break;
+            case "does-not-contain":
+                data.DoesNotContain = "x";
+                break;
+            case "matches":
+                data.Matches = "x";
+                break;
+            default:
+                data.DoesNotContainRegex = "x";
+                break;
+        }
     }
 
     /// <summary>

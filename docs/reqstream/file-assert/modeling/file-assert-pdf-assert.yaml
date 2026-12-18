@@ -312,3 +312,30 @@ sections:
                   - FileAssertPdfAssert_Run_SignatureChecks_EntryOpenedTwice_PasswordPdf_NoError
                   - FileAssertPdfAssert_RunSignatureChecks_OpenThrows_WritesCouldNotBeChecked_OtherChecksUnaffected
                   - FileAssertPdfAssert_Run_SignatureChecks_NonPdf_WritesParseErrorOnly
+
+              - id: FileAssert-FileAssertPdfAssert-NoChecks
+                title: |
+                  The FileAssertPdfAssert class shall reject a pdf block that declares no check, a block
+                  whose only content is a password, a metadata or text list that is empty, and a metadata
+                  rule whose contains or matches is an empty string.
+                justification: |
+                  A block that opens the file but checks nothing passes whatever the document holds, and
+                  a password is the means of opening a document, not a check. Refusing the block, and
+                  naming what is missing, reports the mistake before any file is read; the message never
+                  contains the password.
+                tests:
+                  - FileAssertPdfAssert_Create_NoChecks_ThrowsInvalidOperationException
+                  - FileAssertPdfAssert_Create_PasswordOnly_ThrowsInvalidOperationException
+                  - FileAssertPdfAssert_Create_SingleCheck_CreatesPdfAssert
+                  - FileAssertPdfAssert_Create_EmptyList_ThrowsInvalidOperationException
+                  - FileAssertPdfAssert_Create_MetadataEmptyValue_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertPdfAssert-PagesBounds
+                title: |
+                  The FileAssertPdfAssert class shall reject a pages block that declares neither a minimum
+                  nor a maximum.
+                justification: |
+                  A pages block with no bound would check nothing and pass, so it is reported as a
+                  configuration error before any file is read.
+                tests:
+                  - FileAssertPdfAssert_Create_PagesWithoutBound_ThrowsInvalidOperationException

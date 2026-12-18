@@ -320,6 +320,21 @@ reviews:
       - "src/**/Configuration/FileAssertConfig.cs"                          # implementation
       - "test/**/Configuration/FileAssertConfigTests.cs"                    # unit tests
 
+  # FileAssert-Configuration-FileAssertConfigSchema Review (one per unit)
+  - id: FileAssert-Configuration-FileAssertConfigSchema
+    title: Review that FileAssert Configuration FileAssertConfigSchema Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/configuration.md"
+      - "docs/reqstream/file-assert/configuration.yaml"
+    paths:
+      - "docs/reqstream/file-assert/configuration/file-assert-config-schema.yaml"  # requirements
+      - "docs/design/file-assert/configuration/file-assert-config-schema.md"       # design
+      - "docs/verification/file-assert/configuration/file-assert-config-schema.md"  # verification
+      - "src/**/Configuration/FileAssertConfigSchema.cs"                           # implementation
+      - "test/**/Configuration/FileAssertConfigSchemaTests.cs"                     # unit tests
+
   # FileAssert-Configuration-FileAssertData Review (one per unit)
   - id: FileAssert-Configuration-FileAssertData
     title: Review that FileAssert Configuration FileAssertData Implementation is Correct

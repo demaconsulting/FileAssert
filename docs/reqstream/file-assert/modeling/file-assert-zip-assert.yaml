@@ -58,6 +58,19 @@ sections:
                   - FileAssertZipAssert_Run_EntryExceedsMaxSizeConstraint_WritesError
                   - FileAssertZipAssert_Run_NestedZipTextContent_InnerEntryContentMatches_NoError
 
+              - id: FileAssert-FileAssertZipAssert-NoMatchingEntries
+                title: |
+                  The FileAssertZipAssert class shall report an error that names the pattern, the test, and
+                  the archive when an entry pattern matches nothing inside the archive and declares none of
+                  min, max, or count.
+                justification: |
+                  Entry patterns follow the same rule as file patterns, so a wrong entry name cannot pass
+                  without checking anything. Naming the archive tells the user which archive lacks the entry,
+                  and an explicit count of zero still states that the entry must be absent.
+                tests:
+                  - FileAssertZipAssert_Run_EntryPatternMatchesNothing_WritesErrorNamingArchive
+                  - FileAssertZipAssert_Run_EntryCountZero_NoError
+
               - id: FileAssert-FileAssertZipAssert-BreadcrumbErrors
                 title: |
                   The FileAssertZipAssert class shall prepend the archive entry's display path to

@@ -11,9 +11,15 @@ hand-written parser.
 
 ### Features Used
 
-- Object deserialization of YAML into strongly-typed DTOs via the deserializer with member aliasing.
-- Parsing of arbitrary YAML documents into a node graph for dot-notation path evaluation.
-- Detection of malformed YAML, surfaced as parse exceptions that FileAssert converts into errors.
+- Object deserialization of YAML into strongly-typed DTOs via the deserializer with member aliasing,
+  without `IgnoreUnmatchedProperties()`, so an unknown key is an error.
+- Parsing of arbitrary YAML documents into a node graph for dot-notation path evaluation, and of the
+  configuration file into a node graph whose key nodes carry their line and column, which the schema
+  check (`FileAssertConfigSchema`) walks to report an unknown key, or a section, key, or list item written with
+  nothing in it, with its path and position. The node graph keeps the difference between an absent key and a
+  bare `key:`, which the deserializer maps to the same null.
+- Detection of malformed YAML and of a key that repeats within a mapping, surfaced as parse exceptions that
+  FileAssert converts into errors.
 
 ### Integration Pattern
 

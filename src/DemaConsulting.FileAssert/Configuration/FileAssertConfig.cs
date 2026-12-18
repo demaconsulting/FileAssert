@@ -61,10 +61,26 @@ internal sealed class FileAssertConfig
     /// <summary>
     ///     Reads and parses a YAML configuration file, returning a populated <see cref="FileAssertConfig"/>.
     /// </summary>
+    /// <remarks>
+    ///     The checks run in a fixed order, which is the documented precedence: first the YAML is parsed and
+    ///     checked for unknown keys and for empty sections, keys, and list items
+    ///     (<see cref="FileAssertConfigSchema.Validate"/>), then it is deserialized, then the structure is
+    ///     checked (at least one test, each test with a file entry). An unknown key or empty section is
+    ///     therefore always reported before a missing or empty <c>tests</c> or <c>files</c> list, which keep
+    ///     their own messages; of two problems the one that comes first in the document is reported.
+    /// </remarks>
     /// <param name="path">Path to the YAML configuration file to load.</param>
     /// <returns>A new <see cref="FileAssertConfig"/> instance with all tests created.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
     /// <exception cref="FileNotFoundException">Thrown when the specified configuration file does not exist.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the file contains an unknown key or an empty section, key, or list item (the message
+    ///     gives its path, line, and column), defines no test (no <c>tests</c> key, an empty list, or an
+    ///     empty file), or a test is invalid, for example because it declares no entry under <c>files:</c>.
+    /// </exception>
+    /// <exception cref="YamlDotNet.Core.YamlException">
+    ///     Thrown when the file is not valid YAML or a value has the wrong type.
+    /// </exception>
     internal static FileAssertConfig ReadFromFile(string path)
     {
         // Validate that a path was provided
@@ -79,16 +95,26 @@ internal sealed class FileAssertConfig
         // Read the full YAML text from the configuration file
         var text = File.ReadAllText(path);
 
-        // Build a deserializer that tolerates unknown properties for forward compatibility
-        var deserializer = new DeserializerBuilder()
-            .IgnoreUnmatchedProperties()
-            .Build();
+        // Reject any key that is not part of the schema, and any section written with nothing in it, before
+        // anything else is judged, so that a misspelled key is reported as such (for example 'teests')
+        // rather than as a missing 'tests'
+        FileAssertConfigSchema.Validate(text);
+
+        // Build a strict deserializer: unknown properties are errors, never ignored. The schema check above
+        // reports them with their location; this is the second layer if a key were ever to slip past it.
+        var deserializer = new DeserializerBuilder().Build();
 
         // Deserialize the YAML into the data transfer object hierarchy
         var data = deserializer.Deserialize<FileAssertConfigData>(text) ?? new FileAssertConfigData();
 
-        // Convert the raw data objects into fully-validated domain objects
-        var tests = (data.Tests ?? [])
+        // Convert the raw data objects into fully-validated domain objects; a configuration that
+        // defines no test would run nothing and pass, so it is rejected
+        if (data.Tests is not { Count: > 0 })
+        {
+            throw new InvalidOperationException("Configuration must specify at least one test under 'tests:'");
+        }
+
+        var tests = data.Tests
             .Select(FileAssertTest.Create)
             .ToList();
 
@@ -99,6 +125,12 @@ internal sealed class FileAssertConfig
     /// <summary>
     ///     Runs all tests that match the provided filters, reporting results via the context.
     /// </summary>
+    /// <remarks>
+    ///     Every filter that selects no test (by name or tag) is reported as
+    ///     <c>Error: no test matches '{filter}'</c>, so a misspelled filter is not silently ignored even
+    ///     when other filters select tests. The tests that the other filters select still run, and the
+    ///     results file is still written.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors and output.</param>
     /// <param name="filters">
     ///     Names or tags used to select which tests to run.
@@ -118,6 +150,13 @@ internal sealed class FileAssertConfig
 
         // Materialize the filter list to avoid repeated enumeration
         var filterList = filters.ToList();
+
+        // Report each filter that selects no test, so that a misspelled name or tag is an error
+        // instead of a run that checks nothing
+        foreach (var filter in filterList.Where(f => !Tests.Any(t => t.MatchesFilter([f]))))
+        {
+            context.WriteError($"Error: no test matches '{filter}'");
+        }
 
         // Create a results collection when results serialization is requested
         DemaConsulting.TestResults.TestResults? testResults = context.ResultsFile != null

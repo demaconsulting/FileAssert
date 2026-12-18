@@ -503,6 +503,32 @@ internal sealed class FileAssertPdfDocumentChecks
     internal bool RequiresLayout => _textComplete || _hiddenText != null;
 
     /// <summary>
+    ///     Gets a value indicating whether at least one document-level check is configured (version, tagged,
+    ///     encrypted, conformance claim, PDF/A or PDF/UA problem check, attachment, bookmark or form-field
+    ///     count, well-formed, text-complete, or hidden text).
+    /// </summary>
+    /// <remarks>
+    ///     The owning PDF assertion uses this to reject a <c>pdf</c> block that would check nothing. The
+    ///     digital signature checks are held by the owner, not here, and are not part of this answer.
+    /// </remarks>
+    internal bool HasChecks
+    {
+        get
+        {
+            // The two flags that are plain booleans: true means the check is configured
+            var hasFlagCheck = _wellFormed || _textComplete;
+
+            // Every other check is held as null when it is not configured
+            object?[] optionalChecks =
+            [
+                _version, _tagged, _encrypted, _conformance, _attachments, _bookmarks, _formFields,
+                _pdfaClean, _pdfuaClean, _hiddenText
+            ];
+            return hasFlagCheck || optionalChecks.Any(check => check != null);
+        }
+    }
+
+    /// <summary>
     ///     Creates a new <see cref="FileAssertPdfDocumentChecks"/> from the provided PDF data.
     /// </summary>
     /// <param name="data">The PDF data deserialized from YAML configuration.</param>

@@ -352,20 +352,6 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
-    ///     Verifies that Create throws <see cref="InvalidOperationException"/> when a query specifies
-    ///     none of count, min, or max.
-    /// </summary>
-    [Fact]
-    public void FileAssertYamlAssert_Create_QueryWithoutConstraint_ThrowsInvalidOperationException()
-    {
-        // Arrange - a valid path but no count/min/max constraint
-        var data = new List<FileAssertQueryData> { new() { Query = "tools" } };
-
-        // Act & Assert
-        Assert.Throws<InvalidOperationException>(() => FileAssertYamlAssert.Create(data));
-    }
-
-    /// <summary>
     ///     Verifies that Create throws <see cref="InvalidOperationException"/> when a query's min
     ///     constraint exceeds its max constraint.
     /// </summary>
@@ -445,6 +431,149 @@ public sealed class FileAssertYamlAssertTests
         {
             File.Delete(tempFile);
         }
+    }
+
+    /// <summary>
+    ///     Runs the YAML assertion for one query against the given content and returns the errors it wrote.
+    /// </summary>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="query">The query data to apply.</param>
+    /// <returns>The error messages written while the assertion ran.</returns>
+    private static List<string> RunQuery(string content, FileAssertQueryData query)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, content);
+            var assertion = FileAssertYamlAssert.Create([query]);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return [.. context.Errors];
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports an error naming the query when a query that declares none of
+    ///     count, min, or max matches nothing.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError()
+    {
+        // Arrange - a query that is absent from the content and declares no constraint
+        var query = new FileAssertQueryData { Query = "missing" };
+
+        // Act
+        var errors = RunQuery("items:\n  - a\n", query);
+
+        // Assert - the implicit minimum of one match is violated and the message names the query
+        var error = Assert.Single(errors);
+        Assert.Contains("query 'missing' matched nothing", error);
+        Assert.Contains("must match at least once", error);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports no error when a query that declares no constraint matches once or more.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_QueryWithoutConstraint_Matches_NoError()
+    {
+        // Arrange - a query that is present in the content and declares no constraint
+        var query = new FileAssertQueryData { Query = "items" };
+
+        // Act
+        var errors = RunQuery("items:\n  - a\n", query);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that an explicit <c>count: 0</c> replaces the implicit minimum, so no match is accepted.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_CountZero_MatchesNothing_NoError()
+    {
+        // Arrange - an explicit count of zero states that the emptiness is intended
+        var query = new FileAssertQueryData { Query = "missing", Count = 0 };
+
+        // Act
+        var errors = RunQuery("items:\n  - a\n", query);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that an explicit <c>min: 0</c> replaces the implicit minimum, so no match is accepted.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MinZero_MatchesNothing_NoError()
+    {
+        // Arrange - an explicit minimum of zero is the documented opt-out of the implicit minimum
+        var query = new FileAssertQueryData { Query = "missing", Min = 0 };
+
+        // Act
+        var errors = RunQuery("items:\n  - a\n", query);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a query with only a maximum does not get the implicit minimum.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MaxOnly_MatchesNothing_NoError()
+    {
+        // Arrange - any declared constraint replaces the default, so a lone maximum accepts no match
+        var query = new FileAssertQueryData { Query = "missing", Max = 5 };
+
+        // Act
+        var errors = RunQuery("items:\n  - a\n", query);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that Create accepts a query that declares none of count, min, or max, which means at
+    ///     least one match at run time.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Create_QueryWithoutConstraint_CreatesYamlAssert()
+    {
+        // Arrange - a valid path but no count/min/max constraint
+        var data = new List<FileAssertQueryData> { new() { Query = "tools" } };
+
+        // Act
+        var yamlAssert = FileAssertYamlAssert.Create(data);
+
+        // Assert
+        Assert.NotNull(yamlAssert);
+    }
+
+    /// <summary>
+    ///     Verifies that a query that declares no constraint fails on an empty document, which has zero matches.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_QueryWithoutConstraint_EmptyDocument_WritesError()
+    {
+        // Arrange - an empty file has no document at all
+        var query = new FileAssertQueryData { Query = "tools" };
+
+        // Act
+        var errors = RunQuery(string.Empty, query);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Contains("query 'tools' matched nothing", error);
     }
 
     /// <summary>

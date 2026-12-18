@@ -54,6 +54,74 @@ sections:
             tests:
               - Modeling_ExecuteChain_ReportsFailuresThroughContext
 
+          - id: FileAssert-Modeling-NoMatchingFiles
+            title: |
+              The Modeling subsystem shall report a file pattern that matches no file, including a pattern
+              inside a zip block, as an error when its entry declares none of min, max, or count.
+            justification: |
+              A pattern that matches nothing would run its content checks over zero files and pass
+              without checking anything. The message names the pattern and the test, and for a zip block
+              the archive, so the mistake is easy to find.
+            children:
+              - FileAssert-FileAssertFile-NoMatchingFiles
+              - FileAssert-FileAssertZipAssert-NoMatchingEntries
+            tests:
+              - Modeling_NoMatchingFiles_PatternMatchesNothing_ReportsError
+              - Modeling_NoMatchingFiles_ZipEntryPatternMatchesNothing_ReportsError
+
+          - id: FileAssert-Modeling-MultiKeyRule
+            title: |
+              The Modeling subsystem shall reject a text rule that specifies more than one rule key,
+              wherever the rule is declared (text, pdf text, and zip entries).
+            justification: |
+              Keeping only the first of several keys would silently drop the others, so a rule that can
+              fail would never run. Rejecting the rule when the test is built, for every place that
+              takes a text rule, reports the mistake before any test runs.
+            children:
+              - FileAssert-FileAssertRule-MultiKeyRule
+            tests:
+              - Modeling_MultiKeyRule_TextAndPdfText_ThrowsInvalidOperationException
+
+          - id: FileAssert-Modeling-NoMatchingQueries
+            title: |
+              The Modeling subsystem shall report an xml, html, json, or yaml query that matches nothing as
+              an error that names the file and the query when the query declares none of count, min, or
+              max.
+            justification: |
+              A query that matches nothing would run its checks over no node and pass without checking
+              anything. Treating a query without a constraint as at least one match, for every kind of
+              structured document, keeps a misspelled path or a missing element from passing, while a
+              declared constraint still states that no match is expected.
+            children:
+              - FileAssert-FileAssertXmlAssert-NoMatchingQuery
+              - FileAssert-FileAssertHtmlAssert-NoMatchingQuery
+              - FileAssert-FileAssertJsonAssert-NoMatchingQuery
+              - FileAssert-FileAssertYamlAssert-NoMatchingQuery
+            tests:
+              - Modeling_NoMatchingQueries_AllKinds_ReportError
+
+          - id: FileAssert-Modeling-NoCheckSection
+            title: |
+              The Modeling subsystem shall reject, when a test is built, a pdf block with no check, a pdf
+              pages block with no bound, a text, xml, html, json, or yaml block with no rule or query, and
+              a rule whose value is an empty string.
+            justification: |
+              Each of these would open or read a file and pass whatever it holds. Rejecting them for every
+              place that takes the block, before any file is read, reports the mistake as a configuration
+              error that names what is missing.
+            children:
+              - FileAssert-FileAssertPdfAssert-NoChecks
+              - FileAssert-FileAssertPdfAssert-PagesBounds
+              - FileAssert-FileAssertPdfDocumentChecks-ConfiguredChecks
+              - FileAssert-FileAssertTextAssert-NoRules
+              - FileAssert-FileAssertXmlAssert-NoQueries
+              - FileAssert-FileAssertHtmlAssert-NoQueries
+              - FileAssert-FileAssertJsonAssert-NoQueries
+              - FileAssert-FileAssertYamlAssert-NoQueries
+              - FileAssert-FileAssertRule-EmptyValue
+            tests:
+              - Modeling_NoCheckSections_AreRejected
+
           - id: FileAssert-Modeling-FileTypeParsing-Text
             title: The Modeling subsystem shall read matched files as plain text when a `text:` block is declared.
             justification: |

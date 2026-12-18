@@ -78,7 +78,6 @@ sections:
           - FileAssert-Context-ConfigFile
           - FileAssert-FileAssertConfig-ReadFromFile
           - FileAssert-Cli-ArgumentExposure
-          - FileAssert-Program-MissingDefaultConfig
           - FileAssert-Program-MissingExplicitConfig
         tests:
           - IntegrationTest_ValidConfig_PassingAssertions_ReturnsZero
@@ -136,6 +135,153 @@ sections:
           - FileAssert-Cli-ArgumentExposure
         tests:
           - IntegrationTest_TestFiltering_OnlyRunsMatchingTests
+
+      - id: FileAssert-System-NoMatchingFiles
+        title: |
+          The FileAssert tool shall report an error and return exit code 1 when a file pattern,
+          including a pattern inside a zip block, matches no file and its entry declares none of
+          min, max, or count; an entry that declares count 0 or max 0 shall pass without files.
+        justification: |
+          A pattern that matches no file would otherwise run its content checks over zero files
+          and pass without checking anything, so a misspelled pattern or a missing build output
+          would keep a CI/CD pipeline green. Entries that declare a count constraint keep the
+          ability to state that no file is expected.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-NoMatchingFiles
+        tests:
+          - IntegrationTest_NoMatchingFiles_ReportsErrorAndReturnsNonZero
+          - IntegrationTest_NoMatchingFiles_CountZero_ReturnsZero
+          - IntegrationTest_ZipAssert_EntryPatternMatchesNothing_ReportsError
+
+      - id: FileAssert-System-EmptySuite
+        title: |
+          The FileAssert tool shall report an error and return exit code 1 when the configuration
+          file has no tests key, an empty tests list, or a test with no files entry.
+        justification: |
+          A configuration with nothing to run passes without checking anything. A misspelled
+          top-level key or a forgotten files list must be reported so that it cannot look like
+          a successful run.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-EmptySuite
+        tests:
+          - IntegrationTest_EmptySuite_ReportsErrorAndReturnsNonZero
+          - IntegrationTest_TestWithoutFiles_ReportsErrorAndReturnsNonZero
+
+      - id: FileAssert-System-NoMatchingTest
+        title: |
+          The FileAssert tool shall report an error that names the filter and return exit code 1
+          for each name-or-tag filter that selects no test.
+        justification: |
+          A misspelled name or tag filter would run no test and pass. Reporting every filter
+          that selects nothing keeps a misspelled filter visible even when other filters match.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-NoMatchingTest
+        tests:
+          - IntegrationTest_NoMatchingTest_ReportsErrorAndReturnsNonZero
+
+      - id: FileAssert-System-MissingDefaultConfig
+        title: |
+          The FileAssert tool shall report an error that keeps the guidance on creating a
+          configuration file and return exit code 1 when --config is not given and the default
+          '.fileassert.yaml' does not exist.
+        justification: |
+          A CI/CD step that runs from the wrong folder must not stay green because the tool found
+          nothing to check. The guidance tells users how to create a configuration file or name
+          one with --config, as for an explicitly named file that does not exist.
+        tags: [system]
+        children:
+          - FileAssert-Program-MissingDefaultConfig
+        tests:
+          - IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
+
+      - id: FileAssert-System-UnknownKeys
+        title: |
+          The FileAssert tool shall report a key that is not part of the configuration schema, at any
+          depth of the file including the top level, as 'Unknown key <key> in <path> (line N, column N)'
+          with a 'did you mean' suggestion when a known key is close, and return exit code 1; an unknown
+          key shall be reported before a missing tests key.
+        justification: |
+          A misspelled optional key would otherwise be ignored and the check it names would never run, so
+          a CI/CD pipeline stays green while a requirement goes unchecked. Reporting the key with its
+          location and the key that was probably meant makes the mistake quick to fix, and reporting it
+          before a missing tests key keeps a misspelled top-level key from looking like an empty suite.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-UnknownKeys
+        tests:
+          - IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
+          - IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey
+
+      - id: FileAssert-System-MultiKeyRule
+        title: |
+          The FileAssert tool shall report a text rule item that specifies more than one of contains,
+          does-not-contain, matches, and does-not-contain-regex as an error that names the keys, and
+          return exit code 1.
+        justification: |
+          Keeping only the first of several keys silently drops the others, so a rule that can fail
+          never runs. Rejecting the item and naming its keys makes the user write one item per check.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-MultiKeyRule
+        tests:
+          - IntegrationTest_MultiKeyRule_ReportsKeys
+
+      - id: FileAssert-System-NoMatchingQuery
+        title: |
+          The FileAssert tool shall report an error that names the file and the query and return exit
+          code 1 when an xml, html, json, or yaml query matches nothing and declares none of count, min,
+          or max, and shall record that message in the TRX or JUnit XML results file; a query that
+          declares count 0, max 0, or min 0 shall pass without a match.
+        justification: |
+          A query that matches nothing would otherwise check nothing and pass, so a misspelled path or a
+          missing element would keep a CI/CD pipeline green. A query that declares a constraint keeps
+          the ability to state that no match is expected, and the message in the results file lets a
+          reader of a CI test report see the cause beside the failed test.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-NoMatchingQueries
+        tests:
+          - IntegrationTest_NoMatchingQuery_ReportsErrorAndReturnsNonZero
+          - IntegrationTest_NoMatchingQuery_CountZero_ReturnsZero
+          - IntegrationTest_NoMatchingQuery_ResultsFilesCarryFailureMessage
+
+      - id: FileAssert-System-EmptySection
+        title: |
+          The FileAssert tool shall report an error that names the section or key, its path, and its
+          line and column, and return exit code 1, for a section, list item, or key of the configuration
+          file that is written with no value, as an empty list, or as an empty mapping; an empty tests
+          or files list shall keep its own message, and no results file shall be written for the
+          rejected configuration.
+        justification: |
+          A section with nothing in it is read as an absent key, so the check it names never runs and
+          a CI/CD pipeline stays green. Naming the place makes the mistake quick to fix. The tests and
+          files lists already have messages that describe them, and a configuration that is rejected
+          before any test runs has no per-test result to record.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-EmptySection
+        tests:
+          - IntegrationTest_EmptySection_ReportsLocationAndReturnsNonZero
+          - IntegrationTest_EmptyKey_ReportsNoValue
+          - IntegrationTest_EmptySection_WithResults_WritesNoResultsFile
+
+      - id: FileAssert-System-NoCheckSection
+        title: |
+          The FileAssert tool shall report an error and return exit code 1 for a pdf block that declares
+          no check, including one that holds only a password, and for a rule whose value is an empty
+          string.
+        justification: |
+          Each of these opens or reads a file and passes whatever it holds. A pdf password is the means
+          of opening a document and is not a check, so a block with only a password is rejected as well.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-NoCheckSection
+        tests:
+          - IntegrationTest_PdfWithoutChecks_ReportsError
+          - IntegrationTest_EmptyRuleValue_ReportsError
 
       - id: FileAssert-System-MinCountConstraint
         title: |

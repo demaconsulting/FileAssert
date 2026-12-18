@@ -150,15 +150,26 @@ public class ProgramTests
     }
 
     /// <summary>
-    ///     Test that Run with no arguments displays default behavior.
+    ///     Test that Run with no arguments loads and runs the default configuration file.
     /// </summary>
     [Fact]
     public void Program_Run_NoArguments_DisplaysDefaultBehavior()
     {
-        // Arrange
+        // Arrange: a working directory holding a default configuration file whose assertion passes
         var originalOut = Console.Out;
+        var originalCwd = Directory.GetCurrentDirectory();
+        var tempDir = Directory.CreateTempSubdirectory("FileAssertProgramTests-");
         try
         {
+            File.WriteAllText(Path.Combine(tempDir.FullName, "present.txt"), "present");
+            File.WriteAllText(Path.Combine(tempDir.FullName, ".fileassert.yaml"), """
+                tests:
+                  - name: Present
+                    files:
+                      - pattern: "present.txt"
+                        count: 1
+                """);
+            Directory.SetCurrentDirectory(tempDir.FullName);
             using var outWriter = new StringWriter();
             Console.SetOut(outWriter);
             using var context = Context.Create([]);
@@ -175,38 +186,45 @@ public class ProgramTests
         finally
         {
             Console.SetOut(originalOut);
+            Directory.SetCurrentDirectory(originalCwd);
+            tempDir.Delete(recursive: true);
         }
     }
 
     /// <summary>
-    ///     Test that Run with no arguments and no default config file present prints
-    ///     the "no configuration file found" guidance and exits cleanly.
+    ///     Test that Run with no arguments and no default config file present writes an error that keeps
+    ///     the "no configuration file found" guidance and sets a non-zero exit code.
     /// </summary>
     [Fact]
-    public void Program_Run_NoArguments_MissingDefaultConfig_WritesGuidance()
+    public void Program_Run_NoArguments_MissingDefaultConfig_ReportsErrorWithGuidance()
     {
         // Arrange
         var originalOut = Console.Out;
+        var originalErr = Console.Error;
         var originalCwd = Directory.GetCurrentDirectory();
         var tempDir = Directory.CreateTempSubdirectory("FileAssertProgramTests-");
         try
         {
             Directory.SetCurrentDirectory(tempDir.FullName);
             using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
             Console.SetOut(outWriter);
+            Console.SetError(errWriter);
             using var context = Context.Create([]);
 
             // Act
             Program.Run(context);
 
-            // Assert
-            var output = outWriter.ToString();
-            Assert.Contains("No configuration file found", output);
-            Assert.Equal(0, context.ExitCode);
+            // Assert: an error with the guidance, written to stderr, and exit code 1
+            var error = errWriter.ToString();
+            Assert.Contains("Error: No configuration file found at '.fileassert.yaml'", error);
+            Assert.Contains("specify one with '--config <file>'", error);
+            Assert.Equal(1, context.ExitCode);
         }
         finally
         {
             Console.SetOut(originalOut);
+            Console.SetError(originalErr);
             Directory.SetCurrentDirectory(originalCwd);
             tempDir.Delete(recursive: true);
         }

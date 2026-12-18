@@ -37,6 +37,75 @@ sections:
               - Configuration_RunWithFilter_ExecutesOnlyMatchingTests
               - Configuration_RunWithTagFilter_ExecutesOnlyMatchingTests
 
+          - id: FileAssert-Configuration-EmptySuite
+            title: |
+              The Configuration subsystem shall reject a configuration file that defines no test, and a
+              test that declares no files entry, when the file is loaded.
+            justification: |
+              A configuration with nothing to run would pass without checking anything. Rejecting it
+              while the file is loaded reports a misspelled key or a forgotten list before any test runs.
+            children:
+              - FileAssert-FileAssertConfig-NoTests
+              - FileAssert-FileAssertTest-NoFiles
+            tests:
+              - Configuration_LoadYaml_EmptySuite_ThrowsInvalidOperationException
+              - Configuration_LoadYaml_TestWithoutFiles_ThrowsInvalidOperationException
+
+          - id: FileAssert-Configuration-NoMatchingTest
+            title: |
+              The Configuration subsystem shall report each name or tag filter that selects no test as
+              an error when running a configuration.
+            justification: |
+              A misspelled filter would run no test and pass. Reporting every filter that selects
+              nothing, while still running the tests that other filters select, keeps the mistake visible.
+            children:
+              - FileAssert-FileAssertConfig-NoMatchingFilter
+            tests:
+              - Configuration_Run_NoMatchingFilter_ReportsError
+
+          - id: FileAssert-Configuration-UnknownKeys
+            title: |
+              The Configuration subsystem shall reject an unknown key in every block of the configuration
+              file (tests, files, text rules, pdf and its sub-blocks, xml, html, yaml, json, zip, and
+              nested zip) when the file is loaded.
+            justification: |
+              A misspelled key in any block would otherwise be ignored and the check it names would never
+              run. Rejecting it while the file is loaded, with its path and position, reports the mistake
+              before any test runs. The schema is read from the data transfer objects, so every block
+              that the file format has is covered.
+            children:
+              - FileAssert-FileAssertConfigSchema-UnknownKeys
+              - FileAssert-FileAssertConfigSchema-Suggestion
+              - FileAssert-FileAssertConfigSchema-KnownKeys
+              - FileAssert-FileAssertConfig-StrictRead
+            tests:
+              - Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError
+
+          - id: FileAssert-Configuration-EmptySection
+            title: |
+              The Configuration subsystem shall reject, when the file is loaded, a section, key, or list
+              item of the configuration file that is written with no value, as an empty list, as an
+              empty mapping, or as a quoted empty or blank string where a value is required, naming it
+              with its path, line, and column, and shall leave an empty tests or files list to its own
+              message.
+            justification: |
+              A section with nothing in it would be read as an absent key and the check it names would
+              never run, so the pipeline stays green. Rejecting it while the file is loaded, with its
+              position, reports the mistake before any test runs, and the tests and files lists keep the
+              messages that already describe them. An empty string value would check nothing useful, and
+              it is reported with its position like the other mistakes rather than without one.
+            children:
+              - FileAssert-FileAssertConfigSchema-EmptySection
+              - FileAssert-FileAssertConfigSchema-EmptyValue
+              - FileAssert-FileAssertConfig-EmptySections
+              - FileAssert-FileAssertTest-EmptyTagsAndEntries
+            tests:
+              - Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
+
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
             justification: |

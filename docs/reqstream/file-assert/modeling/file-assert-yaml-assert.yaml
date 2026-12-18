@@ -20,7 +20,6 @@ sections:
                   - FileAssertYamlAssert_Create_ValidData_CreatesYamlAssert
                   - FileAssertYamlAssert_Create_NullData_ThrowsArgumentNullException
                   - FileAssertYamlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
-                  - FileAssertYamlAssert_Create_QueryWithoutConstraint_ThrowsInvalidOperationException
                   - FileAssertYamlAssert_Create_QueryMinGreaterThanMax_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertYamlAssert-ParseErrorReported
@@ -101,3 +100,31 @@ sections:
                   - FileAssertYamlAssert_Run_SequenceCount_Matches_NoError
                   - FileAssertYamlAssert_Run_SequenceCount_Mismatch_WritesError
                   - FileAssertYamlAssert_Run_MinMaxCount_WithinBounds_NoError
+
+              - id: FileAssert-FileAssertYamlAssert-NoMatchingQuery
+                title: |
+                  The FileAssertYamlAssert class shall report an error that names the file and the query when a
+                  query that declares none of count, min, or max matches nothing, and shall accept a
+                  query that declares count 0, max, or min 0 without a match.
+                justification: |
+                  A query that matches nothing would otherwise pass without checking anything, so a
+                  misspelled path or a missing element would keep a CI/CD pipeline green. Any
+                  declared constraint replaces the default of at least one match, so the user can still
+                  state that no match is expected.
+                tests:
+                  - FileAssertYamlAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError
+                  - FileAssertYamlAssert_Run_QueryWithoutConstraint_Matches_NoError
+                  - FileAssertYamlAssert_Run_CountZero_MatchesNothing_NoError
+                  - FileAssertYamlAssert_Run_MinZero_MatchesNothing_NoError
+                  - FileAssertYamlAssert_Run_MaxOnly_MatchesNothing_NoError
+                  - FileAssertYamlAssert_Create_QueryWithoutConstraint_CreatesYamlAssert
+                  - FileAssertYamlAssert_Run_QueryWithoutConstraint_EmptyDocument_WritesError
+
+              - id: FileAssert-FileAssertYamlAssert-NoQueries
+                title: |
+                  The FileAssertYamlAssert class shall reject an empty list of queries when it is created.
+                justification: |
+                  A YAML block with no query would check nothing and pass, so it is reported as a
+                  configuration error before any file is read.
+                tests:
+                  - FileAssertYamlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException

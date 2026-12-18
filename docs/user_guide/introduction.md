@@ -109,6 +109,11 @@ Run only tests matching specific names or tags:
 fileassert smoke release
 ```
 
+A name or tag that matches no test is an error (`Error: no test matches 'smoke'`) with exit code 1, so a
+misspelled filter cannot pass without running anything. The tests that the other filters select still run. When
+`.fileassert.yaml` does not exist and `--config` is not given, the tool reports
+`Error: No configuration file found at '.fileassert.yaml'` and exits with code 1.
+
 Write results to a TRX file:
 
 ```bash
@@ -178,9 +183,17 @@ Example validation report:
 ✓ FileAssert_Json - Passed
 ✓ FileAssert_Pdf - Passed
 ✓ FileAssert_Zip - Passed
+✓ FileAssert_NoMatchingFiles - Passed
+✓ FileAssert_NoMatchingQuery - Passed
+✓ FileAssert_EmptySuite - Passed
+✓ FileAssert_NoMatchingTest - Passed
+✓ FileAssert_MissingConfig - Passed
+✓ FileAssert_UnknownKey - Passed
+✓ FileAssert_MultiKeyRule - Passed
+✓ FileAssert_EmptySection - Passed
 
-Total Tests: 11
-Passed: 11
+Total Tests: 19
+Passed: 19
 Failed: 0
 ```
 
@@ -199,6 +212,19 @@ Each test proves specific functionality works correctly:
 - **`FileAssert_Json`** - `--config` verifies JSON key-path assertions.
 - **`FileAssert_Pdf`** - `--config` verifies PDF metadata and text assertions.
 - **`FileAssert_Zip`** - `--config` verifies zip archive entry assertions.
+- **`FileAssert_NoMatchingFiles`** - a pattern that matches no file, at the top level or inside a zip archive, is
+  reported as an error, and `count: 0` still passes.
+- **`FileAssert_NoMatchingQuery`** - an XML query that declares none of `count`, `min`, and `max` and matches nothing
+  is reported as an error that names the query, and `count: 0` still passes.
+- **`FileAssert_EmptySuite`** - an empty `tests` list, a test without `files`, and a file without a `tests` key are
+  reported as errors.
+- **`FileAssert_NoMatchingTest`** - a filter that selects no test is reported as an error.
+- **`FileAssert_MissingConfig`** - a missing default `.fileassert.yaml` is reported as an error.
+- **`FileAssert_UnknownKey`** - an unknown key, in a file entry or at the top level, is reported as an error with its
+  path, its line and column, and a suggestion.
+- **`FileAssert_MultiKeyRule`** - a text rule with more than one key is reported as an error that names the keys.
+- **`FileAssert_EmptySection`** - a section written with no value, such as `text:`, or as `{}`, such as `pdf: {}`,
+  is reported as an error with its path, its line and column.
 
 ## Silent Mode
 
@@ -228,9 +254,14 @@ counts as a missing value, so `fileassert --log --silent` reports
 
 Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log`
 take effect, so they are always printed and never logged. The same applies to a configuration
-file that is not valid YAML or that misses a required key: the tool prints `Error: ...` and exits
+file that is not valid YAML, that misses a required key, that has an unknown key, that has a text rule with
+more than one key, that has a section, key, or list item with nothing in it, that defines no test, or that has a test
+without `files`: the tool prints `Error: ...` and exits
 with code 1. A malformed environment variable reference in a PDF `password` (see *PDF Passwords*) is
-reported the same way. Errors found later, such as a failed assertion or a results file that cannot be
+reported the same way. Errors found later, such as a failed assertion, a pattern that matches no file
+(`Error: pattern '<pattern>' in test '<name>' matched no files`), a filter that selects no test
+(`Error: no test matches '<filter>'`), a missing default configuration file
+(`Error: No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be
 written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
 the log file by `--log`, and still give exit code 1.
 
@@ -343,12 +374,111 @@ tests:
                 - contains: "MIT License"
 ```
 
+## What Counts as Checked
+
+A run that checks nothing is an error, not a pass. The tool reports these cases and exits with code 1:
+
+| Situation | Message |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Pattern matches no file, no `count`/`min`/`max` | `Error: pattern '<pattern>' in test '<name>' matched no files` |
+| The same inside a `zip:` block | the same message, ending with ` in '<archive>'` |
+| No `tests` key, empty `tests`, or empty file | `Configuration must specify at least one test under 'tests:'` |
+| A test without `files`, or with empty `files` | `Test '<name>' must specify at least one entry under 'files:'` |
+| A name or tag filter that selects no test | `Error: no test matches '<filter>'` |
+| A query that matches nothing, no `count`/`min`/`max` | `File '<file>' query '<query>' matched nothing (...)` |
+| A section, key, or item with nothing in it | `Error: Empty section '<key>' in <path> (line <n>, column <n>) ...` |
+| A `pdf` block with no check | `Error: PDF assertion must specify at least one check, such as 'pages' ...` |
+| A text rule with an empty string as value | `Error: Empty value for '<key>' in <path> (line <n>, column <n>) ...` |
+| No `--config` and no `.fileassert.yaml` | `Error: No configuration file found at '.fileassert.yaml'. ...` |
+
+A file entry that declares none of `count`, `min`, and `max` means `min: 1`. Declaring any of the three
+replaces that default, so an expected absence is written as `count: 0` or `max: 0`, and `min: 0` accepts any
+number of files, including none. `pattern: "logs/*.log"` above therefore needs at least one log file; write
+`count: 0` to require that there is none. Entries inside a `zip:` block follow the same rule.
+
+A query in an `xml`, `html`, `json`, or `yaml` block follows the same rule: a query that declares none of `count`,
+`min`, and `max` means `min: 1`, so a query that matches nothing is an error that names the file and the query,
+such as `File 'data.xml' query '//missing' matched nothing (a query that declares none of count, min, or max must
+match at least once)`. Declaring any of the three replaces that default, so `count: 0` or `max: 0` states that
+no match is expected and `min: 0` accepts any number of matches, including none. An empty JSON array counts 0
+matches, and so does an empty YAML file, so a bare query fails on them too. The message is a failure of the
+test, so it reaches the `--results` file like any other failed assertion.
+
+Each filter is checked on its own: when `fileassert smoke typo` is run and only `smoke` selects tests, the
+tool reports `Error: no test matches 'typo'`, still runs the `smoke` tests, and exits with code 1. A pattern
+that matches no file marks its test as failed in the `--results` file, and the other tests still run.
+There is no option to turn these checks off.
+
+## Unknown Keys, Empty Sections, and Rules with Several Keys
+
+Configuration that the tool would otherwise ignore is an error too, so a misspelled key cannot silently skip a
+check. The tool prints `Error: ...` and exits with code 1 for each of these:
+
+- **An unknown key, at any depth of the file, including the top level.** The message gives the first unknown key in
+  the file, its path from the top of the file, its position, and the closest known key when there is one:
+
+  ```text
+  Error: Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-size'?
+  Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?
+  Error: Unknown key 'mincount' in tests[0].files[0] (line 5, column 9)
+  ```
+
+  The check covers every block of the format: tests, file entries, `text` rules, `pdf` and its sub-blocks, `xml`,
+  `html`, `json`, `yaml`, and `zip` blocks at any nesting depth. Only the first unknown key is reported, so fix
+  it and run again for the next one. Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
+  A key that is written for another tool, such as `description` on a test, is an unknown key: remove it or write it
+  as a YAML comment. YAML merge keys (`<<`) are not supported.
+- **A text rule with more than one key.** An item of a `text` list (including `pdf.text` and the `text` list of a
+  zip entry) must have exactly one of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`. The
+  message names the keys, for example `Error: Rule must specify only one key, but specifies 'contains' and
+  'matches'`; write one list item per check. The `pdf.metadata[]` rules are not affected: a rule with `field`,
+  `contains`, and `matches` checks both.
+- **A section, key, or list item written with nothing in it.** A block or list such as `text`, `xml`, `pdf`,
+  `pages`, or `zip` written with no value (`text:`), as `[]`, or as `{}` would check nothing, and the tool cannot
+  tell it from a key that was left out. It is reported with its path and its position, and so is a scalar key with
+  no value (`min-size:`, or `~` or `null`) and a list item that is empty:
+
+  ```text
+  Error: Empty section 'text' in tests[0].files[0] (line 6, column 9) - it would check nothing; add a check or remove it
+  Error: Key 'min-size' in tests[0].files[0] has no value (line 6, column 9) - give it a value or remove it
+  Error: Empty item in tests[0].files[0].text[1] (line 8, column 12) - add a check or remove it
+  ```
+
+  The `tests` and `files` lists keep their own messages (see *What Counts as Checked*), and a `tags` list may be
+  absent or empty, because tags are not checks. A null tag is an error, because no filter can select it:
+  `Error: Empty item in tests[0].tags[0] (line 3, column 12) - give it a value or remove it`, and so is a blank tag
+  (`''` or `' '`).
+- **A quoted empty or blank string where a value is required.** A quoted empty string (`""`) is a value to YAML,
+  but one that could never be meaningful: `contains: ""` and `matches: ""` are always true and
+  `does-not-contain: ""` is always false. It is reported with the key, its path, and its position, like the other
+  problems:
+
+  ```text
+  Error: Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it
+  ```
+
+  The same message covers the `name` of a test, the `pattern` of a file entry or zip entry, the `query` of an
+  `xml`, `html`, `json`, or `yaml` entry, the `field` of a `pdf.metadata[]` rule, and the `min` and `max` of
+  `pdf.version` and the `pdfa` of `pdf.conformance`; for those a value of only blanks is rejected too. A text rule
+  value (`contains`, `does-not-contain`, `matches`, `does-not-contain-regex`) and the `contains` and `matches` of
+  a `pdf.metadata[]` rule are rejected only when empty, because a value of only blanks (`contains: " "`) is a text
+  to look for. The `pdf.password` accepts any value, including an empty one, which is the empty user password.
+- **A `pdf` block that checks nothing.** A `pdf` block needs at least one check: `metadata`, `pages`, `text`,
+  `signatures`, or one of the document checks. A block with only a `password` opens the file but checks nothing, so
+  it is an error, `Error: PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or
+  'well-formed'`. A `pages` block needs `min` or `max`, and a `metadata` or `text` list needs at least one rule.
+
+The unknown key check and the empty section check run in one pass, so the first of the two problems in the file is
+the one that is reported. They run before the checks for a run that checks nothing, so a file whose only key is the
+misspelled `teests` is reported as an unknown key, not as a missing `tests` list. There is no option to ignore
+unknown keys or empty sections.
+
 ## Acceptance Criteria Reference
 
 | Criterion | Description |
 | ----------------------------------- | ------------------------------------------------------------- |
 | `count` | Exact number of files matching the pattern |
-| `min` | Minimum number of files matching the pattern |
+| `min` | Minimum number of files matching the pattern (at least 1 when none of `count`, `min`, `max` is given) |
 | `max` | Maximum number of files matching the pattern |
 | `min-size` | Minimum file size in bytes |
 | `max-size` | Maximum file size in bytes |
@@ -392,23 +522,23 @@ tests:
 | `pdf.signatures.covers-whole-file` | `true`: a signature covers the whole file |
 | `xml:` | XML document assertions (fails if file is not valid XML) |
 | `xml[].query` | XPath expression selecting nodes |
-| `xml[].count` | Exact number of matched XML nodes |
-| `xml[].min` | Minimum number of matched XML nodes |
+| `xml[].count` | Exact number of matched XML nodes (0 states that no match is expected) |
+| `xml[].min` | Minimum number of matched XML nodes (at least 1 when none of `count`, `min`, `max` is given) |
 | `xml[].max` | Maximum number of matched XML nodes |
 | `html:` | HTML document assertions (fails if file is not valid HTML) |
 | `html[].query` | XPath expression selecting nodes |
-| `html[].count` | Exact number of matched HTML nodes |
-| `html[].min` | Minimum number of matched HTML nodes |
+| `html[].count` | Exact number of matched HTML nodes (0 states that no match is expected) |
+| `html[].min` | Minimum number of matched HTML nodes (at least 1 when none of `count`, `min`, `max` is given) |
 | `html[].max` | Maximum number of matched HTML nodes |
 | `yaml:` | YAML document assertions (fails if file is not valid YAML) |
 | `yaml[].query` | Dot-notation path selecting YAML nodes (e.g. `server.host`) |
-| `yaml[].count` | Exact number of matched YAML nodes |
-| `yaml[].min` | Minimum number of matched YAML nodes |
+| `yaml[].count` | Exact number of matched YAML nodes (0 states that no match is expected) |
+| `yaml[].min` | Minimum number of matched YAML nodes (at least 1 when none of `count`, `min`, `max` is given) |
 | `yaml[].max` | Maximum number of matched YAML nodes |
 | `json:` | JSON document assertions (fails if file is not valid JSON) |
 | `json[].query` | Dot-notation path selecting JSON nodes (e.g. `app.version`) |
-| `json[].count` | Exact number of matched JSON nodes |
-| `json[].min` | Minimum number of matched JSON nodes |
+| `json[].count` | Exact number of matched JSON nodes (0 states that no match is expected) |
+| `json[].min` | Minimum number of matched JSON nodes (at least 1 when none of `count`, `min`, `max` is given) |
 | `json[].max` | Maximum number of matched JSON nodes |
 | `zip:` | Zip archive assertions (fails if file is not a valid zip) |
 | `zip.files[].pattern` | Glob pattern selecting zip archive entry names |
@@ -450,10 +580,11 @@ next section.
 ## PDF Document Checks
 
 Besides the metadata, the page count, and the body text, a `pdf:` block can check properties of the
-document as a whole. Every key is optional: a key that is not written is not checked, and a value that
+document as a whole. Every key is optional: a key that is not written is not checked, but a `pdf:` block needs
+at least one check of some kind, and a value that
 is not valid is a configuration error that is reported when the file is loaded (`Error: ...`, exit
-code 1). The key names are written with hyphens, as in `form-fields`; a misspelled key is ignored and
-checks nothing.
+code 1). The key names are written with hyphens, as in `form-fields`; a misspelled key is an error
+(see *Unknown Keys, Empty Sections, and Rules with Several Keys*).
 
 ```yaml
 tests:
@@ -640,8 +771,8 @@ The rules for the value are:
   prints `Error: PDF 'password' contains a malformed environment variable reference: ...` and exits
   with code 1. The message does not repeat the password.
 - A variable that is not defined fails the test that uses it, with a message such as
-  `File 'report.pdf' PDF password could not be resolved because environment variable 'PDF_PASSWORD'
-  is not defined`. Other tests are not affected, and a test that matches no file does not need the
+  `File 'report.pdf' PDF password could not be resolved because environment variable 'PDF_PASSWORD' is not defined`.
+  Other tests are not affected, and a test that is allowed to match no file (`min: 0` or `count: 0`) does not need the
   variable. A variable that is defined as an empty string is substituted as an empty string.
 - An empty password is the same as no password.
 

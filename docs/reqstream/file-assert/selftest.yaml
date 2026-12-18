@@ -29,6 +29,14 @@ sections:
               - FileAssert-Validation-JsonTest
               - FileAssert-Validation-PdfTest
               - FileAssert-Validation-ZipTest
+              - FileAssert-Validation-NoMatchingFilesTest
+              - FileAssert-Validation-NoMatchingQueryTest
+              - FileAssert-Validation-EmptySuiteTest
+              - FileAssert-Validation-NoMatchingTestTest
+              - FileAssert-Validation-MissingConfigTest
+              - FileAssert-Validation-UnknownKeyTest
+              - FileAssert-Validation-MultiKeyRuleTest
+              - FileAssert-Validation-EmptySectionTest
               - FileAssert-Validation-NullContext
               - FileAssert-Validation-Depth
               - FileAssert-Utilities-TemporaryDirectory

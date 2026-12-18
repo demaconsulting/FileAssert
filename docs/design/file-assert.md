@@ -38,7 +38,7 @@ one or more units:
 | FileAssert | System | — |
 | Program | Unit | — |
 | Cli | Subsystem | IContext, Context, HelpCommand |
-| Configuration | Subsystem | FileAssertConfig, FileAssertData |
+| Configuration | Subsystem | FileAssertConfig, FileAssertConfigSchema, FileAssertData |
 | Modeling | Subsystem | FileAssertTest, FileAssertFile, FileAssertRule, |
 | | | FileAssertTextAssert, FileAssertPdfAssert, FileAssertXmlAssert, |
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
@@ -64,14 +64,19 @@ The following sequence describes the normal execution path:
       self-validation report so it can be embedded at an appropriate level within a larger document.
    d. Default — delegates to `Program.RunToolLogic`.
 3. `RunToolLogic` resolves the configuration file from `context.ConfigFile` (default:
-   `.fileassert.yaml`; overridden by `--config`). If absent, it prints guidance (default
-   path) or an error (explicit path) and exits.
-4. `FileAssertConfig.ReadFromFile` deserializes the YAML configuration into a hierarchy of
+   `.fileassert.yaml`; overridden by `--config`). If absent, it reports an error (the default
+   path with guidance on creating a configuration file) and exits with code 1.
+4. `FileAssertConfig.ReadFromFile` checks the YAML text for unknown keys (`FileAssertConfigSchema`),
+   then deserializes it into a hierarchy of
    `FileAssertTest`, `FileAssertFile`, `FileAssertTextAssert`, and `FileAssertRule` instances.
+   An unknown key, a text rule with more than one key, a configuration with no test, and a test
+   with no `files` entry are rejected here. An unknown key is reported before a missing `tests` key.
 5. `FileAssertConfig.Run` filters the test list against `context.Filters` (the positional
    name-or-tag arguments) and executes each matching test. An empty filter list runs all tests.
+   Each filter that selects no test is reported as an error.
 6. Each `FileAssertTest.Run` iterates its `FileAssertFile` list.
-7. Each `FileAssertFile.Run` discovers files via a glob matcher, validates count constraints,
+7. Each `FileAssertFile.Run` discovers files via a glob matcher, validates count constraints
+   (a pattern that matches nothing and declares none of `min`, `max`, and `count` is an error),
    and per matched file:
    a. Validates size constraints (`MinSize`, `MaxSize`).
    b. If a `text:` block is defined, delegates to `FileAssertTextAssert` which reads the
@@ -122,7 +127,7 @@ system-level code; the system boundary is defined by the combination of its part
 | Program | Unit | Entry point; offers `help` to `HelpCommand`; creates `Context`; dispatches. |
 | Cli | Subsystem | Contains `IContext`/`Context`; owns arg parsing, I/O references, filter list, exit. |
 | | | Contains `HelpCommand`; answers the `help` command from the built-in help cards. |
-| Configuration | Subsystem | Contains `FileAssertConfig`/`FileAssertData`; YAML deserialization, tests. |
+| Configuration | Subsystem | Contains `FileAssertConfig`, `FileAssertConfigSchema`, `FileAssertData`; reads YAML. |
 | Modeling | Subsystem | Contains assertion classes; pure domain objects evaluating file rules. |
 | Utilities | Subsystem | Contains `IFileContainer`, `DirectoryFileContainer`, `ZipFileContainer`, |
 | | | `PathHelpers`, `TemporaryDirectory`, and `EnvironmentTemplate`; shared utilities. |
@@ -223,7 +228,8 @@ Command-line arguments
               ├─► config file path (from Context.ConfigFile)
               │
               └─► FileAssertConfig.ReadFromFile
-                    │   YAML file ──────────────────────────► FileAssertData deserialization
+                    │   YAML file ──► FileAssertConfigSchema (unknown-key check)
+                    │        └──────────────────────────────► FileAssertData deserialization
                     │                                              │
                     │                              FileAssertTest[] hierarchy
                     │
@@ -275,11 +281,24 @@ Outputs:
   in-process; very large files may exhaust available heap, which is an accepted limitation of the
   current design.
 - **Exit code contract**: `0` when all assertions pass or `--help`/`--version` is used; `1` when at
-  least one assertion violation or self-validation failure is recorded. The `help` command has its
+  least one assertion violation or self-validation failure is recorded, or when a run checked
+  nothing (see Nothing-checked policy below). The `help` command has its
   own exit codes; see Help Command under External Interfaces.
+- **Nothing-checked policy**: A run that checks nothing is an error, never a pass, and there is no
+  option to turn that off. A file pattern that matches no file, in a test or in a `zip:` block, is an
+  error unless its entry declares `min`, `max`, or `count` (an entry with none of them means `min: 1`;
+  `count: 0` or `max: 0` states that no file is expected). A configuration with no `tests`, and a test
+  with no `files`, are rejected when the file is loaded. Each name-or-tag filter that selects no test is
+  reported. A missing default configuration file is an error as well. A query of an `xml`, `html`, `json`,
+  or `yaml` block follows the same rule as a pattern: a query with none of `count`, `min`, and `max` means
+  `min: 1`, so a query that matches nothing is an error that names the file and the query. A section, key,
+  or list item written with no value, as `[]`, or as `{}` is rejected when the file is loaded, and so are
+  a `pdf` block with no check (a `password` is not a check), a `pdf.pages` block with no bound, and an
+  empty rule value.
 - **Missing default configuration file**: When no `--config` flag is provided and the
-  default `.fileassert.yaml` file does not exist, the tool prints guidance and exits with
-  code 0 (not an error condition). When an explicit `--config` path is missing, the tool
+  default `.fileassert.yaml` file does not exist, the tool reports an error that keeps the guidance
+  on creating a configuration file, and exits with code 1, so a CI step run from the wrong folder
+  does not stay green. When an explicit `--config` path is missing, the tool
   reports an error and exits with code 1.
 
 ## Design Decisions
@@ -291,7 +310,8 @@ Outputs:
 - **Single-assembly tool**: All logic is compiled into one assembly and published as a .NET
   global tool, simplifying installation and avoiding DLL management.
 - **YAML configuration**: YAML is human-readable, widely supported, and natively handled by
-  YamlDotNet. The `IgnoreUnmatchedProperties` setting provides forward compatibility.
+  YamlDotNet. Unknown keys are errors, not ignored: a misspelled key would otherwise drop the check
+  that it names (see *FileAssertConfigSchema Design*).
 - **Internal visibility**: All classes except test-facing members are `internal`, limiting the
   public API surface to what is strictly necessary.
 - **Error accumulation**: Failures are accumulated via `Context.WriteError` rather than

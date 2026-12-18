@@ -64,11 +64,178 @@ meets the project minimum threshold.
 
 **Expected**: Only the matching test runs; exit code reflects the result of that test.
 
-##### FileAssertConfig_Run_WithNonMatchingFilter_SkipsTests
+##### FileAssertConfig_Run_WithNonMatchingFilter_WritesError
 
 **Scenario**: `FileAssertConfig.Run` is called with a filter that matches no tests.
 
-**Expected**: No tests run; exit code is 0.
+**Expected**: `Error: no test matches '<filter>'` is written; no test runs; exit code is 1.
+
+##### FileAssertConfig_Run_OneUnmatchedFilterAmongSeveral_WritesErrorAndRunsOthers
+
+**Scenario**: `Run` is called with two filters: one selects a passing test and the other selects
+nothing.
+
+**Expected**: The error names only the unmatched filter; the selected test runs and a test that no
+filter selects does not; exit code is 1.
+
+##### FileAssertConfig_Run_NonMatchingTag_WritesError
+
+**Scenario**: `Run` is called with a tag that a test has, and then with a tag that no test has.
+
+**Expected**: The known tag selects the test with exit code 0; the unknown tag is reported as
+`Error: no test matches '<tag>'` with exit code 1.
+
+##### FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile
+
+**Scenario**: `Run` is called with a filter that matches no test and a `--results` path.
+
+**Expected**: The results file is still written.
+
+##### FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with a file that has content but no `tests` key.
+
+**Expected**: An `InvalidOperationException` with `Configuration must specify at least one test under
+'tests:'` is thrown.
+
+**Boundary / error path**: A misspelled or missing top-level key.
+
+##### FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with `tests: []` and with `tests:` that has no value.
+
+**Expected**: The same `InvalidOperationException` is thrown for both.
+
+##### FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with an empty file.
+
+**Expected**: The same `InvalidOperationException` is thrown.
+
+##### FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation
+
+**Scenario**: `ReadFromFile` is called with a file whose file entry has a misspelled optional key
+(`szie` beside `pattern`).
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Unknown key 'szie' in
+tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, which gives the path, the position, and a
+suggestion.
+
+**Boundary / error path**: A key that the deserializer would otherwise ignore silently.
+
+##### FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests
+
+**Scenario**: `ReadFromFile` is called with a file whose only top-level key is the misspelled `teests`, so
+the file also has no `tests` key.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Unknown key 'teests' at the top
+level (line 1, column 1) - did you mean 'tests'?`, and not the missing or empty tests list message.
+
+**Boundary / error path**: Order of checks; unknown keys are reported before a missing tests list.
+
+##### FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation
+
+**Scenario**: `ReadFromFile` is called with a file whose file entry has `text:` with no value.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Empty section 'text' in
+tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it`.
+
+**Boundary / error path**: A key that the deserializer reads as an absent key.
+
+##### FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+
+**Scenario**: `ReadFromFile` is called with two files: one whose entry has `pdf: {}` before a misspelled key,
+and one with the misspelled key before `pdf: {}`.
+
+**Expected**: The first file reports `Empty section 'pdf'`; the second reports `Unknown key 'szie'`. The one that
+comes first in the document wins.
+
+##### FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
+
+**Scenario**: `ReadFromFile` is called with a file whose test has `tags: [null]`.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Empty item in tests[0].tags[0] (line 3,
+column ` and ends with `- give it a value or remove it`. The configuration is rejected when it is loaded, so a
+filtered run never meets a null tag.
+
+##### FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation
+
+**Scenario**: A theory with one row for each scalar key of the format at every level, each written as `~`, `null`,
+or `!!null`: `name`, `pattern`, `min`, `max-size`, the `contains`, `does-not-contain`, `matches`, and
+`does-not-contain-regex` of a text rule, the `query` of an `xml`, `html`, `yaml`, and `json` entry, the `count` of
+a query, the `field`, `contains`, and `matches` of a PDF metadata rule, and the `password`, `pages.max`,
+`version.min`, `conformance.pdfa`, `conformance.pdfua`, `well-formed`, and `signatures.trusted` keys of a `pdf`
+block, and the `pattern` of a zip entry.
+
+**Expected**: `ReadFromFile` throws an `InvalidOperationException` whose message starts with `Key '<key>' in <path>
+has no value (line L`, never a `NullReferenceException` or an `ArgumentNullException`.
+
+**Boundary / error path**: The null reaches no code that dereferences it.
+
+##### FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation
+
+**Scenario**: A theory with a quoted empty or blank string where a value is required: the test `name`, the file
+`pattern` (also in a zip entry), a tag (empty or blank, after a valid tag), the `query` of an `xml`, `html`,
+`yaml`, and `json` entry, the `field`, `contains`, and `matches` of a PDF metadata rule, the `contains` of a
+`pdf.text[]` rule, the `pdf.version.min`, and the `pdf.conformance.pdfa`.
+
+**Expected**: `ReadFromFile` throws an `InvalidOperationException` with the exact message, including the line and
+column: `Empty value for '<key>' in <path> (line L, column C) - give it a value or remove it`, or
+`Empty item in tests[0].tags[<i>] (line L, column C) - give it a value or remove it` for a tag.
+
+**Boundary / error path**: The schema walk reports the value before the modeling classes, which keep their own
+checks only as a backstop for objects built without a file, so every error from a value in the file has a location.
+
+##### FileAssertConfig_ReadFromFile_LegitimateBlankValue_Accepted
+
+**Scenario**: A theory with whitespace-only `contains` and `does-not-contain` text rule values, a blank PDF
+`password` (empty and a single space), and a whitespace-only `contains` of a PDF metadata rule.
+
+**Expected**: `ReadFromFile` loads the file and returns its test: a whitespace-only text is something to look for
+and a blank password is the empty user password.
+
+##### FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with a file whose `pdf` block has `signatures: {}`.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Empty section 'signatures' in
+tests[0].files[0].pdf (line 6`, because the schema walk reports the empty section before the modeling check
+for a `signatures` block with no check can run.
+
+##### FileAssertConfig_ReadFromFile_PdfWithoutCheck_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with a file whose `pdf` block holds only a `password`.
+
+**Expected**: An `InvalidOperationException` with the message `PDF assertion must specify at least one check,
+such as 'pages', 'metadata', 'text', or 'well-formed'`.
+
+##### FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsEmptyValueWithLocation
+
+**Scenario**: A theory with one file per rule key, each with a quoted empty string as the value.
+
+**Expected**: An `InvalidOperationException` with the message `Empty value for '<key>' in
+tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it`. The schema walk reports it with its
+position; the rule factory's `Rule '<key>' must not be empty` stays as the backstop for programmatic construction.
+
+##### FileAssertConfig_ReadFromFile_MultiKeyRule_ThrowsNamingKeys
+
+**Scenario**: `ReadFromFile` is called with a file whose `text` rule item sets two keys (`contains` and
+`matches`).
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Rule must specify only one key, but
+specifies 'contains' and 'matches'`, so the whole file fails to load.
+
+**Boundary / error path**: A rule item with more than one key.
+
+##### FileAssertConfig_ReadFromFile_WrongShape_ThrowsYamlException
+
+**Scenario**: `ReadFromFile` is called with a file in which `files` is a scalar (`files: foo`) and not a
+list.
+
+**Expected**: A `YamlDotNet.Core.YamlException` (or a derived type) is thrown by the deserializer; the
+key check does not replace the error for a value of the wrong shape.
+
+**Boundary / error path**: Value of the wrong shape, as opposed to an unknown key.
 
 ##### FileAssertConfig_Run_WithResultsFile_WritesTrxWithPassedOutcome
 

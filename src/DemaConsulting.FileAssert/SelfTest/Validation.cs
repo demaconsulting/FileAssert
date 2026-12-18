@@ -64,6 +64,18 @@ internal static partial class Validation
         RunPdfTest(context, testResults);
         RunZipTest(context, testResults);
 
+        // Run the tests for runs that must fail because nothing was checked
+        RunNoMatchingFilesTest(context, testResults);
+        RunNoMatchingQueryTest(context, testResults);
+        RunEmptySuiteTest(context, testResults);
+        RunNoMatchingTestTest(context, testResults);
+        RunMissingConfigTest(context, testResults);
+
+        // Run the tests for configuration that must be rejected instead of being ignored
+        RunUnknownKeyTest(context, testResults);
+        RunMultiKeyRuleTest(context, testResults);
+        RunEmptySectionTest(context, testResults);
+
         // Calculate totals
         var totalTests = testResults.Results.Count;
         var passedTests = testResults.Results.Count(t => t.Outcome == DemaConsulting.TestResults.TestOutcome.Passed);
@@ -244,6 +256,64 @@ internal static partial class Validation
 
             return File.Exists(resultsFile) ? null : "Results file was not created";
         });
+    }
+
+    /// <summary>
+    ///     Runs the program with the given arguments and captures its outcome without a child process.
+    /// </summary>
+    /// <remarks>
+    ///     The run is made with <c>--silent</c> and a log file so that nothing reaches the console. An
+    ///     expected failure that escapes <see cref="Program.Run"/> (see <see cref="Program.IsExpectedError"/>)
+    ///     is converted the same way <see cref="Program.Main"/> converts it: exit code 1 and an
+    ///     <c>Error: </c> line, so the self-test sees what a user would see.
+    /// </remarks>
+    /// <param name="args">The command-line arguments, without <c>--silent</c> and <c>--log</c>.</param>
+    /// <returns>The exit code and the text that the run wrote (log file content plus any escaped error).</returns>
+    private static (int ExitCode, string Text) RunCapturing(string[] args)
+    {
+        using var logDir = new TemporaryDirectory();
+        var logFile = logDir.GetFilePath("run.log");
+
+        // Run the program, mapping an expected failure to exit code 1 and its error line
+        var exitCode = 0;
+        var thrown = string.Empty;
+        try
+        {
+            using var testContext = Context.Create(["--silent", "--log", logFile, .. args]);
+            Program.Run(testContext);
+            exitCode = testContext.ExitCode;
+        }
+        catch (Exception ex) when (Program.IsExpectedError(ex))
+        {
+            exitCode = 1;
+            thrown = $"Error: {Program.DescribeError(ex)}{Environment.NewLine}";
+        }
+
+        // The context is disposed by now, so the log file is complete and unlocked
+        var logText = File.Exists(logFile) ? File.ReadAllText(logFile) : string.Empty;
+        return (exitCode, thrown + logText);
+    }
+
+    /// <summary>
+    ///     Runs the program and checks that it fails with exit code 1 and writes the expected text.
+    /// </summary>
+    /// <param name="args">The command-line arguments, without <c>--silent</c> and <c>--log</c>.</param>
+    /// <param name="expectedText">The text that the run must write.</param>
+    /// <param name="scenario">A description of the scenario, used to prefix a failure message.</param>
+    /// <returns><c>null</c> when the run failed as expected; otherwise a description of what went wrong.</returns>
+    private static string? RunExpectingFailure(string[] args, string expectedText, string scenario)
+    {
+        // A run that checked nothing must not pass
+        var (exitCode, text) = RunCapturing(args);
+        if (exitCode != 1)
+        {
+            return $"{scenario}: expected exit code 1 but got {exitCode}";
+        }
+
+        // The failure must say why
+        return text.Contains(expectedText, StringComparison.Ordinal)
+            ? null
+            : $"{scenario}: output did not contain '{expectedText}'";
     }
 
     /// <summary>

@@ -69,6 +69,35 @@ meets the project minimum threshold.
 
 **Boundary / error path**: Null data guard.
 
+##### FileAssertRule_Create_TwoKeys_ThrowsNamingKeys
+
+**Scenario**: `FileAssertRule.Create` is called with data that sets exactly two rule keys, once for each of
+the six pairs of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`.
+
+**Expected**: An `InvalidOperationException` is thrown for each pair with the message `Rule must specify only
+one key, but specifies '<first>' and '<second>'`, naming both keys.
+
+**Boundary / error path**: Two keys set; every pair is covered.
+
+##### FileAssertRule_Create_ThreeKeys_ThrowsNamingAllKeys
+
+**Scenario**: `FileAssertRule.Create` is called with data that sets `contains`, `matches`, and
+`does-not-contain-regex`.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Rule must specify only one key, but
+specifies 'contains', 'matches' and 'does-not-contain-regex'`.
+
+**Boundary / error path**: Three keys set; the list of keys is joined with commas and `and`.
+
+##### FileAssertRule_Create_AllFourKeys_ThrowsNamingAllKeys
+
+**Scenario**: `FileAssertRule.Create` is called with data that sets all four rule keys.
+
+**Expected**: An `InvalidOperationException` is thrown with the message `Rule must specify only one key, but
+specifies 'contains', 'does-not-contain', 'matches' and 'does-not-contain-regex'`.
+
+**Boundary / error path**: All four keys set (upper bound).
+
 ##### FileAssertContainsRule_Apply_ContentContainsValue_NoError
 
 **Scenario**: A `ContainsRule` is applied to content that contains the expected value.
@@ -116,3 +145,20 @@ meets the project minimum threshold.
 **Scenario**: A `DoesNotMatchRule` is applied to content that does not match the forbidden pattern.
 
 **Expected**: No error is written to the context; exit code is 0.
+
+##### FileAssertRule_Create_EmptyValue_ThrowsInvalidOperationException
+
+**Scenario**: A theory with one row for each of the four rule keys, each set to an empty string and no other key.
+
+**Expected**: An `InvalidOperationException` with the message `Rule '<key>' must not be empty`: an empty
+`contains` or `matches` is always true and an empty `does-not-contain` or `does-not-contain-regex` is always false.
+This is the backstop for programmatic construction; a value read from YAML is reported earlier, with its location,
+by the schema walk.
+
+##### FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule
+
+**Scenario**: `contains` is set to a single space.
+
+**Expected**: A `FileAssertContainsRule` is returned; only the empty string is rejected.
+
+**Boundary / error path**: The boundary between an empty and a white-space value.

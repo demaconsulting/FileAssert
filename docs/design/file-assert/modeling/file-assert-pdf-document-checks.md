@@ -63,7 +63,11 @@ other than 1 or 2, a `conformance` block without a claim, and `false` for `well-
 
 The private nested classes `VersionConstraint`, `ConformanceClaim`, and `CountConstraint` hold the
 parsed and validated bounds of their keys. `RequiresLayout` is true when `text-complete` or
-`hidden-text` is configured.
+`hidden-text` is configured. `HasChecks` is true when at least one document-level check is configured
+(version, tagged, encrypted, conformance, PDF/A or PDF/UA problem check, attachments, bookmarks,
+form fields, well-formed, text-complete, or hidden-text); `FileAssertPdfAssert.Create` uses it to
+reject a `pdf` block that checks nothing. The signature checks are held by the owner and are not
+part of that answer.
 
 #### Key Methods
 
@@ -71,6 +75,7 @@ parsed and validated bounds of their keys. `RequiresLayout` is true when `text-c
 | :--- | :--- |
 | `Create(FileAssertPdfData)` | Validates the data and builds the checks. |
 | `RequiresLayout` | Whether a configured check needs the page layout analysis. |
+| `HasChecks` | Whether at least one document-level check is configured. |
 | `Apply(IContext, string, PdfDocument, Lazy<...>)` | Evaluates the configured checks in a fixed order. |
 | `ApplyCount(IContext, string, string, int, bool, int?, int?)` | Compares a count with its bounds (see *Counts*). |
 | `DescribeWellFormedProblems(bool, IReadOnlyList<string>)` | Builds the well-formed message. |

@@ -46,6 +46,26 @@ examples:
     content: '{{tool}} --config text.yaml strict'
     exit: 1
     expect: 'matches forbidden pattern'
+  - name: two-keys
+    kind: source
+    language: yaml
+    save-as: two-keys.yaml
+    description: A rule item with two keys, which is an error.
+    content: |
+      tests:
+        - name: Report
+          files:
+            - pattern: report.md
+              text:
+                - contains: 'Status: Passed'
+                  matches: 'Version: \d'
+  - name: two-keys-run
+    kind: command
+    language: shell
+    description: Run it. A rule with more than one key is an error. Exits 1.
+    content: '{{tool}} --config two-keys.yaml'
+    exit: 1
+    expect: 'Rule must specify only one key'
 ---
 A `text` block is a list of rules. Every matching file is read as UTF-8
 text and checked against every rule (full file: [[#rules]]):
@@ -72,6 +92,16 @@ expressions in single quotes in YAML, so that `\d` stays as it is.
 
 ## One key per rule
 
-Give every rule its own list item. When an item has several keys, only the
-first of contains, does-not-contain, matches, and does-not-contain-regex
-applies.
+Give every rule its own list item. An item with more than one of contains,
+does-not-contain, matches, and does-not-contain-regex is an error that
+names the keys, and the run exits 1 (example: [[#two-keys-run]]). The same
+holds for the rules in `pdf` ([[pdf]]) and in zip archives ([[zip]]).
+
+## Nothing to check
+
+A `text` block needs at least one rule: `text:` with no value, or `text: []`,
+is an error that names the section and its position, and so is a rule item
+with no key. A value must not be an empty string: `contains: ""` and
+`matches: ""` are always true and `does-not-contain: ""` is always false, so
+each is an error, `Empty value for 'KEY' in PATH (line N, column N)`. A value
+of only blanks (`contains: " "`) is a text to look for and is accepted.

@@ -113,13 +113,13 @@ XML element.
 
 ### IntegrationTest_SilentFlag_SuppressesOutput
 
-**Scenario**: The `--silent` flag is passed.
+**Scenario**: The `--silent` flag is passed with a configuration whose only assertion passes.
 
 **Expected**: Exit code 0; combined output is empty.
 
 ### IntegrationTest_LogFlag_WritesOutputToFile
 
-**Scenario**: The `--log <path>` flag is passed.
+**Scenario**: The `--log <path>` flag is passed with a configuration whose only assertion passes.
 
 **Expected**: Exit code 0; the log file is created and contains output.
 
@@ -200,6 +200,139 @@ a positional filter argument.
 
 **Expected**: Exit code 0; the default-named configuration is loaded and executed from the
 current working directory without an explicit `--config` argument.
+
+### IntegrationTest_NoMatchingFiles_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration file has a test whose pattern matches no file and declares none of
+`min`, `max`, and `count`.
+
+**Expected**: Exit code 1; the output contains `Error: pattern '<pattern>' in test '<name>' matched no
+files`.
+
+### IntegrationTest_NoMatchingFiles_CountZero_ReturnsZero
+
+**Scenario**: A configuration file has patterns that match no file and declare `count: 0` and `max: 0`.
+
+**Expected**: Exit code 0; no no-match message is written.
+
+### IntegrationTest_ZipAssert_EntryPatternMatchesNothing_ReportsError
+
+**Scenario**: A configuration file has a `zip:` block whose entry pattern matches nothing in the archive
+and declares none of `min`, `max`, and `count`.
+
+**Expected**: Exit code 1; the message names the pattern, the test, and the archive.
+
+### IntegrationTest_EmptySuite_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration file contains `tests: []`.
+
+**Expected**: Exit code 1; the output contains `Error: Configuration must specify at least one test under
+'tests:'`.
+
+### IntegrationTest_TestWithoutFiles_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration file has a named test with no `files` key.
+
+**Expected**: Exit code 1; the output contains `Error: Test '<name>' must specify at least one entry under
+'files:'`.
+
+### IntegrationTest_NoMatchingTest_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A valid, passing configuration is run with a positional filter that names no test or tag.
+
+**Expected**: Exit code 1; the output contains `Error: no test matches '<filter>'`.
+
+### IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
+
+**Scenario**: The tool is invoked with no arguments from a working directory that has no
+`.fileassert.yaml`.
+
+**Expected**: Exit code 1; the output contains `Error: No configuration file found at '.fileassert.yaml'`
+and the guidance to specify a file with `--config`.
+
+### IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
+
+**Scenario**: A configuration whose file entry has a misspelled optional key (`szie` beside `pattern` and
+`count`) is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Unknown key 'szie' in tests[0].files[0] (line 6,
+column 9) - did you mean 'min-size'?`.
+
+### IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey
+
+**Scenario**: A configuration whose only top-level key is the misspelled `teests` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Unknown key 'teests' at the top level (line 1, column
+
+1) - did you mean 'tests'?` and does not contain the missing tests list message.
+
+### IntegrationTest_MultiKeyRule_ReportsKeys
+
+**Scenario**: A configuration whose `text` rule item sets both `contains` (which the file satisfies) and
+`matches` (which it does not) is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Rule must specify only one key, but specifies
+'contains' and 'matches'`, so the rule is refused and not partly applied.
+
+### IntegrationTest_NoMatchingQuery_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration has an `xml`, an `html`, a `json`, and a `yaml` query, each for something absent
+from its document and each declaring none of `count`, `min`, and `max`.
+
+**Expected**: Exit code 1; the output contains one message per query of the form `query '<query>' matched
+nothing`, followed by `a query that declares none of count, min, or max must match at least once`.
+
+### IntegrationTest_NoMatchingQuery_CountZero_ReturnsZero
+
+**Scenario**: A configuration has queries for something absent that declare `count: 0` (xml), `max: 0` (json),
+and `min: 0` (yaml).
+
+**Expected**: Exit code 0; no `matched nothing` message is written.
+
+### IntegrationTest_NoMatchingQuery_ResultsFilesCarryFailureMessage
+
+**Scenario**: The configuration of an xml query that matches nothing is run twice with `--silent`, once with
+`--results <path>.trx` and once with `--results <path>.xml`.
+
+**Expected**: Exit code 1 for both; the TRX `Message` and the JUnit `failure` `message` attribute contain
+`query '//missing' matched nothing`.
+
+### IntegrationTest_EmptySection_ReportsLocationAndReturnsNonZero
+
+**Scenario**: A configuration whose file entry has `text:` with no value is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty section 'text' in tests[0].files[0] (line 6,
+column 9) - it would check nothing; add a check or remove it`.
+
+### IntegrationTest_EmptyKey_ReportsNoValue
+
+**Scenario**: A configuration whose file entry has `min-size:` with no value is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Key 'min-size' in tests[0].files[0] has no value (line
+6, column 9) - give it a value or remove it`.
+
+### IntegrationTest_EmptySection_WithResults_WritesNoResultsFile
+
+**Scenario**: A configuration with `text: []` is run with `--results <path>.trx`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty section 'text'` and no results file exists,
+because the configuration is rejected before any test runs.
+
+**Boundary / error path**: Pins the documented behavior that a configuration error has no per-test result.
+
+### IntegrationTest_PdfWithoutChecks_ReportsError
+
+**Scenario**: A configuration whose `pdf` block holds only a `password` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: PDF assertion must specify at least one check, such as
+'pages', 'metadata', 'text', or 'well-formed'` and does not contain the password.
+
+### IntegrationTest_EmptyRuleValue_ReportsError
+
+**Scenario**: A configuration whose `text` rule has `contains: ""` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty value for 'contains' in
+tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it`.
 
 ### IntegrationTest_PassingAssertions_WritesTrxWithPassedResults
 

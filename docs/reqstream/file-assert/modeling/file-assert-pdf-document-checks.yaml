@@ -271,3 +271,15 @@ sections:
                   itself, and a fixed order makes the output stable between runs.
                 tests:
                   - FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-ConfiguredChecks
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report whether at least one document-level
+                  check is configured.
+                justification: |
+                  The owning PDF assertion rejects a block that checks nothing. Whether a document-level
+                  check was written is only known here, where the keys are interpreted, so the answer is
+                  needed from this class.
+                tests:
+                  - FileAssertPdfDocumentChecks_Create_NoChecks_HasNoChecks
+                  - FileAssertPdfDocumentChecks_Create_AnyDocumentCheck_HasChecks

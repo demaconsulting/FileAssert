@@ -145,6 +145,316 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a configuration that defines no test.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_EmptySuite_ThrowsInvalidOperationException()
+    {
+        // Arrange - a configuration whose tests list is empty
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "tests: []");
+
+        // Act & Assert - the load fails instead of producing a suite that checks nothing
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Contains("at least one test", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a test that declares no files.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TestWithoutFiles_ThrowsInvalidOperationException()
+    {
+        // Arrange - a named test with no files key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Alpha"
+            """);
+
+        // Act & Assert - the load fails and names the test
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Contains("Test 'Alpha' must specify at least one entry under 'files:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects an unknown key in the blocks of the file, and
+    ///     reports its path and its position, so that no block of the schema silently ignores a misspelled key.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation()
+    {
+        // Arrange - a document with the same misspelled key in each of several nested blocks
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var variants = new (string Block, string Path)[]
+        {
+            ("    szie: 1", "tests[0].files[0]"),
+            ("    text:\n      - contains: a\n        txt: b", "tests[0].files[0].text[0]"),
+            ("    pdf:\n      pagez:\n        min: 1", "tests[0].files[0].pdf"),
+            ("    pdf:\n      signatures:\n        count:\n          mn: 1", "tests[0].files[0].pdf.signatures.count"),
+            ("    xml:\n      - query: /a\n        cnt: 1", "tests[0].files[0].xml[0]"),
+            ("    html:\n      - query: //a\n        cnt: 1", "tests[0].files[0].html[0]"),
+            ("    yaml:\n      - query: a\n        cnt: 1", "tests[0].files[0].yaml[0]"),
+            ("    json:\n      - query: $.a\n        cnt: 1", "tests[0].files[0].json[0]"),
+            ("    zip:\n      files:\n        - pattern: b\n          zip:\n            files:\n              - pattern: c\n                szie: 1",
+                "tests[0].files[0].zip.files[0].zip.files[0]")
+        };
+
+        // Act & Assert - each variant fails to load and names its own path
+        foreach (var (block, path) in variants)
+        {
+            // The blocks are written as keys of a file entry; indent them to sit beside 'pattern'
+            var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
+            File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
+            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            Assert.Contains($" in {path} (line ", exception.Message);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a section written with no value, as <c>[]</c>,
+    ///     or as <c>{}</c> in the blocks of the file, and reports its path and its position, so that no
+    ///     block of the schema silently accepts a section that checks nothing.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation()
+    {
+        // Arrange - the same kind of empty section in each of several nested blocks
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var variants = new (string Block, string Key, string Path)[]
+        {
+            ("    text:", "text", "tests[0].files[0]"),
+            ("    text: []", "text", "tests[0].files[0]"),
+            ("    pdf: {}", "pdf", "tests[0].files[0]"),
+            ("    pdf:\n      pages: {}", "pages", "tests[0].files[0].pdf"),
+            ("    pdf:\n      signatures:\n        count: {}", "count", "tests[0].files[0].pdf.signatures"),
+            ("    xml: []", "xml", "tests[0].files[0]"),
+            ("    html:", "html", "tests[0].files[0]"),
+            ("    yaml: []", "yaml", "tests[0].files[0]"),
+            ("    json: []", "json", "tests[0].files[0]"),
+            ("    zip: {}", "zip", "tests[0].files[0]"),
+            ("    zip:\n      files:\n        - pattern: b\n          zip:", "zip", "tests[0].files[0].zip.files[0]")
+        };
+
+        // Act & Assert - each variant fails to load and names its own section and path
+        foreach (var (block, key, path) in variants)
+        {
+            var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
+            File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
+            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            Assert.StartsWith($"Empty section '{key}' in {path} (line ", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a key written with no value and a list item
+    ///     written with nothing in it, and reports each with its path and its position.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation()
+    {
+        // Arrange - a scalar key with no value, then a null list item
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+
+        // Act & Assert - the key with no value
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a\n        min-size:\n");
+        var noValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it",
+            noValue.Message);
+
+        // Act & Assert - the null item of the text list
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: x\n          -\n");
+        var emptyItem = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.StartsWith("Empty item in tests[0].files[0].text[1] (line 7, column ", emptyItem.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a quoted empty or blank string where a value
+    ///     is required, and reports each with its path and its position.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+
+        // Act & Assert - an empty text rule value
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: \"\"\n");
+        var emptyValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Empty value for 'contains' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
+            emptyValue.Message);
+
+        // Act & Assert - a blank tag
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n");
+        var blankTag = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Empty item in tests[0].tags[1] (line 3, column 15) - give it a value or remove it",
+            blankTag.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem leaves an absent or empty <c>tests</c> or <c>files</c>
+    ///     list to the messages that those lists already have.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_ContainerLists_KeepOwnMessages()
+    {
+        // Arrange - an empty tests list, then a test whose files list is empty or has no value
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+
+        // Act & Assert - the tests list
+        File.WriteAllText(configPath, "tests:\n");
+        var noTests = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", noTests.Message);
+
+        // Act & Assert - the files list, empty and without a value
+        foreach (var files in new[] { "files: []", "files:" })
+        {
+            File.WriteAllText(configPath, $"tests:\n  - name: Alpha\n    {files}\n");
+            var noFiles = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            Assert.Equal("Test 'Alpha' must specify at least one entry under 'files:'", noFiles.Message);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem loads a document that uses every block of the schema.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError()
+    {
+        // Arrange - every block and key of the schema, with values that are valid
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Everything"
+                tags: [a, b]
+                files:
+                  - pattern: "*.x"
+                    min: 1
+                    max: 2
+                    count: 1
+                    min-size: 1
+                    max-size: 2
+                    text:
+                      - contains: a
+                      - does-not-contain: b
+                      - matches: c
+                      - does-not-contain-regex: d
+                    pdf:
+                      metadata:
+                        - field: Title
+                          contains: a
+                          matches: b
+                      pages:
+                        min: 1
+                        max: 2
+                      text:
+                        - contains: a
+                      password: p
+                      version:
+                        min: "1.4"
+                        max: "2.0"
+                      tagged: true
+                      encrypted: false
+                      conformance:
+                        pdfa: 3
+                        pdfua: 1
+                      pdfa-clean: true
+                      pdfua-clean: false
+                      signatures:
+                        count:
+                          min: 1
+                          max: 2
+                        valid: true
+                        trusted: true
+                        covers-whole-file: true
+                      attachments:
+                        min: 0
+                        max: 1
+                      bookmarks:
+                        min: 0
+                        max: 1
+                      form-fields:
+                        min: 0
+                        max: 1
+                      well-formed: true
+                      text-complete: true
+                      hidden-text: false
+                    xml:
+                      - query: /a
+                        count: 1
+                        min: 1
+                        max: 1
+                    html:
+                      - query: //a
+                        count: 1
+                    yaml:
+                      - query: a
+                        min: 1
+                    json:
+                      - query: $.a
+                        max: 1
+                    zip:
+                      files:
+                        - pattern: inner
+                          count: 1
+            """);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert - the document loads and the test is built
+        var test = Assert.Single(config.Tests);
+        Assert.Equal("Everything", test.Name);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem reports a filter that selects no test as an error.
+    /// </summary>
+    [Fact]
+    public void Configuration_Run_NoMatchingFilter_ReportsError()
+    {
+        // Arrange - a valid configuration and a filter that names no test or tag
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var logPath = tempDir.GetFilePath("run.log");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Alpha"
+                files:
+                  - pattern: "alpha.txt"
+                    min: 1
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            config.Run(context, ["nightly"]);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'nightly'", File.ReadAllText(logPath));
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem writes a TRX results file
     ///     when a .trx results path is provided to the context.
     /// </summary>

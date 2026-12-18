@@ -166,10 +166,10 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that Run with a non-matching filter skips all tests.
+    ///     Verifies that Run with a non-matching filter reports an error and skips all tests.
     /// </summary>
     [Fact]
-    public void FileAssertConfig_Run_WithNonMatchingFilter_SkipsTests()
+    public void FileAssertConfig_Run_WithNonMatchingFilter_WritesError()
     {
         // Arrange - both patterns would fail if executed (files are absent with min=1)
         using var tempDir = new TemporaryDirectory();
@@ -186,15 +186,476 @@ public class FileAssertConfigTests
                     min: 1
             """);
 
-        var config = FileAssertConfig.ReadFromFile(configPath);
-        using var context = Context.Create(["--silent"]);
-
         // Act - filter that matches nothing
-        config.Run(context, ["No Match"]);
+        var (exitCode, log) = RunWithFilters(configPath, ["No Match"]);
 
-        // Assert - no error because all tests were skipped by the filter
-        Assert.Equal(0, context.ExitCode);
+        // Assert - the filter is reported and no test ran (neither pattern reported its missing file)
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'No Match'", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("alpha.txt", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("beta.txt", log, StringComparison.Ordinal);
+    }
 
+    /// <summary>
+    ///     Verifies that Run reports each filter that selects no test and still runs the tests that
+    ///     the other filters select.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_OneUnmatchedFilterAmongSeveral_WritesErrorAndRunsOthers()
+    {
+        // Arrange - Test Alpha passes; Test Beta would fail if it ran
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Test Alpha"
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+              - name: "Test Beta"
+                files:
+                  - pattern: "beta.txt"
+                    min: 1
+            """);
+
+        // Act - one filter selects Test Alpha, the other selects nothing
+        var (exitCode, log) = RunWithFilters(configPath, ["Test Alpha", "typo"]);
+
+        // Assert - only the unmatched filter is reported, and Test Beta did not run
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'typo'", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("no test matches 'Test Alpha'", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("beta.txt", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports a tag filter that selects no test and accepts one that does.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_NonMatchingTag_WritesError()
+    {
+        // Arrange - one test with a tag, and a passing file
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Test Alpha"
+                tags: [smoke]
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+            """);
+
+        // Act
+        var (matchingExit, matchingLog) = RunWithFilters(configPath, ["smoke"]);
+        var (missingExit, missingLog) = RunWithFilters(configPath, ["nightly"]);
+
+        // Assert - the known tag selects the test; the unknown tag is reported
+        Assert.Equal(0, matchingExit);
+        Assert.DoesNotContain("no test matches", matchingLog, StringComparison.Ordinal);
+        Assert.Equal(1, missingExit);
+        Assert.Contains("Error: no test matches 'nightly'", missingLog, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run still writes the results file when a filter selects no test.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var resultsPath = tempDir.GetFilePath("results.trx");
+        File.WriteAllText(configPath, SimpleYaml);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Act
+        using (var context = Context.Create(["--silent", "--results", resultsPath]))
+        {
+            config.Run(context, ["No Match"]);
+        }
+
+        // Assert
+        Assert.True(File.Exists(resultsPath));
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile throws when the file has no tests key.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException()
+    {
+        // Arrange - an empty mapping has no tests key (any other key would be an unknown key)
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "{}");
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects an unknown key and reports where it is.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation()
+    {
+        // Arrange - a file entry with a misspelled optional key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files:
+                  - pattern: "*.txt"
+                    szie: 1
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key is reported before a missing tests list, so a misspelled top-level key
+    ///     is not reported as an empty suite.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests()
+    {
+        // Arrange - the only key is 'teests', so the file also has no 'tests' key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            teests:
+              - name: "Sample Test"
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a text rule item with two keys makes the whole file fail to load.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MultiKeyRule_ThrowsNamingKeys()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files:
+                  - pattern: "*.txt"
+                    text:
+                      - contains: "hello"
+                        matches: "qqq"
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Rule must specify only one key, but specifies 'contains' and 'matches'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a value of the wrong shape still fails, with the deserializer's own error.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_WrongShape_ThrowsYamlException()
+    {
+        // Arrange - 'files' must be a list, not a scalar
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files: foo
+            """);
+
+        // Act & Assert
+        Assert.ThrowsAny<YamlDotNet.Core.YamlException>(() => FileAssertConfig.ReadFromFile(configPath));
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects a section written with no value and reports where it is.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation()
+    {
+        // Arrange - 'text:' has no value, which the deserializer would read as an absent key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Sample Test"
+                files:
+                  - pattern: "*.txt"
+                    text:
+            """);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Empty section 'text' in tests[0].files[0] (line 5, column 9)" +
+            " - it would check nothing; add a check or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile reports the first problem in document order when an empty section
+    ///     comes before an unknown key, and the unknown key when it comes first.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument()
+    {
+        // Arrange - one file with the empty section first, one with the unknown key first
+        using var tempDir = new TemporaryDirectory();
+        var emptyFirst = tempDir.GetFilePath("empty-first.yaml");
+        var unknownFirst = tempDir.GetFilePath("unknown-first.yaml");
+        File.WriteAllText(emptyFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf: {}\n        szie: 1\n");
+        File.WriteAllText(unknownFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        szie: 1\n        pdf: {}\n");
+
+        // Act & Assert
+        var first = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(emptyFirst));
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 5", first.Message, StringComparison.Ordinal);
+        var second = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(unknownFirst));
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5", second.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects a null tag with its location, so that a filtered run can never
+    ///     reach a null tag.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation()
+    {
+        // Arrange - 'tags: [null]' deserializes to a list holding a null string
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: Tagged\n    tags: [null]\n    files:\n      - pattern: a.txt\n");
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.StartsWith("Empty item in tests[0].tags[0] (line 3, column ", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - give it a value or remove it", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile reports a YAML null written for a scalar key at every level of the
+    ///     configuration as a key with no value, with its path and line, and never as a null reference.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    /// <param name="expectedStart">The start of the message that must be reported.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: ~\n    files:\n      - pattern: a\n", "Key 'name' in tests[0] has no value (line 2")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: ~\n", "Key 'pattern' in tests[0].files[0] has no value (line 4")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: !!null\n", "Key 'pattern' in tests[0].files[0] has no value (line 4")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        min: ~\n", "Key 'min' in tests[0].files[0] has no value (line 5")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        max-size: null\n", "Key 'max-size' in tests[0].files[0] has no value (line 5")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: ~\n", "Key 'contains' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - does-not-contain: ~\n", "Key 'does-not-contain' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - matches: ~\n", "Key 'matches' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - does-not-contain-regex: ~\n", "Key 'does-not-contain-regex' in tests[0].files[0].text[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - query: ~\n", "Key 'query' in tests[0].files[0].xml[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        html:\n          - query: ~\n", "Key 'query' in tests[0].files[0].html[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        yaml:\n          - query: ~\n", "Key 'query' in tests[0].files[0].yaml[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: ~\n", "Key 'query' in tests[0].files[0].json[0] has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: $.a\n            count: ~\n", "Key 'count' in tests[0].files[0].json[0] has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: ~\n", "Key 'field' in tests[0].files[0].pdf.metadata[0] has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              contains: ~\n", "Key 'contains' in tests[0].files[0].pdf.metadata[0] has no value (line 8")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              matches: ~\n", "Key 'matches' in tests[0].files[0].pdf.metadata[0] has no value (line 8")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          password: ~\n", "Key 'password' in tests[0].files[0].pdf has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          pages:\n            max: ~\n", "Key 'max' in tests[0].files[0].pdf.pages has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          version:\n            min: ~\n", "Key 'min' in tests[0].files[0].pdf.version has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          conformance:\n            pdfa: ~\n", "Key 'pdfa' in tests[0].files[0].pdf.conformance has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          conformance:\n            pdfua: ~\n", "Key 'pdfua' in tests[0].files[0].pdf.conformance has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          well-formed: ~\n", "Key 'well-formed' in tests[0].files[0].pdf has no value (line 6")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          signatures:\n            trusted: ~\n", "Key 'trusted' in tests[0].files[0].pdf.signatures has no value (line 7")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            - pattern: ~\n", "Key 'pattern' in tests[0].files[0].zip.files[0] has no value (line 7")]
+    public void FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation(string yaml, string expectedStart)
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.StartsWith(expectedStart, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects a quoted empty or blank string where a value is required with a
+    ///     message that names the key and gives its line and column, never with a null reference or an
+    ///     obscure exception.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    /// <param name="expectedMessage">The message that must be reported.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: ''\n    files:\n      - pattern: a\n", "Empty value for 'name' in tests[0] (line 2, column 5) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: '  '\n    files:\n      - pattern: a\n", "Empty value for 'name' in tests[0] (line 2, column 5) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: ''\n", "Empty value for 'pattern' in tests[0].files[0] (line 4, column 9) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: '  '\n", "Empty value for 'pattern' in tests[0].files[0] (line 4, column 9) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    tags: ['']\n    files:\n      - pattern: a\n", "Empty item in tests[0].tags[0] (line 3, column 12) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n", "Empty item in tests[0].tags[1] (line 3, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - query: ''\n", "Empty value for 'query' in tests[0].files[0].xml[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        html:\n          - query: ''\n", "Empty value for 'query' in tests[0].files[0].html[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        yaml:\n          - query: ' '\n", "Empty value for 'query' in tests[0].files[0].yaml[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: ''\n", "Empty value for 'query' in tests[0].files[0].json[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: ''\n", "Empty value for 'field' in tests[0].files[0].pdf.metadata[0] (line 7, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              contains: ''\n", "Empty value for 'contains' in tests[0].files[0].pdf.metadata[0] (line 8, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              matches: ''\n", "Empty value for 'matches' in tests[0].files[0].pdf.metadata[0] (line 8, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          text:\n            - contains: ''\n", "Empty value for 'contains' in tests[0].files[0].pdf.text[0] (line 7, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          version:\n            min: ''\n", "Empty value for 'min' in tests[0].files[0].pdf.version (line 7, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          conformance:\n            pdfa: ' '\n", "Empty value for 'pdfa' in tests[0].files[0].pdf.conformance (line 7, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            - pattern: ''\n", "Empty value for 'pattern' in tests[0].files[0].zip.files[0] (line 7, column 15) - give it a value or remove it")]
+    public void FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation(string yaml, string expectedMessage)
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(expectedMessage, exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects a PDF block that holds only a password, which checks nothing.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfWithoutCheck_ThrowsInvalidOperationException()
+    {
+        // Arrange - a block with only a password opens the file but checks nothing
+        using var tempDir = new TemporaryDirectory();
+        var passwordOnly = tempDir.GetFilePath("password-only.yaml");
+        File.WriteAllText(passwordOnly, "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          password: x\n");
+
+        // Act & Assert
+        var noCheck = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(passwordOnly));
+        Assert.Equal(
+            "PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or 'well-formed'",
+            noCheck.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile rejects an empty string as the value of each rule key with the line and
+    ///     column of the key.
+    /// </summary>
+    /// <param name="key">The rule key that is given an empty string.</param>
+    [Theory]
+    [InlineData("contains")]
+    [InlineData("does-not-contain")]
+    [InlineData("matches")]
+    [InlineData("does-not-contain-regex")]
+    public void FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsEmptyValueWithLocation(string key)
+    {
+        // Arrange - the key sits on line 6 under the file entry
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            $"tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - {key}: \"\"\n");
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            $"Empty value for '{key}' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile accepts a whitespace-only text rule value, which is a text to look for,
+    ///     and a blank PDF password, which is the empty user password.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    [Theory]
+    [InlineData("text:\n  - contains: ' '")]
+    [InlineData("text:\n  - does-not-contain: '   '")]
+    [InlineData("pdf:\n  password: ''\n  well-formed: true")]
+    [InlineData("pdf:\n  password: ' '\n  well-formed: true")]
+    [InlineData("pdf:\n  metadata:\n    - field: Title\n      contains: ' '")]
+    public void FileAssertConfig_ReadFromFile_LegitimateBlankValue_Accepted(string fileEntryBody)
+    {
+        // Arrange - indent the body to sit beside the 'pattern' key
+        var indented = string.Join("\n", fileEntryBody.Split('\n').Select(line => "        " + line));
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Single(config.Tests);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile throws when the tests list is empty or has no value.
+    /// </summary>
+    [Theory]
+    [InlineData("tests: []")]
+    [InlineData("tests:")]
+    public void FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException(string yaml)
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile throws when the file is empty.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, string.Empty);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Loads a configuration file and runs it with the given filters.
+    /// </summary>
+    /// <param name="configPath">The configuration file to load.</param>
+    /// <param name="filters">The name or tag filters.</param>
+    /// <returns>The exit code and the text written to the log.</returns>
+    private static (int ExitCode, string Log) RunWithFilters(string configPath, string[] filters)
+    {
+        // The context is disposed before the log is read so that the log writer is flushed
+        var logPath = configPath + ".log";
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            config.Run(context, filters);
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty);
     }
 
     /// <summary>
@@ -758,8 +1219,8 @@ public class FileAssertConfigTests
         // Act
         var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
 
-        // Assert
-        Assert.Contains("'signatures' must specify at least one of", ex.Message);
+        // Assert - the schema walk reports the empty section before the modeling check can run
+        Assert.StartsWith("Empty section 'signatures' in tests[0].files[0].pdf (line 6", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

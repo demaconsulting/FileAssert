@@ -37,7 +37,10 @@ FileAssert provides:
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips
 - 🏷️ **Tag Filtering**: Run a subset of the tests by name or tag, such as `smoke` or `release`
 - 📊 **TRX and JUnit Results**: Saves test results for CI test reports with `--results`
-- 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, so it can gate a build
+- 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, or when a run checks nothing, so it can gate a
+  build
+- 🧐 **Strict Configuration**: An unknown or misspelled key, a text rule with several keys, or a section written with
+  nothing in it is an error with its location and a suggestion, never silently ignored
 - 💡 **Built-in Help**: `fileassert help` serves help cards with examples, search, and JSON for AI agents
 - ✅ **Self-Validation**: Built-in tests show that the installed tool works
 - 🖥️ **Multi-Platform Support**: Runs on Windows, Linux, and macOS
@@ -84,7 +87,13 @@ fileassert help
 fileassert help getting-started
 ```
 
-The exit code is `0` when every assertion passes and non-zero otherwise, so the tool works as a CI step.
+The exit code is `0` when every assertion passes and non-zero otherwise, so the tool works as a CI step. A run
+that checks nothing is an error too: a pattern that matches no file, a query that matches nothing, a configuration
+without tests, a filter that selects no test, and a missing `.fileassert.yaml` all exit with code `1`. So does
+configuration that would otherwise be ignored: an unknown key such as `szie` (`Unknown key 'szie' in
+tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?`), a text rule that has more than one key, or a
+section such as `text:` that is written with nothing in it (`Empty section 'text' in tests[0].files[0] (line 6,
+column 9)`).
 
 ## Learn More
 

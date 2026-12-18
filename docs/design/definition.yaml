@@ -16,6 +16,7 @@ input-files:
   - docs/design/file-assert/cli/help-command.md
   - docs/design/file-assert/configuration.md
   - docs/design/file-assert/configuration/file-assert-config.md
+  - docs/design/file-assert/configuration/file-assert-config-schema.md
   - docs/design/file-assert/configuration/file-assert-data.md
   - docs/design/file-assert/modeling.md
   - docs/design/file-assert/modeling/file-assert-test.md

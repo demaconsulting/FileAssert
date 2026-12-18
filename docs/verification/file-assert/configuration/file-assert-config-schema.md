@@ -1,0 +1,324 @@
+### FileAssertConfigSchema Verification
+
+This document describes the unit-level verification design for the `FileAssertConfigSchema` unit. It
+defines the test scenarios, dependency usage, and requirement coverage for
+`Configuration/FileAssertConfigSchema.cs`.
+
+#### Verification Approach
+
+`FileAssertConfigSchema` is verified with unit tests defined in `FileAssertConfigSchemaTests.cs`. The tests
+pass YAML text directly to `Validate`, and plain strings to `Suggest` and `EditDistance`, and assert on the
+thrown exception and its message. Nothing is mocked: the unit has no collaborators other than YamlDotNet. The
+empty-section tests cover each way that YAML writes "nothing": a bare `key:`, `key: ~`, `key: null`, `Null`,
+`NULL`, and `!!null x` (all reported), the quoted `""`, `''`, `"null"`, and `'~'` (values, not reported), and
+`[]` and `{}` for lists and sections. The first tests of that group were written against YamlDotNet itself to
+confirm how it represents each form (a plain scalar with the text `""`, `~`, or `null`, or a quoted scalar).
+
+#### Test Environment
+
+Tests execute in the standard CI pipeline environment using the xUnit test runner. No special hardware,
+peripherals, or environment configuration is required.
+
+#### Acceptance Criteria
+
+All listed unit test scenarios pass on every supported platform and runtime combination. No test failures,
+unhandled exceptions, or assertion errors occur. Code coverage for `FileAssertConfigSchema.cs` meets the
+project minimum threshold.
+
+#### Dependencies
+
+| Dependency | Usage in Tests |
+| :--------- | :------------- |
+| YamlDotNet | Used directly (not mocked) by the unit and by the tests that expect `YamlException`. |
+| `FileAssertConfigData` | The data classes are read by reflection; a test checks that each property has an alias. |
+
+#### Test Scenarios
+
+##### FileAssertConfigSchema_Validate_UnknownKey_ThrowsWithPathLineAndColumn
+
+**Scenario**: `Validate` is called with a file entry that has the misspelled key `szie`.
+
+**Expected**: An `InvalidOperationException` with the message `Unknown key 'szie' in tests[0].files[0] (line 5,
+column 9) - did you mean 'min-size'?`. This also shows that the issue's example maps to `min-size`.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion
+
+**Scenario**: `Validate` is called with the key `mincount`.
+
+**Expected**: The message has the path and the position but no suggestion.
+
+##### FileAssertConfigSchema_Validate_TopLevelUnknownKey_ThrowsAtTheTopLevel
+
+**Scenario**: `Validate` is called with a valid `tests` list followed by the key `teests` on line 4.
+
+**Expected**: `Unknown key 'teests' at the top level (line 4, column 1) - did you mean 'tests'?`.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyInEveryBlock_ReportsPath
+
+**Scenario**: A theory with one row for every block of the schema: the file entry, `text`, `pdf` and its
+`metadata`, `pages`, `text`, `version`, `conformance`, `signatures` (and its `count`), `attachments`,
+`bookmarks`, and `form-fields` blocks, `xml`, `html`, `yaml`, `json`, `zip`, a second item of `zip.files`,
+and a zip block nested in a zip block. Each row has the key `bogus` in that block.
+
+**Expected**: The message names `bogus` and the full path of the block.
+
+**Boundary / error path**: Nested zip blocks prove that the recursion follows the document to any depth.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyInTest_ReportsTestPath
+
+**Scenario**: `Validate` is called with `tag` in a test entry.
+
+**Expected**: The path is `tests[0]` and the suggestion is `tags`.
+
+##### FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported
+
+**Scenario**: A document has two unknown keys in the first file entry and one in a second test.
+
+**Expected**: Only the first key in document order is reported.
+
+##### FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn
+
+**Scenario**: A theory with one row for every section of the schema written with nothing in it: `text:`,
+`text: []`, `text: ~`, `xml: []`, `html: []`, `yaml: []`, `json: []`, `json:`, `pdf:`, `pdf: {}`, and in `pdf`
+the `metadata: []`, `text: []`, `pages: {}`, `version: {}`, `conformance: {}`, `signatures: {}`,
+`signatures.count: {}`, `attachments: {}`, `bookmarks:`, and `form-fields: {}` sections, then `zip:`, `zip: {}`,
+and a `zip: {}` nested in a zip entry.
+
+**Expected**: The message is `Empty section '<key>' in <path> (line L, column C) - it would check nothing; add
+a check or remove it`, with the path, line, and column of the key in every row.
+
+**Boundary / error path**: Lists (`[]`), mappings (`{}`), and null spellings are all rejected for a section;
+the nested rows prove that the path follows the document.
+
+##### FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue
+
+**Scenario**: A theory with scalar keys written with no value or a null: `min-size:`, `max-size: ~`,
+`count: null`, `min: Null`, `max: NULL`, `min-size: !!null x`, and in the nested blocks `tagged:`,
+`password: ~`, `pages.min:`, `version.max:`, `signatures.valid:`, `metadata[].field:`, `text[].contains:`,
+`xml[].query:`, and `xml[].min:`.
+
+**Expected**: `Key '<key>' in <path> has no value (line L, column C) - give it a value or remove it`.
+
+##### FileAssertConfigSchema_Validate_TestNameWithoutValue_ThrowsNoValue
+
+**Scenario**: A test written as `- name:` with no value.
+
+**Expected**: `Key 'name' in tests[0] has no value (line 2, column 5) - give it a value or remove it`.
+
+##### FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine
+
+**Scenario**: A theory of list items that are null or `{}`: in `tests`, in `files`, in `text` (second item null,
+first item `{}`), in `pdf.metadata`, in `xml` (`~`), and in `zip.files`.
+
+**Expected**: The message starts with `Empty item in <path>[<i>] (line L, column ` and ends with `- add a check or
+remove it`; the path ends in the index of the item.
+
+##### FileAssertConfigSchema_Validate_NullTag_ThrowsEmptyItem
+
+**Scenario**: A theory of null items in the `tags` list of a test, a list of plain strings: `[null]`, `[~]`,
+`[Null]`, `[NULL]`, `[!!null x]`, `[a, ~]`, `[a, b, null]`, and the block forms with a bare `-` item.
+
+**Expected**: The message starts with `Empty item in tests[0].tags[<i>] (line L, column ` and ends with `- give it
+a value or remove it`.
+
+**Boundary / error path**: A list of plain strings is not exempt, so a null tag never deserializes.
+
+##### FileAssertConfigSchema_Validate_NullTagInSecondTest_ReportsSecondTestPath
+
+**Scenario**: `Validate` is called with a valid first test and a second test with `tags: [~]`.
+
+**Expected**: The message starts with `Empty item in tests[1].tags[0] (line 7, column `.
+
+##### FileAssertConfigSchema_Validate_NullForEveryDtoProperty_ReportedOrExempt
+
+**Scenario**: For every property of every data class, found by reflection over `FileAssertData.cs`, a one-line
+document reaches the class through the shortest path of keys and writes `~` as the value of the property.
+
+**Expected**: A scalar property (text, number, or flag) is reported as `Key '<alias>' ... has no value`; a section
+and a list of sections as `Empty section '<alias>' ...`; only the `tests` and `files` container lists (also in
+`zip`) and the list of strings (`tags`) are accepted. A property of any other type fails the test.
+
+**Boundary / error path**: This is the guard that no scalar or section that can be null is missed, now or when a
+key is added.
+
+##### FileAssertConfigSchema_Validate_NullItemInEveryDtoList_ThrowsEmptyItem
+
+**Scenario**: For every list property of every data class (`tests`, `files`, `text`, `xml`, `html`, `yaml`, `json`,
+`metadata`, the `files` of `zip`, and `tags`), a one-line document writes `[~]` as its value.
+
+**Expected**: Each is reported as `Empty item in <path>[0] (line L, column C)` with the advice `add a check or
+remove it` for a list of sections and `give it a value or remove it` for the list of strings.
+
+##### FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
+
+**Scenario**: `Validate` is called with a document that anchors a null (`tags: &none ~`) and reads it through an
+alias (`pattern: *none`).
+
+**Expected**: The aliased null is a null scalar at the alias: `Key 'pattern' in tests[0].files[0] has no value
+(line 5`.
+
+##### FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
+
+**Scenario**: The property types of all data classes are collected by reflection.
+
+**Expected**: Each is a string, a nullable number or flag, a data class, or a list of strings or of data classes.
+A new kind of property (a dictionary, a list of numbers) fails this test until the walk and its null tests cover
+it.
+
+##### FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
+
+**Scenario**: Documents with `tests:`, `tests: []`, a test with `files:` or `files: []`, `tags:` and `tags: []`,
+and a zip block with `files:` and `files: []`.
+
+**Expected**: The walk raises nothing for any of them, so the existing messages for an empty `tests` or `files`
+list keep applying, and an absent or empty `tags` list, which holds no check, is allowed.
+
+**Boundary / error path**: The exemption is the one place where the walk deliberately leaves an empty value
+alone.
+
+##### FileAssertConfigSchema_Validate_LegitimateQuotedValue_IsAccepted
+
+**Scenario**: A theory with `contains: "null"`, `contains: '~'`, whitespace-only `contains`, `does-not-contain`,
+`matches`, and `does-not-contain-regex` values, `pdf.password` as `""` and as `' '`, and whitespace-only `contains`
+and `matches` of a `pdf.metadata[]` rule.
+
+**Expected**: The walk raises nothing: a quoted spelling of null is a string, a whitespace-only text is something
+to look for, and a blank password is the empty user password.
+
+**Boundary / error path**: These are the documented blank values that stay valid.
+
+##### FileAssertConfigSchema_Validate_BlankString_ThrowsEmptyValueWithLocation
+
+**Scenario**: A theory with a quoted empty or blank string for each key that cannot be blank: the four text rule
+keys (`""` and `''`, also as the second item of a list), `query` of `xml`, `html`, `yaml`, and `json` entries,
+`field`, `contains`, and `matches` of a `pdf.metadata[]` rule, `contains` of a `pdf.text[]` rule, `pdf.version.max`,
+`pdf.conformance.pdfa`, and `pattern` of a `zip.files[]` entry, also in a nested `zip`.
+
+**Expected**: Exactly `Empty value for '<key>' in <path> (line L, column C) - give it a value or remove it`, with the
+line and column of the key.
+
+##### FileAssertConfigSchema_Validate_BlankNameOrPattern_ThrowsEmptyValueWithLocation
+
+**Scenario**: A theory with `name: ""` and `name: '   '` of a test, `pattern: ""` and `pattern: '  '` of a file
+entry, and an empty `pattern` in the second test.
+
+**Expected**: `Empty value for 'name' in tests[0] (line 2, column 5) - ...` and `Empty value for 'pattern' in
+tests[<n>].files[0] (line L, column 9) - ...`, each ending in `give it a value or remove it`.
+
+##### FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem
+
+**Scenario**: A theory with `tags: ['']`, `tags: [""]`, `tags: [a, ' ']`, and a block list whose second item is
+`'  '`.
+
+**Expected**: `Empty item in tests[0].tags[<i>] (line L, column C) - give it a value or remove it`, the message that
+a null tag gets.
+
+##### FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt
+
+**Scenario**: For every string property of every data class, found by reflection, a one-line document reaches the
+class through the shortest path of keys and writes first `""` and then `"   "` as the value.
+
+**Expected**: Each is reported as `Empty value for '<alias>' in <path> (line ` except the documented exemptions: the
+empty string is accepted only for `pdf.password`, and the whitespace-only string for `pdf.password`, the four text
+rule keys, and `contains` and `matches` of a `pdf.metadata[]` rule.
+
+**Boundary / error path**: This is the guard that a new string property must decide its blank policy.
+
+##### FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+
+**Scenario**: A theory with an unknown key before an empty section, an empty section before an unknown key, and
+a key with no value before an empty section.
+
+**Expected**: Only the first problem in document order is reported, whichever kind it is.
+
+##### FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
+
+**Scenario**: A mapping uses a sequence as a key.
+
+**Expected**: The error is an unknown key (`<non-scalar key>`).
+
+##### FileAssertConfigSchema_Validate_ShapeMismatch_DoesNotThrow
+
+**Scenario**: Values of the wrong shape (`tests: foo`, `files: foo`, a list of scalars for `files`, a list for
+`pdf`), an empty document, a comment-only document, a list root, and a scalar root.
+
+**Expected**: `Validate` does not throw; the deserializer owns those errors.
+
+**Boundary / error path**: Shapes that the schema walk must not misreport.
+
+##### FileAssertConfigSchema_Validate_InvalidYaml_ThrowsYamlException
+
+**Scenario**: An unbalanced bracket, and a key that repeats within one mapping.
+
+**Expected**: A `YamlException` from the parser.
+
+##### FileAssertConfigSchema_Validate_NullText_ThrowsArgumentNullException
+
+**Scenario**: `Validate` is called with `null`.
+
+**Expected**: An `ArgumentNullException` is thrown.
+
+##### FileAssertConfigSchema_Validate_AllKnownKeys_NoError
+
+**Scenario**: `Validate` is called with a document that uses every key of the schema in its block.
+
+**Expected**: Nothing is thrown, so the check never rejects a key that the format defines.
+
+##### FileAssertConfigSchema_Validate_EveryDtoPropertyHasAlias
+
+**Scenario**: The data classes of the configuration namespace are inspected for properties without a
+`[YamlMember(Alias)]`.
+
+**Expected**: None is found, so the reflection-derived schema cannot miss a key that a property reads.
+
+##### FileAssertConfigSchema_Suggest_CloseFileKey_ReturnsKnownKey
+
+**Scenario**: A theory with the keys of a file entry: `szie`, `size`, `txt`, `counts`, `patern`, `min-sise`,
+`PATTERN`, `Pattern`, and `min_size`.
+
+**Expected**: The suggestions are `min-size`, `min-size`, `text`, `count`, `pattern`, `min-size`, `pattern`,
+`pattern`, and `min-size`.
+
+##### FileAssertConfigSchema_Suggest_CloseKeyOfOtherLevel_ReturnsKnownKey
+
+**Scenario**: `tag` among the keys of a test, `teests` among the top-level keys, and `contain` and `match` among
+the keys of a text rule.
+
+**Expected**: `tags`, `tests`, `contains`, and `matches`; `contains` wins over `does-not-contain` in tier 1.
+
+##### FileAssertConfigSchema_Suggest_NoCloseKey_ReturnsNull
+
+**Scenario**: `mincount`, `tag` (among file keys), `bogus`, a two-character key, and an empty key.
+
+**Expected**: No suggestion.
+
+##### FileAssertConfigSchema_Suggest_WholeKeyAndSegmentMatch_PrefersWholeKey
+
+**Scenario**: The known keys include `max` and `max-size`, and the key is `max`.
+
+**Expected**: `max`; a whole-key match is preferred to a segment match.
+
+##### FileAssertConfigSchema_Suggest_Tie_ReturnsFirstDeclaredKey
+
+**Scenario**: Two known keys are equally close.
+
+**Expected**: The key declared first is suggested.
+
+##### FileAssertConfigSchema_Suggest_NullArguments_ThrowArgumentNullException
+
+**Scenario**: `Suggest` is called with a null key, and with null known keys.
+
+**Expected**: An `ArgumentNullException` is thrown for each.
+
+##### FileAssertConfigSchema_EditDistance_Pair_ReturnsDistance
+
+**Scenario**: A theory of pairs: equal strings, an empty string, a substitution, a transposition, the
+`kitten`/`sitting` pair, and `ca`/`abc`, each checked in both orders.
+
+**Expected**: The expected distances (0, 3, 1, 1, 3, 3), which are symmetric.
+
+##### FileAssertConfigSchema_EditDistance_NullArguments_ThrowArgumentNullException
+
+**Scenario**: `EditDistance` is called with a null argument in each position.
+
+**Expected**: An `ArgumentNullException` is thrown for each.

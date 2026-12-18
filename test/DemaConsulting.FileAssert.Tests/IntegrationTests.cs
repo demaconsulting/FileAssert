@@ -175,14 +175,26 @@ public partial class IntegrationTests
     [Fact]
     public void IntegrationTest_SilentFlag_SuppressesOutput()
     {
-        // Arrange: no test-specific state required; _dllPath is resolved in the constructor
+        // Arrange: a configuration whose only assertion passes, so the run has output to suppress
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
 
         // Act
         var exitCode = Runner.Run(
             out var output,
             "dotnet",
             _dllPath,
-            "--silent");
+            "--silent",
+            "--config",
+            configPath);
 
         // Assert
         Assert.Equal(0, exitCode);
@@ -195,7 +207,17 @@ public partial class IntegrationTests
     [Fact]
     public void IntegrationTest_LogFlag_WritesOutputToFile()
     {
-        // Arrange
+        // Arrange: a configuration whose only assertion passes
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
         var logFile = Path.GetTempFileName();
 
         try
@@ -205,6 +227,8 @@ public partial class IntegrationTests
                 out var _,
                 "dotnet",
                 _dllPath,
+                "--config",
+                configPath,
                 "--log",
                 logFile);
 
@@ -586,6 +610,541 @@ public partial class IntegrationTests
 
             // Assert
             Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(originalDirectory);
+        }
+    }
+
+    /// <summary>
+    ///     Test that a pattern that matches no file, with no min, max, or count, is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingFiles_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a pattern with no count constraint that matches nothing
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "NoMatch"
+                files:
+                  - pattern: "nomatch/*.xyz"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1 and the message names the pattern and the test
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'nomatch/*.xyz' in test 'NoMatch' matched no files", output);
+    }
+
+    /// <summary>
+    ///     Test that a pattern that matches no file passes when the entry states that with count 0 or max 0.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingFiles_CountZero_ReturnsZero()
+    {
+        // Arrange: intended emptiness stated with count: 0 and max: 0
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Absent"
+                files:
+                  - pattern: "nomatch/*.xyz"
+                    count: 0
+                  - pattern: "other/*.xyz"
+                    max: 0
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("matched no files", output);
+    }
+
+    /// <summary>
+    ///     Test that an xml, html, json, or yaml query that declares no count, min, or max and matches nothing
+    ///     is reported as an error that names the query.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingQuery_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: four documents, each queried for something absent, with no count constraint
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("data.xml"), "<root><item/></root>");
+        File.WriteAllText(tempDir.GetFilePath("data.html"), "<html><body><p>x</p></body></html>");
+        File.WriteAllText(tempDir.GetFilePath("data.json"), "{\"items\":[1]}");
+        File.WriteAllText(tempDir.GetFilePath("data.yaml"), "items:\n  - a\n");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "NoMatchQuery"
+                files:
+                  - pattern: "data.xml"
+                    count: 1
+                    xml:
+                      - query: "//missing-xml"
+                  - pattern: "data.html"
+                    count: 1
+                    html:
+                      - query: "//missing-html"
+                  - pattern: "data.json"
+                    count: 1
+                    json:
+                      - query: "missing-json"
+                  - pattern: "data.yaml"
+                    count: 1
+                    yaml:
+                      - query: "missing-yaml"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1 and one message per query, each naming the query and the rule that failed
+        Assert.Equal(1, exitCode);
+        foreach (var query in new[] { "//missing-xml", "//missing-html", "missing-json", "missing-yaml" })
+        {
+            Assert.Contains($"query '{query}' matched nothing", output);
+        }
+
+        Assert.Contains("a query that declares none of count, min, or max must match at least once", output);
+    }
+
+    /// <summary>
+    ///     Test that a query that matches nothing passes when the query states that with count 0, max 0, or min 0.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingQuery_CountZero_ReturnsZero()
+    {
+        // Arrange: intended emptiness stated with count: 0, max: 0, and min: 0
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("data.xml"), "<root><item/></root>");
+        File.WriteAllText(tempDir.GetFilePath("data.json"), "{\"items\":[1]}");
+        File.WriteAllText(tempDir.GetFilePath("data.yaml"), "items:\n  - a\n");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "AbsentQuery"
+                files:
+                  - pattern: "data.xml"
+                    count: 1
+                    xml:
+                      - query: "//missing"
+                        count: 0
+                  - pattern: "data.json"
+                    count: 1
+                    json:
+                      - query: "missing"
+                        max: 0
+                  - pattern: "data.yaml"
+                    count: 1
+                    yaml:
+                      - query: "missing"
+                        min: 0
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("matched nothing", output);
+    }
+
+    /// <summary>
+    ///     Test that the message of a query that matched nothing is recorded in both the TRX and JUnit results files.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingQuery_ResultsFilesCarryFailureMessage()
+    {
+        // Arrange - an xml document that holds no 'missing' element, and a bare query for it
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("data.xml"), "<root/>");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "NoMatchQuery"
+                files:
+                  - pattern: "data.xml"
+                    count: 1
+                    xml:
+                      - query: "//missing"
+            """);
+
+        // Act - --silent does not stop the message reaching the files
+        var trxExit = Runner.Run(
+            out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", trxFile);
+        var xmlExit = Runner.Run(
+            out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", xmlFile);
+
+        // Assert - exit codes are 1 and both files carry the message that names the query
+        Assert.Equal(1, trxExit);
+        Assert.Equal(1, xmlExit);
+        var trx = System.Xml.Linq.XDocument.Load(trxFile);
+        Assert.Contains(
+            "query '//missing' matched nothing",
+            trx.Descendants().First(e => e.Name.LocalName == "Message").Value);
+        var failure = System.Xml.Linq.XDocument.Load(xmlFile).Descendants("failure").Single();
+        Assert.Contains("query '//missing' matched nothing", (string?)failure.Attribute("message"));
+    }
+
+    /// <summary>
+    ///     Test that a section written with no value is reported with its path, its location, and a hint.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_EmptySection_ReportsLocationAndReturnsNonZero()
+    {
+        // Arrange: 'text:' has no value, which used to be ignored and pass without checking anything
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    text:
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Empty section 'text' in tests[0].files[0] (line 6, column 9)" +
+            " - it would check nothing; add a check or remove it",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that a scalar key written with no value is reported with its path and its location.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_EmptyKey_ReportsNoValue()
+    {
+        // Arrange: 'min-size:' has no value, which used to leave the size unchecked
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    min-size:
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Key 'min-size' in tests[0].files[0] has no value (line 6, column 9)" +
+            " - give it a value or remove it",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that a configuration error stops the run before any results file is written.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_EmptySection_WithResults_WritesNoResultsFile()
+    {
+        // Arrange: a configuration error, with a results file requested
+        using var tempDir = new TemporaryDirectory();
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    text: []
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert: the configuration is rejected before any test runs, so there is no per-test result to record
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Empty section 'text'", output);
+        Assert.False(File.Exists(resultsFile), "A configuration error must not write a results file");
+    }
+
+    /// <summary>
+    ///     Test that a pdf block with no check is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfWithoutChecks_ReportsError()
+    {
+        // Arrange: a pdf block with only a password opens the file but checks nothing
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Pdf"
+                files:
+                  - pattern: "*.pdf"
+                    pdf:
+                      password: "secret"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1, the message asks for a check, and the password is not echoed
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or 'well-formed'",
+            output);
+        Assert.DoesNotContain("secret", output);
+    }
+
+    /// <summary>
+    ///     Test that an empty string as the value of a rule key is reported as an error that names the key
+    ///     and gives its line and column.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_EmptyRuleValue_ReportsError()
+    {
+        // Arrange: an empty 'contains' is always true and would check nothing
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    text:
+                      - contains: ""
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that a pattern inside a zip block that matches no entry is reported as an error naming the archive.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ZipAssert_EntryPatternMatchesNothing_ReportsError()
+    {
+        // Arrange: an archive without the entry the zip block asks for, and no count constraint
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("archive.zip"), ZipArchiveMode.Create))
+        {
+            zip.CreateEntry("readme.txt");
+        }
+
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "ZipEntry"
+                files:
+                  - pattern: "*.zip"
+                    count: 1
+                    zip:
+                      files:
+                        - pattern: "missing.txt"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1 and the message names the pattern, the test, and the archive
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'missing.txt' in test 'ZipEntry' matched no files in '", output);
+        Assert.Contains("archive.zip", output);
+    }
+
+    /// <summary>
+    ///     Test that a configuration with an empty tests list is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_EmptySuite_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a configuration that defines no test
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests: []");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Configuration must specify at least one test under 'tests:'", output);
+    }
+
+    /// <summary>
+    ///     Test that a test that declares no files is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_TestWithoutFiles_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a test with a name but no files
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Empty"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Test 'Empty' must specify at least one entry under 'files:'", output);
+    }
+
+    /// <summary>
+    ///     Test that a name or tag filter that selects no test is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingTest_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a valid passing configuration and a filter that names no test
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "nightly");
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'nightly'", output);
+    }
+
+    /// <summary>
+    ///     Test that an unknown key is reported with its path, its location, and a suggestion.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownKey_ReportsLocationAndSuggestion()
+    {
+        // Arrange: a file entry with a misspelled optional key, which used to be ignored silently
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    szie: 100
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?", output);
+    }
+
+    /// <summary>
+    ///     Test that a misspelled top-level key is reported as an unknown key, not as a missing tests list.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey()
+    {
+        // Arrange: the only key is 'teests', so the file has no 'tests' key either
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            teests:
+              - name: "Present"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?", output);
+        Assert.DoesNotContain("at least one test", output);
+    }
+
+    /// <summary>
+    ///     Test that a text rule with more than one key is reported as an error that names the keys.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MultiKeyRule_ReportsKeys()
+    {
+        // Arrange: a rule that would pass on 'contains' alone and fail on 'matches' alone
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "hello");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+                    text:
+                      - contains: "hello"
+                        matches: "qqq"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Rule must specify only one key, but specifies 'contains' and 'matches'", output);
+    }
+
+    /// <summary>
+    ///     Test that a missing default configuration file is reported as an error that keeps the guidance.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: an empty working directory, so the default configuration file does not exist
+        using var tempDir = new TemporaryDirectory();
+        var originalDirectory = Directory.GetCurrentDirectory();
+        try
+        {
+            // Act: run with no arguments from the empty directory
+            Directory.SetCurrentDirectory(tempDir.DirectoryPath);
+            var exitCode = Runner.Run(out var output, "dotnet", _dllPath);
+
+            // Assert: exit code 1 and an error that keeps the guidance
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Error: No configuration file found at '.fileassert.yaml'", output);
+            Assert.Contains("specify one with '--config <file>'", output);
         }
         finally
         {

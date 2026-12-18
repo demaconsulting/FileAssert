@@ -70,6 +70,10 @@ matching PDF document (full file: [[#manual]]). It has these parts, all optional
 {{tool}} --config pdf.yaml
 ```
 
+A `pdf` block needs at least one check; a `password` alone checks nothing
+and is an error, as is an empty `pages`, `metadata`, or `text`
+([[configuration]]).
+
 Every matching file must be a PDF document, or it fails with
 `could not be parsed as a PDF document`. A PDF document that needs a password
 that is not given fails the same way, and the message says so. A PDF document
@@ -97,14 +101,15 @@ results files. Use a reference to keep a secret out of the configuration file.
 Each rule has a `field`, one of Title, Author, Subject, Keywords, Creator,
 Producer, or Language (the case matters; the language is the one the document
 declares, for example `en-US`), and `contains` (text, compared exactly) or
-`matches` (a .NET regular expression), or both. A field that is not set, or
-not in that list, fails every rule.
+`matches` (a .NET regular expression), or both; with both, the field must
+satisfy both. A field that is not set, or not in that list, fails every
+rule.
 
 ## Document checks
 
 Each key is optional and unchecked when not written. An invalid value is an
-error when the file is loaded. The names use hyphens; a misspelled name is
-ignored.
+error when the file is loaded. The names use hyphens; a misspelled name is an
+error.
 
 - `version`: `min` and `max`, as text such as `"1.4"`, compared as numbers.
 - `tagged`, `encrypted`: `true` or `false`. A document counts as tagged when its

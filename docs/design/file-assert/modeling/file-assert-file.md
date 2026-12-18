@@ -15,6 +15,7 @@ file-type-specific assert units.
 | Property | Type | Description |
 | :----------- | :------------------------------- | :------------------------------------------------ |
 | `Pattern` | `string` | Glob pattern used to locate files. |
+| `TestName` | `string?` | Name of the owning test, used in messages; `null` when created without one. |
 | `Min` | `int?` | Optional minimum number of matching files. |
 | `Max` | `int?` | Optional maximum number of matching files. |
 | `Count` | `int?` | Optional exact number of matching files. |
@@ -31,36 +32,48 @@ file-type-specific assert units.
 ##### Factory Method
 
 ```csharp
-internal static FileAssertFile Create(FileAssertFileData data)
+internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
 ```
 
 The factory validates that `Pattern` is not null or whitespace before constructing
 the instance. Each file-type assert is created from the corresponding data block when
-that block is present.
+that block is present. `testName` is stored in `TestName` and forwarded to the nested
+`FileAssertZipAssert.Create`; it is passed at creation, not at run time, so that the
+`Run` signature stays unchanged. A `null` `testName` (a unit created directly, as in
+unit tests) omits the test name from messages.
 
 ##### Execution Method
 
 ```csharp
 internal void Run(IContext context, IFileContainer container)
+internal void Run(IContext context, IFileContainer container, string? archive)
 ```
 
-Execution proceeds in five phases:
+The two-argument overload delegates to the three-argument overload with `archive` set to `null`.
+`FileAssertZipAssert.Run` calls the three-argument overload with the display path of the archive
+so that a message can name it.
+
+Execution proceeds in six phases:
 
 1. **File discovery** — `Microsoft.Extensions.FileSystemGlobbing.Matcher` evaluates
    `Pattern` against the entries returned by `container.GetEntries()` and returns the
    list of matched entry paths.
 
-2. **Minimum count validation** — If `Min` is set and the match count is below it,
+2. **Default minimum** — If none of `Min`, `Max`, and `Count` is set and no file matched,
+   an error is written and execution returns immediately. Setting any of the three replaces
+   this default.
+
+3. **Minimum count validation** — If `Min` is set and the match count is below it,
    an error is written and execution returns immediately.
 
-3. **Maximum count validation** — If `Max` is set and the match count exceeds it,
+4. **Maximum count validation** — If `Max` is set and the match count exceeds it,
    an error is written and execution returns immediately.
 
-4. **Exact count validation** — If `Count` is set and the match count does not equal
+5. **Exact count validation** — If `Count` is set and the match count does not equal
    it, an error is written and execution returns immediately. Early return prevents
    misleading per-file errors when the count constraint already signals a failure.
 
-5. **Per-file validation** — Each matched entry is inspected individually:
+6. **Per-file validation** — Each matched entry is inspected individually:
    a. Validates size constraints (`MinSize`, `MaxSize`) using `container.GetEntrySize(entryPath)`.
       Size violations are recorded via `context.WriteError` but do NOT cause early return;
       the remaining per-file assertions continue to execute.
@@ -75,10 +88,16 @@ Execution proceeds in five phases:
 ##### Count Constraint Error Messages
 
 ```text
+Error: pattern '<Pattern>' in test '<TestName>' matched no files
+Error: pattern '<Pattern>' in test '<TestName>' matched no files in '<archive>'
 Pattern '<Pattern>' matched <n> file(s), but expected at least <Min>
 Pattern '<Pattern>' matched <n> file(s), but expected at most <Max>
 Pattern '<Pattern>' matched <n> file(s), but expected exactly <Count>
 ```
+
+The first two messages are written by the default minimum. The ` in test '<TestName>'` part is
+omitted when `TestName` is `null`, and the ` in '<archive>'` part is omitted when `archive` is `null`
+(a pattern of a test rather than of a zip block).
 
 ##### Size Constraint Error Messages
 
@@ -101,10 +120,24 @@ files:
       - contains: "Copyright (c) DEMA Consulting"
 ```
 
-All properties except `pattern` are optional.
+All properties except `pattern` are optional. An entry that sets none of `min`, `max`, and `count`
+must match at least one file (an implicit `min: 1`); setting any of them replaces that default, so
+`count: 0` or `max: 0` states that no file may match and `min: 0` accepts any number of files.
 
 #### Design Decisions
 
+- **Default minimum of one**: A pattern that matches nothing would run its content checks over zero files and
+  pass without checking anything. The default applies only when none of `min`, `max`, and `count` is declared,
+  so each declared constraint keeps its meaning; `max: 5` alone still passes with zero files because an explicit
+  upper bound has a legitimate zero-file reading. There is no global opt-out: intended emptiness is stated per
+  entry with `count: 0` or `max: 0`.
+- **Same rule inside a zip block**: Entries of a `zip:` block run through the same class, so the same default
+  applies; the message names the archive through the `archive` parameter. `IFileContainer` is not changed.
+- **Test name set at creation**: `Create` takes the test name instead of `Run`, which leaves every existing
+  `Run(context, container)` call site unchanged.
+- **Message through `WriteError`**: The no-match message carries a literal `Error: ` prefix and is written with
+  `context.WriteError`, so it follows `--silent` and `--log`, marks only its own test as failed in the results
+  file, and lets the other tests run.
 - **`IContext` and `IFileContainer` parameters**: Accepting interfaces rather than concrete types
   allows `FileAssertFile` to be called identically for on-disk files (via `DirectoryFileContainer`)
   and for zip archive entries (via `ZipFileContainer`), with no conditional logic in this class.
@@ -131,6 +164,7 @@ delegates per-file content validation to file-type-specific assert units.
 | Property | Type | Description |
 | :----------- | :---------------------- | :--------------------------------------------------- |
 | `Pattern` | `string` | Glob pattern used to discover files (required). |
+| `TestName` | `string?` | Owning test name for messages; `null` if unknown. |
 | `Min` | `int?` | Minimum number of matching files; `null` = no bound. |
 | `Max` | `int?` | Maximum number of matching files; `null` = no bound. |
 | `Count` | `int?` | Exact number of matching files; `null` = no bound. |
@@ -148,14 +182,16 @@ delegates per-file content validation to file-type-specific assert units.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertFileData data)` | Factory: validates pattern, builds assert units, returns instance. |
-| `Run(IContext context, IFileContainer container)` | Discovers entries, checks count/size, delegates to assert units. |
+| `Create(FileAssertFileData data, string? testName = null)` | Factory: validates pattern, builds assert units. |
+| `Run(IContext context, IFileContainer container)` | Discovers entries, checks count/size, runs assert units. |
+| `Run(IContext context, IFileContainer container, string? archive)` | Same; names the archive in a message. |
 
 #### Error Handling
 
 | Scenario | Handling |
 | :------------------------------------- | :-------------------------------------------------------------------- |
 | Null or whitespace `Pattern` in data | `InvalidOperationException` thrown by `Create`. |
+| No match and none of `Min`/`Max`/`Count` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count below `Min` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count above `Max` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count not equal to `Count` constraint | Error written via `context.WriteError`; `Run` returns immediately. |

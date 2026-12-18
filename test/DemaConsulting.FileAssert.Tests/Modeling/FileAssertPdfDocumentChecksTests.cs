@@ -421,6 +421,49 @@ public sealed class FileAssertPdfDocumentChecksTests
     }
 
     /// <summary>
+    ///     Verifies that a configuration without any document check reports that it has none.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Create_NoChecks_HasNoChecks()
+    {
+        // Act
+        var checks = FileAssertPdfDocumentChecks.Create(new FileAssertPdfData());
+
+        // Assert
+        Assert.False(checks.HasChecks);
+    }
+
+    /// <summary>
+    ///     Verifies that a configuration with one document check of each kind reports that it has checks.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Create_AnyDocumentCheck_HasChecks()
+    {
+        // Arrange - one configuration per kind of document-level check
+        var configurations = new[]
+        {
+            new FileAssertPdfData { Version = new FileAssertPdfVersionData { Min = "1.4" } },
+            new FileAssertPdfData { Tagged = true },
+            new FileAssertPdfData { Encrypted = false },
+            new FileAssertPdfData { Conformance = new FileAssertPdfConformanceData { Pdfua = 1 } },
+            new FileAssertPdfData { PdfaClean = true },
+            new FileAssertPdfData { PdfuaClean = true },
+            new FileAssertPdfData { Attachments = new FileAssertPdfCountData { Min = 0 } },
+            new FileAssertPdfData { Bookmarks = new FileAssertPdfCountData { Min = 0 } },
+            new FileAssertPdfData { FormFields = new FileAssertPdfCountData { Min = 0 } },
+            new FileAssertPdfData { WellFormed = true },
+            new FileAssertPdfData { TextComplete = true },
+            new FileAssertPdfData { HiddenText = false }
+        };
+
+        // Act
+        var results = configurations.Select(data => FileAssertPdfDocumentChecks.Create(data).HasChecks).ToList();
+
+        // Assert
+        Assert.All(results, Assert.True);
+    }
+
+    /// <summary>
     ///     Verifies that a configuration without any document check needs no layout.
     /// </summary>
     [Fact]

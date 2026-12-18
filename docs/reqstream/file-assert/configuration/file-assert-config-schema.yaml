@@ -1,0 +1,120 @@
+---
+# Software Unit Requirements for the FileAssertConfigSchema Class
+#
+# The FileAssertConfigSchema class checks a YAML configuration document against the
+# configuration schema before it is deserialized, so that a misspelled key is an error
+# with a location and a suggestion instead of being ignored silently.
+
+sections:
+  - title: FileAssert Requirements
+    sections:
+      - title: Configuration Subsystem Requirements
+        sections:
+          - title: FileAssertConfigSchema Unit Requirements
+            requirements:
+              - id: FileAssert-FileAssertConfigSchema-UnknownKeys
+                title: |
+                  The FileAssertConfigSchema class shall report the first key of a configuration document
+                  that is not part of the schema, in document order, with its path and its line and column.
+                justification: |
+                  A misspelled key must be found where it is written, however deeply it is nested, so the
+                  message gives the full path from the top of the file and the position of the key. Only
+                  the first unknown key is reported so that the message stays short and the order of the
+                  file decides which mistake is fixed first.
+                children:
+                  - FileAssert-OTS-YamlDotNet
+                tests:
+                  - FileAssertConfigSchema_Validate_UnknownKey_ThrowsWithPathLineAndColumn
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion
+                  - FileAssertConfigSchema_Validate_TopLevelUnknownKey_ThrowsAtTheTopLevel
+                  - FileAssertConfigSchema_Validate_UnknownKeyInEveryBlock_ReportsPath
+                  - FileAssertConfigSchema_Validate_UnknownKeyInTest_ReportsTestPath
+                  - FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported
+                  - FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
+                  - FileAssertConfigSchema_Validate_ShapeMismatch_DoesNotThrow
+                  - FileAssertConfigSchema_Validate_InvalidYaml_ThrowsYamlException
+                  - FileAssertConfigSchema_Validate_NullText_ThrowsArgumentNullException
+
+              - id: FileAssert-FileAssertConfigSchema-Suggestion
+                title: |
+                  The FileAssertConfigSchema class shall suggest the closest known key for an unknown key
+                  when one is within the edit-distance limit, and no key otherwise.
+                justification: |
+                  A suggestion turns the typical mistake, a transposed or missing letter, into a one-step
+                  fix, while a wrong suggestion would mislead. The limits are therefore small, and a key
+                  with no close match, such as mincount, gets no suggestion.
+                tests:
+                  - FileAssertConfigSchema_Suggest_CloseFileKey_ReturnsKnownKey
+                  - FileAssertConfigSchema_Suggest_CloseKeyOfOtherLevel_ReturnsKnownKey
+                  - FileAssertConfigSchema_Suggest_NoCloseKey_ReturnsNull
+                  - FileAssertConfigSchema_Suggest_WholeKeyAndSegmentMatch_PrefersWholeKey
+                  - FileAssertConfigSchema_Suggest_Tie_ReturnsFirstDeclaredKey
+                  - FileAssertConfigSchema_Suggest_NullArguments_ThrowArgumentNullException
+                  - FileAssertConfigSchema_EditDistance_Pair_ReturnsDistance
+                  - FileAssertConfigSchema_EditDistance_NullArguments_ThrowArgumentNullException
+
+              - id: FileAssert-FileAssertConfigSchema-KnownKeys
+                title: |
+                  The FileAssertConfigSchema class shall accept every key of the configuration schema in the
+                  block that declares it.
+                justification: |
+                  A check for unknown keys is only safe when it never rejects a key that the format defines.
+                  The schema is read from the aliases of the data transfer objects, so a new key is accepted
+                  as soon as it is declared there.
+                tests:
+                  - FileAssertConfigSchema_Validate_AllKnownKeys_NoError
+                  - FileAssertConfigSchema_Validate_EveryDtoPropertyHasAlias
+
+              - id: FileAssert-FileAssertConfigSchema-EmptySection
+                title: |
+                  The FileAssertConfigSchema class shall report the first section, key, or list item of a
+                  configuration document that is written with no value, as an empty list, or as an empty
+                  mapping, with its path and its line and column, in document order, including a null item
+                  of the tags list, and shall not report an absent or empty tests, files, or tags list or a
+                  value of the wrong shape.
+                justification: |
+                  Only the node graph can tell a section written with nothing in it from an absent key, and
+                  only it knows the position. The tests and files lists already have messages of their own,
+                  and an absent or empty tags list holds no check. A null tag, however, would deserialize to
+                  a null string that a filtered run would dereference, so a null item is reported in every
+                  list. The null forms of YAML (a bare key, a tilde, and the null spellings) are all
+                  recognized, so that none of them slips through as a missing check.
+                children:
+                  - FileAssert-OTS-YamlDotNet
+                tests:
+                  - FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn
+                  - FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_TestNameWithoutValue_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine
+                  - FileAssertConfigSchema_Validate_NullTag_ThrowsEmptyItem
+                  - FileAssertConfigSchema_Validate_NullTagInSecondTest_ReportsSecondTestPath
+                  - FileAssertConfigSchema_Validate_NullForEveryDtoProperty_ReportedOrExempt
+                  - FileAssertConfigSchema_Validate_NullItemInEveryDtoList_ThrowsEmptyItem
+                  - FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
+                  - FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
+                  - FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+
+              - id: FileAssert-FileAssertConfigSchema-EmptyValue
+                title: |
+                  The FileAssertConfigSchema class shall report the first string value of a configuration
+                  document that is written as a quoted empty or blank string where such a value could never
+                  be meaningful (a test name, a pattern, a query, a PDF metadata field, a PDF version bound,
+                  a PDF/A claim, and a tag, and for a text rule value or PDF metadata contains or matches the
+                  empty string only), with its key, its path, and its line and column, in document order, and
+                  shall accept a whitespace-only text to look for, a blank PDF password, and a quoted spelling
+                  of null.
+                justification: |
+                  A quoted empty string is a value to the deserializer, so only the schema walk, which knows
+                  the position, can report it with a line and a column like every other configuration
+                  error. An empty rule value is always true or always false and so checks nothing useful, and
+                  a blank name, pattern, query, or tag could never select or name anything. A whitespace-only
+                  text is something a file can contain, and a blank password is the empty user password, so
+                  those stay valid. The policy is declared on the data transfer objects, so a new string
+                  property must decide its policy.
+                tests:
+                  - FileAssertConfigSchema_Validate_LegitimateQuotedValue_IsAccepted
+                  - FileAssertConfigSchema_Validate_BlankString_ThrowsEmptyValueWithLocation
+                  - FileAssertConfigSchema_Validate_BlankNameOrPattern_ThrowsEmptyValueWithLocation
+                  - FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem
+                  - FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt
