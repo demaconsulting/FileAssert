@@ -29,9 +29,17 @@ using DemaConsulting.PdfKit.Layout;
 namespace DemaConsulting.FileAssert.Modeling;
 
 /// <summary>
-///     Applies PDF-specific assertions (metadata, page count, and body text) to a matched file.
+///     Applies PDF-specific assertions (metadata, page count, body text, and document-level checks) to a
+///     matched file.
 /// </summary>
 /// <remarks>
+///     The document-level checks (version, tagging, encryption, claimed conformance, attachments,
+///     bookmarks, form fields, well-formedness, text completeness, and hidden text) are delegated to
+///     <see cref="FileAssertPdfDocumentChecks"/>. The per-page layout analysis is created lazily and
+///     shared, so it runs once and only when the body text rules or a check needs it.
+///     A failure while checking one file (an unexpected parse or runtime error after the file was opened,
+///     or a metadata regular expression that times out) fails only that file's test: it is reported as an
+///     assertion failure and the run continues with the remaining files.
 ///     Body text is extracted in reading order: PdfKit's layout analysis groups the glyphs of each page
 ///     into blocks and orders them as a reader would read them, so a multi-column page reads column by
 ///     column rather than in the order the producer happened to draw the text. A tagged page is read in the
@@ -42,9 +50,6 @@ namespace DemaConsulting.FileAssert.Modeling;
 /// </remarks>
 internal sealed class FileAssertPdfAssert
 {
-    /// <summary>The maximum number of page numbers named in the truncated-text warning.</summary>
-    private const int MaxNamedPages = 20;
-
     /// <summary>
     ///     The layout options used to extract body text.
     /// </summary>
@@ -130,13 +135,14 @@ internal sealed class FileAssertPdfAssert
         /// <param name="field">The metadata field name.</param>
         /// <param name="contains">The required substring, or null if no contains check.</param>
         /// <param name="matches">The required regex pattern, or null if no matches check.</param>
-        private PdfMetadataRule(string field, string? contains, string? matches)
+        /// <param name="regexTimeout">The evaluation timeout of the matches regex.</param>
+        private PdfMetadataRule(string field, string? contains, string? matches, TimeSpan regexTimeout)
         {
             Field = field;
             Contains = contains;
             Matches = matches;
             _matchesRegex = matches != null
-                ? new Regex(matches, RegexOptions.Compiled, TimeSpan.FromSeconds(10))
+                ? new Regex(matches, RegexOptions.Compiled, regexTimeout)
                 : null;
         }
 
@@ -153,12 +159,13 @@ internal sealed class FileAssertPdfAssert
         ///     Creates a <see cref="PdfMetadataRule"/> from the provided data.
         /// </summary>
         /// <param name="data">The rule data from YAML configuration.</param>
+        /// <param name="regexTimeout">The evaluation timeout of the matches regex.</param>
         /// <returns>A new <see cref="PdfMetadataRule"/> instance.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
         /// <exception cref="InvalidOperationException">
         ///     Thrown when the field name is missing, or when neither contains nor matches is specified.
         /// </exception>
-        internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data)
+        internal static PdfMetadataRule FromData(FileAssertPdfMetadataRuleData data, TimeSpan regexTimeout)
         {
             ArgumentNullException.ThrowIfNull(data);
             if (string.IsNullOrWhiteSpace(data.Field))
@@ -172,7 +179,7 @@ internal sealed class FileAssertPdfAssert
                     $"PDF metadata rule for field '{data.Field}' must specify at least one of 'contains' or 'matches'");
             }
 
-            return new PdfMetadataRule(data.Field, data.Contains, data.Matches);
+            return new PdfMetadataRule(data.Field, data.Contains, data.Matches, regexTimeout);
         }
 
         /// <summary>
@@ -192,11 +199,23 @@ internal sealed class FileAssertPdfAssert
                     $"File '{fileName}' PDF metadata '{Field}' does not contain '{Contains}'");
             }
 
-            // Check matches constraint using pre-compiled regex when specified
-            if (_matchesRegex != null && (value == null || !_matchesRegex.IsMatch(value)))
+            // Check matches constraint using pre-compiled regex when specified; a pattern that backtracks
+            // catastrophically on this value times out, which fails this rule only
+            if (_matchesRegex != null)
             {
-                context.WriteError(
-                    $"File '{fileName}' PDF metadata '{Field}' does not match '{Matches}'");
+                try
+                {
+                    if (value == null || !_matchesRegex.IsMatch(value))
+                    {
+                        context.WriteError(
+                            $"File '{fileName}' PDF metadata '{Field}' does not match '{Matches}'");
+                    }
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    context.WriteError(
+                        $"File '{fileName}' PDF metadata '{Field}' could not be evaluated: the regular expression '{Matches}' timed out");
+                }
             }
         }
     }
@@ -277,6 +296,9 @@ internal sealed class FileAssertPdfAssert
     /// <summary>Returns the value of a named environment variable, or null when it is not defined.</summary>
     private readonly Func<string, string?> _environmentLookup;
 
+    /// <summary>The document-level checks (version, tagging, conformance claim, counts, and so on).</summary>
+    private readonly FileAssertPdfDocumentChecks _documentChecks;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertPdfAssert"/> class.
     /// </summary>
@@ -285,18 +307,21 @@ internal sealed class FileAssertPdfAssert
     /// <param name="text">The list of body text rules to apply.</param>
     /// <param name="password">The password template, or null for no password.</param>
     /// <param name="environmentLookup">The environment variable lookup used to resolve the password.</param>
+    /// <param name="documentChecks">The document-level checks.</param>
     private FileAssertPdfAssert(
         IReadOnlyList<PdfMetadataRule> metadata,
         PdfPages? pages,
         IReadOnlyList<FileAssertRule> text,
         EnvironmentTemplate? password,
-        Func<string, string?> environmentLookup)
+        Func<string, string?> environmentLookup,
+        FileAssertPdfDocumentChecks documentChecks)
     {
         _metadata = metadata;
         _pages = pages;
         _text = text;
         _password = password;
         _environmentLookup = environmentLookup;
+        _documentChecks = documentChecks;
     }
 
     /// <summary>
@@ -312,21 +337,28 @@ internal sealed class FileAssertPdfAssert
     ///     Returns the value of a named environment variable, or null when it is not defined; null selects the
     ///     process environment. Injectable so tests need not change the process environment.
     /// </param>
+    /// <param name="regexTimeout">
+    ///     The evaluation timeout of the metadata <c>matches</c> regular expressions; null selects the shared
+    ///     default. Injectable so tests can provoke a timeout quickly.
+    /// </param>
     /// <returns>A new <see cref="FileAssertPdfAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when a metadata rule does not specify a field name or constraint, or when the password
-    ///     contains a malformed environment variable reference. The message never contains the password.
+    ///     Thrown when a metadata rule does not specify a field name or constraint, when a document-level
+    ///     check has an invalid value, or when the password contains a malformed environment variable
+    ///     reference. The message never contains the password.
     /// </exception>
     internal static FileAssertPdfAssert Create(
         FileAssertPdfData data,
-        Func<string, string?>? environmentLookup = null)
+        Func<string, string?>? environmentLookup = null,
+        TimeSpan? regexTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
         // Build metadata rules from configuration data
+        var timeout = regexTimeout ?? RegexTimeout.Default;
         var metadata = (data.Metadata ?? [])
-            .Select(PdfMetadataRule.FromData)
+            .Select(rule => PdfMetadataRule.FromData(rule, timeout))
             .ToList();
 
         // Build page count constraints when declared
@@ -358,7 +390,8 @@ internal sealed class FileAssertPdfAssert
             pages,
             text.AsReadOnly(),
             password,
-            environmentLookup ?? (name => Environment.GetEnvironmentVariable(name)));
+            environmentLookup ?? (name => Environment.GetEnvironmentVariable(name)),
+            FileAssertPdfDocumentChecks.Create(data));
     }
 
     /// <summary>
@@ -460,14 +493,57 @@ internal sealed class FileAssertPdfAssert
     }
 
     /// <summary>
-    ///     Applies all configured metadata, page-count, and text assertions to an already-opened
-    ///     PDF document, reporting violations via <paramref name="context"/>.
+    ///     Applies all configured assertions to an already-opened PDF document, reporting violations via
+    ///     <paramref name="context"/>, and contains any failure to this document.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit is tolerant of damaged documents after they are opened, but a parse or runtime error can
+    ///     still surface while the assertions read the document. It is reported as an assertion failure of
+    ///     this file, naming the exception type and message, so the run continues with the next file. The
+    ///     text comes from PdfKit and the runtime, which describe the document and never carry the
+    ///     configured password.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="displayPath">The display path of the file, used in error messages.</param>
+    /// <param name="document">The opened PDF document to assert against.</param>
+    internal void RunDocumentAssertions(IContext context, string displayPath, PdfDocument document)
+    {
+        try
+        {
+            ApplyAssertions(context, displayPath, document);
+        }
+        catch (Exception ex)
+        {
+            // A failure while checking one file must fail only this file's test, whatever its type
+            context.WriteError($"File '{displayPath}' PDF could not be fully checked: {DescribeFailure(ex)}");
+        }
+    }
+
+    /// <summary>
+    ///     Describes an exception for a failure message.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The exception type name and message.</returns>
+    internal static string DescribeFailure(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return $"{exception.GetType().Name}: {exception.Message}";
+    }
+
+    /// <summary>
+    ///     Applies the configured metadata, page-count, text, and document-level assertions.
     /// </summary>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="displayPath">The display path of the file, used in error messages.</param>
     /// <param name="document">The opened PDF document to assert against.</param>
-    private void RunDocumentAssertions(IContext context, string displayPath, PdfDocument document)
+    private void ApplyAssertions(IContext context, string displayPath, PdfDocument document)
     {
+        // The (comparatively expensive) layout analysis of all pages is created once, only when the text
+        // rules or a document check first need it, so a configuration without them does no layout work.
+        // All pages are analyzed in one call so that headers and footers repeated across pages can be recognized
+        var layout = new Lazy<PdfLayoutDocument>(
+            () => PdfLayoutAnalyzer.Analyze(document, LayoutOptions, CancellationToken.None));
+
         // Apply metadata assertions to the document information
         foreach (var rule in _metadata)
         {
@@ -475,24 +551,27 @@ internal sealed class FileAssertPdfAssert
             rule.Apply(context, displayPath, value);
         }
 
-        // Skip page and text checks when no such constraints are configured
-        if (_pages == null && _text.Count == 0)
-        {
-            return;
-        }
-
         // Apply the page-count constraint; the count is available without reading any page content
         _pages?.Apply(context, displayPath, document.PageCount);
 
-        // Skip the (comparatively expensive) layout analysis when no text rules are configured
-        if (_text.Count == 0)
+        // Apply the body text rules
+        if (_text.Count > 0)
         {
-            return;
+            ApplyTextRules(context, displayPath, layout.Value);
         }
 
-        // Analyze all pages in one call so that headers and footers repeated across pages can be recognized
-        var layout = PdfLayoutAnalyzer.Analyze(document, LayoutOptions, CancellationToken.None);
+        // Apply the document-level checks, which share the layout analysis
+        _documentChecks.Apply(context, displayPath, document, layout);
+    }
 
+    /// <summary>
+    ///     Applies the body text rules to the text of the analyzed document.
+    /// </summary>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="displayPath">The display path of the file, used in error messages.</param>
+    /// <param name="layout">The layout analysis of the PDF document.</param>
+    private void ApplyTextRules(IContext context, string displayPath, PdfLayoutDocument layout)
+    {
         // A truncated page has only part of its text analyzed, so 'contains' rules may fail and 'does-not-contain'
         // rules may pass wrongly; warn (before the rules run) and still apply the rules to the text that was read
         var truncatedPages = layout.Pages
@@ -501,12 +580,8 @@ internal sealed class FileAssertPdfAssert
             .ToList();
         if (truncatedPages.Count > 0)
         {
-            var named = string.Join(
-                ", ",
-                truncatedPages.Take(MaxNamedPages).Select(n => n.ToString(CultureInfo.InvariantCulture)));
-            var pageList = truncatedPages.Count > MaxNamedPages ? $"{named}, and others" : named;
             context.WriteWarning(
-                $"File '{displayPath}' PDF page(s) {pageList} contain too much text to analyze fully, so text rule results may be partial");
+                $"File '{displayPath}' PDF page(s) {FileAssertPdfDocumentChecks.FormatPageList(truncatedPages)} contain too much text to analyze fully, so text rule results may be partial");
         }
 
         var content = BuildPageText(layout);
@@ -559,7 +634,7 @@ internal sealed class FileAssertPdfAssert
     ///     Retrieves a named metadata field value from the PDF document.
     /// </summary>
     /// <param name="document">The PDF document.</param>
-    /// <param name="field">The field name (Title, Author, Subject, Keywords, Creator, Producer).</param>
+    /// <param name="field">The field name (Title, Author, Subject, Keywords, Creator, Producer, Language).</param>
     /// <returns>The field value, or null if the field is unknown or not set.</returns>
     private static string? GetMetadataField(PdfDocument document, string field)
     {
@@ -571,6 +646,7 @@ internal sealed class FileAssertPdfAssert
             "Keywords" => document.Info.Keywords,
             "Creator" => document.Info.Creator,
             "Producer" => document.Info.Producer,
+            "Language" => document.Language,
             _ => null
         };
     }

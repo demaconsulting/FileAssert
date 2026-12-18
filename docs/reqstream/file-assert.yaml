@@ -380,16 +380,50 @@ sections:
           artifacts in regulated environments. Asserting metadata fields, page counts, and body
           text content allows users to verify that generated PDF outputs meet documented
           requirements. An immediate failure when the file is not a valid PDF prevents
-          misleading partial results.
+          misleading partial results, and a failure while one document is checked fails only
+          that file so the run goes on with the others.
         tags: [system]
         children:
           - FileAssert-Modeling-FileTypeParsing
           - FileAssert-Modeling-FileTypeParseError
+          - FileAssert-Modeling-PdfCheckFailureIsolation
           - FileAssert-OTS-PdfKitCore
           - FileAssert-OTS-PdfKitLayout
         tests:
           - IntegrationTest_PdfAssert_InvalidFile_ReturnsNonZero
           - IntegrationTest_PdfAssert_FailingAssertion_ReturnsNonZero
+          - IntegrationTest_PdfDocumentChecks_FailingFile_OtherTestsStillRun
+
+      - id: FileAssert-System-PdfDocumentChecks
+        title: |
+          The FileAssert tool shall evaluate the document-level PDF checks declared in a `pdf:`
+          block (version, tagging, encryption, claimed PDF/A and PDF/UA conformance, attachments,
+          bookmarks, form fields, well-formedness, text completeness, and hidden text), report each
+          violated check, and reject an invalid check as a configuration error.
+        justification: |
+          Users verify properties of a generated PDF as a whole: its version, whether it is tagged
+          or encrypted, which conformance it claims, what it carries, and whether it is readable.
+          These checks complement the metadata, page count, and text assertions. Conformance is
+          checked as a claim in the XMP metadata and is never validated.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-PdfDocumentChecksOptions
+          - FileAssert-Modeling-PdfDocumentChecks
+          - FileAssert-OTS-PdfKitCore-Version
+          - FileAssert-OTS-PdfKitCore-Language
+          - FileAssert-OTS-PdfKitCore-StructureTree
+          - FileAssert-OTS-PdfKitCore-XmpConformance
+          - FileAssert-OTS-PdfKitCore-EncryptionStatus
+          - FileAssert-OTS-PdfKitCore-EmbeddedFiles
+          - FileAssert-OTS-PdfKitCore-Outline
+          - FileAssert-OTS-PdfKitCore-Form
+          - FileAssert-OTS-PdfKitCore-DocumentIssues
+          - FileAssert-OTS-PdfKitLayout-TextStatistics
+          - FileAssert-OTS-PdfKitLayout-TaggedClaim
+        tests:
+          - IntegrationTest_PdfDocumentChecks_AllChecksSatisfied_ReturnsZero
+          - IntegrationTest_PdfDocumentChecks_ViolatedChecks_ReportsEachFailure
+          - IntegrationTest_PdfDocumentChecks_InvalidConfiguration_ReportsConfigurationError
 
       - id: FileAssert-System-PdfPassword
         title: |

@@ -362,6 +362,107 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem applies the document-level checks of a <c>pdf:</c> block to a
+    ///     matched file through the file assertion.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfDocumentChecks_FileAssertFile_AppliesChecks_NoError()
+    {
+        // Arrange - a PDF/A-3B document with a language and a bookmark
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.Language = "en-US";
+            var page = document.AddPage(PdfPageSize.A4);
+            document.OutlineBuilder.Add("One", PdfDestinationTarget.Fit(page));
+            document.EnablePdfA(PdfAConformance.A3b);
+            File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), document.ToArray());
+        }
+
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfDocumentChecks",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 1,
+                    Pdf = new FileAssertPdfData
+                    {
+                        Version = new FileAssertPdfVersionData { Min = "1.4", Max = "2.0" },
+                        Tagged = false,
+                        Encrypted = false,
+                        Conformance = new FileAssertPdfConformanceData { Pdfa = "3b" },
+                        Bookmarks = new FileAssertPdfCountData { Min = 1 },
+                        WellFormed = true,
+                        Metadata = [new FileAssertPdfMetadataRuleData { Field = "Language", Matches = "^en" }]
+                    }
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem reports a PDF that fails its checks for that file only and
+    ///     keeps checking the files after it.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfCheckFailure_FailsOnlyThatFile_OtherFilesChecked()
+    {
+        // Arrange - two files whose attachment check fails around one that passes
+        using var tempDir = new TemporaryDirectory();
+        foreach (var (name, attachments) in new[] { ("a-first.pdf", 0), ("b-middle.pdf", 1), ("c-last.pdf", 0) })
+        {
+            using var document = PdfDocument.Create();
+            document.AddPage(PdfPageSize.A4);
+            if (attachments > 0)
+            {
+                document.EmbeddedFileBuilder.Add("data.txt", "data"u8.ToArray(), PdfEmbeddedFileOptions.Default);
+            }
+
+            File.WriteAllBytes(tempDir.GetFilePath(name), document.ToArray());
+        }
+
+        var logPath = tempDir.GetFilePath("errors.log");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfFailureIsolation",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 3,
+                    Pdf = new FileAssertPdfData { Attachments = new FileAssertPdfCountData { Min = 1 } }
+                }
+            ]
+        });
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            test.Run(context, tempDir.DirectoryPath);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert - both failing files are named (the run went on after the first), the passing file is not
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("a-first.pdf", log);
+        Assert.Contains("c-last.pdf", log);
+        Assert.DoesNotContain("b-middle.pdf", log);
+    }
+
+    /// <summary>
     ///     Builds an AES-256 encrypted one-page PDF with a title and body text.
     /// </summary>
     /// <param name="userPassword">The user password of the document.</param>

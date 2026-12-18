@@ -8,7 +8,8 @@ Requirements for this OTS item are defined in the PdfKit.Layout OTS Software Req
 PdfKit.Layout is the PDF layout analysis library used by FileAssert to read the body text of PDF
 documents under test for `pdf:` assertions. Reading-order text extraction (from the tagged structure
 or by geometry), hyphenated line break joining, the flagging of pages whose analysis was cut short,
-and the reporting of page furniture apart from the body are required.
+the reporting of page furniture apart from the body, the per-page text statistics (unmapped and hidden
+glyphs with their reasons), and the tagged claim of the document are required.
 
 ### Verification Approach
 
@@ -141,5 +142,39 @@ of them is in the blocks PdfKit.Layout reports.
 
 **Scenario**: FileAssert lays out a document with a tagged page and an untagged page; PdfKit.Layout
 reads the tagged page from its structure and the untagged page by geometry.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
+
+**Scenario**: FileAssert analyzes a tagged document and a document with invisible text; PdfKit.Layout reports the tagged
+claim and, for the second, six hidden glyphs whose reason is the invisible render mode.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
+
+**Scenario**: FileAssert analyzes a page drawn with a font that has no mapping to Unicode; PdfKit.Layout counts the
+unmapped glyphs of the page.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+
+**Scenario**: FileAssert analyzes pages with and without invisible text; PdfKit.Layout reports the hidden glyph count
+and its reasons per page.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
+
+**Scenario**: FileAssert analyzes a tagged document with invisible text once and reads the tagged claim, the text
+statistics, and the text from that one analysis.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+
+**Scenario**: FileAssert reads the tagged claim from a layout analysis that already exists.
 
 **Expected**: The test passes and the result appears in the TRX output.

@@ -179,6 +179,66 @@ internal sealed class FileAssertPdfPagesData
 }
 
 /// <summary>
+///     YAML data transfer object for PDF version constraints.
+/// </summary>
+/// <remarks>
+///     The bounds are text of the form <c>major.minor</c> (for example <c>1.7</c>); they are kept as text
+///     so an unquoted <c>2.0</c> in the YAML file keeps its trailing zero. The text is validated when the
+///     assertions are created.
+/// </remarks>
+internal sealed class FileAssertPdfVersionData
+{
+    /// <summary>
+    ///     Gets or sets the lowest PDF version allowed, as <c>major.minor</c>.
+    /// </summary>
+    [YamlMember(Alias = "min")]
+    public string? Min { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the highest PDF version allowed, as <c>major.minor</c>.
+    /// </summary>
+    [YamlMember(Alias = "max")]
+    public string? Max { get; set; }
+}
+
+/// <summary>
+///     YAML data transfer object for the PDF conformance claims.
+/// </summary>
+internal sealed class FileAssertPdfConformanceData
+{
+    /// <summary>
+    ///     Gets or sets the PDF/A claim the document must make: a part (1 to 4) optionally followed by a
+    ///     conformance level letter, for example <c>3b</c> or <c>3</c>.
+    /// </summary>
+    [YamlMember(Alias = "pdfa")]
+    public string? Pdfa { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the PDF/UA part (1 or 2) the document must claim.
+    /// </summary>
+    [YamlMember(Alias = "pdfua")]
+    public int? Pdfua { get; set; }
+}
+
+/// <summary>
+///     YAML data transfer object for a PDF element count constraint (attachments, bookmarks, form fields).
+/// </summary>
+internal sealed class FileAssertPdfCountData
+{
+    /// <summary>
+    ///     Gets or sets the minimum count required.
+    /// </summary>
+    [YamlMember(Alias = "min")]
+    public int? Min { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the maximum count allowed.
+    /// </summary>
+    [YamlMember(Alias = "max")]
+    public int? Max { get; set; }
+}
+
+/// <summary>
 ///     YAML data transfer object for the PDF assertion block.
 /// </summary>
 internal sealed class FileAssertPdfData
@@ -211,6 +271,72 @@ internal sealed class FileAssertPdfData
     /// </remarks>
     [YamlMember(Alias = "password")]
     public string? Password { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the PDF version constraints.
+    /// </summary>
+    [YamlMember(Alias = "version")]
+    public FileAssertPdfVersionData? Version { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the document must be a tagged PDF (true) or must not be (false);
+    ///     null leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "tagged")]
+    public bool? Tagged { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the document must be encrypted (true) or must not be (false);
+    ///     null leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "encrypted")]
+    public bool? Encrypted { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the PDF/A and PDF/UA conformance claims the document must make. The claims are
+    ///     read from the document's XMP metadata; conformance is never validated.
+    /// </summary>
+    [YamlMember(Alias = "conformance")]
+    public FileAssertPdfConformanceData? Conformance { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the embedded file (attachment) count constraints.
+    /// </summary>
+    [YamlMember(Alias = "attachments")]
+    public FileAssertPdfCountData? Attachments { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the bookmark (outline item, at every level) count constraints.
+    /// </summary>
+    [YamlMember(Alias = "bookmarks")]
+    public FileAssertPdfCountData? Bookmarks { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the form field (terminal, value-holding field) count constraints.
+    /// </summary>
+    [YamlMember(Alias = "form-fields")]
+    public FileAssertPdfCountData? FormFields { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the document must be well formed; only true is accepted, and null leaves
+    ///     it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "well-formed")]
+    public bool? WellFormed { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the text of every page must be completely readable; only true is
+    ///     accepted, and null leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "text-complete")]
+    public bool? TextComplete { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the document must contain hidden text (true) or must not (false);
+    ///     null leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "hidden-text")]
+    public bool? HiddenText { get; set; }
 }
 
 /// <summary>

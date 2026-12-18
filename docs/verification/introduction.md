@@ -31,6 +31,7 @@ This document covers the verification design for the same software items describ
   - **FileAssertRule** — text rule evaluation
   - **FileAssertTextAssert** — plain-text content assertions
   - **FileAssertPdfAssert** — PDF structure and content assertions
+  - **FileAssertPdfDocumentChecks** — document-level PDF checks
   - **FileAssertXmlAssert** — XML XPath query assertions
   - **FileAssertHtmlAssert** — HTML XPath query assertions
   - **FileAssertYamlAssert** — YAML path query assertions

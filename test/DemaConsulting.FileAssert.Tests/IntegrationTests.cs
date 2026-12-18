@@ -1408,6 +1408,204 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Builds a PDF document that satisfies every document check of
+    ///     <see cref="WriteDocumentChecksConfig"/>: tagged, PDF/UA and PDF/A-3B claims, a language, one
+    ///     attachment, and two bookmarks.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildDocumentChecksPdf()
+    {
+        using var document = PdfDocument.Create();
+        document.Language = "en-US";
+        var page = document.AddPage(PdfPageSize.A4);
+        var content = page.BeginContent();
+        var structure = document.StructureBuilder;
+        structure.EnablePdfUa("Checks");
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+        var paragraph = structure.BeginElement(PdfStandardStructureType.P, root);
+        using (content.Tag(paragraph))
+        {
+            content.BeginText()
+                .SetFont(PdfStandardFont.Helvetica, 12)
+                .MoveText(50, 700)
+                .ShowText("Checked body text")
+                .EndText();
+        }
+
+        paragraph.End();
+        root.End();
+        content.Finish();
+        document.EmbeddedFileBuilder.Add("data.txt", "data"u8.ToArray(), PdfEmbeddedFileOptions.Default);
+        document.OutlineBuilder.Add("One", PdfDestinationTarget.Fit(page));
+        document.OutlineBuilder.Add("Two", PdfDestinationTarget.Fit(page));
+        document.EnablePdfA(PdfAConformance.A3b);
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Writes a configuration that applies every document-level PDF check to <c>*.pdf</c>.
+    /// </summary>
+    /// <param name="directory">The directory holding the configuration.</param>
+    /// <param name="versionMin">The minimum version text.</param>
+    /// <returns>The path of the configuration file.</returns>
+    private static string WriteDocumentChecksConfig(TemporaryDirectory directory, string versionMin = "1.4")
+    {
+        var configPath = directory.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, $"""
+            tests:
+              - name: "PdfDocumentChecks"
+                files:
+                  - pattern: "*.pdf"
+                    min: 1
+                    pdf:
+                      version:
+                        min: "{versionMin}"
+                        max: 2.0
+                      tagged: true
+                      encrypted: false
+                      conformance:
+                        pdfa: 3b
+                        pdfua: 1
+                      attachments:
+                        min: 1
+                        max: 1
+                      bookmarks:
+                        min: 2
+                      form-fields:
+                        max: 0
+                      well-formed: true
+                      text-complete: true
+                      hidden-text: false
+                      metadata:
+                        - field: Language
+                          matches: "^en"
+            """);
+        return configPath;
+    }
+
+    /// <summary>
+    ///     Test that a PDF satisfying every document-level check returns zero.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfDocumentChecks_AllChecksSatisfied_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), BuildDocumentChecksPdf());
+        var configPath = WriteDocumentChecksConfig(tempDir);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a PDF violating the document-level checks returns non-zero and reports each violated check.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfDocumentChecks_ViolatedChecks_ReportsEachFailure()
+    {
+        // Arrange - a plain PDF: not tagged, no conformance claims, no attachments, no bookmarks, no language
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4);
+            File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), document.ToArray());
+        }
+
+        var configPath = WriteDocumentChecksConfig(tempDir);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("is not a tagged PDF but is required to be", log);
+        Assert.Contains("does not claim PDF/A conformance", log);
+        Assert.Contains("does not claim PDF/UA conformance", log);
+        Assert.Contains("0 attachment(s) which is below the minimum of 1", log);
+        Assert.Contains("0 bookmark(s) which is below the minimum of 2", log);
+        Assert.Contains("PDF metadata 'Language' does not match '^en'", log);
+    }
+
+    /// <summary>
+    ///     Test that an invalid document-check value is reported as a configuration error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfDocumentChecks_InvalidConfiguration_ReportsConfigurationError()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), BuildDocumentChecksPdf());
+        var configPath = WriteDocumentChecksConfig(tempDir, "one.four");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error:", output);
+        Assert.Contains("'one.four' is not a valid version", output);
+    }
+
+    /// <summary>
+    ///     Test that a PDF failing a document check fails only its own test: the other test still runs and
+    ///     is recorded as passed in the results file.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfDocumentChecks_FailingFile_OtherTestsStillRun()
+    {
+        // Arrange - the first test fails a check, the second passes
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("bad.pdf"), BuildPlainPdf());
+        File.WriteAllBytes(tempDir.GetFilePath("good.pdf"), BuildDocumentChecksPdf());
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "FailingPdfTest"
+                files:
+                  - pattern: "bad.pdf"
+                    min: 1
+                    pdf:
+                      tagged: true
+              - name: "PassingPdfTest"
+                files:
+                  - pattern: "good.pdf"
+                    min: 1
+                    pdf:
+                      tagged: true
+                      well-formed: true
+            """);
+        var resultsPath = tempDir.GetFilePath("results.trx");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", resultsPath);
+
+        // Assert
+        var trx = File.ReadAllText(resultsPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("FailingPdfTest", trx);
+        Assert.Contains("PassingPdfTest", trx);
+        Assert.Contains("Failed", trx);
+        Assert.Contains("Passed", trx);
+    }
+
+    /// <summary>
+    ///     Builds a plain one-page PDF document.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildPlainPdf()
+    {
+        using var document = PdfDocument.Create();
+        document.AddPage(PdfPageSize.A4);
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Writes an AES-256 encrypted one-page PDF with a title and body text.
     /// </summary>
     /// <param name="path">The file to write.</param>

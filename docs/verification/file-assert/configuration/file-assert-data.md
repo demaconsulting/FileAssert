@@ -51,6 +51,18 @@ The following named scenarios exercise the `FileAssertData` schema indirectly vi
   Covered by:
   `FileAssertConfig_ReadFromFile_PdfPasswordMalformedReference_ThrowsInvalidOperationException`.
 
+- **Document-level PDF keys deserialize** — A YAML file with `version` (an unquoted `2.0`), `tagged`,
+  `encrypted`, `conformance` (an unquoted `3b`), `attachments`, `bookmarks`, `form-fields`,
+  `well-formed`, `text-complete`, and `hidden-text` is loaded and run against a generated document that
+  satisfies them. Every key reaches its typed property.
+  Covered by: `FileAssertConfig_ReadFromFile_PdfDocumentChecks_ParsesAllKeys_NoError`.
+
+- **Invalid document-check values are rejected on load** — A malformed `version` bound and an invalid
+  `pdfa` text each make `FileAssertConfig.ReadFromFile` throw `InvalidOperationException`.
+  Covered by:
+  `FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException` and
+  `FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException`.
+
 #### Coverage
 
 `FileAssertData` objects are verified indirectly by every `FileAssertConfig_ReadFromFile_*` test

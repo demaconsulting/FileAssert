@@ -29,8 +29,8 @@ FileAssert provides:
 - 📝 **YAML Test Suites**: Define named file tests in `.fileassert.yaml`, or another file with `--config`
 - 🔍 **Glob File Selection**: Select files with glob patterns and check how many match
 - 📏 **Size and Text Checks**: Assert file sizes, required or forbidden text, and regular expressions
-- 📄 **PDF Assertions**: Check PDF metadata, page counts, and body text (in reading order), including password-protected
-  PDFs
+- 📄 **PDF Assertions**: Check PDF metadata, page counts, body text (in reading order), and document properties such as
+  version, tagging, and claimed PDF/A conformance, including password-protected PDFs
 - 🧩 **XML and HTML Queries**: Count the nodes an XPath query selects in XML and HTML documents
 - 🗂️ **JSON and YAML Queries**: Count the nodes a dot-notation path selects in JSON and YAML files
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips

@@ -81,6 +81,22 @@ in a `finally` block.
 
 **Expected**: The hierarchy runs without errors; exit code is 0.
 
+#### Configuration_LoadYaml_PdfDocumentChecks_BuildsAndRuns_NoError
+
+**Scenario**: A YAML file with a `pdf:` block that declares `version`, `encrypted`, `conformance` (an
+unquoted `3`), `attachments`, `form-fields`, `well-formed`, and a `Language` metadata rule is loaded and
+run against a generated PDF/A-3B document.
+
+**Expected**: The hierarchy runs without errors; exit code is 0.
+
+#### Configuration_LoadYaml_PdfDocumentChecksInvalidValue_ThrowsInvalidOperationException
+
+**Scenario** (negative): A YAML file with an `attachments` range whose minimum is greater than its
+maximum is loaded.
+
+**Expected**: `FileAssertConfig.ReadFromFile` throws an `InvalidOperationException` that names the key, so
+the mistake is a configuration error found at load time.
+
 #### Configuration_LoadYaml_InvalidYaml_ThrowsOrReportsParseError
 
 **Scenario** (negative): A YAML file containing syntactically invalid YAML (for example, an

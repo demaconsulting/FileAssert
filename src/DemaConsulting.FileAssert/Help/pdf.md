@@ -1,6 +1,6 @@
 ---
 title: PDF assertions
-summary: Check PDF metadata, page counts, and the text of the pages.
+summary: Check PDF metadata, page counts, the text of the pages, and document properties.
 aliases:
   - metadata
 tags:
@@ -30,6 +30,9 @@ examples:
                 text:
                   - contains: Installation
                   - contains: Troubleshooting
+                version:
+                  min: "1.4"
+                encrypted: false
   - name: check
     kind: command
     language: shell
@@ -52,13 +55,15 @@ examples:
                   min: 1
 ---
 A `pdf` block checks the metadata, the page count, and the text of each
-matching PDF document (full file: [[#manual]]). It has up to four parts:
+matching PDF document (full file: [[#manual]]). It has these parts, all optional:
 
 - metadata: A list of rules on the document information.
 - pages: min and max, the limits of the number of pages.
 - text: A list of text rules, as in a `text` block ([[text]]), checked against the text of all pages in reading
   order, joined with line breaks.
 - password: The password that opens a PDF document that needs one (see *Password*).
+- version, tagged, encrypted, conformance, attachments, bookmarks, form-fields, well-formed, text-complete,
+  hidden-text: Checks of the document as a whole (see *Document checks*).
 
 ```shell
 {{tool}} --config pdf.yaml
@@ -98,9 +103,32 @@ build system.
 ## Metadata
 
 Each rule has a `field`, one of Title, Author, Subject, Keywords, Creator,
-or Producer (the case matters), and `contains` (text, compared exactly) or
+Producer, or Language (the case matters; the language is the one the document
+declares, for example `en-US`), and `contains` (text, compared exactly) or
 `matches` (a .NET regular expression), or both. A field that is not set, or
 not in that list, fails every rule.
+
+## Document checks
+
+Each key is optional and unchecked when not written. An invalid value is an
+error when the file is loaded. The names use hyphens; a misspelled name is
+ignored.
+
+- `version`: `min` and `max`, as text such as `"1.4"`, compared as numbers.
+- `tagged`, `encrypted`: `true` or `false`. A document counts as tagged when its
+  structure tree is marked as tagged.
+- `conformance`: the PDF/A part (1 to 4, with an optional level, such as `3b`
+  or `3`) and the PDF/UA part (1 or 2) that the document *claims* in its XMP
+  metadata. The claim is only read; the document is not validated.
+- `attachments`, `bookmarks`, `form-fields`: `min` and `max` of the embedded
+  files, the bookmarks at every level, and the fields that hold a value. A
+  count that the PDF library could only read in part fails.
+- `well-formed`: `true`. Fails when the document had to be repaired or has an
+  error in its pages.
+- `text-complete`: `true`. Fails for a page with too much text to analyze fully
+  or with characters that cannot be mapped to text.
+- `hidden-text`: `false` fails when the PDF library finds hidden text (for
+  example invisible or too small), and names the pages. `true` requires some.
 
 ## Text
 

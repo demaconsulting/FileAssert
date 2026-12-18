@@ -90,6 +90,22 @@ context is read.
 **Expected**: Exit code is 1, the log says that the password is incorrect, and the log contains
 neither the configured nor the document's password.
 
+#### Modeling_PdfDocumentChecks_FileAssertFile_AppliesChecks_NoError
+
+**Scenario**: A `FileAssertFile` with a `pdf:` assertion that declares `version`, `tagged`, `encrypted`,
+`conformance`, `bookmarks`, `well-formed`, and a `Language` metadata rule is run against a generated
+PDF/A-3B document with a language and a bookmark.
+
+**Expected**: Exit code is 0.
+
+#### Modeling_PdfCheckFailure_FailsOnlyThatFile_OtherFilesChecked
+
+**Scenario**: Three PDFs are matched by one pattern with an `attachments` minimum of 1; the first and the
+last have no attachment and the one between has one. The log file of the context is read.
+
+**Expected**: Exit code is 1, the log names the first and the last file (so the run went on after the first
+failure) and does not name the one in the middle.
+
 #### Modeling_QueryAssertions_XmlQueryMeetsCount_NoError
 
 **Scenario**: A `FileAssertFile` with an XML XPath assertion is configured and a valid XML file

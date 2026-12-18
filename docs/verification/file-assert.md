@@ -310,6 +310,36 @@ current working directory without an explicit `--config` argument.
 
 **Expected**: Exit code non-zero.
 
+### IntegrationTest_PdfDocumentChecks_AllChecksSatisfied_ReturnsZero
+
+**Scenario**: One `pdf:` block declares `version`, `tagged`, `encrypted`, `conformance` (PDF/A-3B and
+PDF/UA-1), `attachments`, `bookmarks`, `form-fields`, `well-formed`, `text-complete`, `hidden-text`, and a
+`Language` metadata rule. It is run against a generated PDF that is tagged, claims PDF/UA-1 and PDF/A-3B,
+and has a language, one attachment, and two bookmarks.
+
+**Expected**: Exit code 0.
+
+### IntegrationTest_PdfDocumentChecks_ViolatedChecks_ReportsEachFailure
+
+**Scenario**: The same configuration is run against a plain PDF, and the log file is read.
+
+**Expected**: Exit code non-zero and the log reports each violated key: not tagged, no PDF/A claim, no
+PDF/UA claim, too few attachments, too few bookmarks, and the language that does not match.
+
+### IntegrationTest_PdfDocumentChecks_InvalidConfiguration_ReportsConfigurationError
+
+**Scenario**: The `version` minimum is the text `one.four`.
+
+**Expected**: Exit code 1 and the output has an `Error:` line that says the version is not valid.
+
+### IntegrationTest_PdfDocumentChecks_FailingFile_OtherTestsStillRun
+
+**Scenario**: A configuration has two tests: the first asserts `tagged: true` on a plain PDF and fails;
+the second asserts a tagged PDF and passes. Results are written with `--results`.
+
+**Expected**: Exit code non-zero and the results file records both tests, one failed and one passed, so
+a failure does not stop the run.
+
 ### IntegrationTest_PdfPassword_LiteralPassword_ReturnsZero
 
 **Scenario**: A PDF assertion with a literal `password` is configured against an AES-256 encrypted

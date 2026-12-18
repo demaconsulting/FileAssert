@@ -71,8 +71,31 @@ sections:
             tests:
               - FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
 
+          - id: FileAssert-OTS-PdfKitLayout-TextStatistics
+            title: PdfKit.Layout shall report, for each analyzed page, the number of characters that cannot be mapped to text and the number of hidden characters with the reasons they are hidden.
+            justification: |
+              FileAssert's `text-complete` and `hidden-text` checks read the per-page text statistics
+              of the layout analysis (unmapped and hidden glyph counts and the hidden reasons), which
+              are taken whether or not the hidden text is kept in the extracted text.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
+              - FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
+              - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+              - FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
+
+          - id: FileAssert-OTS-PdfKitLayout-TaggedClaim
+            title: PdfKit.Layout shall report whether the analyzed document claims to be a tagged PDF, whether or not its structure was used.
+            justification: |
+              FileAssert's `tagged` check reuses the layout analysis, when one is built anyway, instead
+              of reading the structure tree a second time.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
+              - FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+
           - id: FileAssert-OTS-PdfKitLayout
-            title: PdfKit.Layout shall analyze PDF pages into reading-order text from tagged structure or geometry, and report truncated pages and page furniture.
+            title: PdfKit.Layout shall analyze PDF pages into reading-order text from tagged structure or geometry, report truncated pages, page furniture, text statistics, and the tagged claim.
             justification: |
               Composite requirement covering all PdfKit.Layout features consumed by FileAssert. This
               is a non-requirement grouping node; verification evidence is carried by the atomic child
@@ -84,3 +107,5 @@ sections:
               - FileAssert-OTS-PdfKitLayout-Dehyphenation
               - FileAssert-OTS-PdfKitLayout-TaggedStructure
               - FileAssert-OTS-PdfKitLayout-PageFurniture
+              - FileAssert-OTS-PdfKitLayout-TextStatistics
+              - FileAssert-OTS-PdfKitLayout-TaggedClaim

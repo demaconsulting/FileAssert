@@ -42,6 +42,7 @@ enableGlobDot: true
 files:
   - "**/*.{md,yaml,yml,json,cs,cpp,hpp,h,txt}"
 words:
+  - Acro
   - appsettings
   - Cropp
   - Dema
@@ -55,6 +56,7 @@ words:
   - fileshare
   - filesystemglobbing
   - fontconfig
+  - formedness
   - htmlagilitypack
   - lintmark
   - ncipollo
@@ -62,9 +64,13 @@ words:
   - netstandard
   - nullglob
   - Pango
+  - pdfa
+  - pdfaid
   - pdfkit
   - pdfkitcore
   - pdfkitlayout
+  - pdfua
+  - pdfuaid
   - Sarif
   - SARIF
   - cyclonedx
@@ -76,10 +82,13 @@ words:
   - slnx
   - snupkg
   - sonarscanner
+  - startxref
   - Syside
   - thirdparty
   - unidirectionality
   - venv
+  - xmpmeta
+  - xpacket
   - yamldotnet
   - yamlfix
 

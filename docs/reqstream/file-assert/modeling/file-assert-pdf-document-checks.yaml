@@ -1,0 +1,202 @@
+---
+# Software Unit Requirements for the FileAssertPdfDocumentChecks Class
+#
+# The FileAssertPdfDocumentChecks class validates and applies the optional document-level checks of
+# the `pdf:` block: version, tagging, encryption, claimed PDF/A and PDF/UA conformance, attachments,
+# bookmarks, form fields, well-formedness, text completeness, and hidden text.
+
+sections:
+  - title: FileAssert Requirements
+    sections:
+      - title: Modeling Subsystem Requirements
+        sections:
+          - title: FileAssertPdfDocumentChecks Unit Requirements
+            requirements:
+              - id: FileAssert-FileAssertPdfDocumentChecks-Creation
+                title: |
+                  The FileAssertPdfDocumentChecks class shall reject an invalid document check when it
+                  is created: a version that is not `major.minor`, a version or count range whose
+                  minimum is greater than its maximum, a negative count bound, a version or count
+                  without any bound, an invalid PDF/A text, a PDF/UA part other than 1 or 2, a
+                  conformance block without a claim, and `false` for a check that accepts only `true`.
+                justification: |
+                  A mistake in a check is a mistake in the configuration, not a failing document, so it
+                  is reported as a configuration error when the configuration is loaded, before any
+                  file is opened, and not as a misleading assertion failure later.
+                tests:
+                  - FileAssertPdfDocumentChecks_Create_NullData_ThrowsArgumentNullException
+                  - FileAssertPdfDocumentChecks_Create_VersionMalformed_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_VersionMinGreaterThanMax_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_VersionNoBound_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_PdfaMalformed_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_PdfaValid_Creates
+                  - FileAssertPdfDocumentChecks_Create_PdfuaOutOfRange_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_ConformanceEmpty_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_CountMinGreaterThanMax_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_CountNegative_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_CountNoBound_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_TrueOnlyCheckFalse_ThrowsInvalidOperationException
+                  - FileAssertPdfDocumentChecks_Create_ValidFullData_Creates
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-UncheckedWhenAbsent
+                title: |
+                  The FileAssertPdfDocumentChecks class shall leave a check that is not configured
+                  unchecked and shall analyze the page layout only when text completeness or hidden
+                  text is checked.
+                justification: |
+                  Every key is optional, so a configuration that names none of them must behave as it
+                  did before the checks existed and must not pay for analyses it does not use. The
+                  layout analysis is the expensive step, so it is created only on demand.
+                tests:
+                  - FileAssertPdfDocumentChecks_Create_NoChecks_DoesNotRequireLayout
+                  - FileAssertPdfDocumentChecks_Create_TextStatisticsChecks_RequireLayout
+                  - FileAssertPdfDocumentChecks_Apply_AllKeysAbsent_ReportsNothingAndBuildsNoLayout
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-Version
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when the effective PDF
+                  version of the document, compared as major and minor numbers, is below the
+                  configured minimum or above the configured maximum.
+                justification: |
+                  The PDF version tells which readers can open a document and which features it may use,
+                  so users bound it. Comparing the numbers rather than the text orders `1.10` after
+                  `1.9`, and the effective version honors a catalog entry that raises the header version.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_Version_ComparesMajorAndMinor
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-Tagged
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when a document does
+                  not claim to be a tagged PDF and a tagged PDF is required, or does claim it and an
+                  untagged PDF is required, reusing the page layout analysis when it already exists.
+                justification: |
+                  A tagged PDF carries the logical structure that accessibility and reading order
+                  depend on. The claim (a structure tree marked as such) is read from the cheaper
+                  structure tree unless the page layout is built anyway.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_Tagged_ReportsMismatch
+                  - FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-Encrypted
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when the encryption of
+                  the document differs from the configured expectation, including for a document that
+                  was opened with its password and for one protected only by an owner password.
+                justification: |
+                  Whether a deliverable is encrypted is a property users need to assert in both
+                  directions: a document meant for archiving must not be encrypted, and a confidential
+                  one must be.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_Encrypted_ReportsMismatch
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-ConformanceClaim
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when the PDF/A part
+                  (and level, when given, ignoring case) or the PDF/UA part claimed in the XMP
+                  metadata of the document differs from the configured claim, and the message shall
+                  distinguish a document without XMP metadata, XMP metadata that is not well formed,
+                  a missing claim, and a different claim. It shall check the claim only and not
+                  validate conformance.
+                justification: |
+                  Producers state PDF/A and PDF/UA conformance in the XMP metadata, and users want to
+                  confirm the statement is present and correct. Validating conformance is a separate,
+                  much larger task, so the check says "claim" everywhere. The four situations need
+                  different fixes, so they are told apart.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_ConformancePdfaMatching_NoError
+                  - FileAssertPdfDocumentChecks_Apply_ConformancePdfaHandWrittenXmp_NoError
+                  - FileAssertPdfDocumentChecks_Apply_ConformancePdfaDifferent_ReportsClaimedAndExpected
+                  - FileAssertPdfDocumentChecks_Apply_ConformanceNoXmp_ReportsNoXmp
+                  - FileAssertPdfDocumentChecks_Apply_ConformanceMalformedXmp_ReportsUndeterminable
+                  - FileAssertPdfDocumentChecks_Apply_ConformanceNoClaimInXmp_ReportsNoClaim
+                  - FileAssertPdfDocumentChecks_Apply_ConformancePdfuaMatching_NoError
+                  - FileAssertPdfDocumentChecks_Apply_ConformancePdfuaDifferent_ReportsClaimedAndExpected
+                  - FileAssertPdfDocumentChecks_Apply_ConformancePdfuaNoClaim_ReportsNoClaim
+                  - FileAssertPdfDocumentChecks_Apply_ConformanceBothConfiguredOneFails_ReportsOneError
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-Counts
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when the number of
+                  attachments (embedded files, file attachment annotations, and associated files),
+                  bookmarks (outline items at every level), or form fields (terminal, value-holding
+                  fields) is below the configured minimum or above the configured maximum.
+                justification: |
+                  Users assert that a deliverable carries the expected attachments and bookmarks, and
+                  that a flat document has no form fields. A bookmark count independent of nesting and
+                  a form field count that ignores group nodes match what a reader sees and fills in.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_Attachments_ComparesCount
+                  - FileAssertPdfDocumentChecks_Apply_Bookmarks_CountsEveryLevel
+                  - FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
+                  - FileAssertPdfDocumentChecks_ApplyCount_NotTruncatedWithinBounds_NoError
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-TruncatedCounts
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report that a count could not be fully
+                  determined, and shall not compare it with the configured bounds, when the PDF
+                  library stopped reading entries at its limit.
+                justification: |
+                  A partial count can satisfy a minimum or a maximum wrongly, so a check that passes or
+                  fails on it would be misleading. Failing with one clear message is the only honest
+                  result.
+                tests:
+                  - FileAssertPdfDocumentChecks_ApplyCount_Truncated_ReportsCouldNotBeDetermined
+                  - FileAssertPdfDocumentChecks_Apply_BookmarksNestedBeyondLimit_ReportsCouldNotBeDetermined
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-WellFormed
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when the PDF library had
+                  to repair the document or found an error-severity issue while reading its pages,
+                  quoting at most five issue messages and the number of further issues, and shall not
+                  fail a document that has only warnings.
+                justification: |
+                  A document that needs repair opens in some readers and not in others, so users want
+                  to catch it. Warnings describe tolerable oddities, and failing them would reject good
+                  documents. The check runs last because reading the document can itself trigger the
+                  repair.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_WellFormedCleanDocument_NoError
+                  - FileAssertPdfDocumentChecks_Apply_WellFormedRepairedDocument_ReportsRepair
+                  - FileAssertPdfDocumentChecks_Apply_WellFormedErrorIssue_ReportsIssueMessage
+                  - FileAssertPdfDocumentChecks_Apply_WellFormedWarningOnly_NoError
+                  - FileAssertPdfDocumentChecks_DescribeWellFormedProblems_ManyIssues_AreBounded
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-TextComplete
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error naming the pages, at most
+                  twenty and then "and others", whose text was truncated at the analysis limit or has
+                  characters that cannot be mapped to text.
+                justification: |
+                  Text rules and any search or copy of the document are only as good as the text that
+                  can be read. A page with characters that cannot be mapped or beyond the analysis limit makes
+                  the text incomplete, and naming the pages lets the user find them.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_TextCompleteCleanDocument_NoError
+                  - FileAssertPdfDocumentChecks_Apply_TextCompleteTruncatedPage_NamesPage
+                  - FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
+                  - FileAssertPdfDocumentChecks_FormatPageList_LongList_IsBounded
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-HiddenText
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error when hidden text, as the
+                  PDF library defines it, is present and forbidden (naming the pages and the reasons)
+                  or absent and required, and shall report that it could not be fully determined when
+                  no hidden text was found but a page was only partly analyzed.
+                justification: |
+                  Invisible text is used for legitimate OCR layers and also to hide content, so users
+                  assert either way. A page analyzed only in part cannot prove that it has no hidden
+                  text, so the absence is not reported as established.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+                  - FileAssertPdfDocumentChecks_Apply_HiddenTextTruncatedPage_ReportsCouldNotBeDetermined
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-FailureReporting
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report each violated check once, in
+                  the fixed order version, tagged, encrypted, conformance, attachments, bookmarks, form
+                  fields, text completeness, hidden text, and well-formedness.
+                justification: |
+                  One message per violated check tells the user exactly what to fix without repeating
+                  itself, and a fixed order makes the output stable between runs.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce

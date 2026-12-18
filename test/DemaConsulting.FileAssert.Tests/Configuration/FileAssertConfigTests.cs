@@ -447,4 +447,120 @@ public class FileAssertConfigTests
         Assert.Contains("malformed environment variable reference", ex.Message);
         Assert.DoesNotContain("config-secret-2", ex.Message);
     }
+
+    /// <summary>
+    ///     Builds a PDF/A-3B document with a language, one attachment, and two bookmarks.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildDocumentChecksPdfBytes()
+    {
+        using var document = PdfDocument.Create();
+        document.Language = "en-US";
+        var page = document.AddPage(PdfPageSize.A4);
+        document.EmbeddedFileBuilder.Add("data.txt", "data"u8.ToArray(), PdfEmbeddedFileOptions.Default);
+        document.OutlineBuilder.Add("One", PdfDestinationTarget.Fit(page));
+        document.OutlineBuilder.Add("Two", PdfDestinationTarget.Fit(page));
+        document.EnablePdfA(PdfAConformance.A3b);
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Verifies that every document-level key of a <c>pdf:</c> block is read (with an unquoted
+    ///     <c>2.0</c> and <c>3b</c>) and applied to a generated PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfDocumentChecks_ParsesAllKeys_NoError()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("checks.pdf"), BuildDocumentChecksPdfBytes());
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Document checks"
+                files:
+                  - pattern: "checks.pdf"
+                    min: 1
+                    pdf:
+                      version:
+                        min: 1.4
+                        max: 2.0
+                      tagged: false
+                      encrypted: false
+                      conformance:
+                        pdfa: 3b
+                      attachments:
+                        min: 1
+                        max: 1
+                      bookmarks:
+                        min: 2
+                      form-fields:
+                        max: 0
+                      well-formed: true
+                      text-complete: true
+                      hidden-text: false
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - every key was read and satisfied by the document
+        var pdf = Assert.Single(config.Tests).Files[0].PdfAssert;
+        Assert.NotNull(pdf);
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that a malformed <c>version</c> bound is rejected when the file is loaded.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Invalid"
+                files:
+                  - pattern: "checks.pdf"
+                    pdf:
+                      version:
+                        min: "seven"
+            """);
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Contains("'seven' is not a valid version", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that an invalid <c>conformance.pdfa</c> value is rejected when the file is loaded.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Invalid"
+                files:
+                  - pattern: "checks.pdf"
+                    pdf:
+                      conformance:
+                        pdfa: 5z
+            """);
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Contains("pdfa '5z' is not valid", ex.Message);
+    }
 }

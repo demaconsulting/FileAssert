@@ -82,6 +82,47 @@ sections:
             tests:
               - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
 
+          - id: FileAssert-Modeling-PdfDocumentChecks
+            title: |
+              The Modeling subsystem shall apply the document-level checks declared in a `pdf:`
+              block (version, tagging, encryption, claimed conformance, attachments, bookmarks, form
+              fields, well-formedness, text completeness, hidden text, and the `Language` metadata
+              field) to a matched PDF document.
+            justification: |
+              Users verify properties of a PDF as a whole, beyond its metadata, pages, and text.
+              Applying them to a matched file through the file assertion confirms that the units
+              work together.
+            children:
+              - FileAssert-FileAssertPdfDocumentChecks-Creation
+              - FileAssert-FileAssertPdfDocumentChecks-UncheckedWhenAbsent
+              - FileAssert-FileAssertPdfDocumentChecks-Version
+              - FileAssert-FileAssertPdfDocumentChecks-Tagged
+              - FileAssert-FileAssertPdfDocumentChecks-Encrypted
+              - FileAssert-FileAssertPdfDocumentChecks-ConformanceClaim
+              - FileAssert-FileAssertPdfDocumentChecks-Counts
+              - FileAssert-FileAssertPdfDocumentChecks-TruncatedCounts
+              - FileAssert-FileAssertPdfDocumentChecks-WellFormed
+              - FileAssert-FileAssertPdfDocumentChecks-TextComplete
+              - FileAssert-FileAssertPdfDocumentChecks-HiddenText
+              - FileAssert-FileAssertPdfDocumentChecks-FailureReporting
+              - FileAssert-FileAssertPdfAssert-LanguageMetadata
+              - FileAssert-FileAssertPdfAssert-DocumentChecks
+            tests:
+              - Modeling_PdfDocumentChecks_FileAssertFile_AppliesChecks_NoError
+
+          - id: FileAssert-Modeling-PdfCheckFailureIsolation
+            title: |
+              The Modeling subsystem shall report a failure that occurs while a PDF document is
+              checked as a failure of that file only, and shall go on checking the remaining files.
+            justification: |
+              A run often checks many files, and one damaged document, or a regular expression that
+              times out, must neither abort the run nor hide the results of the other files.
+            children:
+              - FileAssert-FileAssertPdfAssert-CheckErrorIsolation
+              - FileAssert-FileAssertPdfAssert-MetadataRegexTimeout
+            tests:
+              - Modeling_PdfCheckFailure_FailsOnlyThatFile_OtherFilesChecked
+
           - id: FileAssert-Modeling-PdfPasswordProtected
             title: |
               The Modeling subsystem shall open a matched PDF document that needs a user password

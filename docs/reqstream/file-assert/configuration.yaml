@@ -51,6 +51,22 @@ sections:
               - Configuration_Run_WithResultsFile_WritesTrxResultsFile
               - Configuration_Run_WithResultsFile_WritesJUnitResultsFile
 
+          - id: FileAssert-Configuration-PdfDocumentChecksOptions
+            title: |
+              The Configuration subsystem shall accept the optional document-level keys of the `pdf:`
+              block (`version`, `tagged`, `encrypted`, `conformance`, `attachments`, `bookmarks`,
+              `form-fields`, `well-formed`, `text-complete`, and `hidden-text`) and build the test
+              hierarchy with them, rejecting an invalid value when the file is loaded.
+            justification: |
+              The document-level checks are part of the test-suite configuration. An invalid value is
+              a mistake in the file, so it is reported when the file is loaded rather than after other
+              tests have run.
+            children:
+              - FileAssert-FileAssertData-PdfDocumentChecks
+            tests:
+              - Configuration_LoadYaml_PdfDocumentChecks_BuildsAndRuns_NoError
+              - Configuration_LoadYaml_PdfDocumentChecksInvalidValue_ThrowsInvalidOperationException
+
           - id: FileAssert-Configuration-PdfPasswordOption
             title: |
               The Configuration subsystem shall accept an optional `password` key in the `pdf:` block

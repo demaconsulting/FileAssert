@@ -81,6 +81,34 @@ Represents PDF page count constraints.
 | `Min` | `min` | `int?` | Minimum number of pages. |
 | `Max` | `max` | `int?` | Maximum number of pages. |
 
+##### FileAssertPdfVersionData
+
+Represents the PDF version constraints. The bounds are text (`major.minor`) so an unquoted `2.0` keeps
+its trailing zero; the text is validated when `FileAssertPdfDocumentChecks.Create` runs.
+
+| Property | YAML alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `Min` | `min` | `string?` | Lowest PDF version allowed. |
+| `Max` | `max` | `string?` | Highest PDF version allowed. |
+
+##### FileAssertPdfConformanceData
+
+Represents the PDF/A and PDF/UA conformance claims a document must make (read from its XMP metadata).
+
+| Property | YAML alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `Pdfa` | `pdfa` | `string?` | PDF/A part with an optional level, for example `3b` or `3`. |
+| `Pdfua` | `pdfua` | `int?` | PDF/UA part, 1 or 2. |
+
+##### FileAssertPdfCountData
+
+Represents the count constraints of attachments, bookmarks, and form fields.
+
+| Property | YAML alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `Min` | `min` | `int?` | Minimum count. |
+| `Max` | `max` | `int?` | Maximum count. |
+
 ##### FileAssertPdfData
 
 Represents the `pdf:` assertion block for a file entry.
@@ -91,6 +119,16 @@ Represents the `pdf:` assertion block for a file entry.
 | `Pages` | `pages` | `FileAssertPdfPagesData?` | Page count constraints. |
 | `Text` | `text` | `List<FileAssertRuleData>?` | Body text assertions (contains/matches). |
 | `Password` | `password` | `string?` | Password for a PDF that needs one; may hold `${NAME}` references; a secret. |
+| `Version` | `version` | `FileAssertPdfVersionData?` | PDF version constraints. |
+| `Tagged` | `tagged` | `bool?` | The document is (true) or is not (false) a tagged PDF. |
+| `Encrypted` | `encrypted` | `bool?` | The document is (true) or is not (false) encrypted. |
+| `Conformance` | `conformance` | `FileAssertPdfConformanceData?` | Claimed PDF/A and PDF/UA conformance. |
+| `Attachments` | `attachments` | `FileAssertPdfCountData?` | Embedded file count constraints. |
+| `Bookmarks` | `bookmarks` | `FileAssertPdfCountData?` | Bookmark (outline item) count constraints. |
+| `FormFields` | `form-fields` | `FileAssertPdfCountData?` | Terminal form field count constraints. |
+| `WellFormed` | `well-formed` | `bool?` | The document must be well formed (only true is accepted). |
+| `TextComplete` | `text-complete` | `bool?` | The text must be completely readable (only true is accepted). |
+| `HiddenText` | `hidden-text` | `bool?` | The document does (true) or does not (false) contain hidden text. |
 
 The `password` value is kept as written. Environment variable references in it are parsed when
 `FileAssertPdfAssert.Create` runs and resolved when the assertions run, so the Configuration
@@ -151,9 +189,12 @@ by YamlDotNet.
 | `FileAssertTestData` | `Name?, Tags (list)?, Files (list)?` |
 | `FileAssertFileData` | Pattern, Min, Max, Count, MinSize, MaxSize; Text/Pdf/Xml/Html/Yaml/Json/Zip |
 | `FileAssertRuleData` | `Contains?, DoesNotContain?, Matches?, DoesNotContainRegex?` |
-| `FileAssertPdfData` | `Metadata (list)?, Pages?, Text (list)?, Password?` |
+| `FileAssertPdfData` | `Metadata (list)?, Pages?, Text (list)?, Password?`, and the document-check properties above |
 | `FileAssertPdfMetadataRuleData` | `Field?, Contains?, Matches?` |
 | `FileAssertPdfPagesData` | `Min: int?`, `Max: int?` |
+| `FileAssertPdfVersionData` | `Min: string?`, `Max: string?` |
+| `FileAssertPdfConformanceData` | `Pdfa: string?`, `Pdfua: int?` |
+| `FileAssertPdfCountData` | `Min: int?`, `Max: int?` |
 | `FileAssertQueryData` | `Query?, Count?, Min?, Max?` |
 | `FileAssertZipData` | `Files: List<FileAssertFileData>?` (deserialized from the YAML `files:` key) |
 
