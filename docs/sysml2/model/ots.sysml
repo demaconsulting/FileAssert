@@ -53,13 +53,14 @@ package OtsDependencies {
         }
     }
 
-    part def FileSystemGlobbing {
-        doc /* OTS: FileSystemGlobbing. */
+    part def FileScope {
+        doc /* OTS: DemaConsulting.FileScope. */
 
         metadata info : SoftwareInfo {
-            designFiles = ("docs/design/ots/filesystemglobbing.md");
-            verificationFiles = ("docs/verification/ots/filesystemglobbing.md");
-            requirementFiles = ("docs/reqstream/ots/filesystemglobbing.yaml");
+            testFiles = ("test/DemaConsulting.FileAssert.Tests/Ots/FileScopeTests.cs");
+            designFiles = ("docs/design/ots/filescope.md");
+            verificationFiles = ("docs/verification/ots/filescope.md");
+            requirementFiles = ("docs/reqstream/ots/filescope.yaml");
         }
     }
 

@@ -22,6 +22,7 @@ using System.IO.Compression;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Utilities;
+using DemaConsulting.FileScope;
 using DemaConsulting.HelpCards.Catalog;
 using DemaConsulting.HelpCards.Testing;
 using DemaConsulting.PdfKit;
@@ -438,6 +439,226 @@ public partial class IntegrationTests
         {
             File.Delete(blockingFile);
         }
+    }
+
+    /// <summary>
+    ///     Test that a results file at a hard link is replaced as a name: the link name holds the results
+    ///     and the file it was linked to keeps its content.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ResultsFile_HardLinkAtPath_ReplacesLinkNotTarget()
+    {
+        // Arrange: results.trx is a second name of original.txt
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original content");
+        var created = scratch.TryCreateLink(LinkKind.HardLink, "results.trx", "original.txt", out var link, out var reason);
+        Assert.True(created, reason);
+
+        // Act: run validation with the results file at the link
+        var exitCode = Runner.Run(
+            out var _,
+            "dotnet",
+            _dllPath,
+            "--validate",
+            "--results",
+            link);
+
+        // Assert: the results are at the link name and the linked file was not written through
+        Assert.Equal(0, exitCode);
+        Assert.Contains("<TestRun", File.ReadAllText(link));
+        Assert.Equal("original content", File.ReadAllText(original));
+    }
+
+    /// <summary>
+    ///     Test that a results file from an earlier run is fully replaced, and that no temporary file is
+    ///     left beside it.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ResultsFile_ExistingFile_IsFullyReplaced()
+    {
+        // Arrange: a results file from an earlier run that is longer than the new one will be
+        using var scratch = ScratchDirectory.Create();
+        var resultsFile = scratch.WriteText("results.xml", new string('S', 200_000) + "STALE-RESULTS");
+
+        // Act
+        var exitCode = Runner.Run(
+            out var _,
+            "dotnet",
+            _dllPath,
+            "--validate",
+            "--results",
+            resultsFile);
+
+        // Assert: only the new JUnit document remains, and the results file is the only file in the folder
+        Assert.Equal(0, exitCode);
+        var content = File.ReadAllText(resultsFile);
+        Assert.Contains("<testsuites", content);
+        Assert.DoesNotContain("STALE-RESULTS", content);
+        Assert.Equal([resultsFile], Directory.GetFiles(scratch.Path));
+    }
+
+    /// <summary>
+    ///     Test that a log from an earlier run is replaced when the tool opens the log, not appended to.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_LogFile_PreviousLogReplaced()
+    {
+        // Arrange: a log from an earlier run
+        using var scratch = ScratchDirectory.Create();
+        var logFile = scratch.WriteText("tool.log", "PREVIOUS-RUN-LOG" + Environment.NewLine);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var _,
+            "dotnet",
+            _dllPath,
+            "--validate",
+            "--log",
+            logFile);
+
+        // Assert: the log holds this run only
+        Assert.Equal(0, exitCode);
+        var content = File.ReadAllText(logFile);
+        Assert.Contains("Total Tests:", content);
+        Assert.DoesNotContain("PREVIOUS-RUN-LOG", content);
+    }
+
+    /// <summary>
+    ///     Test that a log at a hard link is replaced as a name: the link name holds the log and the file
+    ///     it was linked to keeps its content.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_LogFile_HardLinkAtPath_ReplacesLinkNotTarget()
+    {
+        // Arrange: tool.log is a second name of original.txt
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original content");
+        var created = scratch.TryCreateLink(LinkKind.HardLink, "tool.log", "original.txt", out var link, out var reason);
+        Assert.True(created, reason);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var _,
+            "dotnet",
+            _dllPath,
+            "--validate",
+            "--log",
+            link);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Total Tests:", File.ReadAllText(link));
+        Assert.Equal("original content", File.ReadAllText(original));
+    }
+
+    /// <summary>
+    ///     Test that glob patterns ignore case, match dot-prefixed names, and support the <c>?</c> wildcard
+    ///     and <c>[...]</c> classes, so one configuration selects the same files on every platform.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform()
+    {
+        // Arrange: files in a mix of cases, a dot file, and a nested folder; every pattern matches exactly one
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("ready.md"), "ready");
+        File.WriteAllText(tempDir.GetFilePath(".hidden"), "hidden");
+        Directory.CreateDirectory(tempDir.GetFilePath("Sub"));
+        File.WriteAllText(tempDir.GetFilePath("Sub/Deep.TXT"), "deep");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Globs"
+                files:
+                  - pattern: "READY.MD"
+                    count: 1
+                  - pattern: ".HID*"
+                    count: 1
+                  - pattern: "**/*.txt"
+                    count: 1
+                  - pattern: "sub/*.txt"
+                    count: 1
+                  - pattern: "read?.md"
+                    count: 1
+                  - pattern: "read[y].md"
+                    count: 1
+                  - pattern: "sub/"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a pattern that climbs out of the configuration folder matches nothing, even when the
+    ///     file it names exists there, so a configuration cannot select files outside its folder.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing()
+    {
+        // Arrange: a file beside the configuration folder that the pattern names exactly
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("outer.txt"), "outer");
+        Directory.CreateDirectory(tempDir.GetFilePath("config"));
+        var configPath = tempDir.GetFilePath("config/.fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Outside"
+                files:
+                  - pattern: "../outer.txt"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath);
+
+        // Assert: the pattern matched no file
+        Assert.Equal(1, exitCode);
+        Assert.Contains("pattern '../outer.txt' in test 'Outside' matched no files", output);
+    }
+
+    /// <summary>
+    ///     Test that a malformed glob pattern is a configuration error that names the pattern and the
+    ///     test, and that no assertion runs.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest()
+    {
+        // Arrange: a pattern with ** inside a segment
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("a.txt"), "a");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Bad Pattern"
+                files:
+                  - pattern: "**.txt"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath);
+
+        // Assert: one error naming the pattern and the test, exit code 1, and not a crash
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Invalid pattern '**.txt' in test 'Bad Pattern'", output);
+        Assert.DoesNotContain("Unexpected error", output);
     }
 
     /// <summary>

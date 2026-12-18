@@ -51,13 +51,13 @@ includes:
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
   - docs/reqstream/ots/tools/sbommark.yaml
-  # cspell:ignore yamldotnet pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filesystemglobbing
+  # cspell:ignore yamldotnet pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filescope
   - docs/reqstream/ots/yamldotnet.yaml
   - docs/reqstream/ots/pdfkitcore.yaml
   - docs/reqstream/ots/pdfkitlayout.yaml
   - docs/reqstream/ots/pdfkitsigning.yaml
   - docs/reqstream/ots/htmlagilitypack.yaml
-  - docs/reqstream/ots/filesystemglobbing.yaml
+  - docs/reqstream/ots/filescope.yaml
   - docs/reqstream/ots/help-cards.yaml
   - docs/reqstream/ots/test-results.yaml
   - docs/reqstream/ots/tools/sysml2tools.yaml

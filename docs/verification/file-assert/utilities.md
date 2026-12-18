@@ -8,16 +8,17 @@ that together verify the `Utilities` subsystem requirements.
 
 The `Utilities` subsystem is verified by integration tests defined in `UtilitiesTests.cs`. Each
 test exercises the `PathHelpers` unit through realistic path-combination workflows, confirming that
-valid paths are resolved correctly and traversal attacks are rejected, and that an output file
-can be written below a folder that did not exist once `PathHelpers.CreateParentDirectory` has
-created it. One test sets a unique variable in the real process environment (the test collection is
+valid paths are resolved correctly and traversal attacks are rejected, that an output file
+can be written below a folder that did not exist (the folders are created and the file written in one step),
+and that an existing output file is replaced in one step without leaving a temporary file. One test sets a
+unique variable in the real process environment (the test collection is
 sequential, and the variable is removed in a `finally` block) to confirm that `EnvironmentTemplate`
 substitutes from the environment.
 
 ### Dependencies and Mocking Strategy
 
-`PathHelpers` depends only on .NET BCL types for path manipulation and folder creation. No
-external dependencies require mocking at the subsystem level.
+`PathHelpers` depends only on .NET BCL types for path manipulation, and on FileScope (used as it is, never
+mocked) for writing output files. No external dependencies require mocking at the subsystem level.
 
 ### Test Environment
 
@@ -46,10 +47,18 @@ The following integration test scenarios are defined in `UtilitiesTests.cs`.
 #### Utilities_OutputFileWorkflow_MissingFolder_CreatesFolderForFile
 
 **Scenario**: An output file path below folders that do not exist is built inside a real
-temporary directory with `PathHelpers.SafePathCombine`, its folder is created with
-`PathHelpers.CreateParentDirectory`, and the file is written.
+temporary directory with `PathHelpers.SafePathCombine`, and the file is written with
+`PathHelpers.WriteOutputFile`.
 
 **Expected**: The file can be read back from the newly created folder.
+
+#### Utilities_OutputFileWorkflow_ExistingFile_IsReplacedInOneStep
+
+**Scenario**: A longer output file from an earlier run is written again with `PathHelpers.WriteOutputFile`,
+and then a log is opened on the same path with `PathHelpers.OpenLogStream`.
+
+**Expected**: Each step replaces the whole file, and the output file is the only file in its folder (no
+temporary file is left).
 
 #### Utilities_FileContainerAbstraction_ZipFileContainer_EndToEnd
 

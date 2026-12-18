@@ -330,6 +330,54 @@ public sealed class IFileContainerTests
         Assert.Equal(3L, size);
     }
 
+    /// <summary>
+    ///     Verifies that an entry stored with backslashes in its name is reported under the forward-slash
+    ///     name and can be opened and sized under that reported name, and that an entry stored with
+    ///     <c>./</c> or <c>..</c> in its name is reported exactly as stored.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_StoredOddNames_AreOpenableUnderReportedNames()
+    {
+        // Arrange - names a Windows archiver or a hand-built archive may store
+        var bytes = CreateZipBytes([("back\\slash.txt", "abc"), ("./c.txt", "d"), ("x/../y.txt", "ef")]);
+        using var stream = new MemoryStream(bytes);
+        using var container = new ZipFileContainer(stream, "archive.zip");
+
+        // Act - ask for every reported name, as a glob match does
+        var entries = container.GetEntries().Order(StringComparer.Ordinal).ToList();
+        var sizes = entries.Select(container.GetEntrySize).ToList();
+        using var entryStream = container.OpenEntry("back/slash.txt");
+        using var reader = new StreamReader(entryStream);
+        var content = reader.ReadToEnd();
+
+        // Assert - the reported names are the stored names (separators aside) and every one resolves
+        Assert.Equal(["./c.txt", "back/slash.txt", "x/../y.txt"], entries);
+        Assert.Equal([1L, 3L, 2L], sizes);
+        Assert.Equal("abc", content);
+    }
+
+    /// <summary>
+    ///     Verifies that two stored names that differ only in separator report one name, which refers
+    ///     to the first of the two entries.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_DuplicateNormalizedNames_ReportOneNameForFirstEntry()
+    {
+        // Arrange - a/b.txt and a\b.txt collapse to the same forward-slash name
+        var bytes = CreateZipBytes([("a/b.txt", "first"), ("a\\b.txt", "second")]);
+        using var stream = new MemoryStream(bytes);
+        using var container = new ZipFileContainer(stream, "archive.zip");
+
+        // Act
+        var entries = container.GetEntries();
+        using var reader = new StreamReader(container.OpenEntry("a/b.txt"));
+        var content = reader.ReadToEnd();
+
+        // Assert
+        Assert.Equal(["a/b.txt"], entries);
+        Assert.Equal("first", content);
+    }
+
     // ---------------------------------------------------------------------------
     // DirectoryFileContainer null-input tests
     // ---------------------------------------------------------------------------

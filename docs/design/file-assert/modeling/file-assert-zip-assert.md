@@ -160,7 +160,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 - **Delegates to**: `FileAssertFile.Run` with a `ZipFileContainer` and scoped `IContext`.
 - **OTS dependencies**:
   - `System.IO.Compression.ZipArchive` (BCL) via `ZipFileContainer`.
-  - `Microsoft.Extensions.FileSystemGlobbing.Matcher` via `FileAssertFile`.
+  - FileScope glob matching via `FileAssertFile`.
 - **Configuration dependency**: `FileAssertZipData` and `FileAssertFileData` DTOs from the
   Configuration subsystem.
 

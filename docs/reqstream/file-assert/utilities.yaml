@@ -79,6 +79,20 @@ sections:
             tests:
               - Utilities_OutputFileWorkflow_MissingFolder_CreatesFolderForFile
 
+          - id: FileAssert-Utilities-AtomicOutput
+            title: >-
+              The Utilities subsystem shall write a results file in one step and open a log file so that it
+              replaces the previous one, for every subsystem that writes an output file.
+            justification: |
+              Every subsystem that writes an output file needs the same guarantees (no partial file, no
+              write through a link, a crash-safe log), so the Utilities subsystem provides them once for
+              all of them.
+            children:
+              - FileAssert-PathHelpers-AtomicWrite
+              - FileAssert-PathHelpers-ReplaceAtOpenLog
+            tests:
+              - Utilities_OutputFileWorkflow_ExistingFile_IsReplacedInOneStep
+
           - id: FileAssert-Utilities-EnvironmentSubstitution
             title: |
               The Utilities subsystem shall substitute environment variable references in a text value

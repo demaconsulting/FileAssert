@@ -75,7 +75,7 @@ The following sequence describes the normal execution path:
    name-or-tag arguments) and executes each matching test. An empty filter list runs all tests.
    Each filter that selects no test is reported as an error.
 6. Each `FileAssertTest.Run` iterates its `FileAssertFile` list.
-7. Each `FileAssertFile.Run` discovers files via a glob matcher, validates count constraints
+7. Each `FileAssertFile.Run` selects files by matching entry names against its compiled glob pattern, validates count constraints
    (a pattern that matches nothing and declares none of `min`, `max`, and `count` is an error),
    and per matched file:
    a. Validates size constraints (`MinSize`, `MaxSize`).
@@ -145,10 +145,10 @@ subsystem and makes error recording consistent — all violations flow through `
 | Help command | Input/Output | `fileassert help [topic]`; prints help cards to stdout; see Help Command. |
 | YAML configuration file | Input | YAML matching `FileAssertData` schema; default `.fileassert.yaml`. |
 | File system (asserted files) | Input | Any file type; glob patterns relative to config file. Read-only. |
-| Results file | Output | TRX or JUnit XML with `--results`; a missing folder is created. |
+| Results file | Output | TRX or JUnit XML with `--results`; written in one step; folders created. |
 | Standard output | Output | UTF-8 text; one line per test pass or summary. |
 | Standard error | Output | UTF-8 text; one line per error or warning; see *Error reporting* below. |
-| Log file | Output | Copy of stdout/stderr with `--log`; a missing folder is created. |
+| Log file | Output | Copy of stdout/stderr with `--log`; replaces the old log; folders created. |
 
 *Error reporting and `--silent`/`--log`*: argument errors (an unknown option, an option without
 its value or with another option of the tool in place of its value, a `--depth` outside 1-6), and
@@ -191,7 +191,8 @@ Runtime library dependencies used by the FileAssert system:
 - **PdfKit.Signing**: verification of the digital signatures of PDF documents (integrity, later changes,
   and signer trust under an offline chain policy); it also signs the documents of the test fixtures.
 - **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions.
-- **Microsoft.Extensions.FileSystemGlobbing**: cross-platform glob pattern evaluation for file discovery.
+- **FileScope**: in-memory glob pattern matching for file selection (directory and zip entries) and atomic
+  writing of the results and log files (see *FileScope*, the OTS integration design).
 - **DemaConsulting.TestResults**: serialization of test results to TRX and JUnit XML formats.
 - **DemaConsulting.HelpCards**: loads, validates, and serves the built-in help cards for the
   `help` command (see *HelpCards*, the OTS integration design).
@@ -257,8 +258,8 @@ Outputs:
 ## Design Constraints
 
 - **Platform**: .NET (cross-platform); supported on Windows, macOS, and Linux via the .NET runtime. No
-  platform-specific code paths; all file system operations use `Path.Combine` and
-  `Microsoft.Extensions.FileSystemGlobbing` to normalize path separators per the host OS.
+  platform-specific code paths; all file system operations use `Path.Combine` and FileScope, which give a
+  glob pattern the same meaning on every platform.
 - **Distribution**: packaged as a .NET global tool; installed with `dotnet tool install` and invoked
   as `fileassert` on the `PATH`.
 - **Assembly scope**: all production logic is compiled into a single assembly. No external native DLLs
@@ -273,10 +274,18 @@ Outputs:
   written to the console, the `--log` file, the TRX or JUnit results, an exception message, or the
   help and validation output. Messages name the file and, for an undefined variable, the variable,
   never the password.
-- **Output folders**: every output file path (the `--log` file opened by `Context`, and the
-  `--results` file written by `FileAssertConfig` or `Validation`) is passed to
-  `PathHelpers.CreateParentDirectory` before the file is written, so a missing folder is created
-  the same way for every output.
+- **Output files**: every output file is written through `PathHelpers`, which uses a FileScope trusted scope.
+  The `--results` file (written by `FileAssertConfig` or `Validation`) is written in one step, so a reader sees
+  the previous file or the complete new one and a crash cannot leave a partial file. The `--log` file (opened by
+  `Context`) is replaced when it is opened and flushed after every message, so it survives a crash. For both, a
+  link or hard link at the path is replaced as a name and never written through, and a missing folder is
+  created the same way.
+- **Known limitation, link cycles**: matched files are listed with `System.IO`, which follows links to
+  folders, so a link cycle below the configuration folder is not detected. The on-disk traversal that
+  FileScope offers would detect it but was measured 2.2 to 4.3 times slower and is not adopted; see the
+  *FileAssertFile* design (*Known Limitation and Deferred Decision*).
+- **Performance**: selecting files costs a directory listing plus one in-memory comparison per name, measured at
+  the cost of the previous engine for a 5,000-file tree (see the *FileAssertFile* design, *Performance*).
 - **Memory**: no explicit memory limit is defined. PDF, XML, HTML, YAML, and JSON files are parsed
   in-process; very large files may exhaust available heap, which is an accepted limitation of the
   current design.
@@ -304,7 +313,7 @@ Outputs:
 ## Design Decisions
 
 - **Cross-platform portability**: All file system operations use `Path.Combine`, `Path.GetFullPath`,
-  and `Microsoft.Extensions.FileSystemGlobbing`, which normalize path separators per the host OS.
+  and FileScope, which give glob patterns and output files the same behavior on every platform.
   No `OperatingSystem.IsWindows()` or similar guards appear in production code; platform differences
   are handled entirely by the BCL and the .NET runtime.
 - **Single-assembly tool**: All logic is compiled into one assembly and published as a .NET

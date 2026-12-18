@@ -12,8 +12,7 @@ depending on the nature of the item:
 
 - **Authored integration tests**: Items whose correct behavior cannot be inferred purely from
   pipeline success (xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack,
-  FileSystemGlobbing,
-  HelpCards, TestResults) are verified
+  FileScope, HelpCards, TestResults) are verified
   by named test scenarios that exercise the specific features required by this project. Each
   scenario identifies a test method, the expected outcome, and the requirement it covers.
 
@@ -33,7 +32,7 @@ individual files under `docs/verification/ots/`.
 
 The following evidence is collected and retained for each OTS item:
 
-- **xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack, FileSystemGlobbing,
+- **xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack, FileScope,
   HelpCards,
   TestResults**: TRX result files generated
   by `dotnet test` during CI. Each TRX file is consumed by `reqstream --enforce` to confirm that
@@ -132,9 +131,10 @@ The following OTS software items are used by FileAssert and are verified in this
 - **HtmlAgilityPack** — parses HTML documents under test for `html:` XPath assertions; verified
   by authored test scenarios covering well-formed and lenient HTML parsing.
 
-- **FileSystemGlobbing** — resolves glob patterns against candidate files for file-count and
-  content assertions; verified by authored test scenarios covering include/exclude pattern
-  matching.
+- **FileScope** — matches the entry names of a directory and of a zip archive against glob patterns in
+  memory, and writes the results file and the log file atomically; verified by authored test scenarios
+  covering the pattern syntax and its refusals, the cleaning of odd entry names, and the atomic-write and
+  replace-at-open guarantees, including a hard link at the destination.
 
 - **HelpCards** — serves the built-in help of the `help` command from the cards embedded in the
   tool assembly, and validates the cards and their examples in the tests; verified by authored

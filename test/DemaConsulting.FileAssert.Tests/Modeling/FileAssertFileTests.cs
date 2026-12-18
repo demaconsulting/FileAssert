@@ -90,6 +90,21 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that Create throws <see cref="InvalidOperationException"/> naming the pattern and the test
+    ///     when the pattern is not a valid glob pattern.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException()
+    {
+        // Arrange - ** is valid only as a whole path segment
+        var data = new FileAssertFileData { Pattern = "src/**.cs" };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "Sources"));
+        Assert.StartsWith("Invalid pattern 'src/**.cs' in test 'Sources': ", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that Run reports an error when there are no matching files and no constraints.
     /// </summary>
     [Fact]

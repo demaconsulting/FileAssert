@@ -302,6 +302,15 @@ file, and a `.trx` results path whose folder name is taken by an existing file.
 
 **Boundary / error path**: Results folder that cannot be created.
 
+##### FileAssertConfig_Run_WithResultsFileAtHardLink_ReplacesLinkNotTarget
+
+**Scenario**: `FileAssertConfig.Run` is called for passing tests with a `.trx` results path that is a hard link
+of an existing file.
+
+**Expected**: The results path holds the TRX document, the other name keeps its content, and the exit code is 0.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsAtomic`.
+
 ##### FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
 
 **Scenario**: `FileAssertConfig.ReadFromFile` is called with a YAML file that includes PDF

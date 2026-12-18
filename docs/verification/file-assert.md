@@ -56,9 +56,13 @@ The system-level verification is considered complete and passing when:
 4. The `help` command lists the topics with exit code 0, and exits with code 2 for an unknown
    topic.
 5. Every command example in the help cards gives the exit code and output that its card states.
-6. Missing folders of `--log` and `--results` files are created, and a folder that cannot be
-   created, an option given in place of a value, or a configuration file that is not valid YAML
+6. Missing folders of `--log` and `--results` files are created, a results file is written in one step, a log
+   replaces the log of an earlier run, a link at either path is replaced and not written through, and a folder
+   that cannot be created, an option given in place of a value, or a configuration file that is not valid YAML
    gives an `Error:` line and exit code 1.
+7. Glob patterns select the same files on every platform (case ignored, dot files matched, `?` and bracket
+   classes), never select a file outside the configuration folder, and a malformed pattern gives an `Error:`
+   line that names the pattern and the test and exit code 1.
 
 Failure of any single integration test scenario constitutes a system-level acceptance failure.
 
@@ -159,6 +163,55 @@ existing file.
 
 **Expected**: Exit code 1; the self-tests run, and the combined output contains
 `Error: Failed to write results file:` and no `Unexpected error`.
+
+### IntegrationTest_ResultsFile_HardLinkAtPath_ReplacesLinkNotTarget
+
+**Scenario**: The `--validate` flag is combined with a `--results` path that is a hard link of an existing file.
+
+**Expected**: Exit code 0; the results path holds the TRX document and the other name of the file keeps its
+content.
+
+### IntegrationTest_ResultsFile_ExistingFile_IsFullyReplaced
+
+**Scenario**: The `--validate` flag is combined with a `--results` path that is a long JUnit file from an
+earlier run.
+
+**Expected**: Exit code 0; the file holds only the new JUnit document, and the results file is the only file
+in its folder (no temporary file is left).
+
+### IntegrationTest_LogFile_PreviousLogReplaced
+
+**Scenario**: The `--validate` flag is combined with a `--log` path that holds the log of an earlier run.
+
+**Expected**: Exit code 0; the log contains this run's output and nothing of the earlier log.
+
+### IntegrationTest_LogFile_HardLinkAtPath_ReplacesLinkNotTarget
+
+**Scenario**: The `--validate` flag is combined with a `--log` path that is a hard link of an existing file.
+
+**Expected**: Exit code 0; the log path holds the log and the other name of the file keeps its content.
+
+### IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
+
+**Scenario**: A configuration whose patterns differ in case from the file names, match a dot file, use `?` and
+a bracket class, and end in a slash, run against a folder with a Markdown file, a dot file, and a file in a
+folder.
+
+**Expected**: Exit code 0; every pattern matches exactly one file.
+
+### IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
+
+**Scenario**: The configuration file is in a folder, and its pattern `../outer.txt` names a file that exists
+beside that folder.
+
+**Expected**: Exit code 1; the output reports that the pattern matched no files.
+
+### IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
+
+**Scenario**: A configuration whose pattern is `**.txt`.
+
+**Expected**: Exit code 1; the output contains `Invalid pattern '**.txt' in test 'Bad Pattern'` and no
+`Unexpected error`.
 
 ### IntegrationTest_LogFlag_FollowedByOption_ReportsMissingValue
 

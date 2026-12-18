@@ -13,6 +13,6 @@ package FileAssert_Context {
         }
     }
 
-    // Creates the missing folder of an output file before writing it
+    // Opens the log file as a replace-at-open stream, creating its missing folders
     dependency Context to FileAssert_PathHelpers::PathHelpers;
 }

@@ -36,7 +36,7 @@ package FileAssert {
         part pdfKitLayout : PdfKitLayout;
         part pdfKitSigning : PdfKitSigning;
         part htmlAgilityPack : HtmlAgilityPack;
-        part fileSystemGlobbing : FileSystemGlobbing;
+        part fileScope : FileScope;
         part helpCards : HelpCards;
         part testResults : TestResults;
     }

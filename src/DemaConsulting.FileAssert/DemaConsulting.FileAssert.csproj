@@ -55,6 +55,10 @@
 
   <!-- Runtime Dependencies -->
   <ItemGroup>
+    <!-- FileScope is pre-1.0: its API may change in any minor release, so the reference is an exact pin and is
+         bumped deliberately, in the same change as its OTS requirements, design, and verification evidence.
+         Its FileScopeBannedApis analyzer option is intentionally not enabled. -->
+    <PackageReference Include="DemaConsulting.FileScope" Version="0.1.0" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <!-- PdfKit is pre-1.0: its API may change in any pre-release, so all three packages are pinned to the same
          exact version (a floating reference could substitute an incompatible API) and are bumped together. -->
@@ -64,18 +68,17 @@
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.1" />
-    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.1" />
   </ItemGroup>
 
-  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-13)">
+  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-18)">
     <SbomMarkConclude Include="DemaConsulting.HelpCards" Version="[0.1.0, 0.2.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression and upstream LICENSE (MIT text) reviewed 2026-12-13" />
     <SbomMarkConclude Include="DemaConsulting.TestResults" Version="[1.0.0, 2.0.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression and upstream LICENSE (MIT text) reviewed 2026-12-13" />
     <SbomMarkConclude Include="HtmlAgilityPack" Version="[1.0.0, 2.0.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression and upstream LICENSE at v1.13.1 (MIT text) reviewed 2026-12-13" />
-    <SbomMarkConclude Include="Microsoft.Extensions.FileSystemGlobbing" Version="[11.0.0, 12.0.0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression at 11.0.1; upstream LICENSE.TXT of the dotnet/dotnet source commit (MIT); notices are repo-wide, N/A reviewed 2026-12-17" />
+    <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.1.0, 0.2.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; upstream LICENSE (MIT, Copyright 2026 DEMA Consulting); no runtime dependencies reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"
                       License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; third-party Adobe Glyph List is BSD-3-Clause; the package also carries the Adobe core-14 AFM font metrics notice (licenses/thirdparty/MustRead.html), which has no SPDX identifier reviewed 2026-12-17" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"

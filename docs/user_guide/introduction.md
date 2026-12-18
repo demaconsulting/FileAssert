@@ -243,7 +243,15 @@ fileassert --log output.log
 ```
 
 The folder of the log file is created when it does not exist, for example with
-`--log artifacts/logs/fileassert.log`. The same applies to the `--results` file.
+`--log artifacts/logs/fileassert.log`. A log from an earlier run is replaced when the file is opened (it is never
+appended to), and each message is written to the file as soon as it is printed, so the log is complete even when
+the run ends abnormally. A link or hard link at the log path is replaced by the new file and never written
+through, so the file it pointed to keeps its content. On Windows, a log that is open cannot be read by a program
+that does not share the file until the run ends.
+
+The `--results` file is treated the same way for the folder and for links, and it is written in one step: the
+text is written to a temporary file beside it and renamed over it, so a CI step that collects the results sees
+either the previous file or the complete new one, and a crash never leaves a partly written file.
 
 ## Error Handling
 
@@ -373,6 +381,68 @@ tests:
               text:
                 - contains: "MIT License"
 ```
+
+## Glob Patterns
+
+The `pattern` of a file entry selects files with a glob. The pattern is relative to the folder of the
+configuration file, not to the current folder, and it can never select a file outside that folder. The same
+rules apply to the `pattern` of an entry in a `zip:` block, which is relative to the archive. A pattern is
+compared with the names of the files, so it needs no file to exist to be valid.
+
+| Syntax | Meaning | Example |
+| ------ | ------- | ------- |
+| `*` | Any characters within one folder level | `*.txt` matches `a.txt`, not `sub/a.txt` |
+| `**` | A whole segment: any number of folders, none included | `**/*.dll` matches `a.dll`, `bin/a.dll` |
+| `?` | Exactly one character | `?.txt` matches `a.txt`, not `ab.txt` |
+| `[abc]`, `[a-c]`, `[!abc]` | One of a set or range, or not of a set | `[ab].txt` matches `a.txt`, `b.txt` |
+| `[?]`, `[[]` | A literal `?` or `[` | `[?].txt` matches the file `?.txt` |
+| `sub/`, `sub/**` | The files under `sub` | `docs/` matches `docs/a.md`, `docs/x/b.md` |
+| `\` | Read as `/`, so a Windows-style pattern works | `bin\**\*.dll` |
+
+- **Case is ignored on every operating system**, so one configuration selects the same files on Windows,
+  Linux, and macOS: `README.MD` matches `readme.md`.
+- **Names that start with a dot are matched** by `*`, `**`, and `?`, so `**/*` includes `.git/config`. The
+  Windows hidden attribute is not read.
+- **Braces and `!` are ordinary characters**: `{a,b}.txt` selects only a file literally named `{a,b}.txt`,
+  and there is no exclusion syntax.
+- **Only files match.** A folder is never a match, and an empty folder is invisible.
+- `.` and `..` inside a pattern are collapsed (`sub/../a.txt` is `a.txt`), and repeated slashes are one slash.
+  A leading `/` is ignored, so `/a.txt` is the file `a.txt` at the top. A pattern that starts with `..` or
+  names an absolute path (`C:/data/a.txt`) matches nothing, because only files below the configuration folder
+  are candidates.
+- The matched files are checked in ordinal order of their paths, so the order of messages is the same on every
+  run.
+- A **malformed pattern** is an error when the file is read: `**` inside a name (`**.txt`), a `[` that is not
+  closed (`[a.txt`), a `..` after a wildcard (`**/../a.txt`), or, on Windows, a drive-relative pattern
+  (`C:a.txt`). The message names the pattern and the test, such as
+  `Error: Invalid pattern '**.txt' in test 'Docs': Pattern '**.txt' is not a valid glob pattern; write '**' only as a whole segment.`
+  It is reported for every test, even one that a name or tag filter would not run, and the tool exits with
+  code 1 before any test runs.
+
+Matching is done in memory on the list of files below the configuration folder, which is listed with the
+operating system as before, so links to folders are followed. A link that points back into its own folder
+(a cycle) below the configuration folder is not detected.
+
+### Differences from Earlier Versions
+
+Earlier versions used a different glob library. These patterns now mean something else, or are now errors; the
+`pattern` of a file entry that uses none of them selects the same files as before. Check any configuration
+that does.
+
+| Pattern | Earlier versions | Now |
+| ------- | ---------------- | --- |
+| `?.txt`, `*.t?t` | `?` was an ordinary character | `?` matches one character |
+| `[ab].txt`, `[a-z]*` | `[` and `]` were ordinary | A character class; `[[]` is a literal `[` |
+| `**.txt`, `s**/z.txt` | Accepted, `**` acting like `*` | An error: write `**/*.txt`, `s*/z.txt` |
+| `sub//z.txt` | Empty segment matched any folder | One slash: `sub/z.txt` |
+| `sub/../a.txt` | An error from the first run | Collapsed to `a.txt` |
+| `**/../a.txt`, `x/*/../y` | An error from the first run | An error when the file is read |
+| `C:a.txt` (Windows) | Matched nothing | An error when the file is read |
+| Invalid pattern in a skipped test | Not noticed | An error when the file is read |
+| Zip entry `x/../y.txt` or `a\b.txt` | Listed cleaned, then failed to open | Reported and opened as stored |
+
+The order in which the files of one pattern are checked is now ordinal; before, it was the order the file
+system listed them, which was not specified.
 
 ## What Counts as Checked
 
@@ -541,7 +611,7 @@ unknown keys or empty sections.
 | `json[].min` | Minimum number of matched JSON nodes (at least 1 when none of `count`, `min`, `max` is given) |
 | `json[].max` | Maximum number of matched JSON nodes |
 | `zip:` | Zip archive assertions (fails if file is not a valid zip) |
-| `zip.files[].pattern` | Glob pattern selecting zip archive entry names |
+| `zip.files[].pattern` | Glob pattern selecting zip archive entry names (see *Glob Patterns*) |
 | `zip.files[].min` | Minimum number of matching zip entries |
 | `zip.files[].max` | Maximum number of matching zip entries |
 | `zip.files[].text` | Text content assertions applied to each matching zip entry |
@@ -812,8 +882,8 @@ The following command-line options are supported:
 | `-?`, `-h`, `--help` | Display help message |
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation |
-| `--results <file>`, `--result <file>` | Write test results to file (TRX or JUnit format) |
-| `--log <file>` | Write output to log file |
+| `--results <file>`, `--result <file>` | Write test results to file (TRX or JUnit format), in one step |
+| `--log <file>` | Write output to log file, replacing the log of an earlier run |
 | `--config <file>` | Path to the tests file (default: `.fileassert.yaml`) |
 | `--depth <#>` | Heading depth for self-validation output (1-6, default: 1) |
 | `<name-or-tag>` | Test name or tag to run (any argument not starting with `--`) |

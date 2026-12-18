@@ -66,7 +66,8 @@ section written with no value or as `{}` is an error that names it
 ```
 
 Patterns match the paths of the entries inside the archive, such as
-`docs/*.md`. Sizes are the uncompressed sizes of the entries. As in a test,
+`docs/*.md`, with the rules of [[configuration]] (case does not matter), and
+an entry is named as the archive stores it. Sizes are the uncompressed sizes of the entries. As in a test,
 an entry that has none of min, max, and count means `min: 1`; use
 `count: 0` or `max: 0` when the archive must not have the entry.
 

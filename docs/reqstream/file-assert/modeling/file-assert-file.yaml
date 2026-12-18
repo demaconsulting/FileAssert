@@ -25,13 +25,55 @@ sections:
                   - FileAssertFile_Create_NullPattern_ThrowsInvalidOperationException
                   - FileAssertFile_Create_BlankPattern_ThrowsInvalidOperationException
 
+              - id: FileAssert-FileAssertFile-GlobSemantics
+                title: >-
+                  The FileAssertFile class shall select the files of a directory or a zip archive with a glob
+                  pattern relative to that directory or archive: a single-segment wildcard, a recursive
+                  wildcard, a one-character wildcard, and bracket character classes with their usual
+                  meaning, case ignored on every platform, dot-prefixed names matched, a leading slash, a
+                  trailing slash, and a final recursive wildcard selecting only the files beneath a folder,
+                  and no pattern selecting a file outside the directory or archive.
+                justification: |
+                  A configuration committed to a repository must select the same files on every developer
+                  machine and CI runner, in a directory and inside an archive alike, and a pattern must not
+                  be able to reach a file outside the folder the configuration describes. One documented
+                  syntax, applied to both kinds of container, makes the count constraints and the content
+                  checks mean the same thing everywhere.
+                children:
+                  - FileAssert-OTS-FileScope-GlobSyntax
+                  - FileAssert-OTS-FileScope-InMemoryMatching
+                tests:
+                  - FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
+                  - FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
+                  - FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside
+                  - FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
+
+              - id: FileAssert-FileAssertFile-InvalidPattern
+                title: >-
+                  The FileAssertFile class shall reject a pattern that is not a valid glob pattern when it is
+                  created, with an error that names the pattern, the test, and the reason.
+                justification: |
+                  A malformed pattern is a mistake in the configuration. Reporting it when the configuration is
+                  loaded, with the pattern and the test named, lets the author fix it at once instead of
+                  finding it in the middle of a run or, worse, never seeing it.
+                tests:
+                  - FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertFile-OrdinalOrder
+                title: >-
+                  The FileAssertFile class shall check the matched files in ordinal order of their paths, so
+                  the order of its messages is the same on every run and every platform.
+                justification: |
+                  Messages that name several files are read by people and compared between runs and between
+                  platforms. A fixed order removes a difference that carries no meaning.
+                tests:
+                  - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
+
               - id: FileAssert-FileAssertFile-MinCountConstraint
                 title: The FileAssertFile class shall enforce an optional minimum file count constraint.
                 justification: |
                   The minimum-count constraint catches missing required artifacts (such as a build
                   output that should always be produced).
-                children:
-                  - FileAssert-OTS-FileSystemGlobbing
                 tests:
                   - FileAssertFile_Run_TooFewFiles_WritesError
                   - FileAssertFile_Run_NoMatchingFiles_ExplicitMin_KeepsCountMessage

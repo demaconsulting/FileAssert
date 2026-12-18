@@ -18,14 +18,19 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using DemaConsulting.FileScope;
+
 namespace DemaConsulting.FileAssert.Utilities;
 
 /// <summary>
-///     Helper utilities for safe path operations that prevent path-traversal attacks.
+///     Helper utilities for safe path operations that prevent path-traversal attacks and for writing
+///     the tool's output files.
 ///     Path traversal is a security vulnerability where an attacker supplies relative-path
 ///     components (such as <c>../</c>) to escape an intended base directory and access or
-///     overwrite arbitrary files. All path operations in this class resolve paths to their
-///     absolute form and verify they remain within the declared base directory before use.
+///     overwrite arbitrary files. The path-combination operation in this class resolves paths to their
+///     absolute form and verifies they remain within the declared base directory before use.
+///     The output operations write the results and log files through the FileScope trusted scope, so
+///     a results file is replaced in one step and a log is replaced when it is opened.
 /// </summary>
 internal static class PathHelpers
 {
@@ -94,39 +99,84 @@ internal static class PathHelpers
     }
 
     /// <summary>
-    ///     Creates the folder that will hold an output file, when that folder does not exist.
+    ///     Writes a text output file in one step, so the file is never left partly written, creating the
+    ///     folders that do not exist yet.
     /// </summary>
     /// <param name="filePath">
-    ///     Path of the output file (absolute or relative to the current directory). Must not be null.
-    ///     A bare file name refers to the current folder, which already exists.
+    ///     Path of the output file (absolute or relative to the current directory). Must not be null,
+    ///     empty, or only white space.
     /// </param>
+    /// <param name="content">The complete text to write, encoded as UTF-8 without a byte-order mark. Must not be null.</param>
     /// <remarks>
-    ///     Every output path the tool writes (log file, results files) goes through this helper first, so
-    ///     writing into a folder that does not exist yet works the way users expect instead of failing.
-    ///     Creates all missing folders on the path; an existing folder is left as it is. Not thread-safe
-    ///     against a concurrent delete of the same folder.
+    ///     Every results file the tool writes goes through this helper. The text is written to a temporary
+    ///     file beside the destination and renamed over it, so a reader (for example a CI step that
+    ///     collects the results) sees either the previous file or the complete new one, and a crash cannot
+    ///     leave a truncated file. A link or hard link at the destination is replaced as a name and never
+    ///     written through, so the file the link pointed to keeps its content. Missing folders on the path
+    ///     are created; an existing folder is left as it is. The OS-level work is done by the FileScope
+    ///     trusted scope (it follows links in the path and enforces no roots, because the user names the
+    ///     output location). A relative path resolves against the working directory at the time of the call.
+    ///     Not safe against a concurrent writer of the same destination (the last rename wins).
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="filePath"/> or <paramref name="content"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="filePath"/> is empty or only white space.</exception>
+    /// <exception cref="PathException">Thrown when the path is not a valid output path.</exception>
+    /// <exception cref="PathAccessException">Thrown when a folder stands at the destination.</exception>
+    /// <exception cref="FileNotFoundException">Thrown when a file stands where a folder is expected on the path.</exception>
+    /// <exception cref="IOException">Thrown for other operating-system errors, such as a full disk.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the operating system denies a step.</exception>
+    internal static void WriteOutputFile(string filePath, string content)
+    {
+        // Validate input: an empty or blank file name names no file
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentNullException.ThrowIfNull(content);
+
+        // Replace the destination atomically, creating missing folders
+        using var scope = Scope.Trusted();
+        scope.WriteAllText(filePath, content);
+    }
+
+    /// <summary>
+    ///     Opens the log file for writing, replacing any previous file at the path when it is opened and
+    ///     creating the folders that do not exist yet.
+    /// </summary>
+    /// <param name="filePath">
+    ///     Path of the log file (absolute or relative to the current directory). Must not be null, empty,
+    ///     or only white space.
+    /// </param>
+    /// <returns>
+    ///     A seekable write stream that owns the new file; the caller disposes it. Flush it after each
+    ///     entry (for example with a <see cref="StreamWriter"/> whose <c>AutoFlush</c> is set) so that
+    ///     everything written so far survives a crash.
+    /// </returns>
+    /// <remarks>
+    ///     A log is written entry by entry and must still exist after a crash, so it cannot use the
+    ///     write-then-rename of <see cref="WriteOutputFile"/>. Instead the previous file is replaced at open
+    ///     time by a new, empty file (created as a temporary file and renamed into place at once), and what is
+    ///     written afterward is in the destination from the first flushed byte. As for a results file, a link
+    ///     or hard link at the destination is replaced as a name and never written through. On Windows the
+    ///     open stream holds delete access, so another process can read the log while it is open only when it
+    ///     shares read, write, and delete access; a crash between creating the temporary file and renaming
+    ///     it can leave an empty temporary file beside the log. A relative path resolves against the working
+    ///     directory at the time of the call.
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="filePath"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">
-    ///     Thrown when <paramref name="filePath"/> is empty, only white space, or not a valid path.
-    /// </exception>
-    /// <exception cref="IOException">
-    ///     Thrown when the folder cannot be created, for example because a file has the folder's name.
-    /// </exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the caller may not create the folder.</exception>
-    internal static void CreateParentDirectory(string filePath)
+    /// <exception cref="ArgumentException">Thrown when <paramref name="filePath"/> is empty or only white space.</exception>
+    /// <exception cref="PathException">Thrown when the path is not a valid output path.</exception>
+    /// <exception cref="PathAccessException">Thrown when a folder stands at the destination.</exception>
+    /// <exception cref="FileNotFoundException">Thrown when a file stands where a folder is expected on the path.</exception>
+    /// <exception cref="IOException">Thrown for other operating-system errors.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the operating system denies a step.</exception>
+    internal static Stream OpenLogStream(string filePath)
     {
-        // Validate input: an empty or blank file name names no file, so it has no folder to create
+        // Validate input: an empty or blank file name names no file
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
-        // Find the folder of the file; only a root path has none
-        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
-        if (string.IsNullOrEmpty(directory))
-        {
-            return;
-        }
-
-        // Create every missing folder on the path (no effect when the folder exists)
-        Directory.CreateDirectory(directory);
+        // Replace the destination when it is opened; a trusted scope holds no handles, so the stream
+        // stays valid after the scope is disposed
+        using var scope = Scope.Trusted();
+        return scope.CreateOrReplace(filePath);
     }
 }

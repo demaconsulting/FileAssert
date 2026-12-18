@@ -156,9 +156,10 @@ Writes the collected results to the file specified by `context.ResultsFile`:
 - `.trx` extension → TRX format via `TrxSerializer.Serialize`.
 - `.xml` extension → JUnit XML format via `JUnitSerializer.Serialize`.
 - Other extensions → error written to context.
-- Before writing, `PathHelpers.CreateParentDirectory` creates the folder of the results file when
-  it does not exist.
-- Any folder-creation or I/O exception (`IOException`, `UnauthorizedAccessException`) or other exception is
+- The results file is written with `PathHelpers.WriteOutputFile`, which creates the folders of the file when
+  they do not exist and writes the file in one step (never partial; a link at the path is replaced).
+- Any I/O exception (`IOException`, `UnauthorizedAccessException`, a FileScope path exception) or other
+  exception is
   caught and an error message (`Error: Failed to write results file: {detail}`) is written to context, which sets
   exit code 1.
 
@@ -234,7 +235,7 @@ width of the value column of the information table.
   - `Program.Run(Context)` to execute each built-in test scenario in-process.
   - `Context.Create(string[])` to construct per-test contexts with `--silent` and `--config`.
   - `TemporaryDirectory.GetFilePath` to build all fixture and log file paths safely.
-  - `PathHelpers.CreateParentDirectory` to create the folder of the results file.
+  - `PathHelpers.WriteOutputFile` to write the results file.
   - `DemaConsulting.TestResults.IO.TrxSerializer.Serialize` and `JUnitSerializer.Serialize` for
     results serialization.
 - **OTS dependencies**: `DemaConsulting.TestResults` for TRX/JUnit serialization.

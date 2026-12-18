@@ -60,7 +60,7 @@ The following runtime OTS items are also covered:
 - **PdfKit.Layout** — PDF layout analysis library
 - **PdfKit.Signing** — PDF digital signature library
 - **HtmlAgilityPack** — HTML parsing library
-- **FileSystemGlobbing** — glob pattern-matching library
+- **FileScope** — glob matching and atomic output library
 - **HelpCards** — built-in help library
 - **TestResults** — TRX and JUnit results serialization library
 
@@ -101,6 +101,8 @@ OTS items have parallel artifacts in:
 - Requirements: `docs/reqstream/ots/{ots-name}.yaml`
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
+- Tests: FileAssert's own tests, plus pin tests in `test/{SystemName}.Tests/Ots/{OtsName}Tests.cs` for behavior
+  the pipeline tests cannot show (for example `FileScopeTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
 
 Review-sets: defined in `.reviewmark.yaml`

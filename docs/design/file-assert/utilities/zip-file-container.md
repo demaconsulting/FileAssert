@@ -19,7 +19,10 @@ internal ZipFileContainer(Stream stream, string displayName)
 ```
 
 Opens a `ZipArchive` from `stream` with `ZipArchiveMode.Read` and `leaveOpen: false`. The
-`displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null.
+`displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. The
+constructor also indexes the file entries (directory markers excluded) by their forward-slash name,
+mapping each name to the archive entry that holds it; when two stored names collapse to the same name,
+the first entry in the archive is the one the name refers to.
 
 The `leaveOpen: false` parameter means that when `ZipFileContainer` is disposed, the `ZipArchive`
 closes the underlying `stream` automatically.
@@ -38,14 +41,15 @@ public IReadOnlyList<string> GetEntries()
 ```
 
 Returns the names of all non-directory entries in the zip archive as a read-only list with
-forward slashes. Directory entries (whose names end with `/`) are excluded.
+forward slashes. Directory entries (whose names end with `/`) are excluded. The names are the stored
+names with only backslashes replaced: an entry stored as `./a.txt` or `x/../y.txt` is reported exactly so,
+and the glob matcher (which cleans such forms) is the caller's concern.
 
 **Steps:**
 
-1. Enumerate `_archive.Entries`.
-2. Select `e.FullName.Replace('\\', '/')` for each entry.
-3. Filter out entries whose name ends with `/` (directory markers).
-4. Return as a read-only list.
+1. Take the keys of the index built by the constructor (`FullName.Replace('\\', '/')` of each
+   non-directory entry).
+2. Return them as a read-only list.
 
 ##### OpenEntry Method
 
@@ -53,11 +57,12 @@ forward slashes. Directory entries (whose names end with `/`) are excluded.
 public Stream OpenEntry(string entryPath)
 ```
 
-Finds the zip entry with the given name and opens it for reading via `entry.Open()`. The
-supplied `entryPath` is normalized by replacing any `\` with `/` before calling
-`_archive.GetEntry(...)`, mirroring the normalization performed by `GetEntries()` so that
-callers using either separator can locate entries. Throws `IOException` with a descriptive
-message when the entry is not found.
+Finds the zip entry that the given reported name refers to and opens it for reading via
+`entry.Open()`. The supplied `entryPath` is normalized by replacing any `\` with `/` before the
+lookup in the index, mirroring the normalization performed by `GetEntries()` so that
+callers using either separator can locate entries, and so that an entry stored with backslashes
+(which `_archive.GetEntry` would not find under the forward-slash name) is found. Throws
+`IOException` with a descriptive message when the entry is not found.
 
 **Why `IOException` rather than `FileNotFoundException`:** `FileNotFoundException` implies a
 file-system file. Inside a zip archive the abstraction is a "stream entry", so the more general
@@ -71,7 +76,7 @@ public long GetEntrySize(string entryPath)
 ```
 
 Returns `entry.Length` (the uncompressed size) for the named entry. The supplied `entryPath`
-is normalized by replacing any `\` with `/` before lookup, mirroring `OpenEntry` and
+is normalized by replacing any `\` with `/` before the index lookup, mirroring `OpenEntry` and
 `GetEntries`. Throws `IOException` when the entry is not found.
 
 ##### GetDisplayPath Method
@@ -113,6 +118,11 @@ it also closes and disposes the underlying stream.
 - **Directory marker exclusion**: Zip archives may contain explicit directory entries whose names
   end with `/`. These markers carry no file content, so `GetEntries` filters them out and exposes
   only real file entries to the asserters.
+- **Index by reported name**: Names are reported with forward slashes, but an archive may store a
+  backslash. Looking an entry up by the stored name (`ZipArchive.GetEntry`) would fail for a reported
+  name, so the container looks entries up in its own index; every listed entry can be opened and sized.
+  (Before the index existed, an entry stored with a backslash, or with `..` in its name, was listed but
+  could not be opened.)
 - **Display name as breadcrumb prefix**: Embedding the archive name in `GetDisplayPath` makes
   error messages self-explanatory without requiring the asserter to format the path itself.
 
@@ -121,6 +131,7 @@ it also closes and disposes the underlying stream.
 | Field | Type | Description |
 | :------------- | :------------ | :------------------------------------------------------- |
 | `_archive` | `ZipArchive` | The open zip archive wrapping the supplied stream. |
+| `_entries` | `Dictionary<string, ZipArchiveEntry>` | File entries keyed by forward-slash name; first wins. |
 | `_displayName` | `string` | The archive's display name for breadcrumb path building. |
 
 #### Key Methods

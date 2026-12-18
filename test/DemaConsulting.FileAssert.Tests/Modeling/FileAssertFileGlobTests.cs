@@ -28,13 +28,15 @@ using DemaConsulting.FileScope;
 namespace DemaConsulting.FileAssert.Tests.Modeling;
 
 /// <summary>
-///     Characterization tests that pin the glob matching semantics of <see cref="FileAssertFile"/>
-///     as implemented by Microsoft.Extensions.FileSystemGlobbing before the switch to FileScope.
+///     Regression tests that pin the glob matching semantics of <see cref="FileAssertFile"/> as implemented
+///     by the FileScope in-memory matcher.
 /// </summary>
 /// <remarks>
-///     These are regression guards, not requirement evidence: they record what the engine does
-///     today, including behavior that is surprising, so that a later engine change shows up as an
-///     explicit edit of an expectation. The matched set is observed by running
+///     These tests began as the characterization of the Microsoft.Extensions.FileSystemGlobbing engine
+///     that FileAssert used before FileScope. Every expectation that differs from that engine is marked
+///     <c>Changed by the FileScope switch</c> in the member that holds it, so the diff of this file is the
+///     record of the user-visible glob changes (see the User Guide, Glob patterns). They are regression
+///     guards, not requirement evidence. The matched set is observed by running
 ///     <see cref="FileAssertFile.Run(IContext, IFileContainer)"/> with a size limit of zero, which asks
 ///     the container for the size of every matched entry and nothing else. Pattern-only semantics
 ///     run against an in-test entry list so that characters that are illegal in Windows file names
@@ -186,59 +188,102 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Documents today's behavior for the characters <c>?</c>, <c>[</c>, <c>]</c>, <c>{</c>, <c>}</c>,
-    ///     and a leading <c>!</c>: every one is a literal character, never a wildcard, class, brace
-    ///     alternation, or exclusion.
+    ///     Verifies that <c>?</c> matches one character and that <c>[...]</c> is a character class (a set, a
+    ///     range, or a negated set), and that a bracket class is the way to write a literal <c>?</c> or <c>[</c>.
     /// </summary>
     /// <remarks>
-    ///     Differs under FileScope (<c>?</c> and <c>[...]</c> become wildcards); rewritten by the
-    ///     FileScope switch.
+    ///     Changed by the FileScope switch: the previous engine treated <c>?</c>, <c>[</c>, and <c>]</c> as
+    ///     literal characters (see the User Guide, Glob patterns).
     /// </remarks>
     /// <param name="pattern">The glob pattern.</param>
     /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
     [Theory]
-    [InlineData("?.txt", "?.txt")]
-    [InlineData("*.t?t", "q.t?t")]
+    [InlineData("?.txt", "?.txt|a.txt|b.txt")]
+    [InlineData("*.t?t", "!a.txt|?.txt|[ab].txt|a.tat|a.txt|ab.txt|b.txt|q.t?t|{a,b}.txt")]
     [InlineData("a?t.txt", "")]
-    [InlineData("a.t?t", "")]
-    [InlineData("[ab].txt", "[ab].txt")]
-    [InlineData("[a-z].txt", "")]
-    [InlineData("[!a].txt", "")]
+    [InlineData("a.t?t", "a.tat|a.txt")]
+    [InlineData("[ab].txt", "a.txt|b.txt")]
+    [InlineData("[a-z].txt", "a.txt|b.txt")]
+    [InlineData("[!a].txt", "?.txt|b.txt")]
+    [InlineData("[^a].txt", "?.txt|b.txt")]
+    [InlineData("[?].txt", "?.txt")]
+    [InlineData("[[]ab].txt", "[ab].txt")]
+    [InlineData("q.t[?]t", "q.t?t")]
+    public void FileAssertFile_Run_GlobQuestionMarkAndClasses_AreWildcards(string pattern, string expected) =>
+        AssertSpecialMatches(pattern, expected);
+
+    /// <summary>
+    ///     Verifies that braces and a leading <c>!</c> are ordinary characters of a name: there is no brace
+    ///     alternation and no exclusion syntax, so each pattern selects only the file with that literal name.
+    /// </summary>
+    /// <param name="pattern">The glob pattern.</param>
+    /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
+    [Theory]
     [InlineData("{a,b}.txt", "{a,b}.txt")]
+    [InlineData("{a,b}*", "{a,b}.txt")]
     [InlineData("!a.txt", "!a.txt")]
-    public void FileAssertFile_Run_GlobMetaCharacters_AreLiteral(string pattern, string expected)
+    [InlineData("!*", "!a.txt")]
+    public void FileAssertFile_Run_GlobBracesAndBang_AreLiteral(string pattern, string expected) =>
+        AssertSpecialMatches(pattern, expected);
+
+    /// <summary>
+    ///     Verifies that <c>**</c> inside a segment, a character class that is never closed, and a
+    ///     <c>..</c> after a wildcard are rejected when the entry is created, with a message that names the
+    ///     pattern and the test and states the reason.
+    /// </summary>
+    /// <remarks>
+    ///     Changed by the FileScope switch: <c>**.txt</c> and <c>s**/z.txt</c> used to be accepted (like
+    ///     <c>*.txt</c> across folders and <c>s*/z.txt</c>), <c>[a.txt</c> was a literal name, and a <c>..</c>
+    ///     after the start of a pattern raised an <see cref="ArgumentException"/> from the first run. A
+    ///     malformed pattern is now a configuration error raised from <see cref="FileAssertFile.Create"/>.
+    /// </remarks>
+    /// <param name="pattern">The glob pattern.</param>
+    [Theory]
+    [InlineData("**.txt")]
+    [InlineData("s**/z.txt")]
+    [InlineData("sub/**x/z.txt")]
+    [InlineData("[a.txt")]
+    [InlineData("a[")]
+    [InlineData("**/../a.txt")]
+    [InlineData("x/*/../y")]
+    public void FileAssertFile_Create_GlobInvalidPattern_ThrowsInvalidOperationExceptionNamingPatternAndTest(
+        string pattern)
     {
-        // Arrange - names that would also match if the character were a wildcard or a class
-        var container = new ListContainer(SpecialEntries);
+        // Arrange - a pattern the matcher cannot compile
+        var data = new FileAssertFileData { Pattern = pattern, Min = 0 };
 
         // Act
-        var matched = Match(pattern, container);
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "My Test"));
 
-        // Assert
-        Assert.Equal(Expected(expected), matched);
+        // Assert - the pattern as written and the test are named, and the reason is carried through
+        Assert.Contains($"Invalid pattern '{pattern}' in test 'My Test':", exception.Message, StringComparison.Ordinal);
+        Assert.IsAssignableFrom<ArgumentException>(exception.InnerException);
     }
 
     /// <summary>
-    ///     Documents today's behavior for <c>**</c> placed inside a segment: <c>**.txt</c> spans folders
-    ///     (like <c>**/*.txt</c>) while <c>s**/z.txt</c> behaves like <c>s*/z.txt</c>, and neither is an error.
+    ///     Verifies that the message for an invalid pattern omits the test clause when no test name is known.
     /// </summary>
-    /// <remarks>
-    ///     Differs under FileScope (<c>PathException</c> InvalidPattern); rewritten by the FileScope switch.
-    /// </remarks>
-    /// <param name="pattern">The glob pattern.</param>
-    /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
-    [Theory]
-    [InlineData("**.txt", AllTxt)]
-    [InlineData("s**/z.txt", "sub/z.txt")]
-    public void FileAssertFile_Run_GlobDoubleStarInsideSegment_IsAccepted(string pattern, string expected) =>
-        AssertTreeMatches(pattern, expected);
+    [Fact]
+    public void FileAssertFile_Create_GlobInvalidPattern_NoTestName_OmitsTestClause()
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = "**.txt" };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data));
+
+        // Assert
+        Assert.StartsWith("Invalid pattern '**.txt': ", exception.Message, StringComparison.Ordinal);
+    }
 
     /// <summary>
-    ///     Documents today's behavior for patterns that end in a slash: after a folder name or <c>*</c> the
-    ///     pattern selects everything beneath (like <c>/**</c>), while after a file name it matches nothing.
+    ///     Verifies that a trailing slash, a final <c>**</c> segment, and <c>**</c> alone select the files
+    ///     beneath a folder, never an entry that has the folder's own name, and that a trailing slash after a
+    ///     file name selects nothing.
     /// </summary>
     /// <remarks>
-    ///     Differs under FileScope (no match); rewritten by the FileScope switch.
+    ///     Not changed in effect, but no longer the matcher's own behavior: the pattern is rewritten to
+    ///     <c>sub/**/*</c> before it is compiled (see <c>FileAssertFile.NormalizePattern</c>).
     /// </remarks>
     /// <param name="pattern">The glob pattern.</param>
     /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
@@ -247,21 +292,24 @@ public class FileAssertFileGlobTests
     [InlineData("sub/**/", SubAll)]
     [InlineData("sub/./", SubAll)]
     [InlineData("*/", Folders)]
+    [InlineData("*/**", Folders)]
     [InlineData("**/", AllEntries)]
     [InlineData("./", AllEntries)]
     [InlineData("a.txt/", "")]
+    [InlineData("a.txt/**", "")]
     [InlineData("sub/z.txt/", "")]
-    public void FileAssertFile_Run_GlobTrailingSlash_MatchesExpectedEntries(string pattern, string expected) =>
-        AssertTreeMatches(pattern, expected);
+    public void FileAssertFile_Run_GlobTrailingSlashAndFinalDoubleStar_SelectsFilesBeneath(
+        string pattern, string expected) => AssertTreeMatches(pattern, expected);
 
     /// <summary>
-    ///     Documents today's behavior for a leading separator, a leading <c>./</c>, and empty or <c>.</c>
-    ///     segments: leading separators are dropped, <c>.</c> segments are ignored, and an empty segment in
-    ///     the middle behaves like a folder wildcard.
+    ///     Verifies the forms of a leading separator, a leading <c>./</c>, and empty or <c>.</c> segments:
+    ///     leading separators are dropped, <c>.</c> segments are ignored, and an empty segment in the middle
+    ///     is a single separator.
     /// </summary>
     /// <remarks>
-    ///     Differs under FileScope for a leading <c>/</c> (error or no match) and <c>//</c> (normalized);
-    ///     rewritten by the FileScope switch.
+    ///     Changed by the FileScope switch: <c>sub//z.txt</c> used to match <c>sub/deep/z.txt</c> (an empty
+    ///     segment acted as a folder wildcard) and now matches <c>sub/z.txt</c>. A leading <c>/</c> or
+    ///     <c>\</c> is still dropped by FileAssert before the pattern is compiled.
     /// </remarks>
     /// <param name="pattern">The glob pattern.</param>
     /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
@@ -272,15 +320,15 @@ public class FileAssertFileGlobTests
     [InlineData("/a.txt", "a.txt")]
     [InlineData("//a.txt", "a.txt")]
     [InlineData(@"\a.txt", "a.txt")]
-    [InlineData("sub//z.txt", "sub/deep/z.txt")]
+    [InlineData("sub//z.txt", "sub/z.txt")]
     [InlineData(".", "")]
     [InlineData("sub/.", "")]
     public void FileAssertFile_Run_GlobLeadingAndEmptySegments_MatchesExpectedEntries(
         string pattern, string expected) => AssertTreeMatches(pattern, expected);
 
     /// <summary>
-    ///     Documents today's behavior for patterns that leave the container or are absolute: they
-    ///     match nothing, because matching only ever sees the entries below the container.
+    ///     Verifies that patterns that leave the container or are absolute match nothing, because matching
+    ///     only ever sees the entries below the container.
     /// </summary>
     /// <param name="pattern">The glob pattern.</param>
     [Theory]
@@ -301,30 +349,23 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Documents today's behavior for <c>..</c> after the start of a pattern: the engine rejects it
-    ///     with an <see cref="ArgumentException"/> raised from Run (not from Create).
+    ///     Verifies that a <c>..</c> after a literal segment is collapsed lexically, so the pattern names
+    ///     the same entry as the shorter form.
     /// </summary>
     /// <remarks>
-    ///     Differs under FileScope (normalized after a literal, a <c>PathException</c> after a wildcard);
-    ///     rewritten by the FileScope switch.
+    ///     Changed by the FileScope switch: the previous engine raised an <see cref="ArgumentException"/>
+    ///     from the first run for any <c>..</c> that is not at the start of the pattern. A <c>..</c> after
+    ///     a wildcard segment is now rejected when the entry is created (see the invalid pattern test).
     /// </remarks>
     /// <param name="pattern">The glob pattern.</param>
+    /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
     [Theory]
-    [InlineData("sub/../a.txt")]
-    [InlineData("sub/deep/../z.txt")]
-    [InlineData("**/../a.txt")]
-    [InlineData("x/*/../y")]
-    [InlineData("sub/..")]
-    public void FileAssertFile_Run_GlobDotDotAfterStart_ThrowsArgumentException(string pattern)
-    {
-        // Arrange - Create accepts the pattern; the engine only sees it at the first Run
-        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = pattern, Min = 0 });
-        var container = new ListContainer(TreeEntries);
-
-        // Act / Assert
-        var exception = Assert.Throws<ArgumentException>(() => file.Run(new RecordingContext(), container));
-        Assert.Contains("..", exception.Message, StringComparison.Ordinal);
-    }
+    [InlineData("sub/../a.txt", "a.txt")]
+    [InlineData("sub/deep/../z.txt", "sub/z.txt")]
+    [InlineData("sub/../sub/z.txt", "sub/z.txt")]
+    [InlineData("sub/..", "")]
+    public void FileAssertFile_Run_GlobDotDotAfterLiteral_IsCollapsed(string pattern, string expected) =>
+        AssertTreeMatches(pattern, expected);
 
     /// <summary>
     ///     Verifies that backslashes in a pattern are replaced by forward slashes everywhere, so a
@@ -340,6 +381,48 @@ public class FileAssertFileGlobTests
     [InlineData(@"*\*.txt", "sub/x.txt|sub/z.txt")]
     public void FileAssertFile_Run_GlobBackslashes_ReplacedByForwardSlashes(string pattern, string expected) =>
         AssertTreeMatches(pattern, expected);
+
+    /// <summary>
+    ///     Verifies that the matched entries are visited in ordinal order whatever order the container lists
+    ///     them in, so that the order of per-file messages is the same on every run and operating system.
+    /// </summary>
+    /// <remarks>
+    ///     Changed by the FileScope switch: the order used to be the enumeration order of the container,
+    ///     which is not specified.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder()
+    {
+        // Arrange - entries listed out of order, with upper and lower case and nested names
+        var probe = new MatchProbeContainer(new ListContainer(["b.txt", "sub/a.txt", "B.txt", "a.txt", "A.txt"]));
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "**", MaxSize = 0 });
+
+        // Act
+        file.Run(new RecordingContext(), probe);
+
+        // Assert - ordinal order puts every upper-case name before every lower-case one
+        Assert.Equal(["A.txt", "B.txt", "a.txt", "b.txt", "sub/a.txt"], probe.Matched);
+    }
+
+    /// <summary>
+    ///     Verifies that a drive-relative pattern is a configuration error on Windows, where <c>C:a.txt</c>
+    ///     means a file relative to the current folder of another drive and cannot name a file in the container.
+    /// </summary>
+    /// <remarks>
+    ///     Changed by the FileScope switch (Windows only): the previous engine treated it as a literal name
+    ///     that no Windows file can have, so it silently matched nothing.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Create_GlobDriveRelativePattern_ThrowsOnWindows()
+    {
+        // Arrange - only the Windows path rules classify the pattern as drive-relative
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Drive-relative patterns are a Windows path form.");
+        var data = new FileAssertFileData { Pattern = "C:a.txt", Min = 0 };
+
+        // Act / Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "My Test"));
+        Assert.Contains("Invalid pattern 'C:a.txt' in test 'My Test'", exception.Message, StringComparison.Ordinal);
+    }
 
     /// <summary>
     ///     Verifies that a pattern matching nothing reports the unchanged default-minimum error, and that
@@ -616,27 +699,30 @@ public class FileAssertFileGlobTests
     /// <summary>
     ///     Verifies the matches for zip entry names: folders in names, backslashes replaced, directory
     ///     markers excluded, case ignored, and odd name forms (<c>./c.txt</c>, <c>a//b.txt</c>,
-    ///     <c>x/../y.txt</c>) reported under their normalized names.
+    ///     <c>x/../y.txt</c>) matched by their cleaned form and reported under their stored names.
     /// </summary>
     /// <remarks>
-    ///     The expected values record that normalization produces the names <c>c.txt</c> and
-    ///     <c>y.txt</c>, which are not names in the archive, and that <c>a//b.txt</c> and <c>a/b.txt</c>
-    ///     collapse into one name matched twice. A rooted name such as <c>/rooted.txt</c> never matches.
-    ///     Differs under FileScope in part; rewritten by the FileScope switch.
+    ///     Changed by the FileScope switch: the previous engine reported the cleaned names <c>c.txt</c> and
+    ///     <c>y.txt</c>, which are not names in the archive (so asking for their size failed), and collapsed
+    ///     <c>a//b.txt</c> and <c>a/b.txt</c> into one reported name that was matched twice. Entries are now
+    ///     reported under the names the archive stores, and <c>a//b.txt</c> is a separate entry that a
+    ///     pattern <c>a//b.txt</c> now also matches. A rooted name such as <c>/rooted.txt</c> still never
+    ///     matches.
     /// </remarks>
     /// <param name="pattern">The glob pattern.</param>
     /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
     [Theory]
-    [InlineData("*", "c.txt|top.txt|y.txt")]
-    [InlineData("**", "Lib/Foo.DLL|a/ Z.txt|a/b.txt|a/b.txt|a/b/c.dll|back/slash.txt|c.txt|top.txt|y.txt")]
-    [InlineData("a/b.txt", "a/b.txt|a/b.txt")]
-    [InlineData("**/b.txt", "a/b.txt|a/b.txt")]
-    [InlineData("a/*.txt", "a/ Z.txt|a/b.txt|a/b.txt")]
-    [InlineData("*/*.txt", "a/ Z.txt|a/b.txt|a/b.txt|back/slash.txt")]
-    [InlineData("c.txt", "c.txt")]
-    [InlineData("./c.txt", "c.txt")]
-    [InlineData("y.txt", "y.txt")]
-    [InlineData("a//b.txt", "")]
+    [InlineData("*", "./c.txt|top.txt|x/../y.txt")]
+    [InlineData("**", "./c.txt|Lib/Foo.DLL|a/ Z.txt|a//b.txt|a/b.txt|a/b/c.dll|back/slash.txt|top.txt|x/../y.txt")]
+    [InlineData("a/b.txt", "a//b.txt|a/b.txt")]
+    [InlineData("**/b.txt", "a//b.txt|a/b.txt")]
+    [InlineData("a/*.txt", "a/ Z.txt|a//b.txt|a/b.txt")]
+    [InlineData("*/*.txt", "a/ Z.txt|a//b.txt|a/b.txt|back/slash.txt")]
+    [InlineData("c.txt", "./c.txt")]
+    [InlineData("./c.txt", "./c.txt")]
+    [InlineData("y.txt", "x/../y.txt")]
+    [InlineData("x/../y.txt", "x/../y.txt")]
+    [InlineData("a//b.txt", "a//b.txt|a/b.txt")]
     [InlineData("rooted.txt", "")]
     [InlineData("/rooted.txt", "")]
     [InlineData("**/*.dll", "Lib/Foo.DLL|a/b/c.dll")]
@@ -660,33 +746,32 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Verifies that a <c>..</c> after the start of a pattern throws for a zip container exactly as
-    ///     it does for a directory.
+    ///     Verifies that every entry a pattern matches in a zip archive can be sized and opened under the
+    ///     name it is reported by, including an entry stored with backslashes or with <c>..</c> in its name.
     /// </summary>
+    /// <remarks>
+    ///     Changed by the FileScope switch (the same fix as the zip container): the previous engine
+    ///     reported the cleaned name <c>y.txt</c> for the stored name <c>x/../y.txt</c>, and the lookup then
+    ///     failed with an <see cref="IOException"/>.
+    /// </remarks>
     [Fact]
-    public void FileAssertFile_Run_GlobZip_DotDotPattern_ThrowsArgumentException()
+    public void FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName()
     {
-        // Arrange
-        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "x/../y.txt", Min = 0 });
-        using var container = CreateZipContainer(ZipEntryNames);
+        // Arrange - a size limit makes Run ask the zip container for the size of every matched entry
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "**", MaxSize = 0 });
+        var context = new RecordingContext();
+        using var container = CreateZipContainer(["x/../y.txt", "back\\slash.txt"]);
 
-        // Act / Assert
-        Assert.Throws<ArgumentException>(() => file.Run(new RecordingContext(), container));
-    }
+        // Act
+        file.Run(context, container);
 
-    /// <summary>
-    ///     Documents that a zip entry named <c>x/../y.txt</c> is matched as <c>y.txt</c>, a name that the
-    ///     archive does not contain, so asking the container for its size then fails.
-    /// </summary>
-    [Fact]
-    public void FileAssertFile_Run_GlobZipEntryWithDotDot_NormalizedNameNotFound_ThrowsIOException()
-    {
-        // Arrange - a size limit makes Run ask the zip container for the size of the matched name
-        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "y.txt", MaxSize = 100 });
-        using var container = CreateZipContainer(ZipEntryNames);
-
-        // Act / Assert
-        Assert.Throws<IOException>(() => file.Run(new RecordingContext(), container));
+        // Assert - both entries were sized under their reported names and each is one byte, over the limit
+        Assert.Equal(
+            [
+                "File 'test.zip > back/slash.txt' is 1 byte(s), which exceeds the maximum 0 bytes",
+                "File 'test.zip > x/../y.txt' is 1 byte(s), which exceeds the maximum 0 bytes"
+            ],
+            context.Errors);
     }
 
     /// <summary>
@@ -733,6 +818,77 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
+    ///     Verifies the glob semantics FileAssert documents for wildcards: <c>*</c> stays in one segment,
+    ///     <c>**</c> spans folders, case is ignored, and dot-prefixed names are matched by wildcards.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles()
+    {
+        // Arrange - the shared tree holds a dot file, a dot folder, and nested folders
+        var container = new ListContainer(TreeEntries);
+
+        // Act
+        var star = Match("*", container);
+        var doubleStar = Match("**/*.TXT", container);
+        var dotFolder = Match("**/.GIT/**", container);
+
+        // Assert - one segment, any depth, case ignored, dot names matched
+        Assert.Multiple(
+            () => Assert.Equal(Expected(".hidden|a.md|a.txt|ab.txt|b.txt"), star),
+            () => Assert.Equal(Expected(AllTxt), doubleStar),
+            () => Assert.Equal(Expected(".git/config"), dotFolder));
+    }
+
+    /// <summary>
+    ///     Verifies the glob semantics FileAssert documents for <c>?</c> and character classes, including
+    ///     the bracket forms that select a literal <c>?</c> or <c>[</c>.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles()
+    {
+        // Arrange
+        var container = new ListContainer(SpecialEntries);
+
+        // Act
+        var question = Match("?.txt", container);
+        var set = Match("[ab].txt", container);
+        var negated = Match("[!a].txt", container);
+        var literalQuestion = Match("[?].txt", container);
+
+        // Assert
+        Assert.Multiple(
+            () => Assert.Equal(Expected("?.txt|a.txt|b.txt"), question),
+            () => Assert.Equal(Expected("a.txt|b.txt"), set),
+            () => Assert.Equal(Expected("?.txt|b.txt"), negated),
+            () => Assert.Equal(Expected("?.txt"), literalQuestion));
+    }
+
+    /// <summary>
+    ///     Verifies that a pattern is relative to the container: a leading slash names the container's own
+    ///     top level, and a pattern that climbs out of the container or names an absolute path selects nothing.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside()
+    {
+        // Arrange - a real directory with a file that the parent and absolute patterns name exactly
+        using var scratch = ScratchDirectory.Create();
+        WriteFiles(scratch, ["a.txt"]);
+        using var container = new DirectoryFileContainer(scratch.Path);
+        var absolute = Path.Combine(scratch.Path, "a.txt");
+
+        // Act
+        var leadingSlash = Match("/a.txt", container);
+        var parent = Match("../" + Path.GetFileName(scratch.Path) + "/a.txt", container);
+        var absoluteMatch = Match(absolute, container);
+
+        // Assert
+        Assert.Multiple(
+            () => Assert.Equal(["a.txt"], leadingSlash),
+            () => Assert.Empty(parent),
+            () => Assert.Empty(absoluteMatch));
+    }
+
+    /// <summary>
     ///     Runs a glob pattern against a container and returns the matched entry names, sorted in ordinal order.
     /// </summary>
     /// <param name="pattern">The glob pattern.</param>
@@ -757,6 +913,24 @@ public class FileAssertFileGlobTests
     {
         // Arrange
         var container = new ListContainer(TreeEntries);
+
+        // Act
+        var matched = Match(pattern, container);
+
+        // Assert
+        Assert.Equal(Expected(expected), matched);
+    }
+
+    /// <summary>
+    ///     Matches a pattern against the entry list that holds names with wildcard characters and asserts
+    ///     the matched set (Arrange: the list; Act: run the pattern; Assert: compare with the expectation).
+    /// </summary>
+    /// <param name="pattern">The glob pattern.</param>
+    /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
+    private static void AssertSpecialMatches(string pattern, string expected)
+    {
+        // Arrange - names that match only when a character is a wildcard, a class, or a literal
+        var container = new ListContainer(SpecialEntries);
 
         // Act
         var matched = Match(pattern, container);

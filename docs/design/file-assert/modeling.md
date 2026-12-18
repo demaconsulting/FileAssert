@@ -29,7 +29,7 @@ executable domain objects and drives the assertion logic.
 
 - Construct domain objects from Configuration DTOs via static factory methods.
 - Validate required fields (test name, test files, file pattern, rule type) during construction.
-- Execute file glob matching using `Microsoft.Extensions.FileSystemGlobbing`.
+- Execute file glob matching by compiling each pattern with FileScope and matching entry names in memory.
 - Enforce minimum and maximum file count constraints.
 - Report a pattern that matches no file, and declares none of `min`, `max`, and `count`, as an error that
   names the pattern, the test, and (inside a zip archive) the archive.
@@ -90,7 +90,7 @@ FileAssertTest
 | `IFileContainer` (Utilities subsystem) | Uniform file-access abstraction for assertions over directories and zips. |
 | `EnvironmentTemplate` (Utilities subsystem) | Resolves the environment variable references of a PDF password. |
 | `FileAssertData` DTOs | Input types for all `Create` factory methods. |
-| Microsoft.Extensions.FileSystemGlobbing | Cross-platform glob evaluation for file discovery. |
+| FileScope | In-memory glob pattern compilation and matching of entry names. |
 | YamlDotNet, PdfKit, HtmlAgilityPack | Format-specific parsing libraries (YAML, PDF, HTML). |
 | System.Xml.Linq, System.Text.Json, System.IO.Compression | Format-specific parsing libraries (XML, JSON, zip). |
 
@@ -135,8 +135,9 @@ Domain objects are constructed and executed in the following layers:
   method that validates the DTO and constructs the domain object, keeping constructors private.
 - **Error accumulation**: Failures are reported via `context.WriteError` rather than exceptions,
   so all assertions run to completion and all failures are visible in a single pass.
-- **Glob via FileSystemGlobbing**: Uses the `Microsoft.Extensions.FileSystemGlobbing` library for
-  cross-platform glob pattern evaluation consistent with the rest of the .NET ecosystem.
+- **In-memory glob via FileScope**: Compiles each pattern once and matches entry names in memory, so a
+  directory and a zip archive share one engine and one set of semantics on every platform; a malformed pattern
+  is reported when the configuration is loaded.
 - **Compiled regex with timeout**: The `FileAssertMatchesRule` compiles its regex at construction
   time and applies a ten-second evaluation timeout to guard against catastrophic backtracking.
 - **Lazy file-type parsing**: A file is only parsed as a structured document if the corresponding

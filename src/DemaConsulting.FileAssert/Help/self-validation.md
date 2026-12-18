@@ -68,7 +68,8 @@ and time stamp.
 The extension of --results FILE chooses the format: .trx writes a Visual
 Studio TRX file and .xml writes JUnit XML, both readable by CI test-report
 tasks. Any other extension is an error after the tests ran (example:
-[[#bad-extension]]). A missing folder of the file is created.
+[[#bad-extension]]). A missing folder of the file is created, and the file is
+written in one step, so a reader never sees a partly written file.
 
 ## Evidence
 

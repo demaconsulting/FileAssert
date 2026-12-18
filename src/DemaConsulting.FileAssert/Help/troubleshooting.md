@@ -95,6 +95,7 @@ Find the message you see, then apply the fix below it.
   max, or count, which means `min: 1`. Fix the pattern, or write `count: 0` or `max: 0` when no file is expected
   ([[configuration]]). In a `zip` block the message ends with `in 'ARCHIVE'`.
 - `Error: no test matches 'FILTER'`: No test has that name or tag. Check the spelling of the filter.
+- `Error: Invalid pattern 'GLOB' in test 'NAME': ...`: The pattern is not a valid glob, such as `**.txt`.
 - `Error: Configuration must specify at least one test under 'tests:'`: The file has no `tests` key, an empty list,
   or no content.
 - `Error: Test 'NAME' must specify at least one entry under 'files:'`: The test has no `files` or an empty list.

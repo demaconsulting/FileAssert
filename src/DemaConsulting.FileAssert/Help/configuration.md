@@ -153,9 +153,10 @@ per test.
 
 ## Patterns
 
-A pattern is relative to the folder of the configuration file, not to the
-current folder. `*` matches within one folder and `**` matches any number
-of folders. A `\` in a pattern is read as `/`.
+A pattern is relative to the folder of the configuration file and never
+selects a file outside it. `*` matches in one folder, `**` any number
+of folders, `?` one character, and `[a-c]` a set. The case does not matter,
+and a `\` is read as `/`. An invalid pattern is an error.
 
 ## Counts
 

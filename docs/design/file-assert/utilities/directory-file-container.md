@@ -44,6 +44,10 @@ forward slashes as the separator.
 as a valid count. Returning an empty list rather than throwing allows `Min = 0` constraints to pass
 against directories that may legitimately not exist yet.
 
+The listing uses plain `System.IO` enumeration, which follows links to folders; the matching of the
+names against a pattern is done by `FileAssertFile` in memory. A link cycle below the base folder is not
+detected (see the *FileAssertFile* design, *Known Limitation and Deferred Decision*).
+
 ##### OpenEntry Method
 
 ```csharp

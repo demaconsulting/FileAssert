@@ -156,3 +156,14 @@ sections:
                 tests:
                   - FileAssertConfig_Run_WithResultsFileInMissingFolder_WritesFile
                   - FileAssertConfig_Run_WithResultsFolderBlockedByFile_ReportsError
+
+              - id: FileAssert-FileAssertConfig-ResultsAtomic
+                title: >-
+                  The FileAssertConfig class shall write the results file in one step, so that it is never left
+                  partly written, and replace and not write through a link or hard link at the results path.
+                justification: |
+                  CI pipelines collect the results file in a later step; a reader must see the previous file or
+                  the complete new one, and a link at the path must not cause a file outside the results
+                  folder to be overwritten.
+                tests:
+                  - FileAssertConfig_Run_WithResultsFileAtHardLink_ReplacesLinkNotTarget

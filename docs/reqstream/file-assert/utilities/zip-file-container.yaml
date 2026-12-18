@@ -21,8 +21,21 @@ sections:
                 children:
                   - FileAssert-ZipFileContainer-SlashNormalization
                   - FileAssert-ZipFileContainer-DirectoryMarkerExclusion
+                  - FileAssert-ZipFileContainer-ReportedNameLookup
                 tests:
                   - ZipFileContainer_GetEntries_ReturnsFileEntriesWithForwardSlashes
+
+              - id: FileAssert-ZipFileContainer-ReportedNameLookup
+                title: |
+                  The ZipFileContainer class shall open and size every file entry it lists under the name it
+                  lists it by, including an entry stored with a backslash or with dot segments in its name.
+                justification: |
+                  A glob match selects an entry by the name the container lists, and the assertions then open
+                  and measure that entry by the same name. An entry that can be listed but not opened would
+                  turn a valid archive into a failed run, so every listed name must resolve to its entry.
+                tests:
+                  - ZipFileContainer_StoredOddNames_AreOpenableUnderReportedNames
+                  - ZipFileContainer_DuplicateNormalizedNames_ReportOneNameForFirstEntry
 
               - id: FileAssert-ZipFileContainer-SlashNormalization
                 title: |
@@ -41,7 +54,7 @@ sections:
                   whose names end with `/`) from the result of `GetEntries`.
                 justification: |
                   Directory markers carry no file content and would produce spurious matches if
-                  presented to the glob matcher.
+                  matched against a glob pattern.
                 tests:
                   - ZipFileContainer_GetEntries_ExcludesDirectoryMarkers
 

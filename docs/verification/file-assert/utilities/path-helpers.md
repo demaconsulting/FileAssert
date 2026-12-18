@@ -8,9 +8,10 @@ the test scenarios, dependency usage, and requirement coverage for `Utilities/Pa
 `PathHelpers` is verified with unit tests defined in `PathHelpersTests.cs`. `SafePathCombine`
 performs pure path manipulation using only .NET BCL types, so no mocking or test doubles are
 needed. Tests call `PathHelpers.SafePathCombine` directly with controlled base and relative path
-arguments and assert on the returned string or the thrown exception. `CreateParentDirectory` is
-tested against real folders below the system temporary folder, which each test creates with a
-unique name and deletes afterward.
+arguments and assert on the returned string or the thrown exception. `WriteOutputFile` and
+`OpenLogStream` are tested with the real FileScope library (it is never mocked) against real folders:
+each test creates a FileScope scratch folder with a unique name, which is deleted afterward, and the
+hard-link scenarios create a hard link in it with the fixture (no privilege is needed on any operating system).
 
 #### Test Environment
 
@@ -22,15 +23,17 @@ special hardware, peripherals, or environment configuration is required.
 All listed unit test scenarios pass on every supported platform and runtime combination. No
 test failures, unhandled exceptions, or assertion errors occur. Each scenario asserts the
 exact return value or the exact exception type produced by `SafePathCombine` for its inputs.
-`CreateParentDirectory` creates every missing folder of an output file path, keeps an existing
-folder's contents, accepts a bare file name, throws an `IOException` when a file has the
-folder's name, throws `ArgumentNullException` for a null path, and throws `ArgumentException`
-for an empty or blank path.
+`WriteOutputFile` creates every missing folder of an output file path, replaces an existing file completely,
+writes UTF-8 without a byte-order mark, leaves no temporary file, replaces and does not write through a hard
+link, throws an `IOException` when a file has the folder's name, and throws `ArgumentNullException` or
+`ArgumentException` for a missing or blank path. `OpenLogStream` creates missing folders, replaces the previous
+file when it is opened, makes flushed content readable while the stream is open, replaces a hard link, and
+rejects a missing path.
 
 #### Dependencies
 
-`PathHelpers` has no dependencies on other tool units. All path operations use .NET BCL types
-(`Path`, `Directory`, `string`); no mocking is needed at this level.
+`PathHelpers` has no dependencies on other tool units. `SafePathCombine` uses only .NET BCL types
+(`Path`, `string`); the output methods use FileScope. No mocking is needed at this level.
 
 #### Test Scenarios
 
@@ -128,48 +131,105 @@ base path.
 is inside `basePath`, because `Path.Combine` discards `basePath` whenever the second argument
 is rooted.
 
-##### PathHelpers_CreateParentDirectory_MissingFolder_CreatesFolder
+##### PathHelpers_WriteOutputFile_MissingFolder_CreatesFolderAndFile
 
-**Scenario**: The path of a file two folder levels below a folder that does not exist is passed
-to `CreateParentDirectory`.
+**Scenario**: A file path two folder levels below a folder that does not exist is passed to `WriteOutputFile`.
 
-**Expected**: Both folders are created and the file itself is not.
+**Expected**: Both folders are created and the file holds exactly the text.
 
-##### PathHelpers_CreateParentDirectory_ExistingFolder_KeepsContents
+##### PathHelpers_WriteOutputFile_ExistingFile_ReplacesContentAndKeepsNeighbors
 
-**Scenario**: The path of a new file in an existing folder that already holds a file is passed.
+**Scenario**: A longer existing file is written again with shorter text, next to an unrelated file.
 
-**Expected**: No exception is thrown and the existing file is unchanged.
+**Expected**: The file holds only the new text and the unrelated file is unchanged.
 
-##### PathHelpers_CreateParentDirectory_BareFileName_DoesNotThrow
+##### PathHelpers_WriteOutputFile_NonAsciiText_WritesUtf8WithoutByteOrderMark
 
-**Scenario**: A file name with no folder part is passed.
+**Scenario**: The text `é` is written.
 
-**Expected**: No exception is thrown (the folder is the current folder, which exists) and the
-file itself is not created.
+**Expected**: The file holds exactly the two UTF-8 bytes of the letter and nothing before them.
 
-**Boundary / error path**: A path whose folder already exists without being named.
+##### PathHelpers_WriteOutputFile_Success_LeavesNoTemporaryFile
 
-##### PathHelpers_CreateParentDirectory_FolderIsFile_ThrowsIOException
+**Scenario**: A file is written into an empty folder.
 
-**Scenario**: The path of a file whose folder name is taken by an existing file is passed.
+**Expected**: The destination is the only file in the folder afterward.
 
-**Expected**: An `IOException` is thrown, so the caller can report the failure.
+##### PathHelpers_WriteOutputFile_HardLinkAtPath_ReplacesLinkNotTarget
+
+**Scenario**: The destination is a second name (hard link) of an existing file.
+
+**Expected**: The destination name holds the new text and the other name keeps its content.
+
+##### PathHelpers_WriteOutputFile_FolderIsFile_ThrowsIOException
+
+**Scenario**: A path whose folder name is taken by an existing file is passed.
+
+**Expected**: An `IOException` (a `FileNotFoundException`) is thrown, so the caller can report the failure.
 
 **Boundary / error path**: Folder that cannot be created.
 
-##### PathHelpers_CreateParentDirectory_NullPath_ThrowsArgumentNullException
+##### PathHelpers_WriteOutputFile_FolderAtDestination_Throws
 
-**Scenario**: `null` is passed as the file path.
+**Scenario**: A folder stands at the destination.
 
-**Expected**: An `ArgumentNullException` is thrown.
+**Expected**: An exception is thrown and the folder is still there.
 
-**Boundary / error path**: Null guard on `filePath`.
+**Boundary / error path**: A folder is never replaced by a file.
 
-##### PathHelpers_CreateParentDirectory_EmptyPath_ThrowsArgumentException
+##### PathHelpers_WriteOutputFile_NullArguments_ThrowsArgumentNullException
+
+**Scenario**: `null` is passed as the file path, and `null` as the content.
+
+**Expected**: An `ArgumentNullException` is thrown for each.
+
+**Boundary / error path**: Null guards.
+
+##### PathHelpers_WriteOutputFile_EmptyPath_ThrowsArgumentException
 
 **Scenario**: An empty string and a blank string are passed as the file path.
 
 **Expected**: An `ArgumentException` is thrown for each.
+
+**Boundary / error path**: A path that names no file.
+
+##### PathHelpers_OpenLogStream_MissingFolder_CreatesFolderAndFile
+
+**Scenario**: A log path below folders that do not exist is opened and one line is written.
+
+**Expected**: The folders are created and the file holds the line.
+
+##### PathHelpers_OpenLogStream_ExistingLog_IsReplacedAtOpen
+
+**Scenario**: A log from an earlier run exists; the stream is opened and nothing is written.
+
+**Expected**: The file is empty as soon as the stream is open.
+
+##### PathHelpers_OpenLogStream_FlushedEntry_IsReadableWhileOpen
+
+**Scenario**: A writer with automatic flush writes one entry; another reader that shares read, write, and
+delete access reads the file while the stream is still open.
+
+**Expected**: The entry is already in the file.
+
+##### PathHelpers_OpenLogStream_HardLinkAtPath_ReplacesLinkNotTarget
+
+**Scenario**: The log path is a hard link of an existing file.
+
+**Expected**: The log path holds the log and the other name keeps its content.
+
+##### PathHelpers_OpenLogStream_FolderIsFile_ThrowsIOException
+
+**Scenario**: A log path whose folder name is taken by an existing file.
+
+**Expected**: An `IOException` is thrown.
+
+**Boundary / error path**: Folder that cannot be created.
+
+##### PathHelpers_OpenLogStream_NullOrEmptyPath_Throws
+
+**Scenario**: `null`, an empty string, and a blank string are passed.
+
+**Expected**: `ArgumentNullException` for `null` and `ArgumentException` for the others.
 
 **Boundary / error path**: A path that names no file.

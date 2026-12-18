@@ -39,6 +39,7 @@ internal interface IFileContainer
   against both on-disk files and zip archive entries without any conditional logic.
 - **Forward-slash normalization in `GetEntries()`**: All returned paths use `/` as the separator
   regardless of platform, ensuring glob patterns work consistently across Windows, Linux, and macOS.
+  The glob matching itself is done by `FileAssertFile` on these names, in memory.
 - **`IOException` for missing entries**: Both implementations throw `IOException` (or a subclass) when
   an entry cannot be opened, allowing asserters to catch a single exception type for all I/O failures.
 - **`IDisposable` on implementations**: Both `DirectoryFileContainer` and `ZipFileContainer`

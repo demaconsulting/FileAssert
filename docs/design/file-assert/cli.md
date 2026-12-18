@@ -110,10 +110,10 @@ The `Context` class uses the following collaboration flow:
    place of its value as a missing value, so `--log --silent` is an error rather than a log file
    named `--silent`. Argument exceptions carry no parameter name, so the message `Program`
    prints has no `(Parameter 'args')` suffix.
-4. If a log file path was provided, `OpenLogFile` calls `PathHelpers.CreateParentDirectory` to
-   create the folder of the log file when it does not exist, then opens a `StreamWriter` with
-   `AutoFlush = true` on the specified path. A folder or file that cannot be created raises an
-   `InvalidOperationException`.
+4. If a log file path was provided, `OpenLogFile` calls `PathHelpers.OpenLogStream`, which creates the
+   folders of the log file when they do not exist and replaces a log from an earlier run when the file is
+   opened, then wraps the stream in a `StreamWriter` with `AutoFlush = true`. A folder or file that cannot be
+   created raises an `InvalidOperationException`.
 5. All subsequent output dispatches through `WriteLine`, `WriteWarning`, and `WriteError`:
    - If `Silent` is `false`, messages are written to `Console.Out` / `Console.Error`.
    - If a log writer is open, messages are always written to it regardless of `Silent`.
@@ -124,8 +124,7 @@ The `Context` class uses the following collaboration flow:
 
 - **HelpCards** (OTS) — used by `HelpCommand` to load, validate, and serve the help cards.
 - **Program** — `HelpCommand` reads the tool version from `Program.Version`.
-- **Utilities** — `Context` calls `PathHelpers.CreateParentDirectory` to create the folder of the
-  log file.
+- **Utilities** — `Context` calls `PathHelpers.OpenLogStream` to open the log file.
 
 ### Callers
 

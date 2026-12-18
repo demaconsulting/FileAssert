@@ -14,7 +14,7 @@ file-type-specific assert units.
 
 | Property | Type | Description |
 | :----------- | :------------------------------- | :------------------------------------------------ |
-| `Pattern` | `string` | Glob pattern used to locate files. |
+| `Pattern` | `string` | Glob pattern used to locate files, as written. |
 | `TestName` | `string?` | Name of the owning test, used in messages; `null` when created without one. |
 | `Min` | `int?` | Optional minimum number of matching files. |
 | `Max` | `int?` | Optional maximum number of matching files. |
@@ -36,7 +36,10 @@ internal static FileAssertFile Create(FileAssertFileData data, string? testName 
 ```
 
 The factory validates that `Pattern` is not null or whitespace before constructing
-the instance. Each file-type assert is created from the corresponding data block when
+the instance, then compiles the pattern (see *Glob Semantics*): a pattern that is not valid
+raises `InvalidOperationException` naming the pattern, the test, and the reason, so a malformed
+pattern is a configuration error at load time rather than a failure during the run. Each
+file-type assert is created from the corresponding data block when
 that block is present. `testName` is stored in `TestName` and forwarded to the nested
 `FileAssertZipAssert.Create`; it is passed at creation, not at run time, so that the
 `Run` signature stays unchanged. A `null` `testName` (a unit created directly, as in
@@ -55,9 +58,9 @@ so that a message can name it.
 
 Execution proceeds in six phases:
 
-1. **File discovery** — `Microsoft.Extensions.FileSystemGlobbing.Matcher` evaluates
-   `Pattern` against the entries returned by `container.GetEntries()` and returns the
-   list of matched entry paths.
+1. **File discovery** — the compiled `GlobPattern` (FileScope) is evaluated, in memory, against
+   each entry name returned by `container.GetEntries()`; the matched entry paths are sorted with an
+   ordinal comparison so the order of later per-file messages is deterministic.
 
 2. **Default minimum** — If none of `Min`, `Max`, and `Count` is set and no file matched,
    an error is written and execution returns immediately. Setting any of the three replaces
@@ -124,6 +127,93 @@ All properties except `pattern` are optional. An entry that sets none of `min`, 
 must match at least one file (an implicit `min: 1`); setting any of them replaces that default, so
 `count: 0` or `max: 0` states that no file may match and `min: 0` accepts any number of files.
 
+#### Glob Semantics
+
+A configured pattern is rewritten by `NormalizePattern` and then compiled with the FileScope default options
+(case ignored on every operating system, names that start with a dot matched, braces literal):
+
+| Rule | Effect |
+| :--- | :--- |
+| Backslashes become `/` | A Windows-style pattern selects the same entries everywhere. |
+| Leading `/` is dropped | A pattern is relative to the container; `/a.txt` names `a.txt` at the top. |
+| Trailing `/` or final `**` means `/**/*` | `sub/` and `sub/**` select the files beneath `sub`, not an entry `sub`. |
+| `*` is one segment; `**` as a segment spans folders | `**/*.txt` includes top-level files. |
+| `?` is one character; `[abc]`, `[a-z]`, `[!abc]` are classes | `[?]` and `[[]` are a literal `?` and `[`. |
+| `.` and `..` collapse; repeated `/` is one | `sub/../a.txt` is `a.txt`; `sub//a.txt` is `sub/a.txt`. |
+| A leading `..` or an absolute form | Matches nothing: only entries below the container are candidates. |
+| Malformed pattern | `InvalidOperationException` from `Create`; see below. |
+
+A malformed pattern is `**` inside a segment, an unclosed `[`, a `..` after a wildcard, or on Windows a
+drive-relative `C:a.txt`.
+
+The matcher cleans each candidate name lexically before comparing, so a zip entry stored as `./c.txt`,
+`a//b.txt`, or `x/../y.txt` is selected by the pattern for its cleaned form and is reported, sized, and opened
+under the name the archive stores. A rooted entry name (`/rooted.txt`) never matches a relative pattern.
+
+The differences from the glob engine used before FileScope (Microsoft.Extensions.FileSystemGlobbing) are listed
+for users in the User Guide (*Glob patterns*) and are pinned, one expectation each, by the glob regression tests,
+which mark every changed expectation. The preserved behaviors (leading slash, trailing slash, final `**`,
+`.`-segments, outside-the-container patterns) are the ones a configuration was most likely to rely on.
+
+#### Performance
+
+File selection compares every entry name with one pattern, so its cost is the cost of listing the files plus a
+linear pass over the names. The change of engine was measured against the previous one (the previous matcher
+fed by `Directory.EnumerateFiles`, which is also what the container still does) before the previous engine was
+removed. The method: a release build on .NET 10 and Windows, a tree of 5,000 files in 100 folders (10 by 10 by
+50), best of 8 warm runs, and cold runs as one process per measurement. The comparison cannot be re-run now that
+the previous engine is gone, so the numbers are recorded here as a documented timing comparison rather than as
+a test; the opt-in benchmark `FileAssertFileBenchmarkTests` (set `FILEASSERT_BENCHMARK=1`) re-measures the
+current path, and no test asserts a wall-clock budget.
+
+| Scenario (5,000 files) | Previous engine (enumerate and match) | Enumerate and FileScope in-memory match |
+| :--- | ---: | ---: |
+| warm `**/*.txt` (4,000 hits) | 24.7 ms | 24.7 ms |
+| warm `**/f1*.txt` (900 hits) | 17.2 ms | 17.1 ms |
+| warm `**/*` (5,000 hits) | 42.0 ms | 38.6 ms |
+| matching 5,000 names against `**/*.md`, in memory only | 5.0 ms | 4.3 ms |
+
+The in-memory matching is equal to or faster than the previous engine, which meets the project's rule that a
+change of engine must not be more than 20 percent slower. Linux and macOS were not measured.
+
+A second measurement was made when the previous engine was removed, on the same machine in a slower state (the
+directory listing alone took 75 ms), over the same tree, best of 12 runs, matching the 5,000 listed names only and
+including the ordinal sort that `FileAssertFile` now does:
+
+| Pattern | Previous engine (match only) | FileScope match and ordinal sort |
+| :--- | ---: | ---: |
+| `**/*.txt` | 9.9 ms | 13.2 ms |
+| `**/f1*.txt` | 10.7 ms | 13.7 ms |
+| `**/*` | 10.4 ms | 5.0 ms |
+| `d5/e5/*.md` | 3.1 ms | 2.7 ms |
+
+The difference is at most about 3 ms in a total of about 85 ms, which is dominated by the directory listing that
+both engines share, so the end-to-end change is within 5 percent either way.
+
+#### Known Limitation and Deferred Decision
+
+Directory entries are listed with `Directory.EnumerateFiles(AllDirectories)`, as before, which follows links to
+folders. A link cycle below the configuration folder (for example a junction that points at its own parent) is
+therefore not detected: the listing does not end, or ends with a path-too-long error, exactly as it did before
+this change. This is unchanged behavior and is recorded here as a known limitation.
+
+FileScope offers an on-disk traversal (`Scope.Glob`) that terminates on a link cycle and reports it. It was
+measured as a replacement for the listing and not adopted, because it is 2.2 to 4.3 times slower for broad
+patterns and the project's rule rejects a change of more than 20 percent:
+
+| Scenario (5,000 files, warm unless stated) | `Directory.EnumerateFiles` and match | `Scope.Glob` (links followed) |
+| :--- | ---: | ---: |
+| `**/*.txt` (4,000 hits) | 24.7 ms | 53.6 ms |
+| `**/*` (5,000 hits) | 42.0 ms | 181.7 ms |
+| cold `**/*.txt`, one process each | about 46 ms | about 165 to 187 ms |
+| literal-base `d5/e5/*.md` | 54.5 ms | 1.4 ms |
+
+`Scope.Glob` wins by a wide margin only when the pattern has a literal base folder (and loses by a similar
+margin at a cold start on a small tree), so the decision is deferred: if link-cycle safety becomes a requirement,
+the traversal can be adopted, accepting the cost or limiting it to patterns with a literal base. It would also
+change which files are counted (two names that reach one file through a link would count once) and the case
+handling of a literal base on case-sensitive file systems, which is why it is not adopted silently.
+
 #### Design Decisions
 
 - **Default minimum of one**: A pattern that matches nothing would run its content checks over zero files and
@@ -141,9 +231,15 @@ must match at least one file (an implicit `min: 1`); setting any of them replace
 - **`IContext` and `IFileContainer` parameters**: Accepting interfaces rather than concrete types
   allows `FileAssertFile` to be called identically for on-disk files (via `DirectoryFileContainer`)
   and for zip archive entries (via `ZipFileContainer`), with no conditional logic in this class.
-- **Glob via FileSystemGlobbing**: The `Microsoft.Extensions.FileSystemGlobbing`
-  library is already a project dependency and provides cross-platform glob support
-  consistent with the rest of the .NET ecosystem.
+- **One in-memory matcher for both containers**: The `FileScope` `GlobPattern` decides from the entry name alone,
+  so the directory container and the zip container share one engine and one set of semantics. Directory entries
+  are still listed with plain `System.IO` enumeration (see *Known Limitation and Deferred Decision*). Because
+  only entries below the container are ever candidates, a pattern is always relative to the container and can
+  never select a file outside it. A `GlobPattern` is used rather than a `PatternList` so that a leading `!` stays
+  an ordinary character of a name.
+- **Pattern compiled at creation**: A malformed pattern is a configuration error, reported with the pattern and
+  the test name when the configuration is loaded. The consequence is that an invalid pattern in a test that a
+  test filter would skip still fails the load.
 - **Early return on count failure**: Reporting a count mismatch and stopping avoids
   cascading content-rule errors for files that should not exist at all.
 - **Size checked before content**: File size is inspected before reading content to
@@ -182,15 +278,17 @@ delegates per-file content validation to file-type-specific assert units.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertFileData data, string? testName = null)` | Factory: validates pattern, builds assert units. |
-| `Run(IContext context, IFileContainer container)` | Discovers entries, checks count/size, runs assert units. |
-| `Run(IContext context, IFileContainer container, string? archive)` | Same; names the archive in a message. |
+| `Create(data, testName = null)` | Factory: validates and compiles the pattern, builds assert units. |
+| `NormalizePattern(pattern)` | Rewrites a configured pattern to the relative, forward-slash form that is compiled. |
+| `Run(context, container)` | Discovers entries, checks count/size, runs assert units. |
+| `Run(context, container, archive)` | Same; names the archive in a message. |
 
 #### Error Handling
 
 | Scenario | Handling |
 | :------------------------------------- | :-------------------------------------------------------------------- |
 | Null or whitespace `Pattern` in data | `InvalidOperationException` thrown by `Create`. |
+| `Pattern` is not a valid glob | `InvalidOperationException` from `Create`, naming the pattern, test, and reason. |
 | No match and none of `Min`/`Max`/`Count` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count below `Min` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count above `Max` | Error written via `context.WriteError`; `Run` returns immediately. |
@@ -208,7 +306,7 @@ delegates per-file content validation to file-type-specific assert units.
   - `FileAssertYamlAssert.Run` for YAML path rules.
   - `FileAssertJsonAssert.Run` for JSON path rules.
   - `FileAssertZipAssert.Run` for zip archive entry rules.
-- **OTS dependency**: `Microsoft.Extensions.FileSystemGlobbing.Matcher` for file discovery.
+- **OTS dependency**: FileScope (`GlobPattern`, `GlobOptions`) for compiling the pattern and matching entry names.
 
 #### Callers
 

@@ -46,12 +46,6 @@
     </PackageReference>
   </ItemGroup>
 
-  <!-- Test-only fixture support: ScratchDirectory creates links (junctions, hard links, symbolic links)
-       for the glob characterization tests. It is removed once the product references FileScope. -->
-  <ItemGroup>
-    <PackageReference Include="DemaConsulting.FileScope" Version="0.1.0" />
-  </ItemGroup>
-
   <!-- Code Analysis Dependencies -->
   <ItemGroup>
     <!-- Analyzer packages use child-element form to configure both PrivateAssets and IncludeAssets:

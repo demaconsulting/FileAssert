@@ -86,6 +86,30 @@ is called.
 
 **Expected**: `OpenEntry` returns a stream that reads the entry's content; `GetEntrySize`
 returns the uncompressed length of the entry. Both APIs locate the entry by normalizing
-backslashes to forward slashes before calling `ZipArchive.GetEntry(...)`.
+backslashes to forward slashes before the lookup.
 
 **Boundary / error path**: Backslash-separator normalization in `OpenEntry` and `GetEntrySize`.
+
+##### ZipFileContainer_StoredOddNames_AreOpenableUnderReportedNames
+
+**Scenario**: A zip stores the entries `back\slash.txt`, `./c.txt`, and `x/../y.txt`. The test lists the
+entries, asks for the size of every listed name, and opens `back/slash.txt`.
+
+**Expected**: The listed names are `./c.txt`, `back/slash.txt`, and `x/../y.txt` (the stored names, with only
+the backslash replaced); every listed name can be sized and opened, and `back/slash.txt` reads its content.
+
+**Changed by the FileScope switch**: before the container indexed its entries, an entry stored with a
+backslash or with `..` in its name was listed but could not be opened. The fix is made in this unit because
+the glob matcher now reports entries under the names the container lists.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReportedNameLookup`.
+
+##### ZipFileContainer_DuplicateNormalizedNames_ReportOneNameForFirstEntry
+
+**Scenario**: A zip stores `a/b.txt` and `a\b.txt`, which collapse to the same forward-slash name.
+
+**Expected**: One name `a/b.txt` is listed, and it opens the first of the two entries.
+
+**Boundary / error path**: Two stored names that collapse to one reported name.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReportedNameLookup`.

@@ -39,6 +39,18 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     private readonly ZipArchive _archive;
 
     /// <summary>
+    ///     The file entries of the archive, keyed by their forward-slash name and mapped to the archive entry
+    ///     that holds them.
+    /// </summary>
+    /// <remarks>
+    ///     An archive may store a name with backslashes (written by some Windows tools). The container
+    ///     reports every name with forward slashes, so a lookup by the reported name must find the entry
+    ///     under its stored name; this map is that lookup. When two stored names collapse to the same
+    ///     forward-slash name, the first entry in the archive is the one the name refers to.
+    /// </remarks>
+    private readonly Dictionary<string, ZipArchiveEntry> _entries = new(StringComparer.Ordinal);
+
+    /// <summary>
     ///     The display name of this container used in error message breadcrumbs.
     /// </summary>
     private readonly string _displayName;
@@ -69,25 +81,33 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         // Open the archive in read mode; leaveOpen: false so the stream is closed with the archive
         _archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
         _displayName = displayName;
+
+        // Index the file entries (directory markers excluded) by their forward-slash name; the first
+        // entry wins when two stored names collapse to the same name
+        var files = _archive.Entries
+            .Select(entry => (Name: entry.FullName.Replace('\\', '/'), Entry: entry))
+            .Where(file => !file.Name.EndsWith('/'));
+        foreach (var (name, entry) in files)
+        {
+            _entries.TryAdd(name, entry);
+        }
     }
 
     /// <summary>
     ///     Returns all file entry paths in the zip archive, normalized to forward slashes and
     ///     excluding directory markers.
     /// </summary>
+    /// <remarks>
+    ///     The names are the stored names (with only backslashes replaced), not lexically cleaned: an entry
+    ///     stored as <c>./a.txt</c> or <c>x/../y.txt</c> is reported under exactly that name, and that name
+    ///     can be passed to <see cref="OpenEntry"/> and <see cref="GetEntrySize"/>. Deciding whether a name
+    ///     matches a glob pattern (where such forms are cleaned) is the job of the caller.
+    /// </remarks>
     /// <returns>
     ///     A read-only list of forward-slash-separated entry paths. Directory entries (whose
     ///     names end with '/') are excluded.
     /// </returns>
-    public IReadOnlyList<string> GetEntries()
-    {
-        // Collect file entry names, normalizing to forward slashes and excluding directory markers
-        return _archive.Entries
-            .Select(e => e.FullName.Replace('\\', '/'))
-            .Where(name => !name.EndsWith('/'))
-            .ToList()
-            .AsReadOnly();
-    }
+    public IReadOnlyList<string> GetEntries() => [.. _entries.Keys];
 
     /// <summary>
     ///     Opens the zip archive entry at the specified path and returns a readable stream.
@@ -99,21 +119,7 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <returns>A readable <see cref="Stream"/> over the entry content.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     /// <exception cref="IOException">Thrown when the entry cannot be found or opened.</exception>
-    public Stream OpenEntry(string entryPath)
-    {
-        // Validate the entry path before searching the archive
-        ArgumentNullException.ThrowIfNull(entryPath);
-
-        // Normalize backslashes to forward slashes so that callers using
-        // either separator can locate entries; mirrors GetEntries normalization.
-        var normalized = entryPath.Replace('\\', '/');
-
-        // Locate the entry by its normalized name within the archive
-        var entry = _archive.GetEntry(normalized)
-            ?? throw new IOException($"Zip entry '{entryPath}' not found in '{_displayName}'");
-
-        return entry.Open();
-    }
+    public Stream OpenEntry(string entryPath) => FindEntry(entryPath).Open();
 
     /// <summary>
     ///     Returns the uncompressed size of the specified zip archive entry in bytes.
@@ -125,20 +131,27 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <returns>The uncompressed size of the entry in bytes.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     /// <exception cref="IOException">Thrown when the entry cannot be found.</exception>
-    public long GetEntrySize(string entryPath)
+    public long GetEntrySize(string entryPath) => FindEntry(entryPath).Length;
+
+    /// <summary>
+    ///     Finds the archive entry that a reported entry path refers to.
+    /// </summary>
+    /// <remarks>
+    ///     Backslashes in the requested path are replaced by forward slashes first so that callers using
+    ///     either separator can locate entries; this mirrors the normalization in <see cref="GetEntries"/>.
+    /// </remarks>
+    /// <param name="entryPath">The relative path of the entry. Must not be null.</param>
+    /// <returns>The archive entry.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
+    /// <exception cref="IOException">Thrown when no file entry has that name.</exception>
+    private ZipArchiveEntry FindEntry(string entryPath)
     {
         // Validate the entry path before searching the archive
         ArgumentNullException.ThrowIfNull(entryPath);
 
-        // Normalize backslashes to forward slashes so that callers using
-        // either separator can locate entries; mirrors GetEntries normalization.
-        var normalized = entryPath.Replace('\\', '/');
-
-        // Locate the entry and return its uncompressed length
-        var entry = _archive.GetEntry(normalized)
+        // Look the entry up by its forward-slash name, which finds it under whatever name it is stored
+        return _entries.GetValueOrDefault(entryPath.Replace('\\', '/'))
             ?? throw new IOException($"Zip entry '{entryPath}' not found in '{_displayName}'");
-
-        return entry.Length;
     }
 
     /// <summary>

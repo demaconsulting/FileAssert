@@ -4,11 +4,11 @@
 
 #### Overview
 
-`PathHelpers` is a static utility class for file paths. It provides a safe path-combination
-method that protects callers against path-traversal attacks by verifying the resolved combined
-path stays within the base directory, and a method that creates the missing folder of an output
-file before the file is written. Note that `Path.GetFullPath` normalizes `.`/`..` segments but
-does not resolve symlinks or reparse points, so the containment check guards against
+`PathHelpers` is a static utility class for file paths and output files. It provides a safe
+path-combination method that protects callers against path-traversal attacks by verifying the resolved
+combined path stays within the base directory, a method that writes a results file in one step, and a
+method that opens the log file as a replace-at-open stream. Note that `Path.GetFullPath` normalizes
+`.`/`..` segments but does not resolve symlinks or reparse points, so the containment check guards against
 string-level traversal only.
 
 #### Class Structure
@@ -36,23 +36,49 @@ the base directory.
    or `Path.AltDirectorySeparatorChar`, or is itself rooted (absolute), which would indicate
    the combined path escapes the base directory.
 
-##### CreateParentDirectory Method
+##### WriteOutputFile Method
 
 ```csharp
-internal static void CreateParentDirectory(string filePath)
+internal static void WriteOutputFile(string filePath, string content)
 ```
 
-Creates the folder that will hold an output file, when that folder does not exist. `filePath`
-is the path of the output file, absolute or relative to the current directory; a bare file name
-refers to the current folder, which already exists. The file itself is not created.
+Writes a results file in one step. `filePath` is the path of the output file, absolute or relative to the
+current directory; `content` is the complete text, written as UTF-8 without a byte-order mark.
 
 **Steps:**
 
-1. Reject a null, empty, or blank path via `ArgumentException.ThrowIfNullOrWhiteSpace`.
-2. Resolve the path with `Path.GetFullPath` and take its folder with `Path.GetDirectoryName`,
-   returning when there is none (a root path).
-3. Call `Directory.CreateDirectory`, which creates every missing folder and leaves an existing
-   folder unchanged.
+1. Reject a null, empty, or blank path via `ArgumentException.ThrowIfNullOrWhiteSpace`, and null content via
+   `ArgumentNullException.ThrowIfNull`.
+2. Open a FileScope trusted scope (`Scope.Trusted()`), which resolves a relative path against the working
+   directory at the time of the call, follows links in the path, and enforces no roots.
+3. Call `Scope.WriteAllText`, which creates every missing folder, writes the text to a temporary file beside
+   the destination, and renames it over the destination. A reader sees the previous file or the complete
+   new one, a crash cannot leave a partial file, and a link or hard link at the destination is replaced as a
+   name, never written through.
+
+##### OpenLogStream Method
+
+```csharp
+internal static Stream OpenLogStream(string filePath)
+```
+
+Opens the log file for writing and returns the stream; the caller owns and disposes it.
+
+**Steps:**
+
+1. Reject a null, empty, or blank path.
+2. Open a FileScope trusted scope and call `Scope.CreateOrReplace`, which creates missing folders and replaces
+   the previous file with a new empty one when the stream is opened (created as a temporary file and renamed
+   into place at once), so a new run's log is never mixed with an old one. A link or hard link at the path is
+   replaced as a name.
+3. Return the write stream. A trusted scope holds no operating-system handle, so disposing it before the stream
+   is used does not affect the stream.
+
+The log is written message by message, so it cannot use the write-then-rename of `WriteOutputFile`; the caller
+(`Context`) flushes after every message, so what was written before a crash is in the file. On Windows the open
+stream holds delete access, so another process can read the log while it is open only when it shares read,
+write, and delete access; a crash between creating the temporary file and renaming it can leave an empty
+temporary file beside the log.
 
 #### Design Decisions
 
@@ -66,29 +92,36 @@ refers to the current folder, which already exists. The file itself is not creat
   without fragile pre-combine string inspection of `relativePath`.
 - **ArgumentException on invalid input**: Callers receive a specific `ArgumentException`
   identifying `relativePath` as the problematic parameter, making debugging straightforward.
-- **No logging or error accumulation**: `SafePathCombine` and `CreateParentDirectory` throw on
+- **No logging or error accumulation**: `SafePathCombine`, `WriteOutputFile`, and `OpenLogStream` throw on
   invalid input or failure; they do not interact with the `Context` or any output mechanism.
-- **One output-folder helper**: Every output path the tool writes passes through
-  `CreateParentDirectory`, so a missing output folder is handled in one place.
+- **One output-file unit**: Every output file the tool writes passes through `WriteOutputFile` or
+  `OpenLogStream`, so folder creation, atomic replacement, and failure handling live in one place.
+- **Trusted scope, never contained**: The user names the output location, so no root restricts it. A contained
+  scope would add handle-based walking that gives no benefit here, and the FileScope banned-API analyzer is not
+  enabled.
+- **Two methods for two lifetimes**: A results file is known in full when it is written, so it is replaced in one
+  step. A log is written entry by entry and must survive a crash, so it is replaced at open time and flushed per
+  entry.
 
 #### Purpose
 
-`PathHelpers` prepares file paths safely. Its responsibilities are to prevent path-traversal
-attacks by verifying that the resolved combined path remains within the specified base
-directory before returning it, and to create the missing folder of an output file before the
-file is written.
+`PathHelpers` prepares file paths safely and writes the tool's output files. Its responsibilities are to prevent
+path-traversal attacks by verifying that the resolved combined path remains within the specified base directory
+before returning it, to write a results file so that it is never left partial, and to open the log file so that
+it replaces the previous one and survives a crash.
 
 #### Data Model
 
 N/A — `PathHelpers` is a `static` class with no instance state or fields. `SafePathCombine`
-performs no file-system I/O; `CreateParentDirectory` creates folders on the file system.
+performs no file-system I/O; `WriteOutputFile` and `OpenLogStream` create folders and files on the file system.
 
 #### Key Methods
 
 | Method |
 | :--- |
 | `SafePathCombine(string basePath, string relativePath)` |
-| `CreateParentDirectory(string filePath)` |
+| `WriteOutputFile(string filePath, string content)` |
+| `OpenLogStream(string filePath)` |
 
 **SafePathCombine algorithm:**
 
@@ -112,16 +145,18 @@ performs no file-system I/O; `CreateParentDirectory` creates folders on the file
   `Path.GetFullPath` or `Path.Combine`; not caught by this method.
 - **Combined or resolved path exceeds system maximum length**: `PathTooLongException`
   propagated from `Path.GetFullPath`; not caught by this method.
-- **`CreateParentDirectory` input or folder failure**: `ArgumentNullException` for a null path
-  and `ArgumentException` for an empty or blank path are thrown immediately; `ArgumentException`
-  (invalid path), `IOException` (for example, a file has the folder's name), and
-  `UnauthorizedAccessException` propagate from the BCL. The method does not report errors itself;
-  callers turn these exceptions into an `Error:` message and exit code 1.
+- **`WriteOutputFile` and `OpenLogStream` input or write failure**: `ArgumentNullException` for a null path (or
+  null content) and `ArgumentException` for an empty or blank path are thrown immediately. A file where a
+  folder is expected raises `FileNotFoundException`; a folder at the destination raises FileScope's
+  `PathAccessException`; an invalid path raises `PathException`; other operating-system errors raise
+  `IOException` or `UnauthorizedAccessException`. The methods do not report errors themselves; callers turn
+  these exceptions into an `Error:` message and exit code 1.
 
 #### Dependencies
 
-- **No internal FileAssert dependencies**: `PathHelpers` is a self-contained utility with no
-  references to other units in the system; it uses only .NET BCL types (`Path`, `Directory`).
+- **OTS**: FileScope (`Scope.Trusted`, `Scope.WriteAllText`, `Scope.CreateOrReplace`); see *FileScope*, the OTS
+  integration design. Other than that, `PathHelpers` is self-contained: it has no references to other units in
+  the system and otherwise uses only .NET BCL types (`Path`).
 
 #### Callers
 
@@ -131,6 +166,6 @@ performs no file-system I/O; `CreateParentDirectory` creates folders on the file
     `GetFilePath`.
   - `Validation` built-in tests — uses `tempDir.GetFilePath(fileName)` (which internally calls
     `SafePathCombine`) to build fixture file paths; `Validation.WriteResultsFile` calls
-    `CreateParentDirectory` before writing the results file.
-  - `Context` — calls `CreateParentDirectory` before opening the log file.
-  - `FileAssertConfig` — calls `CreateParentDirectory` before writing the results file.
+    `WriteOutputFile` to write the results file.
+  - `Context` — calls `OpenLogStream` to open the log file.
+  - `FileAssertConfig` — calls `WriteOutputFile` to write the results file.

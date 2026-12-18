@@ -10,8 +10,8 @@ defines the test scenarios, dependency usage, and requirement coverage for
 temporary directories with controlled file sets and assert on constraint evaluation and error
 reporting behavior.
 
-Glob matching semantics are additionally pinned by the characterization tests in
-`FileAssertFileGlobTests.cs` (see [Glob Characterization Tests](#glob-characterization-tests)).
+Glob matching semantics are additionally pinned by the regression tests in
+`FileAssertFileGlobTests.cs` (see *Glob Regression Tests* below).
 
 #### Test Environment
 
@@ -30,6 +30,7 @@ meets the project minimum threshold.
 | -------------- | ------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
 | `ScratchDirectory` (FileScope) | Test-only fixture: temporary folders and links for the glob tests. |
+| FileScope (OTS) | Used for real by the code under test; the tests never mock it. |
 
 #### Test Scenarios
 
@@ -196,13 +197,15 @@ file is larger than the maximum.
 
 **Expected**: A separate error is written for each violation; exit code is non-zero.
 
-#### Glob Characterization Tests
+#### Glob Regression Tests
 
-`FileAssertFileGlobTests.cs` records the glob matching semantics of the Microsoft.Extensions.FileSystemGlobbing
-engine as they were before the switch to FileScope. These tests are regression guards: they are not linked
-to a requirement and are not evidence for one. They exist so that a later change of matching engine
-shows up as an explicit, reviewable edit of an expectation, and the scenarios that differ under FileScope
-are marked as such below and in the test remarks.
+`FileAssertFileGlobTests.cs` pins the glob matching semantics of the FileScope in-memory matcher that
+`FileAssertFile` uses. The file began as the characterization of the Microsoft.Extensions.FileSystemGlobbing
+engine that FileAssert used before FileScope, and the glob scenarios that stayed in step with the requirements are
+linked to them (`FileAssert-FileAssertFile-GlobSemantics`, `-InvalidPattern`, and `-OrdinalOrder`); the other
+scenarios are regression guards that are not linked to a requirement. Every expectation that differs from the
+previous engine is marked **Changed by the FileScope switch** below and in the test remarks, so the diff of the
+file is the record of the user-visible changes (see the User Guide, *Glob patterns*).
 
 The matched set is observed by running `FileAssertFile.Run` with a size limit of zero and recording
 which entries the container is asked to size. Pattern-only scenarios use an in-test entry list so that
@@ -211,7 +214,69 @@ scenarios use a scratch folder from the FileScope test fixture. The link scenari
 the fixture, call `RequireLink` first, and skip with the reported reason where the machine cannot create
 the link (a symbolic link on Windows needs Developer Mode); the fixture's require-links environment
 variable turns a skip into a failure. No scenario needs administrator rights, and no scenario builds a
-link cycle, which the engine cannot traverse.
+link cycle (a known limitation, see the *FileAssertFile* design). The opt-in benchmark in
+`FileAssertFileBenchmarkTests.cs` (set `FILEASSERT_BENCHMARK=1`) re-measures file selection over 5,000 files;
+it asserts no time and is not linked to a requirement.
+
+##### FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
+
+**Scenario**: `*`, `**/*.TXT`, and `**/.GIT/**` run against a fixed entry list with a dot file and a dot folder.
+
+**Expected**: `*` stays in one segment, `**` spans folders, case is ignored, and dot-prefixed names are matched.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
+
+##### FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
+
+**Scenario**: `?.txt`, `[ab].txt`, `[!a].txt`, and `[?].txt` run against an entry list that includes names with
+wildcard characters.
+
+**Expected**: `?` is one character, a class is a set or a negated set, and a bracket class selects a literal `?`.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
+
+##### FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside
+
+**Scenario**: A leading-slash pattern, a `../` pattern, and an absolute pattern run against a real directory
+that holds the file they name.
+
+**Expected**: The leading-slash pattern selects the file at the top of the directory; the other two select
+nothing.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
+
+##### FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
+
+**Scenario**: `**` runs against a zip archive whose entries are `x/../y.txt` and `back\slash.txt`, with a size
+limit of zero.
+
+**Expected**: Both entries are sized and reported under their stored names, so the two messages name
+`test.zip > back/slash.txt` and `test.zip > x/../y.txt`; no `IOException` is thrown.
+
+**Changed by the FileScope switch**: the previous engine reported the cleaned name `y.txt`, which is not an
+entry of the archive, and the lookup then failed.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
+
+##### FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertFile.Create` is called with the pattern `src/**.cs` and the test name `Sources`.
+
+**Expected**: An `InvalidOperationException` is thrown whose message starts with
+`Invalid pattern 'src/**.cs' in test 'Sources': `.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
+##### FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
+
+**Scenario**: A container lists its entries out of order, mixing upper-case and lower-case names, and `**`
+runs with a size limit of zero.
+
+**Expected**: The entries are sized in ordinal order (`A.txt`, `B.txt`, `a.txt`, `b.txt`, `sub/a.txt`).
+
+**Changed by the FileScope switch**: the order used to be the enumeration order of the container.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-OrdinalOrder`.
 
 ##### FileAssertFile_Run_GlobWildcards_MatchesExpectedEntries
 
@@ -219,19 +284,19 @@ link cycle, which the engine cannot traverse.
 fixed entry list.
 
 **Expected**: `*` stays inside one path segment; `**` spans zero or more segments; the matched set equals
-the recorded one. A pattern that matches nothing yields an empty set.
+the recorded one. A pattern that matches nothing yields an empty set. Unchanged by the FileScope switch.
 
 ##### FileAssertFile_Run_GlobDotEntries_MatchesExpectedEntries
 
 **Scenario**: Patterns such as `.*`, `**/.*`, and `**/.git/**` run against names that start with a dot.
 
-**Expected**: Dot-prefixed names and the contents of dot folders are matched by `*` and `**`.
+**Expected**: Dot-prefixed names and the contents of dot folders are matched by `*` and `**`. Unchanged.
 
 ##### FileAssertFile_Run_GlobCase_IgnoresCaseOnEveryOs
 
 **Scenario**: Patterns written in a different case than the entry names, such as `*.TXT` and `SUB/*.TXT`.
 
-**Expected**: The entries match on every operating system.
+**Expected**: The entries match on every operating system. Unchanged.
 
 ##### FileAssertFile_Run_GlobNames_SpacesAndUnicode_MatchesExpectedEntries
 
@@ -241,52 +306,92 @@ leading or trailing space.
 **Expected**: Spaces and non-ASCII letters match literally and ignore case; a leading or trailing space in a
 pattern is significant and matches nothing here.
 
-##### FileAssertFile_Run_GlobMetaCharacters_AreLiteral
+##### FileAssertFile_Run_GlobQuestionMarkAndClasses_AreWildcards
 
-**Scenario**: `?`, `[ab]`, `[a-z]`, `{a,b}`, and a leading `!` in patterns, run against names that contain
+**Scenario**: `?`, `[ab]`, `[a-z]`, `[!a]`, `[^a]`, `[?]`, and `[[]` in patterns, run against names that contain
 those characters.
 
-**Expected**: Every character is literal. Differs under FileScope, where `?` and `[...]` are wildcards.
+**Expected**: `?` is one character, a bracket class is a set, a range, or a negated set, and `[?]` and `[[]`
+select a literal `?` and `[`.
 
-##### FileAssertFile_Run_GlobDoubleStarInsideSegment_IsAccepted
+**Changed by the FileScope switch**: the previous engine treated every one of these characters as a literal.
 
-**Scenario**: `**.txt` and `s**/z.txt`.
+##### FileAssertFile_Run_GlobBracesAndBang_AreLiteral
 
-**Expected**: Both are accepted: `**.txt` spans folders and `s**/z.txt` acts like `s*/z.txt`. Differs under
-FileScope, where the pattern is rejected.
+**Scenario**: `{a,b}.txt`, `{a,b}*`, `!a.txt`, and `!*` run against names that contain braces and a leading `!`.
 
-##### FileAssertFile_Run_GlobTrailingSlash_MatchesExpectedEntries
+**Expected**: Braces and `!` are ordinary characters of a name: each pattern selects only the file with that
+literal name. Unchanged.
 
-**Scenario**: `sub/`, `sub/**/`, `*/`, `**/`, `./`, `a.txt/`.
+##### FileAssertFile_Create_GlobInvalidPattern_ThrowsInvalidOperationExceptionNamingPatternAndTest
 
-**Expected**: A trailing slash after a folder name, `*`, or `**` selects everything beneath it; after a file
-name it matches nothing. Differs under FileScope, where the pattern matches nothing.
+**Scenario**: `**.txt`, `s**/z.txt`, `sub/**x/z.txt`, `[a.txt`, `a[`, `**/../a.txt`, and `x/*/../y` are passed to
+`FileAssertFile.Create` with a test name.
+
+**Expected**: Each raises an `InvalidOperationException` whose message starts with
+`Invalid pattern '<pattern>' in test 'My Test':` and whose inner exception is an `ArgumentException`.
+
+**Changed by the FileScope switch**: `**.txt` and `s**/z.txt` were accepted, `[a.txt` was a literal name, and a
+`..` after the start of a pattern raised an `ArgumentException` from the first run.
+
+##### FileAssertFile_Create_GlobInvalidPattern_NoTestName_OmitsTestClause
+
+**Scenario**: `**.txt` is passed to `Create` without a test name.
+
+**Expected**: The message is `Invalid pattern '**.txt': ` followed by the reason, with no test clause.
+
+##### FileAssertFile_Create_GlobDriveRelativePattern_ThrowsOnWindows
+
+**Scenario**: `C:a.txt` is passed to `Create`. Skipped off Windows, where the form is an ordinary name.
+
+**Expected**: An `InvalidOperationException` names the pattern and the test.
+
+**Changed by the FileScope switch**: the previous engine treated it as a literal name that no Windows file can
+have, so it silently matched nothing.
+
+##### FileAssertFile_Run_GlobTrailingSlashAndFinalDoubleStar_SelectsFilesBeneath
+
+**Scenario**: `sub/`, `sub/**/`, `*/`, `*/**`, `**/`, `./`, `a.txt/`, `a.txt/**`, and `sub/z.txt/`.
+
+**Expected**: A trailing slash or a final `**` selects the files beneath a folder and never an entry that has
+the folder's own name; after a file name it matches nothing. The matched sets equal the ones of the previous
+engine.
+
+**Changed by the FileScope switch**: no change in effect, but the pattern is rewritten to `sub/**/*` before it
+is compiled, because the matcher alone would also select an entry named exactly `sub` and, for `*/**`, every
+top-level file.
 
 ##### FileAssertFile_Run_GlobLeadingAndEmptySegments_MatchesExpectedEntries
 
-**Scenario**: `./a.txt`, `/a.txt`, `//a.txt`, `\a.txt`, `sub/./z.txt`, `sub//z.txt`, `.`.
+**Scenario**: `./a.txt`, `/a.txt`, `//a.txt`, `\a.txt`, `sub/./z.txt`, `sub//z.txt`, `.`, `sub/.`.
 
-**Expected**: Leading separators and `.` segments are dropped; an empty segment inside a pattern acts as a
-folder wildcard (`sub//z.txt` matches `sub/deep/z.txt`). Differs under FileScope for a leading `/` and `//`.
+**Expected**: Leading separators and `.` segments are dropped; an empty segment inside a pattern is one
+separator, so `sub//z.txt` matches `sub/z.txt`.
+
+**Changed by the FileScope switch**: `sub//z.txt` used to match `sub/deep/z.txt` (an empty segment acted as a
+folder wildcard).
 
 ##### FileAssertFile_Run_GlobOutsideOrAbsolutePattern_MatchesNothing
 
-**Scenario**: `../a.txt`, `C:/a.txt`, `/tmp/a.txt`.
+**Scenario**: `../a.txt`, `../*.txt`, `C:/a.txt`, `/tmp/a.txt`.
 
-**Expected**: No entry matches.
+**Expected**: No entry matches. Unchanged.
 
-##### FileAssertFile_Run_GlobDotDotAfterStart_ThrowsArgumentException
+##### FileAssertFile_Run_GlobDotDotAfterLiteral_IsCollapsed
 
-**Scenario**: `sub/../a.txt`, `**/../a.txt`, `x/*/../y`, and similar, run once.
+**Scenario**: `sub/../a.txt`, `sub/deep/../z.txt`, `sub/../sub/z.txt`, and `sub/..`.
 
-**Expected**: `FileAssertFile.Create` succeeds and `Run` throws an `ArgumentException`. Differs under
-FileScope.
+**Expected**: A `..` after a literal segment is collapsed: the patterns name `a.txt`, `sub/z.txt`, `sub/z.txt`,
+and nothing.
+
+**Changed by the FileScope switch**: the previous engine raised an `ArgumentException` from the first run.
 
 ##### FileAssertFile_Run_GlobBackslashes_ReplacedByForwardSlashes
 
 **Scenario**: Patterns with backslash separators such as `sub\*.txt` and `**\*.txt`.
 
 **Expected**: Backslashes are replaced by forward slashes everywhere, so the entries match as with `/`.
+Unchanged.
 
 ##### FileAssertFile_Run_GlobNoMatch_ImplicitMinimum_ReportsError and FileAssertFile_Run_GlobNoMatch_CountZero_NoError
 
@@ -343,7 +448,8 @@ nothing.
 **Scenario**: A junction (Windows) or folder symbolic link points to a folder that holds a file.
 
 **Expected**: The link is followed, so the file is matched under both the real and the link path. Skipped
-where the link cannot be created.
+where the link cannot be created. Unchanged (the listing still follows links; see the known limitation in the
+*FileAssertFile* design).
 
 ##### FileAssertFile_Run_GlobDirectory_FileSymbolicLink_CountsByLinkName
 
@@ -362,20 +468,12 @@ where the link cannot be created.
 **Scenario**: A zip archive whose entry names contain folders, a backslash, a directory marker, and the forms
 `./c.txt`, `a//b.txt`, `/rooted.txt`, and `x/../y.txt`.
 
-**Expected**: Folders and case behave as for a directory; the directory marker is never matched; odd forms
-are reported under their normalized names (`c.txt`, `a/b.txt`, `y.txt`); a rooted name never matches.
+**Expected**: Folders and case behave as for a directory; the directory marker is never matched; odd forms are
+matched by their cleaned form and reported under the names the archive stores (`./c.txt`, `a//b.txt`,
+`x/../y.txt`); a rooted name never matches.
 
-##### FileAssertFile_Run_GlobZip_DotDotPattern_ThrowsArgumentException
-
-**Scenario**: A pattern with `..` after the start runs against a zip container.
-
-**Expected**: An `ArgumentException` is thrown, as for a directory.
-
-##### FileAssertFile_Run_GlobZipEntryWithDotDot_NormalizedNameNotFound_ThrowsIOException
-
-**Scenario**: The zip entry `x/../y.txt` matches the pattern `y.txt` and a size limit is declared.
-
-**Expected**: An `IOException` is thrown, because the normalized name is not an entry of the archive.
+**Changed by the FileScope switch**: the previous engine reported the cleaned names (`c.txt`, `y.txt`), which
+are not entries of the archive, and collapsed `a//b.txt` and `a/b.txt` into one name that was matched twice.
 
 ##### FileAssertFile_Run_GlobNestedZip_PatternsMatchAtEveryLevel
 

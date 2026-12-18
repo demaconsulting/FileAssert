@@ -2,7 +2,7 @@ package FileAssert_PathHelpers {
     private import SoftwareItemMetadata::*;
 
     part def PathHelpers {
-        doc /* Safe path-combination utility. */
+        doc /* Safe path-combination utility and writer of the results and log output files. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.FileAssert/Utilities/PathHelpers.cs");
@@ -12,4 +12,7 @@ package FileAssert_PathHelpers {
             requirementFiles = ("docs/reqstream/file-assert/utilities/path-helpers.yaml");
         }
     }
+
+    // Writes a results file in one step and opens the log file as a replace-at-open stream, through a trusted scope
+    dependency PathHelpers to OtsDependencies::FileScope;
 }

@@ -22,7 +22,7 @@ Local items:
 
 Runtime OTS items:
 
-- **FileSystemGlobbing**: integration and usage design.
+- **FileScope**: integration and usage design.
 - **HelpCards**: integration and usage design.
 - **HtmlAgilityPack**: integration and usage design.
 - **PdfKit.Core**: integration and usage design.
@@ -114,6 +114,8 @@ FileAssert integrates the third-party library; their artifacts sit parallel to s
 - Requirements: `docs/reqstream/ots/{ots-name}.yaml`
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
+- Tests: FileAssert's own tests, plus pin tests in `test/{SystemName}.Tests/Ots/{OtsName}Tests.cs` for behavior
+  the pipeline tests cannot show (for example `FileScopeTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
 
 Review-sets: defined in `.reviewmark.yaml`

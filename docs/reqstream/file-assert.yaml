@@ -514,6 +514,64 @@ sections:
           - IntegrationTest_LogFlag_FolderCannotBeCreated_ReportsError
           - IntegrationTest_ResultsFlag_FolderCannotBeCreated_ReportsError
 
+      - id: FileAssert-System-AtomicResults
+        title: >-
+          The FileAssert tool shall write the --results file in one step, so that it is never left partly
+          written, replacing the previous file completely and replacing, not writing through, a link or hard
+          link at the results path.
+        justification: |
+          CI pipelines and compliance tooling collect the results file in a later step, so they must see
+          either the previous results or the complete new ones, never a truncated file left by a crash.
+          Writing through a link would silently overwrite a file outside the folder the user named.
+        tags: [system]
+        children:
+          - FileAssert-Utilities-AtomicOutput
+          - FileAssert-FileAssertConfig-ResultsAtomic
+          - FileAssert-Validation-ResultsAtomic
+        tests:
+          - IntegrationTest_ResultsFile_HardLinkAtPath_ReplacesLinkNotTarget
+          - IntegrationTest_ResultsFile_ExistingFile_IsFullyReplaced
+
+      - id: FileAssert-System-LogFileReplaced
+        title: >-
+          The FileAssert tool shall replace the --log file from an earlier run when it opens the log, write
+          each message to the file as soon as it is written so that the log survives a run that ends
+          abnormally, and replace, not write through, a link or hard link at the log path.
+        justification: |
+          A log exists to explain a run that went wrong, so it must hold what was written before a failure,
+          must not be mixed with the log of an earlier run, and must not overwrite a file outside the folder
+          the user named when the path is a link.
+        tags: [system]
+        children:
+          - FileAssert-Utilities-AtomicOutput
+          - FileAssert-Context-LogReplaced
+        tests:
+          - IntegrationTest_LogFile_PreviousLogReplaced
+          - IntegrationTest_LogFile_HardLinkAtPath_ReplacesLinkNotTarget
+
+      - id: FileAssert-System-GlobPatterns
+        title: >-
+          The FileAssert tool shall select files with glob patterns that are relative to the folder of the
+          configuration file (or to a zip archive), mean the same on every platform (a single-segment
+          wildcard, a recursive wildcard, a one-character wildcard, bracket character classes, case ignored,
+          dot-prefixed names matched), never select a file outside that folder, and report a malformed
+          pattern as an error that names the pattern and the test.
+        justification: |
+          A configuration committed to a repository must select the same files on every developer machine
+          and CI runner, or a check passes on one machine and fails on another. A pattern that could reach
+          outside the configuration folder would let a check depend on files the repository does not own,
+          and a malformed pattern must be found when the configuration is loaded, not silently ignored.
+        tags: [system]
+        children:
+          - FileAssert-FileAssertFile-GlobSemantics
+          - FileAssert-FileAssertFile-InvalidPattern
+          - FileAssert-FileAssertFile-OrdinalOrder
+          - FileAssert-ZipFileContainer-ReportedNameLookup
+        tests:
+          - IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
+          - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
+          - IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
+
       - id: FileAssert-System-TextAssertions
         title: |
           The FileAssert tool shall evaluate text content assertions declared in a `text:` block

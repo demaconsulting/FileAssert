@@ -44,7 +44,7 @@ input-files:
   - docs/verification/ots/pdfkitlayout.md
   - docs/verification/ots/pdfkitsigning.md
   - docs/verification/ots/htmlagilitypack.md
-  - docs/verification/ots/filesystemglobbing.md
+  - docs/verification/ots/filescope.md
   - docs/verification/ots/help-cards.md
   - docs/verification/ots/test-results.md
   - docs/verification/ots/tools/buildmark.md
