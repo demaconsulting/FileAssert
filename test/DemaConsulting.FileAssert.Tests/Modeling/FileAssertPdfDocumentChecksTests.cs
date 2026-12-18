@@ -1408,6 +1408,368 @@ public sealed class FileAssertPdfDocumentChecksTests
         Assert.Contains("hidden text could not be fully determined", log, StringComparison.Ordinal);
     }
 
+    // ----- pdfa-clean and pdfua-clean -----
+
+    /// <summary>
+    ///     Builds a blank page document that PdfKit writes as PDF/A-3b, which the problem check finds clean.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildPdfa()
+    {
+        using var document = PdfDocument.Create();
+        document.AddPage(PdfPageSize.A4);
+        document.EnablePdfA(PdfAConformance.A3b);
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a tagged blank page document with a language and a title that the PDF/UA check finds
+    ///     clean, optionally adding a figure without alternate text or a suspect structure marker.
+    /// </summary>
+    /// <param name="figureWithoutAlt">Whether to add a figure element without alternate text.</param>
+    /// <param name="suspects">Whether to mark the structure tree as suspect.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildPdfua(bool figureWithoutAlt = false, bool suspects = false)
+    {
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        document.Language = "en-US";
+        var structure = document.StructureBuilder;
+        structure.EnablePdfUa("Title");
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+        if (figureWithoutAlt)
+        {
+            var figure = structure.BeginElement(PdfStandardStructureType.Figure, root);
+            using (content.Tag(figure))
+            {
+                ShowText(content, "Figure", 50, 700);
+            }
+
+            figure.End();
+        }
+
+        root.End();
+        content.Finish();
+        if (suspects)
+        {
+            document.Catalog["MarkInfo"] = new PdfDictionary
+            {
+                { "Marked", PdfBoolean.True },
+                { "Suspects", PdfBoolean.True }
+            };
+        }
+
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Verifies that a document PdfKit wrote as PDF/A-3b passes the PDF/A problem check.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildPdfa(), new FileAssertPdfData { PdfaClean = true });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that a plain document fails the PDF/A problem check and the problems are listed.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaCleanPlainDocument_ListsProblems()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(Build(), new FileAssertPdfData { PdfaClean = true });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Equal(1, CountFailures(log));
+        Assert.Contains("PDF/A check found", log, StringComparison.Ordinal);
+        Assert.Contains("issue(s):", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that <c>false</c> is satisfied by a document with problems.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaCleanFalse_WithProblems_NoError()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(Build(), new FileAssertPdfData { PdfaClean = false });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that <c>false</c> fails for a document the problem check finds clean.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaCleanFalse_WithoutProblems_ReportsRequiredProblems()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildPdfa(), new FileAssertPdfData { PdfaClean = false });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF/A check found no issues but issues are required", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a claim of a PDF/A part other than 3 cannot be validated, whichever value is configured.
+    /// </summary>
+    /// <param name="part">The claimed part.</param>
+    /// <param name="level">The claimed level.</param>
+    /// <param name="expectClean">The configured value.</param>
+    [Theory]
+    [InlineData(1, "B", true)]
+    [InlineData(1, "B", false)]
+    [InlineData(2, "u", true)]
+    [InlineData(2, "u", false)]
+    [InlineData(4, "f", true)]
+    [InlineData(4, "f", false)]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaCleanClaimsOtherPart_ReportsCannotBeValidated(
+        int part,
+        string level,
+        bool expectClean)
+    {
+        // Act
+        var (exitCode, log, _) = Apply(
+            BuildWithXmp(part, level, null),
+            new FileAssertPdfData { PdfaClean = expectClean });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Equal(1, CountFailures(log));
+        Assert.Contains($"PDF claims PDF/A-{part}{level.ToUpperInvariant()}", log, StringComparison.Ordinal);
+        Assert.Contains("cannot be validated", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document without XMP metadata is not "unsupported": the checker reports the missing
+    ///     identification as a problem.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaCleanNoXmp_ReportsMissingIdentification()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(Build(), new FileAssertPdfData { PdfaClean = true });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.DoesNotContain("cannot be validated", log, StringComparison.Ordinal);
+        Assert.Contains("PDF/A", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF/UA-clean document passes the PDF/UA problem check.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildPdfua(), new FileAssertPdfData { PdfuaClean = true });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that a plain document fails the PDF/UA problem check and the problems are listed.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanPlainDocument_ListsProblems()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(Build(), new FileAssertPdfData { PdfuaClean = true });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Equal(1, CountFailures(log));
+        Assert.Contains("PDF/UA check found", log, StringComparison.Ordinal);
+        Assert.Contains("issue(s):", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an issue of a page names the one-based page number.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildPdfua(figureWithoutAlt: true), new FileAssertPdfData { PdfuaClean = true });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("page 1: A Figure element has no alternate description", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that <c>false</c> is satisfied by a document with errors.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithErrors_NoError()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(Build(), new FileAssertPdfData { PdfuaClean = false });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that <c>false</c> fails for a document the PDF/UA check finds clean.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithoutErrors_ReportsRequiredErrors()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildPdfua(), new FileAssertPdfData { PdfuaClean = false });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF/UA check found no errors but errors are required", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that warning-severity issues are written as warnings and never fail the check.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanWarningOnly_WritesWarningNotError()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildPdfua(suspects: true), new FileAssertPdfData { PdfuaClean = true });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Contains("(warnings)", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a claim of PDF/UA part 2 is reported as a warning that the rules of part 1 apply.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfuaCleanClaimsPart2_WritesWarning()
+    {
+        // Act
+        var (exitCode, log, _) = Apply(BuildWithXmp(null, null, 2), new FileAssertPdfData { PdfuaClean = false });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Contains("claims PDF/UA-2; the PDF/UA check applies the rules of PDF/UA-1", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that neither checker runs when its key is absent.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaPdfuaKeysAbsent_RunsNoChecker()
+    {
+        // Act - a plain document would fail both checkers
+        var (exitCode, log, _) = Apply(Build(), new FileAssertPdfData { Tagged = false });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.DoesNotContain("PDF/A", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("PDF/UA", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that both values of the problem checks are accepted when the configuration is loaded.
+    /// </summary>
+    /// <param name="value">The configured value.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FileAssertPdfDocumentChecks_Create_PdfaCleanBothValues_Creates(bool value)
+    {
+        // Act
+        var checks = FileAssertPdfDocumentChecks.Create(new FileAssertPdfData { PdfaClean = value, PdfuaClean = value });
+
+        // Assert
+        Assert.False(checks.RequiresLayout);
+    }
+
+    /// <summary>
+    ///     Verifies that the issue list quotes at most five issues and counts the rest.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_DescribeIssueList_MoreThanFive_AppendsCount()
+    {
+        // Arrange
+        var messages = Enumerable.Range(1, 8).Select(i => $"issue {i}").ToList();
+
+        // Act
+        var text = FileAssertPdfDocumentChecks.DescribeIssueList(messages);
+
+        // Assert
+        Assert.Equal("8 issue(s): issue 1; issue 2; issue 3; issue 4; issue 5; and 3 more", text);
+    }
+
+    /// <summary>
+    ///     Verifies that control characters of a document's text are replaced so they cannot split a log line.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_DescribeIssueList_ControlCharacters_Sanitized()
+    {
+        // Act
+        var text = FileAssertPdfDocumentChecks.DescribeIssueList(["first\r\nFile 'x' forged\tline"]);
+
+        // Assert
+        Assert.Equal("1 issue(s): first  File 'x' forged line", text);
+    }
+
+    /// <summary>
+    ///     Verifies that PdfKit's PDF/A checker reports the kinds of problems of a plain document and none for a
+    ///     document it wrote as PDF/A.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_PdfKitCore_PdfAChecker_ReportsIssueKinds()
+    {
+        // Arrange
+        using var plainStream = new MemoryStream(Build());
+        using var plain = PdfDocument.Open(plainStream);
+        using var pdfaStream = new MemoryStream(BuildPdfa());
+        using var pdfa = PdfDocument.Open(pdfaStream);
+
+        // Act
+        var plainIssues = PdfAChecker.Check(plain);
+        var pdfaIssues = PdfAChecker.Check(pdfa);
+
+        // Assert
+        Assert.Contains(plainIssues, issue => issue.Kind == PdfAIssueKind.MissingIdentification);
+        Assert.All(plainIssues, issue => Assert.Equal(PdfIssueSeverity.Error, issue.Severity));
+        Assert.Empty(pdfaIssues);
+    }
+
+    /// <summary>
+    ///     Verifies that PdfKit's PDF/UA checker reports issues with their severity and page.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_PdfKitCore_PdfUaChecker_ReportsIssuesWithSeverityAndPage()
+    {
+        // Arrange
+        using var figureStream = new MemoryStream(BuildPdfua(figureWithoutAlt: true));
+        using var figure = PdfDocument.Open(figureStream);
+        using var suspectStream = new MemoryStream(BuildPdfua(suspects: true));
+        using var suspect = PdfDocument.Open(suspectStream);
+
+        // Act
+        var figureIssues = PdfUaChecker.Check(figure);
+        var suspectIssues = PdfUaChecker.Check(suspect);
+
+        // Assert
+        var missing = Assert.Single(figureIssues, issue => issue.Kind == PdfUaIssueKind.MissingAlternateDescription);
+        Assert.Equal(PdfIssueSeverity.Error, missing.Severity);
+        Assert.Equal(0, missing.PageIndex);
+        var unreliable = Assert.Single(suspectIssues);
+        Assert.Equal(PdfUaIssueKind.UnreliableStructure, unreliable.Kind);
+        Assert.Equal(PdfIssueSeverity.Warning, unreliable.Severity);
+    }
+
     // ----- combined -----
 
     /// <summary>

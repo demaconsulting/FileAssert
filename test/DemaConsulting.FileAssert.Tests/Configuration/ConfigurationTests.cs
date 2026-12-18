@@ -319,6 +319,43 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem loads the PDF/A and PDF/UA problem check keys, builds
+    ///     the hierarchy, and applies the checks to a generated PDF.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfConformanceChecks_BuildsAndRuns_NoError()
+    {
+        // Arrange - a PDF/A-3B document that is clean for PDF/A and has PDF/UA problems
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4);
+            document.EnablePdfA(PdfAConformance.A3b);
+            File.WriteAllBytes(tempDir.GetFilePath("checks.pdf"), document.ToArray());
+        }
+
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Conformance"
+                files:
+                  - pattern: "checks.pdf"
+                    min: 1
+                    pdf:
+                      pdfa-clean: true
+                      pdfua-clean: false
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem rejects an invalid document-check value while loading.
     /// </summary>
     [Fact]

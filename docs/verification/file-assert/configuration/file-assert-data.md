@@ -63,6 +63,11 @@ The following named scenarios exercise the `FileAssertData` schema indirectly vi
   `FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException` and
   `FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException`.
 
+- **PDF problem check keys deserialize** — A YAML file with `pdfa-clean: true` and `pdfua-clean: false` is
+  loaded and run against a generated PDF/A-3B document that satisfies both. Both keys reach their nullable
+  boolean properties.
+  Covered by: `FileAssertConfig_ReadFromFile_PdfConformanceChecks_ParsesKeys_NoError`.
+
 #### Coverage
 
 `FileAssertData` objects are verified indirectly by every `FileAssertConfig_ReadFromFile_*` test

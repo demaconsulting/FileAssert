@@ -110,6 +110,22 @@ sections:
             tests:
               - Modeling_PdfDocumentChecks_FileAssertFile_AppliesChecks_NoError
 
+          - id: FileAssert-Modeling-PdfConformanceChecks
+            title: |
+              The Modeling subsystem shall apply the `pdfa-clean` and `pdfua-clean` problem checks
+              declared in a `pdf:` block to a matched PDF document.
+            justification: |
+              Users verify that a document has none of the known PDF/A-3 or PDF/UA problems. Applying
+              the checks to a matched file through the file assertion confirms that the units work
+              together.
+            children:
+              - FileAssert-FileAssertPdfDocumentChecks-PdfaClean
+              - FileAssert-FileAssertPdfDocumentChecks-PdfaLevelSupport
+              - FileAssert-FileAssertPdfDocumentChecks-PdfuaClean
+              - FileAssert-FileAssertPdfDocumentChecks-IssueReporting
+            tests:
+              - Modeling_PdfConformanceChecks_FileAssertFile_AppliesChecks_NoError
+
           - id: FileAssert-Modeling-PdfCheckFailureIsolation
             title: |
               The Modeling subsystem shall report a failure that occurs while a PDF document is

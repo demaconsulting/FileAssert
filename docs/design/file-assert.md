@@ -80,7 +80,8 @@ The following sequence describes the normal execution path:
       references are replaced at this point; an undefined variable fails the file), attempts to
       parse the file using PdfKit with that password; reports an immediate error if parsing fails,
       otherwise applies metadata, page, body text, and document-level assertions (version,
-      tagging, encryption, claimed conformance, attachments, bookmarks, form fields,
+      tagging, encryption, claimed conformance, PDF/A and PDF/UA problem checks, attachments,
+      bookmarks, form fields,
       well-formedness, text completeness, hidden text). An error while one PDF is checked fails
       only that file.
    d. If an `xml:` block is defined, attempts to parse the file using `System.Xml.Linq`; reports

@@ -411,6 +411,44 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem applies the PDF/A and PDF/UA problem checks of a <c>pdf:</c>
+    ///     block to a matched file through the file assertion.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfConformanceChecks_FileAssertFile_AppliesChecks_NoError()
+    {
+        // Arrange - a blank PDF/A-3B document: clean for PDF/A, with PDF/UA problems
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4);
+            document.EnablePdfA(PdfAConformance.A3b);
+            File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), document.ToArray());
+        }
+
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfConformanceChecks",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 1,
+                    Pdf = new FileAssertPdfData { PdfaClean = true, PdfuaClean = false }
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
     ///     Verifies that the Modeling subsystem reports a PDF that fails its checks for that file only and
     ///     keeps checking the files after it.
     /// </summary>

@@ -108,6 +108,8 @@ sections:
               - FileAssertPdfDocumentChecks_Apply_Bookmarks_CountsEveryLevel
               - FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
               - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+              - FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError
+              - FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError
 
           - id: FileAssert-OTS-PdfKitCore-Version
             title: PdfKit.Core shall expose the effective PDF version of an opened document.
@@ -207,11 +209,40 @@ sections:
               - FileAssertPdfDocumentChecks_Apply_WellFormedErrorIssue_ReportsIssueMessage
               - FileAssertPdfDocumentChecks_Apply_WellFormedWarningOnly_NoError
 
+          - id: FileAssert-OTS-PdfKitCore-PdfAChecker
+            title: |
+              PdfKit.Core shall check an opened document against a fixed PDF/A-3 profile and return
+              the problems it found, each with a kind and a message, and an empty list when it found
+              none.
+            justification: |
+              FileAssert's `pdfa-clean` check runs `PdfAChecker.Check`. The checker looks for known
+              problems and is not a validator, and it checks only PDF/A-3, which FileAssert relies on
+              when it refuses to check a document that claims another part.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_PdfKitCore_PdfAChecker_ReportsIssueKinds
+              - FileAssertPdfDocumentChecks_Apply_PdfaCleanPlainDocument_ListsProblems
+
+          - id: FileAssert-OTS-PdfKitCore-PdfUaChecker
+            title: |
+              PdfKit.Core shall check an opened document against the structural rules of PDF/UA-1 and
+              return the issues it found, each with a kind, a message, a severity, and the zero-based
+              page it belongs to when it has one.
+            justification: |
+              FileAssert's `pdfua-clean` check runs `PdfUaChecker.Check`, counts only the
+              error-severity issues as problems, writes the warning-severity issues as warnings, and
+              names the page of an issue.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_PdfKitCore_PdfUaChecker_ReportsIssuesWithSeverityAndPage
+              - FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage
+
           - id: FileAssert-OTS-PdfKitCore
             title: |
               PdfKit.Core shall open PDF documents and expose page count, metadata, version, language,
               tagging, XMP conformance identification, encryption, attachments, bookmarks, form
-              fields, and repair status, and shall create PDF documents.
+              fields, and repair status, check documents for PDF/A-3 and PDF/UA problems, and shall
+              create PDF documents.
             justification: |
               Composite requirement covering all PdfKit.Core features consumed by FileAssert. This is
               a non-requirement grouping node; verification evidence is carried by the atomic child
@@ -235,3 +266,5 @@ sections:
               - FileAssert-OTS-PdfKitCore-Outline
               - FileAssert-OTS-PdfKitCore-Form
               - FileAssert-OTS-PdfKitCore-DocumentIssues
+              - FileAssert-OTS-PdfKitCore-PdfAChecker
+              - FileAssert-OTS-PdfKitCore-PdfUaChecker

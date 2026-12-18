@@ -294,10 +294,25 @@ internal sealed class FileAssertPdfData
 
     /// <summary>
     ///     Gets or sets the PDF/A and PDF/UA conformance claims the document must make. The claims are
-    ///     read from the document's XMP metadata; conformance is never validated.
+    ///     read from the document's XMP metadata and are not validated; use <c>pdfa-clean</c> and
+    ///     <c>pdfua-clean</c> for the problem checks.
     /// </summary>
     [YamlMember(Alias = "conformance")]
     public FileAssertPdfConformanceData? Conformance { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the PDF/A-3 problem check must find no problem (true) or at least one
+    ///     (false); null leaves it unchecked. It is a checker, not a validator.
+    /// </summary>
+    [YamlMember(Alias = "pdfa-clean")]
+    public bool? PdfaClean { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the PDF/UA problem check must find no error (true) or at least one
+    ///     (false); null leaves it unchecked. It is a checker, not a validator.
+    /// </summary>
+    [YamlMember(Alias = "pdfua-clean")]
+    public bool? PdfuaClean { get; set; }
 
     /// <summary>
     ///     Gets or sets the embedded file (attachment) count constraints.

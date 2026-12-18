@@ -123,6 +123,8 @@ Represents the `pdf:` assertion block for a file entry.
 | `Tagged` | `tagged` | `bool?` | The document is (true) or is not (false) a tagged PDF. |
 | `Encrypted` | `encrypted` | `bool?` | The document is (true) or is not (false) encrypted. |
 | `Conformance` | `conformance` | `FileAssertPdfConformanceData?` | Claimed PDF/A and PDF/UA conformance. |
+| `PdfaClean` | `pdfa-clean` | `bool?` | The PDF/A-3 problem check finds no problem (true) or at least one (false). |
+| `PdfuaClean` | `pdfua-clean` | `bool?` | The PDF/UA problem check finds no error (true) or at least one (false). |
 | `Attachments` | `attachments` | `FileAssertPdfCountData?` | Embedded file count constraints. |
 | `Bookmarks` | `bookmarks` | `FileAssertPdfCountData?` | Bookmark (outline item) count constraints. |
 | `FormFields` | `form-fields` | `FileAssertPdfCountData?` | Terminal form field count constraints. |

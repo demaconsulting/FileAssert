@@ -369,6 +369,8 @@ tests:
 | `pdf.encrypted` | `true`: the document is encrypted; `false`: it is not |
 | `pdf.conformance.pdfa` | PDF/A part (1 to 4) with an optional level, such as `3b`, that the document claims |
 | `pdf.conformance.pdfua` | PDF/UA part (1 or 2) that the document claims |
+| `pdf.pdfa-clean` | `true`: the PDF/A-3 problem check finds no problem; `false`: it finds at least one |
+| `pdf.pdfua-clean` | `true`: the PDF/UA problem check finds no error; `false`: it finds at least one |
 | `pdf.attachments.min` | Minimum number of attachments (embedded files) |
 | `pdf.attachments.max` | Maximum number of attachments |
 | `pdf.bookmarks.min` | Minimum number of bookmarks, at every level |
@@ -472,12 +474,12 @@ tests:
   tagged when it has a structure tree that is marked as tagged.
 - **`encrypted`**: `true` or `false`. A document that was opened with its password, and one that has only
   an owner password, are encrypted.
-- **`conformance`**: the PDF/A and PDF/UA conformance that the document *claims* in its XMP metadata.
-  The claim is only read; the document is not validated, so a claim does not mean the document
-  conforms. `pdfa` is a part from 1 to 4 optionally followed by a level (`a`, `b`, or `u`; `e` or `f` for
-  part 4), such as `3b`; a part alone, such as `3`, accepts any level of that part, and the case does not
-  matter. `pdfua` is 1 or 2. The failure message tells apart a document without XMP metadata, XMP
-  metadata that is not well formed, a document that makes no such claim, and a different claim.
+- **`conformance`**: the PDF/A and PDF/UA conformance that the document *claims* in its XMP metadata. The claim is only
+  read; the document is not validated, so a claim does not mean the document conforms (see the next section for the
+  problem checks). `pdfa` is a part from 1 to 4 optionally followed by a level (`a`, `b`, or `u`; `e` or `f` for part
+  4), such as `3b`; a part alone, such as `3`, accepts any level of that part, and the case does not matter. `pdfua` is
+  1 or 2. The failure message tells apart a document without XMP metadata, XMP metadata that is not well formed, a
+  document that makes no such claim, and a different claim.
 - **`attachments`, `bookmarks`, `form-fields`**: `min` and `max` (at least one; they must not be
   negative). Attachments are embedded files, file attachment annotations, and associated files.
   Bookmarks are counted at every level, whether or not branches are open. Form fields are the fields
@@ -499,6 +501,41 @@ A failure while one file is checked, such as an unexpected error in the PDF libr
 `matches` expression that takes too long, fails only the test of that file: the message says that the
 file could not be fully checked or that the expression could not be evaluated, and the other files are
 still checked.
+
+## PDF Conformance Problems
+
+The `pdfa-clean` and `pdfua-clean` keys of a `pdf:` block run the problem checkers of the PDF
+library. They look for known problems; they are *checkers, not validators*. Finding no problem does
+not prove that a document conforms, because the checkers do not test everything a standard requires
+(for example color spaces, glyph widths, annotation appearances, and the structure of the XMP packet).
+To prove conformance, use a validator such as veraPDF.
+
+```yaml
+tests:
+  - name: Archive copy
+    files:
+      - pattern: "output/archive.pdf"
+        count: 1
+        pdf:
+          pdfa-clean: true
+          pdfua-clean: true
+```
+
+- **`pdfa-clean`**: `true` fails when the PDF/A check finds at least one problem, and the message lists
+  at most five of them and the number of further ones. `false` fails when it finds none, which is useful
+  to test that a pipeline detects a bad document. The check tests PDF/A-3 (levels A, B, and U) only. A
+  document whose XMP metadata claims another PDF/A part, such as `PDF/A-1B`, fails whichever value is
+  written, with a message that the document cannot be validated, because neither answer would say
+  anything about it. A document with no XMP metadata, or with XMP metadata that cannot be read, is not
+  unsupported: the missing identification is a problem that the check reports.
+- **`pdfua-clean`**: `true` fails when the PDF/UA check finds at least one error, and `false` fails when
+  it finds none. A message about a page names the page by its number, starting at 1. Issues of warning
+  severity may be false alarms, so they are written as warnings and never change the result. The check
+  applies the rules of PDF/UA-1; for a document that claims PDF/UA-2, a warning says so.
+
+The text of the issues comes from the document, so control characters in it are replaced by spaces.
+The checks run only when a key is written, in the order `conformance`, `pdfa-clean`, `pdfua-clean`, and
+an error while checking one file fails only that file.
 
 ## PDF Passwords
 

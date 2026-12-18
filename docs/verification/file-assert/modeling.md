@@ -98,6 +98,13 @@ PDF/A-3B document with a language and a bookmark.
 
 **Expected**: Exit code is 0.
 
+#### Modeling_PdfConformanceChecks_FileAssertFile_AppliesChecks_NoError
+
+**Scenario**: A `FileAssertFile` with a `pdf:` assertion that declares `pdfa-clean: true` and
+`pdfua-clean: false` is run against a generated blank-page PDF/A-3B document.
+
+**Expected**: Exit code is 0.
+
 #### Modeling_PdfCheckFailure_FailsOnlyThatFile_OtherFilesChecked
 
 **Scenario**: Three PDFs are matched by one pattern with an `attachments` minimum of 1; the first and the

@@ -513,6 +513,51 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Builds a blank-page PDF/A-3B document that carries no PDF/UA structure.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildPdfaBytes()
+    {
+        using var document = PdfDocument.Create();
+        document.AddPage(PdfPageSize.A4);
+        document.EnablePdfA(PdfAConformance.A3b);
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Verifies that the <c>pdfa-clean</c> and <c>pdfua-clean</c> keys of a <c>pdf:</c> block are read
+    ///     with both polarities and applied to a generated PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfConformanceChecks_ParsesKeys_NoError()
+    {
+        // Arrange - the document is clean for PDF/A and has PDF/UA problems
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("checks.pdf"), BuildPdfaBytes());
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Conformance checks"
+                files:
+                  - pattern: "checks.pdf"
+                    min: 1
+                    pdf:
+                      pdfa-clean: true
+                      pdfua-clean: false
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - both keys were read and satisfied by the document
+        var pdf = Assert.Single(config.Tests).Files[0].PdfAssert;
+        Assert.NotNull(pdf);
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
     ///     Verifies that a malformed <c>version</c> bound is rejected when the file is loaded.
     /// </summary>
     [Fact]

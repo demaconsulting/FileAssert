@@ -271,6 +271,50 @@ node.
 
 **Expected**: The test passes and the result appears in the TRX output.
 
+#### FileAssertPdfDocumentChecks_PdfKitCore_PdfAChecker_ReportsIssueKinds
+
+**Scenario**: PdfKit.Core checks a plain document and a document it wrote as PDF/A-3B against its PDF/A-3
+profile.
+
+**Expected**: The plain document has issues, including a missing identification, all of error severity;
+the PDF/A-3B document has none. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_PdfaCleanPlainDocument_ListsProblems
+
+**Scenario**: FileAssert runs the PdfKit.Core PDF/A checker on a plain document and lists the issues it
+returns.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_PdfKitCore_PdfUaChecker_ReportsIssuesWithSeverityAndPage
+
+**Scenario**: PdfKit.Core checks a document with a figure that has no alternate text and a document whose
+structure tree is marked as suspect.
+
+**Expected**: The figure issue has error severity and page index 0, and the suspect tree gives one issue of
+warning severity. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage
+
+**Scenario**: FileAssert runs the PdfKit.Core PDF/UA checker on a tagged document with a figure that has
+no alternate text and names the page of the issue.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError
+
+**Scenario**: FileAssert creates a blank-page document with the PdfKit.Core PDF/A-3B identification, which
+the test fixture needs to check the PDF/A problem check.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError
+
+**Scenario**: FileAssert creates a tagged document with a language, a title, and the PdfKit.Core PDF/UA
+identification, which the test fixture needs to check the PDF/UA problem check.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
 #### FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
 
 **Scenario**: FileAssert creates a document with invisible text through the PdfKit.Core content builder, which the test

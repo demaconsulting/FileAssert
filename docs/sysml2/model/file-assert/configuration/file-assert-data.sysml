@@ -22,6 +22,8 @@ package FileAssert_FileAssertData {
         attribute pdfEncrypted : Boolean [0..1];
         attribute pdfConformancePdfa : String [0..1];
         attribute pdfConformancePdfua : Integer [0..1];
+        attribute pdfPdfaClean : Boolean [0..1];
+        attribute pdfPdfuaClean : Boolean [0..1];
         attribute pdfAttachmentsMin : Integer [0..1];
         attribute pdfAttachmentsMax : Integer [0..1];
         attribute pdfBookmarksMin : Integer [0..1];

@@ -404,7 +404,7 @@ sections:
           Users verify properties of a generated PDF as a whole: its version, whether it is tagged
           or encrypted, which conformance it claims, what it carries, and whether it is readable.
           These checks complement the metadata, page count, and text assertions. Conformance is
-          checked as a claim in the XMP metadata and is never validated.
+          checked as a claim in the XMP metadata; the problem checks are separate requirements.
         tags: [system]
         children:
           - FileAssert-Configuration-PdfDocumentChecksOptions
@@ -424,6 +424,28 @@ sections:
           - IntegrationTest_PdfDocumentChecks_AllChecksSatisfied_ReturnsZero
           - IntegrationTest_PdfDocumentChecks_ViolatedChecks_ReportsEachFailure
           - IntegrationTest_PdfDocumentChecks_InvalidConfiguration_ReportsConfigurationError
+
+      - id: FileAssert-System-PdfConformanceChecks
+        title: |
+          The FileAssert tool shall check a PDF document for the problems that keep it from
+          conforming to PDF/A-3 and PDF/UA with the optional `pdfa-clean` and `pdfua-clean` keys of
+          a `pdf:` block, list the problems found, and fail a document whose claimed PDF/A part the
+          check does not support.
+        justification: |
+          Archives and accessible publications need to know that a document has none of the known
+          problems, beyond what the document claims about itself. The checks find problems and do
+          not validate, so a document that claims a part they do not support must fail rather than
+          pass without having been checked.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-PdfConformanceChecksOptions
+          - FileAssert-Modeling-PdfConformanceChecks
+          - FileAssert-OTS-PdfKitCore-PdfAChecker
+          - FileAssert-OTS-PdfKitCore-PdfUaChecker
+        tests:
+          - IntegrationTest_PdfConformanceChecks_CleanDocuments_ReturnsZero
+          - IntegrationTest_PdfConformanceChecks_ProblemsFound_ReportsEachProblem
+          - IntegrationTest_PdfConformanceChecks_UnsupportedPdfaPart_ReportsCannotBeValidated
 
       - id: FileAssert-System-PdfPassword
         title: |

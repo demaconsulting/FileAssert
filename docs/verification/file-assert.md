@@ -340,6 +340,27 @@ the second asserts a tagged PDF and passes. Results are written with `--results`
 **Expected**: Exit code non-zero and the results file records both tests, one failed and one passed, so
 a failure does not stop the run.
 
+### IntegrationTest_PdfConformanceChecks_CleanDocuments_ReturnsZero
+
+**Scenario**: One `pdf:` block declares `pdfa-clean: true` and `pdfua-clean: true`. It is run against a
+generated blank-page PDF that is PDF/A-3B, tagged, and has a language and a title.
+
+**Expected**: Exit code 0.
+
+### IntegrationTest_PdfConformanceChecks_ProblemsFound_ReportsEachProblem
+
+**Scenario**: The same configuration is run against a plain PDF, and the log file is read.
+
+**Expected**: Exit code non-zero and the log reports that the PDF/A check and the PDF/UA check found
+issues.
+
+### IntegrationTest_PdfConformanceChecks_UnsupportedPdfaPart_ReportsCannotBeValidated
+
+**Scenario**: The same configuration is run against a PDF whose XMP metadata claims PDF/A-1B.
+
+**Expected**: Exit code non-zero and the log says that the PDF claims PDF/A-1B, that the check supports
+only PDF/A-3, and that the document cannot be validated.
+
 ### IntegrationTest_PdfPassword_LiteralPassword_ReturnsZero
 
 **Scenario**: A PDF assertion with a literal `password` is configured against an AES-256 encrypted

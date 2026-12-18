@@ -32,7 +32,8 @@ executable domain objects and drives the assertion logic.
 - Enforce minimum and maximum file count constraints.
 - Apply positive (contains/matches) and negative (does-not-contain/does-not-match) content rules to matched file text.
 - Parse matched files as PDF, XML, HTML, YAML, or JSON documents when the corresponding assertion block is declared.
-- Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, attachments,
+- Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, PDF/A and
+  PDF/UA problem checks, attachments,
   bookmarks, form fields, well-formedness, text completeness, hidden text) and contain a failure while one PDF is
   checked to that file, so the run continues.
 - Report an immediate error when a file cannot be parsed as the declared format.

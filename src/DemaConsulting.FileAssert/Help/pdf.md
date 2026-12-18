@@ -62,8 +62,8 @@ matching PDF document (full file: [[#manual]]). It has these parts, all optional
 - text: A list of text rules, as in a `text` block ([[text]]), checked against the text of all pages in reading
   order, joined with line breaks.
 - password: The password that opens a PDF document that needs one (see *Password*).
-- version, tagged, encrypted, conformance, attachments, bookmarks, form-fields, well-formed, text-complete,
-  hidden-text: Checks of the document as a whole (see *Document checks*).
+- version, tagged, encrypted, conformance, pdfa-clean, pdfua-clean, attachments, bookmarks, form-fields,
+  well-formed, text-complete, hidden-text: Checks of the document as a whole (see *Document checks*).
 
 ```shell
 {{tool}} --config pdf.yaml
@@ -79,26 +79,19 @@ normally.
 ## Password
 
 The `password` option opens a PDF document that needs a user password (full
-file: [[#protected]]). It also works for a PDF document inside a `zip` block.
-The value is the password itself or contains references to environment
-variables, which are replaced when the check runs:
+file: [[#protected]]). It also works inside a `zip` block. The value is the
+password or contains references to environment variables, replaced when the
+check runs:
 
-- `${NAME}` is replaced by the value of the environment variable NAME. A name
-  has letters, digits, and underscores, and does not start with a digit.
-- `$${` stands for the text `${`, when the password itself has that text.
-- A reference that is not valid, such as `${` without a closing brace, is an
-  error when the file is loaded.
-- A variable that is not defined fails the test that uses it, and the message
-  names the variable. Other tests are not affected.
+- `${NAME}` is replaced by the value of the environment variable NAME.
+- `$${` stands for the text `${`.
+- An invalid reference is an error when the file is loaded. An undefined
+  variable fails the test that uses it, and the message names the variable.
 
-An empty password is the same as no password. The password is ignored when the
-document does not need one. The wrong password fails with a message that the
-password is incorrect. The password is never shown in the output, the --log
-file, or the results files.
-
-A password written in the configuration file is plain text. To keep a secret
-out of the file, use a reference, and set the variable from the secrets of the
-build system.
+An empty password is the same as no password, and a password is ignored when
+the document does not need one. The wrong password fails with a message that
+says so. The password is never shown in the output, the --log file, or the
+results files. Use a reference to keep a secret out of the configuration file.
 
 ## Metadata
 
@@ -120,6 +113,11 @@ ignored.
 - `conformance`: the PDF/A part (1 to 4, with an optional level, such as `3b`
   or `3`) and the PDF/UA part (1 or 2) that the document *claims* in its XMP
   metadata. The claim is only read; the document is not validated.
+- `pdfa-clean`, `pdfua-clean`: `true` requires that the PDF library's PDF/A-3
+  or PDF/UA problem check finds no problem, `false` that it finds one. These
+  are checks, not validators: use a validator such as veraPDF to prove
+  conformance. A document that claims another PDF/A part than 3 fails
+  `pdfa-clean`. The user guide has the details.
 - `attachments`, `bookmarks`, `form-fields`: `min` and `max` of the embedded
   files, the bookmarks at every level, and the fields that hold a value. A
   count that the PDF library could only read in part fails.
@@ -142,10 +140,8 @@ paragraph that wraps are joined with a single space, so a phrase that wraps
 across two lines still matches as one phrase, and a rule cannot match a line
 break inside a paragraph. A word that is hyphenated across a line break is
 joined again by the PDF library, so `under-` followed by `standing` reads
-`understanding`. A compound word that happens to break at its own hyphen keeps
-the hyphen (`well-` followed by `known` reads `well-known`), and a break between
-letters and digits or between digits is joined without a space (`ISO-` followed
-by `9001` reads `ISO-9001`, and `10-` followed by `20` reads `10-20`). The text
+`understanding`. A compound word that breaks at its own hyphen keeps the hyphen
+(`well-` followed by `known` reads `well-known`). The text
 of each page is on its own lines, and the pages are joined with a line break.
 
 Only text that the PDF stores as text is found: a scanned page has none, unless
