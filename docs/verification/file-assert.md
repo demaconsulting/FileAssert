@@ -361,6 +361,36 @@ issues.
 **Expected**: Exit code non-zero and the log says that the PDF claims PDF/A-1B, that the check supports
 only PDF/A-3, and that the document cannot be validated.
 
+### IntegrationTest_PdfSignatureChecks_ValidSignature_ReturnsZero
+
+**Scenario**: One `pdf:` block declares `signatures` with a `count` minimum of one, `valid`, and
+`covers-whole-file`. It is run against a generated PDF that is signed with a certificate created for the test.
+
+**Expected**: Exit code 0.
+
+### IntegrationTest_PdfSignatureChecks_TamperedSignature_ReportsInvalid
+
+**Scenario**: The same configuration is run against a signed PDF with a byte changed inside the signed range,
+and the log file is read.
+
+**Expected**: Exit code non-zero and the log says that the signatures are not valid and names the signature as
+not intact.
+
+### IntegrationTest_PdfSignatureChecks_SelfSignedCertificate_ReportsNotTrusted
+
+**Scenario**: The configuration also declares `trusted` and is run against a self-signed PDF. The offline
+operating system policy cannot trust a certificate that nobody installed, so the passing trust path is covered
+by the unit tests with an injected policy.
+
+**Expected**: Exit code non-zero and the log says that the signatures are not trusted, and not that they are
+not valid.
+
+### IntegrationTest_PdfSignatureChecks_InvalidConfiguration_ReportsConfigurationError
+
+**Scenario**: The `signatures` block declares `valid: false`.
+
+**Expected**: Exit code 1 and the output has an `Error:` line that says `signatures valid` must be true.
+
 ### IntegrationTest_PdfPassword_LiteralPassword_ReturnsZero
 
 **Scenario**: A PDF assertion with a literal `password` is configured against an AES-256 encrypted

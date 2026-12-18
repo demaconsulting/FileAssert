@@ -69,6 +69,7 @@ words:
   - pdfkit
   - pdfkitcore
   - pdfkitlayout
+  - pdfkitsigning
   - pdfua
   - pdfuaid
   - Sarif

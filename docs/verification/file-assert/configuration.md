@@ -96,6 +96,20 @@ loaded and run against a generated blank-page PDF/A-3B document.
 
 **Expected**: The hierarchy runs without errors; exit code is 0.
 
+#### Configuration_LoadYaml_PdfSignatureChecks_BuildsAndRuns_NoError
+
+**Scenario**: A YAML file with a `pdf:` block that declares `signatures` with `count` (`min` and `max`), `valid`,
+and `covers-whole-file` is loaded and run against a generated signed PDF.
+
+**Expected**: The hierarchy runs without errors; exit code is 0.
+
+#### Configuration_LoadYaml_PdfSignatureChecksInvalid_ThrowsInvalidOperationException
+
+**Scenario** (negative): A YAML file with `signatures` that declares `trusted: false` is loaded.
+
+**Expected**: `FileAssertConfig.ReadFromFile` throws an `InvalidOperationException` that names the key, so
+the mistake is a configuration error found at load time.
+
 #### Configuration_LoadYaml_PdfDocumentChecksInvalidValue_ThrowsInvalidOperationException
 
 **Scenario** (negative): A YAML file with an `attachments` range whose minimum is greater than its

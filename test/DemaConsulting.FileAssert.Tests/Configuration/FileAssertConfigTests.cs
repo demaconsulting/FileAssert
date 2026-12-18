@@ -558,6 +558,70 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that every key of the <c>signatures</c> block is read and applied to a generated signed PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfSignatureChecks_ParsesAllKeys_ReportsOnlyUntrusted()
+    {
+        // Arrange - the signature is valid and covers the file but is self-signed, so a key that is read
+        // and satisfied passes (count, valid, covers-whole-file) and the trusted key reports the one failure
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Signatures"
+                files:
+                  - pattern: "signed.pdf"
+                    min: 1
+                    pdf:
+                      signatures:
+                        count:
+                          min: 1
+                          max: 1
+                        valid: true
+                        trusted: true
+                        covers-whole-file: true
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - every key was read: the satisfied ones passed and the self-signed signature is not trusted
+        var pdf = Assert.Single(config.Tests).Files[0].PdfAssert;
+        Assert.NotNull(pdf);
+        Assert.Equal(1, context.ExitCode);
+        Assert.Equal(1, context.ErrorCount);
+    }
+
+    /// <summary>
+    ///     Verifies that an empty <c>signatures</c> block is rejected when the file is loaded.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Invalid"
+                files:
+                  - pattern: "signed.pdf"
+                    pdf:
+                      signatures: {}
+            """);
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Contains("'signatures' must specify at least one of", ex.Message);
+    }
+
+    /// <summary>
     ///     Verifies that a malformed <c>version</c> bound is rejected when the file is loaded.
     /// </summary>
     [Fact]

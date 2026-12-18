@@ -380,6 +380,11 @@ tests:
 | `pdf.well-formed` | `true`: the document needed no repair and has no error in its pages |
 | `pdf.text-complete` | `true`: no page has too much text to analyze or characters that cannot be mapped |
 | `pdf.hidden-text` | `false`: the document has no hidden text; `true`: it has some |
+| `pdf.signatures.count.min` | Minimum number of signatures (document timestamps included) |
+| `pdf.signatures.count.max` | Maximum number of signatures (document timestamps included) |
+| `pdf.signatures.valid` | `true`: there is a signature and every signature is intact |
+| `pdf.signatures.trusted` | `true`: there is a signature and every signature is intact and trusted |
+| `pdf.signatures.covers-whole-file` | `true`: a signature covers the whole file |
 | `xml:` | XML document assertions (fails if file is not valid XML) |
 | `xml[].query` | XPath expression selecting nodes |
 | `xml[].count` | Exact number of matched XML nodes |
@@ -502,7 +507,9 @@ A failure while one file is checked, such as an unexpected error in the PDF libr
 file could not be fully checked or that the expression could not be evaluated, and the other files are
 still checked.
 
-## PDF Conformance Problems
+## PDF Conformance Problems and Digital Signatures
+
+### PDF/A and PDF/UA problem checks
 
 The `pdfa-clean` and `pdfua-clean` keys of a `pdf:` block run the problem checkers of the PDF
 library. They look for known problems; they are *checkers, not validators*. Finding no problem does
@@ -536,6 +543,63 @@ tests:
 The text of the issues comes from the document, so control characters in it are replaced by spaces.
 The checks run only when a key is written, in the order `conformance`, `pdfa-clean`, `pdfua-clean`, and
 an error while checking one file fails only that file.
+
+### Digital signatures
+
+The `signatures` block of a `pdf:` block verifies the digital signatures of the document. It needs at
+least one of its keys, and it is verified only when the block is written; the file is then read a second
+time for the verification.
+
+```yaml
+tests:
+  - name: Signed contract
+    files:
+      - pattern: "output/contract.pdf"
+        count: 1
+        pdf:
+          signatures:
+            count: { min: 1 }
+            valid: true
+            trusted: true
+            covers-whole-file: true
+```
+
+- **`count`**: `min` and `max` (at least one; they must not be negative) of the signatures. Document
+  timestamps are counted with the signatures. A maximum of zero asserts that a document is unsigned.
+- **`valid`**: only `true`. Every signature must be intact: its byte range, digest, and signature are
+  correct, and only permitted changes follow it (a change that the certification level or the field locks
+  of the signature disallow makes it not intact). The message names each signature by its field name and
+  quotes the reason. `valid` says nothing about who signed.
+- **`trusted`**: only `true`. Every signature must be intact and its signer certificate must build a chain
+  to a root that the operating system trusts. A signature that is not intact is reported as not intact; an
+  intact one whose certificate is not trusted is reported with the status of its chain. The trust of a
+  timestamp authority is not evaluated.
+- **`covers-whole-file`**: only `true`. A signature must cover the final bytes of the file, so nothing
+  follows the last signature. The message says whether later revisions or other bytes follow it. A file
+  with several signatures passes when any of them covers the whole file, because the signatures are in field
+  order and not in the order of the revisions. The check does not look at the validity, so combine it with
+  `valid`.
+
+A document without a signature fails `valid`, `trusted`, and `covers-whole-file`, so these keys also
+require a signature, and a pass never comes from nothing having been checked. If the PDF library could not read all
+signature fields, or could not analyze all the changes that follow a signature, the result is not compared:
+the failure says that it could not be fully determined.
+
+The trust check is offline and does not depend on the network: it uses the trust store of the operating
+system (the Windows certificate store, the OpenSSL trust directories on Linux, or the keychains on macOS),
+does not check revocation, and does not download certificates. These consequences are by design:
+
+- A certificate that was revoked is not detected.
+- An intermediate certificate must be embedded in the signature or be in the operating system store.
+- The validity period of the certificates is evaluated when the check runs, so an archived document whose
+  signer certificate has expired is not trusted.
+- The result can differ between machines that have different trust stores. FileAssert never installs a
+  certificate into any store.
+
+The password of the `pdf:` block also opens an encrypted document for the verification. At most five
+signatures are named in a message, and the names and the messages that come from the document are shown
+without control characters and with long names shortened. An error while the signatures of one file are
+checked fails only that file.
 
 ## PDF Passwords
 

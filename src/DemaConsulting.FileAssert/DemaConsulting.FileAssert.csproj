@@ -56,10 +56,11 @@
   <!-- Runtime Dependencies -->
   <ItemGroup>
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
-    <!-- PdfKit is pre-1.0: its API may change in any pre-release, so both packages are pinned to the same
+    <!-- PdfKit is pre-1.0: its API may change in any pre-release, so all three packages are pinned to the same
          exact version (a floating reference could substitute an incompatible API) and are bumped together. -->
     <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.11" />
     <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.11" />
+    <PackageReference Include="DemaConsulting.PdfKit.Signing" Version="0.1.0-beta.11" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.1" />
@@ -79,6 +80,8 @@
                       License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; third-party Adobe Glyph List is BSD-3-Clause; the package also carries the Adobe core-14 AFM font metrics notice (licenses/thirdparty/MustRead.html), which has no SPDX identifier reviewed 2026-12-17" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-17" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Signing" Version="[0.1.0-beta.11, 0.2.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
     <SbomMarkConclude Include="Polyfill" Version="[12.0.0, 13.0.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream license.txt at 12.0.0 (MIT text); source-only reviewed 2026-12-17" />
     <SbomMarkConclude Include="YamlDotNet" Version="[18.0.0, 19.0.0)" Declared="MIT"

@@ -380,6 +380,21 @@ reviews:
       - "src/**/Modeling/FileAssertPdfDocumentChecks.cs"                             # implementation
       - "test/**/Modeling/FileAssertPdfDocumentChecksTests.cs"                       # unit tests
 
+  # FileAssert-Modeling-FileAssertPdfSignatureChecks Review (one per unit)
+  - id: FileAssert-Modeling-FileAssertPdfSignatureChecks
+    title: Review that FileAssert Modeling FileAssertPdfSignatureChecks Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/modeling.md"
+      - "docs/reqstream/file-assert/modeling.yaml"
+    paths:
+      - "docs/reqstream/file-assert/modeling/file-assert-pdf-signature-checks.yaml"   # requirements
+      - "docs/design/file-assert/modeling/file-assert-pdf-signature-checks.md"        # design
+      - "docs/verification/file-assert/modeling/file-assert-pdf-signature-checks.md"  # verification
+      - "src/**/Modeling/FileAssertPdfSignatureChecks.cs"                             # implementation
+      - "test/**/Modeling/FileAssertPdfSignatureChecksTests.cs"                       # unit tests
+
   # FileAssert-Modeling-FileAssertXmlAssert Review (one per unit)
   - id: FileAssert-Modeling-FileAssertXmlAssert
     title: Review that FileAssert Modeling FileAssertXmlAssert Implementation is Correct
@@ -635,6 +650,14 @@ reviews:
       - "docs/reqstream/ots/pdfkitlayout.yaml"                       # OTS requirements
       - "docs/design/ots/pdfkitlayout.md"                            # OTS design
       - "docs/verification/ots/pdfkitlayout.md"                      # OTS verification
+
+  # OTS-PdfKitSigning Review (one per OTS item)
+  - id: OTS-PdfKitSigning
+    title: Review that PdfKit.Signing Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/pdfkitsigning.yaml"                      # OTS requirements
+      - "docs/design/ots/pdfkitsigning.md"                           # OTS design
+      - "docs/verification/ots/pdfkitsigning.md"                     # OTS verification
 
   # OTS-HtmlAgilityPack Review (one per OTS item)
   - id: OTS-HtmlAgilityPack

@@ -447,6 +447,27 @@ sections:
           - IntegrationTest_PdfConformanceChecks_ProblemsFound_ReportsEachProblem
           - IntegrationTest_PdfConformanceChecks_UnsupportedPdfaPart_ReportsCannotBeValidated
 
+      - id: FileAssert-System-PdfSignatureChecks
+        title: |
+          The FileAssert tool shall check the digital signatures of a PDF document (their number,
+          validity, trust, and whether one covers the whole file) with the optional `signatures`
+          block of a `pdf:` block, offline and without checking revocation, and shall reject an
+          invalid `signatures` block as a configuration error.
+        justification: |
+          Contracts and releases are signed, and a pipeline needs to know that a signature is intact,
+          comes from a certificate the machine trusts, and covers the final file. The check must give
+          the same answer without a network, so it does not check revocation and downloads nothing.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-PdfSignatureChecksOptions
+          - FileAssert-Modeling-PdfSignatureChecks
+          - FileAssert-OTS-PdfKitSigning
+        tests:
+          - IntegrationTest_PdfSignatureChecks_ValidSignature_ReturnsZero
+          - IntegrationTest_PdfSignatureChecks_TamperedSignature_ReportsInvalid
+          - IntegrationTest_PdfSignatureChecks_SelfSignedCertificate_ReportsNotTrusted
+          - IntegrationTest_PdfSignatureChecks_InvalidConfiguration_ReportsConfigurationError
+
       - id: FileAssert-System-PdfPassword
         title: |
           The FileAssert tool shall open PDF documents that need a user password using a password

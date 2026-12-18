@@ -1,0 +1,113 @@
+---
+# PdfKit.Signing OTS Software Requirements
+#
+# Requirements for the PdfKit.Signing library functionality consumed by FileAssert.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PdfKit.Signing Requirements
+        requirements:
+          - id: FileAssert-OTS-PdfKitSigning-Verify
+            title: |
+              PdfKit.Signing shall verify the signatures of a PDF document: the byte range, the
+              digest, and the signature, and report a document changed inside the signed range as not
+              intact.
+            justification: |
+              FileAssert's `valid` check relies on `PdfSignatureVerifier.Verify` and the
+              `IsIntact` result of each signature, which also reports the issue that explains a
+              signature that is not intact.
+            tags: [ots]
+            tests:
+              - FileAssertPdfSignatureChecks_PdfKitSigning_SignsAndVerifiesDocument
+              - FileAssertPdfSignatureChecks_PdfKitSigning_ReportsTamperedAndLaterChanges
+
+          - id: FileAssert-OTS-PdfKitSigning-LaterChanges
+            title: |
+              PdfKit.Signing shall classify the changes that follow a signature, report whether a
+              signature covers the whole file, and report a disallowed later change as a signature
+              that is not intact.
+            justification: |
+              FileAssert's `valid` and `covers-whole-file` checks read `IsIntact`, `CoversWholeFile`,
+              and the modification level of each signature to tell a permitted change from a
+              disallowed one and from bytes that no signature covers.
+            tags: [ots]
+            tests:
+              - FileAssertPdfSignatureChecks_PdfKitSigning_ReportsTamperedAndLaterChanges
+              - FileAssertPdfSignatureChecks_Apply_CoversWholeFileTrailingBytes_ReportsUnsignedData
+              - FileAssertPdfSignatureChecks_Apply_CoversWholeFileLaterRevision_ReportsLaterRevisions
+
+          - id: FileAssert-OTS-PdfKitSigning-Trust
+            title: |
+              PdfKit.Signing shall never report a signer as trusted without a chain policy, and shall
+              evaluate the signer certificate chain under the chain policy of the caller, including a
+              custom root trust and no revocation check, without downloading anything.
+            justification: |
+              FileAssert's `trusted` check passes an explicit offline chain policy and relies on
+              `IsTrusted`. A custom root policy is what lets the tests trust a certificate without
+              installing it into a machine or user store.
+            tags: [ots]
+            tests:
+              - FileAssertPdfSignatureChecks_PdfKitSigning_WithoutChainPolicy_IsNeverTrusted
+              - FileAssertPdfSignatureChecks_Apply_TrustedWithCustomRoot_NoError
+              - FileAssertPdfSignatureChecks_Apply_TrustedSelfSignedWithSystemPolicy_ReportsNotTrusted
+
+          - id: FileAssert-OTS-PdfKitSigning-Completeness
+            title: |
+              PdfKit.Signing shall report that a verification is incomplete when it read only part of
+              the signature fields, and that the analysis of the later changes of a signature is
+              incomplete when a limit was reached.
+            justification: |
+              FileAssert never compares a partial result. It relies on `IsComplete` and on the
+              incomplete-analysis issue of a signature to report that the result could not be fully
+              determined.
+            tags: [ots]
+            tests:
+              - FileAssertPdfSignatureChecks_PdfKitSigning_ReportsIncompleteVerification
+              - FileAssertPdfSignatureChecks_Apply_MoreSignaturesThanLimit_ReportsCouldNotBeDetermined
+              - FileAssertPdfSignatureChecks_Apply_ChangeAnalysisIncomplete_ReportsCouldNotBeDetermined
+
+          - id: FileAssert-OTS-PdfKitSigning-Password
+            title: |
+              PdfKit.Signing shall verify an encrypted PDF document with the password given in the
+              verification options, and shall raise a distinct password exception when the password
+              is missing or wrong.
+            justification: |
+              FileAssert verifies the signatures of a document that needs a password with the password
+              of the `pdf:` block, and reports a password failure by its code without disclosing the
+              password.
+            tags: [ots]
+            tests:
+              - FileAssertPdfSignatureChecks_PdfKitSigning_EncryptedDocument_OpensWithPassword
+              - FileAssertPdfAssert_RunSignatureChecks_Failure_NoPasswordInLog
+
+          - id: FileAssert-OTS-PdfKitSigning-Sign
+            title: |
+              PdfKit.Signing shall sign a PDF document by an incremental update with a local
+              certificate, including a second signature on an already signed document.
+            justification: |
+              FileAssert's tests create signed documents in memory with a certificate that is created
+              for the test, so no signed file and no private key has to be checked in. This is
+              test-fixture use only.
+            tags: [ots]
+            tests:
+              - FileAssertPdfSignatureChecks_PdfKitSigning_SignsAndVerifiesDocument
+              - FileAssertPdfSignatureChecks_Apply_CountTwoSignatures_WithinBounds_NoError
+
+          - id: FileAssert-OTS-PdfKitSigning
+            title: |
+              PdfKit.Signing shall verify the digital signatures of PDF documents, classify later
+              changes, evaluate signer trust under a caller policy, report incomplete verification,
+              open encrypted documents with a password, and sign documents.
+            justification: |
+              Composite requirement covering all PdfKit.Signing features consumed by FileAssert. This
+              is a non-requirement grouping node; verification evidence is carried by the atomic child
+              requirements below.
+            tags: [ots]
+            children:
+              - FileAssert-OTS-PdfKitSigning-Verify
+              - FileAssert-OTS-PdfKitSigning-LaterChanges
+              - FileAssert-OTS-PdfKitSigning-Trust
+              - FileAssert-OTS-PdfKitSigning-Completeness
+              - FileAssert-OTS-PdfKitSigning-Password
+              - FileAssert-OTS-PdfKitSigning-Sign

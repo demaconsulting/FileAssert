@@ -19,6 +19,7 @@ includes:
   - docs/reqstream/file-assert/modeling/file-assert-text-assert.yaml
   - docs/reqstream/file-assert/modeling/file-assert-pdf-assert.yaml
   - docs/reqstream/file-assert/modeling/file-assert-pdf-document-checks.yaml
+  - docs/reqstream/file-assert/modeling/file-assert-pdf-signature-checks.yaml
   - docs/reqstream/file-assert/modeling/file-assert-xml-assert.yaml
   - docs/reqstream/file-assert/modeling/file-assert-html-assert.yaml
   - docs/reqstream/file-assert/modeling/file-assert-yaml-assert.yaml
@@ -49,10 +50,11 @@ includes:
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
   - docs/reqstream/ots/tools/sbommark.yaml
-  # cspell:ignore yamldotnet pdfkitcore pdfkitlayout htmlagilitypack filesystemglobbing
+  # cspell:ignore yamldotnet pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filesystemglobbing
   - docs/reqstream/ots/yamldotnet.yaml
   - docs/reqstream/ots/pdfkitcore.yaml
   - docs/reqstream/ots/pdfkitlayout.yaml
+  - docs/reqstream/ots/pdfkitsigning.yaml
   - docs/reqstream/ots/htmlagilitypack.yaml
   - docs/reqstream/ots/filesystemglobbing.yaml
   - docs/reqstream/ots/help-cards.yaml

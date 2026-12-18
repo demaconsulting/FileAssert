@@ -1713,6 +1713,118 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Writes a configuration that checks the signatures of <c>*.pdf</c>.
+    /// </summary>
+    /// <param name="directory">The directory holding the configuration.</param>
+    /// <param name="valid">The text of the <c>valid</c> value.</param>
+    /// <param name="trusted">Whether to add the <c>trusted</c> check.</param>
+    /// <returns>The path of the configuration file.</returns>
+    private static string WriteSignatureChecksConfig(TemporaryDirectory directory, string valid = "true", bool trusted = false)
+    {
+        var configPath = directory.GetFilePath(".fileassert.yaml");
+        var trustedLine = trusted ? "trusted: true" : string.Empty;
+        File.WriteAllText(configPath, $"""
+            tests:
+              - name: "Signed contract"
+                files:
+                  - pattern: "*.pdf"
+                    count: 1
+                    pdf:
+                      signatures:
+                        count:
+                          min: 1
+                        valid: {valid}
+                        covers-whole-file: true
+                        {trustedLine}
+            """);
+        return configPath;
+    }
+
+    /// <summary>
+    ///     Test that a PDF with an intact signature that covers the whole file returns zero.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_ValidSignature_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("contract-signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = WriteSignatureChecksConfig(tempDir);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a PDF changed after it was signed returns non-zero and the log says the signature is not valid.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_TamperedSignature_ReportsInvalid()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(
+            tempDir.GetFilePath("contract-signed.pdf"),
+            Modeling.FileAssertPdfSignatureChecksTests.Tamper(Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf()));
+        var configPath = WriteSignatureChecksConfig(tempDir);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("PDF signatures are not valid: signature 'Signature1' is not intact", log);
+    }
+
+    /// <summary>
+    ///     Test that a self-signed signature is valid but not trusted: the offline operating system policy
+    ///     does not trust a certificate that nobody installed.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_SelfSignedCertificate_ReportsNotTrusted()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("contract-signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = WriteSignatureChecksConfig(tempDir, trusted: true);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("PDF signatures are not trusted", log);
+        Assert.DoesNotContain("are not valid", log);
+    }
+
+    /// <summary>
+    ///     Test that an invalid <c>signatures</c> block is reported as a configuration error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_InvalidConfiguration_ReportsConfigurationError()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("contract-signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = WriteSignatureChecksConfig(tempDir, "false");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error:", output);
+        Assert.Contains("'signatures valid' must be true", output);
+    }
+
+    /// <summary>
     ///     Builds a plain one-page PDF document.
     /// </summary>
     /// <returns>The bytes of the PDF document.</returns>

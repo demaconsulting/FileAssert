@@ -34,6 +34,7 @@ package FileAssert {
         part yamlDotNet : YamlDotNet;
         part pdfKitCore : PdfKitCore;
         part pdfKitLayout : PdfKitLayout;
+        part pdfKitSigning : PdfKitSigning;
         part htmlAgilityPack : HtmlAgilityPack;
         part fileSystemGlobbing : FileSystemGlobbing;
         part helpCards : HelpCards;

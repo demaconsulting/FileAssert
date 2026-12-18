@@ -24,6 +24,7 @@ input-files:
   - docs/design/file-assert/modeling/file-assert-text-assert.md
   - docs/design/file-assert/modeling/file-assert-pdf-assert.md
   - docs/design/file-assert/modeling/file-assert-pdf-document-checks.md
+  - docs/design/file-assert/modeling/file-assert-pdf-signature-checks.md
   - docs/design/file-assert/modeling/file-assert-xml-assert.md
   - docs/design/file-assert/modeling/file-assert-html-assert.md
   - docs/design/file-assert/modeling/file-assert-yaml-assert.md
@@ -42,6 +43,7 @@ input-files:
   - docs/design/ots/yamldotnet.md
   - docs/design/ots/pdfkitcore.md
   - docs/design/ots/pdfkitlayout.md
+  - docs/design/ots/pdfkitsigning.md
   - docs/design/ots/htmlagilitypack.md
   - docs/design/ots/filesystemglobbing.md
   - docs/design/ots/help-cards.md

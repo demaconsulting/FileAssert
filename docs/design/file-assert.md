@@ -82,7 +82,9 @@ The following sequence describes the normal execution path:
       otherwise applies metadata, page, body text, and document-level assertions (version,
       tagging, encryption, claimed conformance, PDF/A and PDF/UA problem checks, attachments,
       bookmarks, form fields,
-      well-formedness, text completeness, hidden text). An error while one PDF is checked fails
+      well-formedness, text completeness, hidden text) and, when a `signatures` block is declared,
+      verifies the digital signatures (count, validity, trust, and whether one covers the whole file).
+      An error while one PDF is checked fails
       only that file.
    d. If an `xml:` block is defined, attempts to parse the file using `System.Xml.Linq`; reports
       an immediate error if parsing fails, otherwise applies XPath node count assertions.
@@ -181,6 +183,8 @@ Runtime library dependencies used by the FileAssert system:
   repair status, and PDF creation for the self-test.
 - **PdfKit.Layout**: reading-order body text extraction and text statistics (unmapped and hidden text) from
   PDF documents.
+- **PdfKit.Signing**: verification of the digital signatures of PDF documents (integrity, later changes,
+  and signer trust under an offline chain policy); it also signs the documents of the test fixtures.
 - **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions.
 - **Microsoft.Extensions.FileSystemGlobbing**: cross-platform glob pattern evaluation for file discovery.
 - **DemaConsulting.TestResults**: serialization of test results to TRX and JUnit XML formats.

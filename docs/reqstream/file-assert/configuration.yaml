@@ -80,6 +80,21 @@ sections:
             tests:
               - Configuration_LoadYaml_PdfConformanceChecks_BuildsAndRuns_NoError
 
+          - id: FileAssert-Configuration-PdfSignatureChecksOptions
+            title: |
+              The Configuration subsystem shall accept the optional `signatures` block of the `pdf:`
+              block (`count`, `valid`, `trusted`, and `covers-whole-file`) and build the test
+              hierarchy with it, rejecting an invalid block when the file is loaded.
+            justification: |
+              The signature checks are part of the test-suite configuration. An invalid block is a
+              mistake in the file, so it is reported when the file is loaded rather than after other
+              tests have run.
+            children:
+              - FileAssert-FileAssertData-PdfSignatureChecks
+            tests:
+              - Configuration_LoadYaml_PdfSignatureChecks_BuildsAndRuns_NoError
+              - Configuration_LoadYaml_PdfSignatureChecksInvalid_ThrowsInvalidOperationException
+
           - id: FileAssert-Configuration-PdfPasswordOption
             title: |
               The Configuration subsystem shall accept an optional `password` key in the `pdf:` block

@@ -65,7 +65,7 @@ continues. PdfKit messages describe the file and never carry the password FileAs
 
 PdfKit is pre-1.0 and its API can change in any pre-release. The package reference is therefore
 pinned to an exact version, with a comment in the project file, and is bumped together with
-PdfKit.Layout, which depends on the same version of PdfKit.Core.
+PdfKit.Layout and PdfKit.Signing, which depend on the same version of PdfKit.Core.
 
 ### Licensing
 

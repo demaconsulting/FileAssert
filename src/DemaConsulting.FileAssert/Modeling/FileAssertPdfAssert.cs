@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using System.Globalization;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
@@ -33,10 +34,14 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///     matched file.
 /// </summary>
 /// <remarks>
-///     The document-level checks (version, tagging, encryption, claimed conformance, attachments,
+///     The document-level checks (version, tagging, encryption, claimed conformance, the PDF/A and PDF/UA
+///     problem checks, attachments,
 ///     bookmarks, form fields, well-formedness, text completeness, and hidden text) are delegated to
 ///     <see cref="FileAssertPdfDocumentChecks"/>. The per-page layout analysis is created lazily and
 ///     shared, so it runs once and only when the body text rules or a check needs it.
+///     The digital signature checks are delegated to <see cref="FileAssertPdfSignatureChecks"/>, which
+///     verifies the raw file: the entry is read a second time, only when a <c>signatures</c> key is
+///     configured, and the password is passed to PdfKit as an option value that is never written.
 ///     A failure while checking one file (an unexpected parse or runtime error after the file was opened,
 ///     or a metadata regular expression that times out) fails only that file's test: it is reported as an
 ///     assertion failure and the run continues with the remaining files.
@@ -299,6 +304,9 @@ internal sealed class FileAssertPdfAssert
     /// <summary>The document-level checks (version, tagging, conformance claim, counts, and so on).</summary>
     private readonly FileAssertPdfDocumentChecks _documentChecks;
 
+    /// <summary>The digital signature checks, or null when no <c>signatures</c> key is configured.</summary>
+    private readonly FileAssertPdfSignatureChecks? _signatureChecks;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertPdfAssert"/> class.
     /// </summary>
@@ -308,13 +316,15 @@ internal sealed class FileAssertPdfAssert
     /// <param name="password">The password template, or null for no password.</param>
     /// <param name="environmentLookup">The environment variable lookup used to resolve the password.</param>
     /// <param name="documentChecks">The document-level checks.</param>
+    /// <param name="signatureChecks">The digital signature checks, or null for none.</param>
     private FileAssertPdfAssert(
         IReadOnlyList<PdfMetadataRule> metadata,
         PdfPages? pages,
         IReadOnlyList<FileAssertRule> text,
         EnvironmentTemplate? password,
         Func<string, string?> environmentLookup,
-        FileAssertPdfDocumentChecks documentChecks)
+        FileAssertPdfDocumentChecks documentChecks,
+        FileAssertPdfSignatureChecks? signatureChecks)
     {
         _metadata = metadata;
         _pages = pages;
@@ -322,6 +332,7 @@ internal sealed class FileAssertPdfAssert
         _password = password;
         _environmentLookup = environmentLookup;
         _documentChecks = documentChecks;
+        _signatureChecks = signatureChecks;
     }
 
     /// <summary>
@@ -341,17 +352,22 @@ internal sealed class FileAssertPdfAssert
     ///     The evaluation timeout of the metadata <c>matches</c> regular expressions; null selects the shared
     ///     default. Injectable so tests can provoke a timeout quickly.
     /// </param>
+    /// <param name="chainPolicyFactory">
+    ///     Creates the certificate chain policy of the <c>signatures</c> trust check; null selects the offline
+    ///     operating system policy. Injectable so tests can trust a certificate without installing it.
+    /// </param>
     /// <returns>A new <see cref="FileAssertPdfAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when a metadata rule does not specify a field name or constraint, when a document-level
-    ///     check has an invalid value, or when the password contains a malformed environment variable
-    ///     reference. The message never contains the password.
+    ///     or signature check has an invalid value, or when the password contains a malformed environment
+    ///     variable reference. The message never contains the password.
     /// </exception>
     internal static FileAssertPdfAssert Create(
         FileAssertPdfData data,
         Func<string, string?>? environmentLookup = null,
-        TimeSpan? regexTimeout = null)
+        TimeSpan? regexTimeout = null,
+        Func<X509ChainPolicy>? chainPolicyFactory = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -391,7 +407,8 @@ internal sealed class FileAssertPdfAssert
             text.AsReadOnly(),
             password,
             environmentLookup ?? (name => Environment.GetEnvironmentVariable(name)),
-            FileAssertPdfDocumentChecks.Create(data));
+            FileAssertPdfDocumentChecks.Create(data),
+            data.Signatures != null ? FileAssertPdfSignatureChecks.Create(data.Signatures, chainPolicyFactory) : null);
     }
 
     /// <summary>
@@ -456,6 +473,45 @@ internal sealed class FileAssertPdfAssert
         using (document)
         {
             RunDocumentAssertions(context, displayPath, document);
+        }
+
+        // The signature checks verify the raw file, so they read the entry once more, and only when configured
+        RunSignatureChecks(context, displayPath, () => container.OpenEntry(entryPath), password);
+    }
+
+    /// <summary>
+    ///     Verifies the digital signatures of the file and applies the configured signature checks, when any
+    ///     is configured, and contains any failure to this document.
+    /// </summary>
+    /// <remarks>
+    ///     A failure while the signatures are checked (the entry cannot be read again, or PdfKit cannot read
+    ///     the file) is reported as an assertion failure of this file and the run continues. A password
+    ///     exception is described by its failure code only, never by its text. The password is passed to
+    ///     PdfKit as an option value and is never written.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="displayPath">The display path of the file, used in error messages.</param>
+    /// <param name="openEntry">Opens a new stream over the bytes of the entry.</param>
+    /// <param name="password">The password to open the document with, or null.</param>
+    internal void RunSignatureChecks(IContext context, string displayPath, Func<Stream> openEntry, string? password)
+    {
+        if (_signatureChecks == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _signatureChecks.Run(context, displayPath, openEntry, password);
+        }
+        catch (PdfPasswordException ex)
+        {
+            context.WriteError($"File '{displayPath}' PDF signatures could not be checked: PdfPasswordException ({ex.Code})");
+        }
+        catch (Exception ex)
+        {
+            // A failure while checking one file must fail only this file's test, whatever its type
+            context.WriteError($"File '{displayPath}' PDF signatures could not be checked: {DescribeFailure(ex)}");
         }
     }
 

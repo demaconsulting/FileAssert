@@ -30,8 +30,8 @@ FileAssert provides:
 - 🔍 **Glob File Selection**: Select files with glob patterns and check how many match
 - 📏 **Size and Text Checks**: Assert file sizes, required or forbidden text, and regular expressions
 - 📄 **PDF Assertions**: Check PDF metadata, page counts, body text (in reading order), and document properties such as
-  version, tagging, claimed PDF/A conformance, and PDF/A and PDF/UA problem checks, including
-  password-protected PDFs
+  version, tagging, claimed PDF/A conformance, PDF/A and PDF/UA problem checks, and digital signatures,
+  including password-protected PDFs
 - 🧩 **XML and HTML Queries**: Count the nodes an XPath query selects in XML and HTML documents
 - 🗂️ **JSON and YAML Queries**: Count the nodes a dot-notation path selects in JSON and YAML files
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips

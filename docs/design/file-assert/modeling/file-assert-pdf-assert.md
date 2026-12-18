@@ -7,9 +7,12 @@
 The `FileAssertPdfAssert` class attempts to parse a matched file as a PDF document using
 PdfKit. If parsing fails, an error is reported and no further assertions are evaluated.
 Otherwise it applies metadata field assertions, page count constraints, body text rules, and the
-document-level checks (version, tagging, encryption, claimed conformance, attachments, bookmarks,
+document-level checks (version, tagging, encryption, claimed conformance, the PDF/A and PDF/UA problem
+checks, attachments, bookmarks,
 form fields, well-formedness, text completeness, and hidden text), which it delegates to
-`FileAssertPdfDocumentChecks`. The page layout analysis is created lazily and shared by the text
+`FileAssertPdfDocumentChecks`. When the block has a `signatures` key it also verifies the digital
+signatures of the file, which it delegates to `FileAssertPdfSignatureChecks` (see *Signature Checks*
+below). The page layout analysis is created lazily and shared by the text
 rules and the checks that need it, so it runs once and only when something uses it. An error
 that occurs while the assertions read an opened document fails only that file (see *Failure
 Isolation* below). The body text is extracted in reading order: a tagged page reads in the order and paragraphs of
@@ -108,6 +111,7 @@ file.
 | `_password` | `EnvironmentTemplate?` | Parsed password text (null if not declared); a secret. |
 | `_environmentLookup` | `Func<string, string?>` | Reads an environment variable; null result = not defined. |
 | `_documentChecks` | `FileAssertPdfDocumentChecks` | The document-level checks; validated at creation. |
+| `_signatureChecks` | `FileAssertPdfSignatureChecks?` | Signature checks; null if not declared. |
 
 ###### FileAssertPdfAssert Factory
 
@@ -115,13 +119,17 @@ file.
 internal static FileAssertPdfAssert Create(
     FileAssertPdfData data,
     Func<string, string?>? environmentLookup = null,
-    TimeSpan? regexTimeout = null)
+    TimeSpan? regexTimeout = null,
+    Func<X509ChainPolicy>? chainPolicyFactory = null)
 ```
 
-Creates metadata rules, page constraints, text rules, and the document-level checks from the DTO; an
-invalid document check is rejected here with an `InvalidOperationException`. The `regexTimeout`
+Creates metadata rules, page constraints, text rules, the document-level checks, and, when a
+`signatures` block is declared, the signature checks from the DTO; an
+invalid document or signature check is rejected here with an `InvalidOperationException`. The `regexTimeout`
 parameter is the evaluation timeout of the metadata `matches` regular expressions (null selects
-`RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. When a password is declared
+`RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. The `chainPolicyFactory`
+parameter is passed to the signature checks, so tests can trust a certificate without installing it
+(null selects the offline operating system policy). When a password is declared
 it is parsed with `EnvironmentTemplate.Parse`, so a malformed reference is rejected here, when the
 configuration is loaded; a `FormatException` is rethrown as an `InvalidOperationException` whose
 message is `PDF 'password' contains a malformed environment variable reference: <reason>`, where
@@ -169,6 +177,27 @@ Execution proceeds in the following steps:
       warning (and still continues) when a page was truncated, and applies each rule to the
       resulting string.
    5. Calls `FileAssertPdfDocumentChecks.Apply` with the document and the lazy layout.
+5. After the document assertions, calls `RunSignatureChecks` (see *Signature Checks*), which does
+   nothing unless a `signatures` block is declared.
+
+###### FileAssertPdfAssert Signature Checks
+
+```csharp
+internal void RunSignatureChecks(IContext context, string displayPath, Func<Stream> openEntry, string? password)
+```
+
+The signature verification needs the raw bytes of the file, which PdfKit.Core does not keep once the
+document is open, so `Run` hands the checks a function that opens the entry again, and only when a
+`signatures` block is declared. A second open keeps the input limit of the verification, leaves a
+configuration without the block unchanged, and does not hold the file bytes while the layout is
+analyzed. A file that is not a PDF, or that needs a password that was not given, returns earlier, so
+the signatures are never attempted for it. The resolved password is handed to the verification as an
+option value and is never stored or written.
+
+`RunSignatureChecks` isolates failures like `RunDocumentAssertions`: a generic `catch (Exception)`
+writes `File '<displayPath>' PDF signatures could not be checked: <ExceptionTypeName>: <message>`, so
+the test of this file fails and the run continues. A `PdfPasswordException` is described by its failure
+code only, never by its text, as in the open path.
 
 ###### FileAssertPdfAssert Failure Isolation
 
@@ -359,16 +388,23 @@ files:
       tagged: true
       encrypted: false
       conformance: { pdfa: "3b", pdfua: 1 }
+      pdfa-clean: true
+      pdfua-clean: true
       attachments: { max: 0 }
       bookmarks: { min: 1 }
       form-fields: { max: 0 }
       well-formed: true
       text-complete: true
       hidden-text: false
+      signatures:
+        count: { min: 1 }
+        valid: true
+        covers-whole-file: true
 ```
 
 The `metadata` field names are `Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and
-`Language`. The other keys are described in the design of `FileAssertPdfDocumentChecks`.
+`Language`. The other keys are described in the designs of `FileAssertPdfDocumentChecks` and
+`FileAssertPdfSignatureChecks`.
 
 #### Design Decisions
 
@@ -420,9 +456,13 @@ The `metadata` field names are `Title`, `Author`, `Subject`, `Keywords`, `Creato
 - **Lazy shared layout**: The page layout analysis is the expensive step. A `Lazy<PdfLayoutDocument>`
   lets the text rules, the `tagged` check, and the text-statistics checks share one analysis, and a
   configuration that needs none of them does no layout work at all.
-- **Document checks in their own unit**: Ten optional checks need validation and evaluation code of
+- **Document checks in their own unit**: The optional checks need validation and evaluation code of
   their own, so they live in `FileAssertPdfDocumentChecks` and this class keeps the open, password,
   metadata, page, text, and isolation flow.
+- **Signature checks read the entry again**: The verification needs the raw file and a different OTS
+  library, so it is its own unit and the entry is opened a second time, only when it is configured.
+  Buffering the bytes of every file for the sake of an option that most configurations do not use would
+  cost memory for nothing.
 - **Shared text rule hierarchy**: Body text assertions delegate to the same `FileAssertRule`
   hierarchy used by `FileAssertTextAssert`, ensuring consistent rule behavior across all
   assertion types.
@@ -443,6 +483,7 @@ document-level checks — using PdfKit as the PDF library, and contains any fail
 | `_password` | `EnvironmentTemplate?` | Parsed password text; `null` if not declared. A secret. |
 | `_environmentLookup` | `Func<string, string?>` | Environment variable lookup used to resolve the password. |
 | `_documentChecks` | `FileAssertPdfDocumentChecks` | Document-level checks. |
+| `_signatureChecks` | `FileAssertPdfSignatureChecks?` | Signature checks; `null` if not declared. |
 
 Inner class `PdfMetadataRule` holds:
 
@@ -463,9 +504,10 @@ Inner class `PdfPages` holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertPdfData, lookup, regexTimeout)` | Builds the rules, checks, and password template. |
-| `Run(IContext, IFileContainer, string)` | Resolves the password; opens PDF; runs the assertions. |
+| `Create(data, lookup, regexTimeout, chainPolicyFactory)` | Builds the rules, checks, and password template. |
+| `Run(IContext, IFileContainer, string)` | Opens the PDF with the password; runs all checks. |
 | `RunDocumentAssertions(IContext, string, PdfDocument)` | Applies all assertions; reports an exception as a failure. |
+| `RunSignatureChecks(IContext, string, Func<Stream>, string?)` | Verifies the signatures when configured. |
 | `DescribeFailure(Exception)` | Builds the exception type and message text. |
 | `ApplyAssertions(...)` *(private)* | Metadata, pages, text rules, then the document checks. |
 | `ApplyTextRules(...)` *(private)* | Truncation warning, then each text rule on the page text. |
@@ -495,15 +537,17 @@ Inner class `PdfPages` holds:
 | Unrecognized metadata field name | Result is `null`; `Contains`/`Matches` run against null. |
 | Document check has an invalid value | `Create` throws `InvalidOperationException` (a configuration error). |
 | Any exception while the assertions run | Error "could not be fully checked"; the run continues. |
+| Any exception while the signatures are verified | Error "signatures could not be checked"; the run continues. |
 
 #### Dependencies
 
-- **Delegates to**: `FileAssertRule.Apply` for body text validation and `FileAssertPdfDocumentChecks`
-  for the document-level checks.
-- **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password.
+- **Delegates to**: `FileAssertRule.Apply` for body text validation, `FileAssertPdfDocumentChecks` for the
+  document-level checks, and `FileAssertPdfSignatureChecks` for the digital signature checks.
+- **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password, and `IFileContainer`
+  to open the entry again for the signatures.
 - **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs (with the password) and reading the
   page count, metadata, and language, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text
-  extraction.
+  extraction. PdfKit.Signing is not a direct dependency: the signature checks unit owns it.
 - **Configuration dependency**: `FileAssertPdfData`, `FileAssertPdfMetadataRuleData`,
   `FileAssertPdfPagesData`, the document-check DTOs, and `FileAssertRuleData` DTOs from the Configuration subsystem.
 

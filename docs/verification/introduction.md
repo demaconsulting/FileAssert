@@ -57,6 +57,7 @@ The following runtime OTS items are also covered:
 - **YamlDotNet** — YAML parsing and deserialization library
 - **PdfKit.Core** — PDF reading and writing library
 - **PdfKit.Layout** — PDF layout analysis library
+- **PdfKit.Signing** — PDF digital signature library
 - **HtmlAgilityPack** — HTML parsing library
 - **FileSystemGlobbing** — glob pattern-matching library
 - **HelpCards** — built-in help library

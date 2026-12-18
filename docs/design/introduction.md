@@ -27,6 +27,7 @@ Runtime OTS items:
 - **HtmlAgilityPack**: integration and usage design.
 - **PdfKit.Core**: integration and usage design.
 - **PdfKit.Layout**: integration and usage design.
+- **PdfKit.Signing**: integration and usage design.
 - **TestResults**: integration and usage design.
 - **YamlDotNet**: integration and usage design.
 

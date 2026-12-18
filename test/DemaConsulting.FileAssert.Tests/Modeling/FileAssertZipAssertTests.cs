@@ -781,6 +781,54 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that Run verifies the signatures of a PDF zip entry, which is read a second time for the
+    ///     verification.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EntryPdfSignature_ReReadsEntry_NoError()
+    {
+        // Arrange - a signed PDF stored as a zip entry
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithBinaryEntry(tempFile, "signed.pdf", FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+            var data = new FileAssertZipData
+            {
+                Files =
+                [
+                    new FileAssertFileData
+                    {
+                        Pattern = "signed.pdf",
+                        Pdf = new FileAssertPdfData
+                        {
+                            Signatures = new FileAssertPdfSignaturesData
+                            {
+                                Count = new FileAssertPdfCountData { Min = 1, Max = 1 },
+                                Valid = true,
+                                CoversWholeFile = true
+                            }
+                        }
+                    }
+                ]
+            };
+            var zipAssert = FileAssertZipAssert.Create(data);
+            using var context = Context.Create(["--silent"]);
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert
+            Assert.Equal(0, context.ExitCode);
+            Assert.Equal(0, context.ErrorCount);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that Run opens a password-protected PDF zip entry using the password of the
     ///     <c>pdf:</c> asserter, resolved from the process environment.
     /// </summary>

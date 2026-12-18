@@ -373,7 +373,7 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <summary>
     ///     Represents the bounds of an element count (attachments, bookmarks, or form fields).
     /// </summary>
-    private sealed class CountConstraint
+    internal sealed class CountConstraint
     {
         /// <summary>
         ///     Initializes a new instance of the <see cref="CountConstraint"/> class.
@@ -673,7 +673,7 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <param name="key">The configuration key, used in the error message.</param>
     /// <returns>True when the check is configured (the value is true).</returns>
     /// <exception cref="InvalidOperationException">Thrown when the value is false.</exception>
-    private static bool RequireTrue(bool? value, string key)
+    internal static bool RequireTrue(bool? value, string key)
     {
         if (value == false)
         {
