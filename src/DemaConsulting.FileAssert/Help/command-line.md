@@ -80,7 +80,7 @@ filter: the name or a tag of the tests to run. Common runs:
 - -v, --version: Print only the version.
 - -?, -h, --help: Print the short usage text.
 - --config FILE: The test suite to run; default .fileassert.yaml.
-- --results FILE: Write the test outcomes as .trx or .xml. --result also works.
+- --results FILE, --result FILE: Write the test outcomes as .trx or .xml.
 - --silent: Hide console output. Failures still set exit code 1.
 - --log FILE: Also write the output to a file. A missing folder is created.
 - --validate: Run the self-tests ([[self-validation]]).

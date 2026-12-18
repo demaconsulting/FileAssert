@@ -676,7 +676,7 @@ The following command-line options are supported:
 | `-?`, `-h`, `--help` | Display help message |
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation |
-| `--results <file>` | Write test results to file (TRX or JUnit format) |
+| `--results <file>`, `--result <file>` | Write test results to file (TRX or JUnit format) |
 | `--log <file>` | Write output to log file |
 | `--config <file>` | Path to the tests file (default: `.fileassert.yaml`) |
 | `--depth <#>` | Heading depth for self-validation output (1-6, default: 1) |

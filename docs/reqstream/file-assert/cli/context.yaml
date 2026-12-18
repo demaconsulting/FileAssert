@@ -27,6 +27,7 @@ sections:
                   - Context_Create_SilentFlag_SetsSilentTrue
                   - Context_Create_ValidateFlag_SetsValidateTrue
                   - Context_Create_ResultsFlag_SetsResultsFile
+                  - Context_Create_ResultAliasFlag_SetsResultsFile
                   - Context_Create_LogFlag_OpensLogFile
                   - Context_Create_ResultsFlag_DashPrefixedValue_SetsResultsFile
 

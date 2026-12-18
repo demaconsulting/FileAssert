@@ -51,9 +51,9 @@ exit code is 0.
 
 **Scenario**: `Program.Run` is called with a context created from `["--help"]`.
 
-**Expected**: Standard output contains "Usage:", "Options:", "--version", "--help", and the
-`fileassert help [topic]` usage line, and ends with the pointer to the help command; exit code
-is 0.
+**Expected**: Standard output contains "Usage:", "Options:", "--version", "--help", the
+`--results <file>, --result <file>` option line, and the `fileassert help [topic]` usage line, and
+ends with the pointer to the help command; exit code is 0.
 
 #### Program_Main_WithHelpVerb_PrintsHelpIndex
 
