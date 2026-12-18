@@ -161,6 +161,35 @@ is written to `context` indicating the unsupported format.
 
 **Expected**: The log contains output from the `FileAssert_Zip` self-validation test.
 
+##### Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingFiles
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_NoMatchingFiles` self-validation test as passed, which
+means a pattern that matches no file (top level and inside a zip archive) failed with exit code 1
+and the message `matched no files`, and the same pattern with `count: 0` passed.
+
+##### Validation_Run_WithSilentContext_LogContainsFileAssertEmptySuite
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_EmptySuite` self-validation test as passed, which means an
+empty `tests` list, a test without `files`, and a file without a `tests` key each failed with exit code 1.
+
+##### Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingTest
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_NoMatchingTest` self-validation test as passed, which means
+a filter that names no test failed with exit code 1 and `no test matches 'nonexistent'`.
+
+##### Validation_Run_WithSilentContext_LogContainsFileAssertMissingConfig
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_MissingConfig` self-validation test as passed, which means a
+run from an empty folder with no `--config` failed with exit code 1 and `No configuration file found`.
+
 ##### Validation_Run_WithDepth_UsesSpecifiedHeadingDepth
 
 **Scenario**: `Validation.Run` is called with a context created with `["--depth", "3"]`.

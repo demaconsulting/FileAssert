@@ -55,6 +55,25 @@ a filter naming one tag is passed to `FileAssertConfig.Run`.
 
 **Expected**: Only the test matching the tag runs; exit code is 0.
 
+#### Configuration_LoadYaml_EmptySuite_ThrowsInvalidOperationException
+
+**Scenario**: A configuration file with `tests: []` is loaded.
+
+**Expected**: An `InvalidOperationException` that says at least one test is required is thrown.
+
+#### Configuration_LoadYaml_TestWithoutFiles_ThrowsInvalidOperationException
+
+**Scenario**: A configuration file with a named test and no `files` key is loaded.
+
+**Expected**: An `InvalidOperationException` that names the test and says a `files:` entry is required is
+thrown.
+
+#### Configuration_Run_NoMatchingFilter_ReportsError
+
+**Scenario**: A valid configuration is loaded and run with a filter that names no test or tag.
+
+**Expected**: `Error: no test matches '<filter>'` is written; exit code is 1.
+
 #### Configuration_Run_WithResultsFile_WritesTrxResultsFile
 
 **Scenario**: A configuration file with one test is loaded. A results file path with a `.trx`

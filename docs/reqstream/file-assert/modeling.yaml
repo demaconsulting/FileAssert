@@ -54,6 +54,21 @@ sections:
             tests:
               - Modeling_ExecuteChain_ReportsFailuresThroughContext
 
+          - id: FileAssert-Modeling-NoMatchingFiles
+            title: |
+              The Modeling subsystem shall report a file pattern that matches no file, including a pattern
+              inside a zip block, as an error when its entry declares none of min, max, or count.
+            justification: |
+              A pattern that matches nothing would run its content checks over zero files and pass
+              without checking anything. The message names the pattern and the test, and for a zip block
+              the archive, so the mistake is easy to find.
+            children:
+              - FileAssert-FileAssertFile-NoMatchingFiles
+              - FileAssert-FileAssertZipAssert-NoMatchingEntries
+            tests:
+              - Modeling_NoMatchingFiles_PatternMatchesNothing_ReportsError
+              - Modeling_NoMatchingFiles_ZipEntryPatternMatchesNothing_ReportsError
+
           - id: FileAssert-Modeling-FileTypeParsing-Text
             title: The Modeling subsystem shall read matched files as plain text when a `text:` block is declared.
             justification: |

@@ -113,6 +113,84 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem reports a pattern that matches no file, and declares
+    ///     no count constraint, as an error that names the pattern and the test.
+    /// </summary>
+    [Fact]
+    public void Modeling_NoMatchingFiles_PatternMatchesNothing_ReportsError()
+    {
+        // Arrange - an empty directory and a pattern with no min, max, or count
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs Present",
+            Files = [new FileAssertFileData { Pattern = "docs/*.md" }]
+        });
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            test.Run(context, tempDir.DirectoryPath);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: pattern 'docs/*.md' in test 'Docs Present' matched no files",
+            File.ReadAllText(logPath));
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem reports a pattern inside a zip block that matches no
+    ///     entry, and declares no count constraint, as an error that names the test and the archive.
+    /// </summary>
+    [Fact]
+    public void Modeling_NoMatchingFiles_ZipEntryPatternMatchesNothing_ReportsError()
+    {
+        // Arrange - an archive without the requested entry
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("archive.zip"), ZipArchiveMode.Create))
+        {
+            zip.CreateEntry("readme.txt");
+        }
+
+        var logPath = tempDir.GetFilePath("errors.log");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Package",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.zip",
+                    Count = 1,
+                    Zip = new FileAssertZipData
+                    {
+                        Files = [new FileAssertFileData { Pattern = "license.txt" }]
+                    }
+                }
+            ]
+        });
+
+        // Act
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            test.Run(context, tempDir.DirectoryPath);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'license.txt' in test 'Package' matched no files in '", log);
+        Assert.Contains("archive.zip", log);
+    }
+
+    /// <summary>
     ///     Verifies that the Modeling subsystem reports a parse error when a file-type
     ///     assertion block is declared but the file cannot be parsed as the declared format.
     /// </summary>

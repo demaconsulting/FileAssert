@@ -175,14 +175,26 @@ public partial class IntegrationTests
     [Fact]
     public void IntegrationTest_SilentFlag_SuppressesOutput()
     {
-        // Arrange: no test-specific state required; _dllPath is resolved in the constructor
+        // Arrange: a configuration whose only assertion passes, so the run has output to suppress
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
 
         // Act
         var exitCode = Runner.Run(
             out var output,
             "dotnet",
             _dllPath,
-            "--silent");
+            "--silent",
+            "--config",
+            configPath);
 
         // Assert
         Assert.Equal(0, exitCode);
@@ -195,7 +207,17 @@ public partial class IntegrationTests
     [Fact]
     public void IntegrationTest_LogFlag_WritesOutputToFile()
     {
-        // Arrange
+        // Arrange: a configuration whose only assertion passes
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
         var logFile = Path.GetTempFileName();
 
         try
@@ -205,6 +227,8 @@ public partial class IntegrationTests
                 out var _,
                 "dotnet",
                 _dllPath,
+                "--config",
+                configPath,
                 "--log",
                 logFile);
 
@@ -586,6 +610,184 @@ public partial class IntegrationTests
 
             // Assert
             Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(originalDirectory);
+        }
+    }
+
+    /// <summary>
+    ///     Test that a pattern that matches no file, with no min, max, or count, is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingFiles_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a pattern with no count constraint that matches nothing
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "NoMatch"
+                files:
+                  - pattern: "nomatch/*.xyz"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1 and the message names the pattern and the test
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'nomatch/*.xyz' in test 'NoMatch' matched no files", output);
+    }
+
+    /// <summary>
+    ///     Test that a pattern that matches no file passes when the entry states that with count 0 or max 0.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingFiles_CountZero_ReturnsZero()
+    {
+        // Arrange: intended emptiness stated with count: 0 and max: 0
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Absent"
+                files:
+                  - pattern: "nomatch/*.xyz"
+                    count: 0
+                  - pattern: "other/*.xyz"
+                    max: 0
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("matched no files", output);
+    }
+
+    /// <summary>
+    ///     Test that a pattern inside a zip block that matches no entry is reported as an error naming the archive.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ZipAssert_EntryPatternMatchesNothing_ReportsError()
+    {
+        // Arrange: an archive without the entry the zip block asks for, and no count constraint
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("archive.zip"), ZipArchiveMode.Create))
+        {
+            zip.CreateEntry("readme.txt");
+        }
+
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "ZipEntry"
+                files:
+                  - pattern: "*.zip"
+                    count: 1
+                    zip:
+                      files:
+                        - pattern: "missing.txt"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1 and the message names the pattern, the test, and the archive
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'missing.txt' in test 'ZipEntry' matched no files in '", output);
+        Assert.Contains("archive.zip", output);
+    }
+
+    /// <summary>
+    ///     Test that a configuration with an empty tests list is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_EmptySuite_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a configuration that defines no test
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests: []");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Configuration must specify at least one test under 'tests:'", output);
+    }
+
+    /// <summary>
+    ///     Test that a test that declares no files is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_TestWithoutFiles_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a test with a name but no files
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Empty"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Test 'Empty' must specify at least one entry under 'files:'", output);
+    }
+
+    /// <summary>
+    ///     Test that a name or tag filter that selects no test is reported as an error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingTest_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: a valid passing configuration and a filter that names no test
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "nightly");
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'nightly'", output);
+    }
+
+    /// <summary>
+    ///     Test that a missing default configuration file is reported as an error that keeps the guidance.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero()
+    {
+        // Arrange: an empty working directory, so the default configuration file does not exist
+        using var tempDir = new TemporaryDirectory();
+        var originalDirectory = Directory.GetCurrentDirectory();
+        try
+        {
+            // Act: run with no arguments from the empty directory
+            Directory.SetCurrentDirectory(tempDir.DirectoryPath);
+            var exitCode = Runner.Run(out var output, "dotnet", _dllPath);
+
+            // Assert: exit code 1 and an error that keeps the guidance
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Error: No configuration file found at '.fileassert.yaml'", output);
+            Assert.Contains("specify one with '--config <file>'", output);
         }
         finally
         {

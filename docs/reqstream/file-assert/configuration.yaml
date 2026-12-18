@@ -37,6 +37,32 @@ sections:
               - Configuration_RunWithFilter_ExecutesOnlyMatchingTests
               - Configuration_RunWithTagFilter_ExecutesOnlyMatchingTests
 
+          - id: FileAssert-Configuration-EmptySuite
+            title: |
+              The Configuration subsystem shall reject a configuration file that defines no test, and a
+              test that declares no files entry, when the file is loaded.
+            justification: |
+              A configuration with nothing to run would pass without checking anything. Rejecting it
+              while the file is loaded reports a misspelled key or a forgotten list before any test runs.
+            children:
+              - FileAssert-FileAssertConfig-NoTests
+              - FileAssert-FileAssertTest-NoFiles
+            tests:
+              - Configuration_LoadYaml_EmptySuite_ThrowsInvalidOperationException
+              - Configuration_LoadYaml_TestWithoutFiles_ThrowsInvalidOperationException
+
+          - id: FileAssert-Configuration-NoMatchingTest
+            title: |
+              The Configuration subsystem shall report each name or tag filter that selects no test as
+              an error when running a configuration.
+            justification: |
+              A misspelled filter would run no test and pass. Reporting every filter that selects
+              nothing, while still running the tests that other filters select, keeps the mistake visible.
+            children:
+              - FileAssert-FileAssertConfig-NoMatchingFilter
+            tests:
+              - Configuration_Run_NoMatchingFilter_ReportsError
+
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
             justification: |

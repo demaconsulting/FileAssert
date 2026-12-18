@@ -34,7 +34,26 @@ sections:
                   - FileAssert-OTS-FileSystemGlobbing
                 tests:
                   - FileAssertFile_Run_TooFewFiles_WritesError
-                  - FileAssertFile_Run_NoMatchingFiles_NoConstraints_NoError
+                  - FileAssertFile_Run_NoMatchingFiles_ExplicitMin_KeepsCountMessage
+
+              - id: FileAssert-FileAssertFile-NoMatchingFiles
+                title: |
+                  The FileAssertFile class shall report an error that names the pattern, the test, and the
+                  archive (when the entry is inside a zip archive) when the pattern matches no file and the
+                  entry declares none of min, max, or count.
+                justification: |
+                  Without a count constraint, a pattern that matches nothing would run its checks over zero
+                  files and pass without checking anything. An entry that declares min, max, or count states
+                  its own expectation, so intended emptiness stays expressible with count 0, max 0, or min 0.
+                tests:
+                  - FileAssertFile_Run_NoMatchingFiles_NoConstraints_WritesError
+                  - FileAssertFile_Run_NoMatchingFiles_ExplicitMinZero_NoError
+                  - FileAssertFile_Run_NoMatchingFiles_CountZero_NoError
+                  - FileAssertFile_Run_NoMatchingFiles_MaxZero_NoError
+                  - FileAssertFile_Run_NoMatchingFiles_MaxOnly_NoError
+                  - FileAssertFile_Run_NoMatchingFiles_WithTestName_NamesTest
+                  - FileAssertFile_Run_NoMatchingFiles_WithoutTestName_OmitsTest
+                  - FileAssertFile_Run_NoMatchingFiles_WithArchive_NamesArchive
 
               - id: FileAssert-FileAssertFile-MaxCountConstraint
                 title: The FileAssertFile class shall enforce an optional maximum file count constraint.

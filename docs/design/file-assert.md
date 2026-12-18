@@ -64,14 +64,17 @@ The following sequence describes the normal execution path:
       self-validation report so it can be embedded at an appropriate level within a larger document.
    d. Default — delegates to `Program.RunToolLogic`.
 3. `RunToolLogic` resolves the configuration file from `context.ConfigFile` (default:
-   `.fileassert.yaml`; overridden by `--config`). If absent, it prints guidance (default
-   path) or an error (explicit path) and exits.
+   `.fileassert.yaml`; overridden by `--config`). If absent, it reports an error (the default
+   path with guidance on creating a configuration file) and exits with code 1.
 4. `FileAssertConfig.ReadFromFile` deserializes the YAML configuration into a hierarchy of
    `FileAssertTest`, `FileAssertFile`, `FileAssertTextAssert`, and `FileAssertRule` instances.
+   A configuration with no test, and a test with no `files` entry, are rejected here.
 5. `FileAssertConfig.Run` filters the test list against `context.Filters` (the positional
    name-or-tag arguments) and executes each matching test. An empty filter list runs all tests.
+   Each filter that selects no test is reported as an error.
 6. Each `FileAssertTest.Run` iterates its `FileAssertFile` list.
-7. Each `FileAssertFile.Run` discovers files via a glob matcher, validates count constraints,
+7. Each `FileAssertFile.Run` discovers files via a glob matcher, validates count constraints
+   (a pattern that matches nothing and declares none of `min`, `max`, and `count` is an error),
    and per matched file:
    a. Validates size constraints (`MinSize`, `MaxSize`).
    b. If a `text:` block is defined, delegates to `FileAssertTextAssert` which reads the
@@ -275,11 +278,19 @@ Outputs:
   in-process; very large files may exhaust available heap, which is an accepted limitation of the
   current design.
 - **Exit code contract**: `0` when all assertions pass or `--help`/`--version` is used; `1` when at
-  least one assertion violation or self-validation failure is recorded. The `help` command has its
+  least one assertion violation or self-validation failure is recorded, or when a run checked
+  nothing (see Nothing-checked policy below). The `help` command has its
   own exit codes; see Help Command under External Interfaces.
+- **Nothing-checked policy**: A run that checks nothing is an error, never a pass, and there is no
+  option to turn that off. A file pattern that matches no file, in a test or in a `zip:` block, is an
+  error unless its entry declares `min`, `max`, or `count` (an entry with none of them means `min: 1`;
+  `count: 0` or `max: 0` states that no file is expected). A configuration with no `tests`, and a test
+  with no `files`, are rejected when the file is loaded. Each name-or-tag filter that selects no test is
+  reported. A missing default configuration file is an error as well.
 - **Missing default configuration file**: When no `--config` flag is provided and the
-  default `.fileassert.yaml` file does not exist, the tool prints guidance and exits with
-  code 0 (not an error condition). When an explicit `--config` path is missing, the tool
+  default `.fileassert.yaml` file does not exist, the tool reports an error that keeps the guidance
+  on creating a configuration file, and exits with code 1, so a CI step run from the wrong folder
+  does not stay green. When an explicit `--config` path is missing, the tool
   reports an error and exits with code 1.
 
 ## Design Decisions

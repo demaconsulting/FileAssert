@@ -37,7 +37,8 @@ FileAssert provides:
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips
 - 🏷️ **Tag Filtering**: Run a subset of the tests by name or tag, such as `smoke` or `release`
 - 📊 **TRX and JUnit Results**: Saves test results for CI test reports with `--results`
-- 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, so it can gate a build
+- 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, or when a run checks nothing, so it can gate a
+  build
 - 💡 **Built-in Help**: `fileassert help` serves help cards with examples, search, and JSON for AI agents
 - ✅ **Self-Validation**: Built-in tests show that the installed tool works
 - 🖥️ **Multi-Platform Support**: Runs on Windows, Linux, and macOS
@@ -84,7 +85,9 @@ fileassert help
 fileassert help getting-started
 ```
 
-The exit code is `0` when every assertion passes and non-zero otherwise, so the tool works as a CI step.
+The exit code is `0` when every assertion passes and non-zero otherwise, so the tool works as a CI step. A run
+that checks nothing is an error too: a pattern that matches no file, a configuration without tests, a filter
+that selects no test, and a missing `.fileassert.yaml` all exit with code `1`.
 
 ## Learn More
 

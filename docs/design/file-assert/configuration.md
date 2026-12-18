@@ -24,6 +24,7 @@ and runs the tests.
   deserialized data.
 - Resolve the base directory for glob patterns from the configuration file path.
 - Filter tests by name or tag before execution.
+- Reject a configuration that defines no test, and report each filter that selects no test.
 
 ### Interfaces
 
@@ -51,9 +52,11 @@ and runs the tests.
 `FileAssertConfig.ReadFromFile` and `FileAssertConfig.Run` collaborate as follows:
 
 1. `ReadFromFile` opens and deserializes the YAML file via YamlDotNet into
-   `FileAssertConfigData` (the top-level DTO), then calls `FileAssertTest.Create` for each
-   `FileAssertTestData` entry to produce the domain-object list.
-2. `Run` materializes the filter list, derives the base directory from the config file path,
+   `FileAssertConfigData` (the top-level DTO), rejects a file with no test, then calls
+   `FileAssertTest.Create` for each `FileAssertTestData` entry to produce the domain-object list
+   (a test with no `files` entry is rejected there).
+2. `Run` materializes the filter list, reports each filter that selects no test, derives the base
+   directory from the config file path,
    and iterates the test list — calling `FileAssertTest.MatchesFilter` to skip non-matching
    tests and `FileAssertTest.Run` to execute each selected test.
 3. `FileAssertData` classes are pure data holders: they carry no logic and are used only during

@@ -32,9 +32,12 @@ The factory:
 3. Reads the YAML text and deserializes it using `YamlDotNet` with
    `IgnoreUnmatchedProperties()` to allow forward-compatible configuration files
    that contain future keys not yet understood by this version of the tool.
-4. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
+4. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
+   when the file has no `tests` key, an empty list, or no content, because such a configuration
+   would run nothing and pass.
+5. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
    `FileAssertTest.Create`.
-5. Stores the config file path internally so the base directory can be resolved
+6. Stores the config file path internally so the base directory can be resolved
    at run time.
 
 ##### Execution Method
@@ -52,8 +55,12 @@ Execution proceeds as follows:
    glob patterns in file assertions are resolved relative to the configuration file
    location, not the working directory.
 2. The `filters` collection is materialized to avoid multiple enumeration.
-3. A `TestResults` collection is created when `context.ResultsFile` is set.
-4. For each test that satisfies `MatchesFilter(filterList)`:
+3. Each filter for which no test satisfies `MatchesFilter([filter])` is reported with
+   `context.WriteError("Error: no test matches '<filter>'")`. This is checked per filter, so a
+   misspelled name or tag is reported even when other filters select tests; the tests that other
+   filters select still run and the results file is still written.
+4. A `TestResults` collection is created when `context.ResultsFile` is set.
+5. For each test that satisfies `MatchesFilter(filterList)`:
    a. The test's start time, the current `context.ErrorCount`, and the counts of
       `context.ErrorMessages` and `context.OutputLines` are recorded.
    b. The test is executed.
@@ -63,7 +70,7 @@ Execution proceeds as follows:
       the error messages recorded during the test joined with line breaks, and its
       `SystemOutput` is the output lines recorded during the test joined the same way;
       each is empty when the test recorded none.
-5. When results serialization is active, the results file is written in TRX format
+6. When results serialization is active, the results file is written in TRX format
    (`.trx` extension) or JUnit XML format (`.xml` extension) after all tests complete.
 
 ##### Results Serialization
@@ -108,8 +115,10 @@ tests:
 `Program.RunToolLogic` loads the configuration from the path stored in
 `context.ConfigFile` (defaulting to `.fileassert.yaml`) and passes
 `context.Filters` to `Run`. When the default configuration file is absent,
-the tool prints usage guidance rather than an error. When an explicitly specified
-file is absent, the tool reports an error and exits with a non-zero code.
+the tool writes `Error: No configuration file found at '<file>'. Create a configuration file or
+specify one with '--config <file>'.` and exits with a non-zero code, so a CI step run from the wrong
+folder cannot pass without checking anything. When an explicitly specified
+file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code.
 
 #### Design Decisions
 
@@ -122,6 +131,10 @@ file is absent, the tool reports an error and exits with a non-zero code.
 - **Base directory from config path**: Resolving glob patterns relative to the
   configuration file location is more intuitive than using the working directory,
   particularly when the tool is invoked from a build script in a different directory.
+- **Nothing to run is an error**: An empty suite and a filter that selects no test would otherwise exit 0
+  without checking anything. The empty-suite check throws at load time (an expected error, always printed);
+  the filter check uses `context.WriteError` so it follows `--silent` and `--log` and does not stop the tests
+  that other filters select.
 - **Per-test pass/fail via ErrorCount snapshot**: Rather than routing errors through
   a per-test sub-context, `Run` snapshots `context.ErrorCount` before each test and
   compares after. This reuses the existing error-reporting path without additional
@@ -159,6 +172,8 @@ serialization.
 | Null `path` passed to `ReadFromFile` | `ArgumentNullException` propagated to caller. |
 | Configuration file does not exist | `FileNotFoundException` propagated to `Program.RunToolLogic`. |
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
+| No `tests` key, empty list, or empty file | `InvalidOperationException` from `ReadFromFile` (`Error:`, exit 1). |
+| Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |
 | Unsupported results file extension | Error written via `context.WriteError`; no exception. |
 | Results folder or file cannot be written | Exception caught; error written via `context.WriteError`. |

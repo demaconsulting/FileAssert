@@ -51,6 +51,21 @@ is not satisfied.
 
 **Expected**: Errors are written to the context; exit code is non-zero.
 
+#### Modeling_NoMatchingFiles_PatternMatchesNothing_ReportsError
+
+**Scenario**: A `FileAssertTest` is created with a pattern that declares no `min`, `max`, or `count`
+and is run against an empty directory.
+
+**Expected**: `Error: pattern '<pattern>' in test '<name>' matched no files` is written to the context;
+exit code is 1.
+
+#### Modeling_NoMatchingFiles_ZipEntryPatternMatchesNothing_ReportsError
+
+**Scenario**: A `FileAssertTest` has a `zip:` block whose entry pattern declares no `min`, `max`, or
+`count` and matches nothing in the archive.
+
+**Expected**: The message names the pattern, the test, and the archive; exit code is 1.
+
 #### Modeling_FileTypeParsing_InvalidXml_ReportsParseError
 
 **Scenario**: A `FileAssertFile` with an XML assertion is configured to evaluate a file that is

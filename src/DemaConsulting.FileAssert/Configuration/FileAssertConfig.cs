@@ -65,6 +65,10 @@ internal sealed class FileAssertConfig
     /// <returns>A new <see cref="FileAssertConfig"/> instance with all tests created.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
     /// <exception cref="FileNotFoundException">Thrown when the specified configuration file does not exist.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the file defines no test (no <c>tests</c> key, an empty list, or an empty file) or a
+    ///     test is invalid, for example because it declares no entry under <c>files:</c>.
+    /// </exception>
     internal static FileAssertConfig ReadFromFile(string path)
     {
         // Validate that a path was provided
@@ -87,8 +91,14 @@ internal sealed class FileAssertConfig
         // Deserialize the YAML into the data transfer object hierarchy
         var data = deserializer.Deserialize<FileAssertConfigData>(text) ?? new FileAssertConfigData();
 
-        // Convert the raw data objects into fully-validated domain objects
-        var tests = (data.Tests ?? [])
+        // Convert the raw data objects into fully-validated domain objects; a configuration that
+        // defines no test would run nothing and pass, so it is rejected
+        if (data.Tests is not { Count: > 0 })
+        {
+            throw new InvalidOperationException("Configuration must specify at least one test under 'tests:'");
+        }
+
+        var tests = data.Tests
             .Select(FileAssertTest.Create)
             .ToList();
 
@@ -99,6 +109,12 @@ internal sealed class FileAssertConfig
     /// <summary>
     ///     Runs all tests that match the provided filters, reporting results via the context.
     /// </summary>
+    /// <remarks>
+    ///     Every filter that selects no test (by name or tag) is reported as
+    ///     <c>Error: no test matches '{filter}'</c>, so a misspelled filter is not silently ignored even
+    ///     when other filters select tests. The tests that the other filters select still run, and the
+    ///     results file is still written.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors and output.</param>
     /// <param name="filters">
     ///     Names or tags used to select which tests to run.
@@ -118,6 +134,13 @@ internal sealed class FileAssertConfig
 
         // Materialize the filter list to avoid repeated enumeration
         var filterList = filters.ToList();
+
+        // Report each filter that selects no test, so that a misspelled name or tag is an error
+        // instead of a run that checks nothing
+        foreach (var filter in filterList.Where(f => !Tests.Any(t => t.MatchesFilter([f]))))
+        {
+            context.WriteError($"Error: no test matches '{filter}'");
+        }
 
         // Create a results collection when results serialization is requested
         DemaConsulting.TestResults.TestResults? testResults = context.ResultsFile != null

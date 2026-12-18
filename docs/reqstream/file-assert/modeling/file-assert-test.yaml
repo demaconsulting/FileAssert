@@ -22,6 +22,18 @@ sections:
                   - FileAssertTest_Create_NullData_ThrowsArgumentNullException
                   - FileAssertTest_Create_NullName_ThrowsInvalidOperationException
                   - FileAssertTest_Create_WhitespaceName_ThrowsInvalidOperationException
+                  - FileAssertTest_Create_ValidData_PassesTestNameToFiles
+
+              - id: FileAssert-FileAssertTest-NoFiles
+                title: |
+                  The FileAssertTest class shall reject a test that declares no files entry, or an empty
+                  files list, when it is created.
+                justification: |
+                  A test without files would pass without checking anything. The message names the test
+                  so the user can find it in a long configuration file.
+                tests:
+                  - FileAssertTest_Create_NoFiles_ThrowsInvalidOperationException
+                  - FileAssertTest_Create_EmptyFiles_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertTest-Filtering
                 title: The FileAssertTest class shall match test filters by name or tag using case-insensitive comparison.

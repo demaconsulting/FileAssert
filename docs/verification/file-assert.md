@@ -113,13 +113,13 @@ XML element.
 
 ### IntegrationTest_SilentFlag_SuppressesOutput
 
-**Scenario**: The `--silent` flag is passed.
+**Scenario**: The `--silent` flag is passed with a configuration whose only assertion passes.
 
 **Expected**: Exit code 0; combined output is empty.
 
 ### IntegrationTest_LogFlag_WritesOutputToFile
 
-**Scenario**: The `--log <path>` flag is passed.
+**Scenario**: The `--log <path>` flag is passed with a configuration whose only assertion passes.
 
 **Expected**: Exit code 0; the log file is created and contains output.
 
@@ -200,6 +200,55 @@ a positional filter argument.
 
 **Expected**: Exit code 0; the default-named configuration is loaded and executed from the
 current working directory without an explicit `--config` argument.
+
+### IntegrationTest_NoMatchingFiles_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration file has a test whose pattern matches no file and declares none of
+`min`, `max`, and `count`.
+
+**Expected**: Exit code 1; the output contains `Error: pattern '<pattern>' in test '<name>' matched no
+files`.
+
+### IntegrationTest_NoMatchingFiles_CountZero_ReturnsZero
+
+**Scenario**: A configuration file has patterns that match no file and declare `count: 0` and `max: 0`.
+
+**Expected**: Exit code 0; no no-match message is written.
+
+### IntegrationTest_ZipAssert_EntryPatternMatchesNothing_ReportsError
+
+**Scenario**: A configuration file has a `zip:` block whose entry pattern matches nothing in the archive
+and declares none of `min`, `max`, and `count`.
+
+**Expected**: Exit code 1; the message names the pattern, the test, and the archive.
+
+### IntegrationTest_EmptySuite_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration file contains `tests: []`.
+
+**Expected**: Exit code 1; the output contains `Error: Configuration must specify at least one test under
+'tests:'`.
+
+### IntegrationTest_TestWithoutFiles_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A configuration file has a named test with no `files` key.
+
+**Expected**: Exit code 1; the output contains `Error: Test '<name>' must specify at least one entry under
+'files:'`.
+
+### IntegrationTest_NoMatchingTest_ReportsErrorAndReturnsNonZero
+
+**Scenario**: A valid, passing configuration is run with a positional filter that names no test or tag.
+
+**Expected**: Exit code 1; the output contains `Error: no test matches '<filter>'`.
+
+### IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
+
+**Scenario**: The tool is invoked with no arguments from a working directory that has no
+`.fileassert.yaml`.
+
+**Expected**: Exit code 1; the output contains `Error: No configuration file found at '.fileassert.yaml'`
+and the guidance to specify a file with `--config`.
 
 ### IntegrationTest_PassingAssertions_WritesTrxWithPassedResults
 

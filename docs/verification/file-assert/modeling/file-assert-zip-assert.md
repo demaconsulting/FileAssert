@@ -81,6 +81,20 @@ the maximum count is set to 1.
 
 **Expected**: An error is written to the context; exit code is non-zero.
 
+##### FileAssertZipAssert_Run_EntryPatternMatchesNothing_WritesErrorNamingArchive
+
+**Scenario**: `FileAssertZipAssert` is created with a test name and an entry pattern that declares no
+`min`, `max`, or `count`; `Run` is called on an archive that has no matching entry.
+
+**Expected**: One error, `Error: pattern '<pattern>' in test '<name>' matched no files in '<archive>'`,
+is written to the context.
+
+##### FileAssertZipAssert_Run_EntryCountZero_NoError
+
+**Scenario**: The entry pattern declares `count: 0` and the archive has no matching entry.
+
+**Expected**: No errors are written to the context.
+
 ##### FileAssertZipAssert_Run_InvalidZipFile_WritesError
 
 **Scenario**: `FileAssertZipAssert.Run` is called on a file that contains arbitrary bytes and

@@ -63,10 +63,14 @@ internal sealed class FileAssertZipAssert
     ///     Creates a new <see cref="FileAssertZipAssert"/> from the provided YAML data.
     /// </summary>
     /// <param name="data">The zip assertion block data deserialized from YAML configuration.</param>
+    /// <param name="testName">
+    ///     The name of the owning test, forwarded to every entry so its messages can name the test;
+    ///     null omits the test name from those messages.
+    /// </param>
     /// <returns>A new <see cref="FileAssertZipAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Thrown when any entry data does not specify a pattern.</exception>
-    internal static FileAssertZipAssert Create(FileAssertZipData data)
+    internal static FileAssertZipAssert Create(FileAssertZipData data, string? testName = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -80,7 +84,7 @@ internal sealed class FileAssertZipAssert
 
         // Convert each entry DTO into a FileAssertFile domain object using the shared factory.
         var files = data.Files
-            .Select(FileAssertFile.Create)
+            .Select(f => FileAssertFile.Create(f, testName))
             .ToList();
 
         return new FileAssertZipAssert(files.AsReadOnly());
@@ -139,10 +143,11 @@ internal sealed class FileAssertZipAssert
         using (zipContainer)
         {
             // Run each file assertion against the zip container; breadcrumb context is
-            // already baked into every display path produced by ZipFileContainer.GetDisplayPath
+            // already baked into every display path produced by ZipFileContainer.GetDisplayPath.
+            // The archive display path is passed so a pattern that matches nothing names the archive.
             foreach (var file in _files)
             {
-                file.Run(context, zipContainer);
+                file.Run(context, zipContainer, displayPath);
             }
         }
     }

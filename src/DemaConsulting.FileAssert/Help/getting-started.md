@@ -37,8 +37,9 @@ examples:
   - name: no-config
     kind: command
     language: shell
-    description: Without a configuration file, the tool says how to start. Exits 0.
+    description: Without a configuration file, the tool says how to start. Exits 1.
     content: '{{tool}}'
+    exit: 1
     expect: 'No configuration file found'
   - name: first
     kind: source
@@ -70,6 +71,8 @@ examples:
 {{tool}} checks files against a test suite written in YAML: how many files
 match a pattern, how large they are, and what they contain. It exits 0 when
 every assertion passes and 1 when one fails, so a build step can fail on it.
+A run that checks nothing, such as a pattern that matches no file, is a
+failure too.
 
 1. Install it in your repository as a local tool (needs the .NET 10 SDK or
    later). A local tool runs as `dotnet {{tool}}`, as in every command below:
@@ -103,8 +106,8 @@ every assertion passes and 1 when one fails, so a build step can fail on it.
 The other topics write commands as `{{tool}} ...`, the global form; with a
 local tool, start them with `dotnet {{tool}}`. Without --config the tool
 reads .fileassert.yaml in the current folder. When that file is missing, it
-prints `No configuration file found` and exits 0, so check the folder when a
-run does nothing.
+prints `No configuration file found` and exits 1, so a build step that runs
+in the wrong folder fails instead of passing.
 
 Find a topic with `{{tool}} help --search WORDS`, and add --json to any help
 command to get the answer as JSON.

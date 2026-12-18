@@ -128,6 +128,47 @@ sections:
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertZip
 
+              - id: FileAssert-Validation-NoMatchingFilesTest
+                title: |
+                  The Validation class shall include a self-test that verifies a file pattern that matches
+                  no file is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a run whose pattern matches nothing
+                  fails instead of passing without checking anything, for both a top-level pattern and a
+                  pattern inside a zip archive, and that an explicit count of zero still passes.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingFiles
+
+              - id: FileAssert-Validation-EmptySuiteTest
+                title: |
+                  The Validation class shall include a self-test that verifies an empty test suite is
+                  reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a configuration with no tests, or a test
+                  with no files, fails instead of passing without checking anything.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertEmptySuite
+
+              - id: FileAssert-Validation-NoMatchingTestTest
+                title: |
+                  The Validation class shall include a self-test that verifies a filter that selects no
+                  test is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a misspelled name or tag filter fails
+                  instead of running nothing and passing.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertNoMatchingTest
+
+              - id: FileAssert-Validation-MissingConfigTest
+                title: |
+                  The Validation class shall include a self-test that verifies a missing default
+                  configuration file is reported as an error.
+                justification: |
+                  Demonstrates in the deployment environment that a run from a folder without the default
+                  configuration file fails instead of passing without checking anything.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertMissingConfig
+
               - id: FileAssert-Validation-NullContext
                 title: The Validation class shall reject a null context argument.
                 justification: |

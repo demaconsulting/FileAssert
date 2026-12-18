@@ -109,6 +109,11 @@ Run only tests matching specific names or tags:
 fileassert smoke release
 ```
 
+A name or tag that matches no test is an error (`Error: no test matches 'smoke'`) with exit code 1, so a
+misspelled filter cannot pass without running anything. The tests that the other filters select still run. When
+`.fileassert.yaml` does not exist and `--config` is not given, the tool reports
+`Error: No configuration file found at '.fileassert.yaml'` and exits with code 1.
+
 Write results to a TRX file:
 
 ```bash
@@ -178,9 +183,13 @@ Example validation report:
 ✓ FileAssert_Json - Passed
 ✓ FileAssert_Pdf - Passed
 ✓ FileAssert_Zip - Passed
+✓ FileAssert_NoMatchingFiles - Passed
+✓ FileAssert_EmptySuite - Passed
+✓ FileAssert_NoMatchingTest - Passed
+✓ FileAssert_MissingConfig - Passed
 
-Total Tests: 11
-Passed: 11
+Total Tests: 15
+Passed: 15
 Failed: 0
 ```
 
@@ -199,6 +208,12 @@ Each test proves specific functionality works correctly:
 - **`FileAssert_Json`** - `--config` verifies JSON key-path assertions.
 - **`FileAssert_Pdf`** - `--config` verifies PDF metadata and text assertions.
 - **`FileAssert_Zip`** - `--config` verifies zip archive entry assertions.
+- **`FileAssert_NoMatchingFiles`** - a pattern that matches no file, at the top level or inside a zip archive, is
+  reported as an error, and `count: 0` still passes.
+- **`FileAssert_EmptySuite`** - an empty `tests` list, a test without `files`, and a file without a `tests` key are
+  reported as errors.
+- **`FileAssert_NoMatchingTest`** - a filter that selects no test is reported as an error.
+- **`FileAssert_MissingConfig`** - a missing default `.fileassert.yaml` is reported as an error.
 
 ## Silent Mode
 
@@ -228,9 +243,13 @@ counts as a missing value, so `fileassert --log --silent` reports
 
 Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log`
 take effect, so they are always printed and never logged. The same applies to a configuration
-file that is not valid YAML or that misses a required key: the tool prints `Error: ...` and exits
+file that is not valid YAML, that misses a required key, that defines no test, or that has a test
+without `files`: the tool prints `Error: ...` and exits
 with code 1. A malformed environment variable reference in a PDF `password` (see *PDF Passwords*) is
-reported the same way. Errors found later, such as a failed assertion or a results file that cannot be
+reported the same way. Errors found later, such as a failed assertion, a pattern that matches no file
+(`Error: pattern '<pattern>' in test '<name>' matched no files`), a filter that selects no test
+(`Error: no test matches '<filter>'`), a missing default configuration file
+(`Error: No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be
 written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
 the log file by `--log`, and still give exit code 1.
 
@@ -343,12 +362,35 @@ tests:
                 - contains: "MIT License"
 ```
 
+## What Counts as Checked
+
+A run that checks nothing is an error, not a pass. The tool reports these cases and exits with code 1:
+
+| Situation | Message |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Pattern matches no file, no `count`/`min`/`max` | `Error: pattern '<pattern>' in test '<name>' matched no files` |
+| The same inside a `zip:` block | the same message, ending with ` in '<archive>'` |
+| No `tests` key, empty `tests`, or empty file | `Configuration must specify at least one test under 'tests:'` |
+| A test without `files`, or with empty `files` | `Test '<name>' must specify at least one entry under 'files:'` |
+| A name or tag filter that selects no test | `Error: no test matches '<filter>'` |
+| No `--config` and no `.fileassert.yaml` | `Error: No configuration file found at '.fileassert.yaml'. ...` |
+
+A file entry that declares none of `count`, `min`, and `max` means `min: 1`. Declaring any of the three
+replaces that default, so an expected absence is written as `count: 0` or `max: 0`, and `min: 0` accepts any
+number of files, including none. `pattern: "logs/*.log"` above therefore needs at least one log file; write
+`count: 0` to require that there is none. Entries inside a `zip:` block follow the same rule.
+
+Each filter is checked on its own: when `fileassert smoke typo` is run and only `smoke` selects tests, the
+tool reports `Error: no test matches 'typo'`, still runs the `smoke` tests, and exits with code 1. A pattern
+that matches no file marks its test as failed in the `--results` file, and the other tests still run.
+There is no option to turn these checks off.
+
 ## Acceptance Criteria Reference
 
 | Criterion | Description |
 | ----------------------------------- | ------------------------------------------------------------- |
 | `count` | Exact number of files matching the pattern |
-| `min` | Minimum number of files matching the pattern |
+| `min` | Minimum number of files matching the pattern (at least 1 when none of `count`, `min`, `max` is given) |
 | `max` | Maximum number of files matching the pattern |
 | `min-size` | Minimum file size in bytes |
 | `max-size` | Maximum file size in bytes |
@@ -640,8 +682,8 @@ The rules for the value are:
   prints `Error: PDF 'password' contains a malformed environment variable reference: ...` and exits
   with code 1. The message does not repeat the password.
 - A variable that is not defined fails the test that uses it, with a message such as
-  `File 'report.pdf' PDF password could not be resolved because environment variable 'PDF_PASSWORD'
-  is not defined`. Other tests are not affected, and a test that matches no file does not need the
+  `File 'report.pdf' PDF password could not be resolved because environment variable 'PDF_PASSWORD' is not defined`.
+  Other tests are not affected, and a test that is allowed to match no file (`min: 0` or `count: 0`) does not need the
   variable. A variable that is defined as an empty string is substituted as an empty string.
 - An empty password is the same as no password.
 

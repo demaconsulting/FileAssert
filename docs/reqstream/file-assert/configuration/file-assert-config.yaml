@@ -38,7 +38,32 @@ sections:
                 tests:
                   - FileAssertConfig_Run_WithNoFilter_RunsAllTests
                   - FileAssertConfig_Run_WithMatchingFilter_RunsMatchingTest
-                  - FileAssertConfig_Run_WithNonMatchingFilter_SkipsTests
+
+              - id: FileAssert-FileAssertConfig-NoTests
+                title: |
+                  The FileAssertConfig class shall reject a configuration file that has no tests key, an
+                  empty tests list, or no content when the file is loaded.
+                justification: |
+                  A configuration with nothing to run would pass without checking anything, so the load
+                  fails with a message that says which key is needed.
+                tests:
+                  - FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
+                  - FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException
+                  - FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertConfig-NoMatchingFilter
+                title: |
+                  The FileAssertConfig class shall report each name or tag filter that selects no test as
+                  an error, run the tests that the other filters select, and still write the results file.
+                justification: |
+                  A misspelled filter would otherwise run nothing and pass. Reporting each unmatched
+                  filter on its own keeps a typo visible when other filters match, and the tests that do
+                  match still give their results.
+                tests:
+                  - FileAssertConfig_Run_WithNonMatchingFilter_WritesError
+                  - FileAssertConfig_Run_OneUnmatchedFilterAmongSeveral_WritesErrorAndRunsOthers
+                  - FileAssertConfig_Run_NonMatchingTag_WritesError
+                  - FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile
 
               - id: FileAssert-FileAssertConfig-ResultsTrx
                 title: |

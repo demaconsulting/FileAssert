@@ -166,10 +166,10 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that Run with a non-matching filter skips all tests.
+    ///     Verifies that Run with a non-matching filter reports an error and skips all tests.
     /// </summary>
     [Fact]
-    public void FileAssertConfig_Run_WithNonMatchingFilter_SkipsTests()
+    public void FileAssertConfig_Run_WithNonMatchingFilter_WritesError()
     {
         // Arrange - both patterns would fail if executed (files are absent with min=1)
         using var tempDir = new TemporaryDirectory();
@@ -186,15 +186,172 @@ public class FileAssertConfigTests
                     min: 1
             """);
 
-        var config = FileAssertConfig.ReadFromFile(configPath);
-        using var context = Context.Create(["--silent"]);
-
         // Act - filter that matches nothing
-        config.Run(context, ["No Match"]);
+        var (exitCode, log) = RunWithFilters(configPath, ["No Match"]);
 
-        // Assert - no error because all tests were skipped by the filter
-        Assert.Equal(0, context.ExitCode);
+        // Assert - the filter is reported and no test ran (neither pattern reported its missing file)
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'No Match'", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("alpha.txt", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("beta.txt", log, StringComparison.Ordinal);
+    }
 
+    /// <summary>
+    ///     Verifies that Run reports each filter that selects no test and still runs the tests that
+    ///     the other filters select.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_OneUnmatchedFilterAmongSeveral_WritesErrorAndRunsOthers()
+    {
+        // Arrange - Test Alpha passes; Test Beta would fail if it ran
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Test Alpha"
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+              - name: "Test Beta"
+                files:
+                  - pattern: "beta.txt"
+                    min: 1
+            """);
+
+        // Act - one filter selects Test Alpha, the other selects nothing
+        var (exitCode, log) = RunWithFilters(configPath, ["Test Alpha", "typo"]);
+
+        // Assert - only the unmatched filter is reported, and Test Beta did not run
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'typo'", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("no test matches 'Test Alpha'", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("beta.txt", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports a tag filter that selects no test and accepts one that does.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_NonMatchingTag_WritesError()
+    {
+        // Arrange - one test with a tag, and a passing file
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Test Alpha"
+                tags: [smoke]
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+            """);
+
+        // Act
+        var (matchingExit, matchingLog) = RunWithFilters(configPath, ["smoke"]);
+        var (missingExit, missingLog) = RunWithFilters(configPath, ["nightly"]);
+
+        // Assert - the known tag selects the test; the unknown tag is reported
+        Assert.Equal(0, matchingExit);
+        Assert.DoesNotContain("no test matches", matchingLog, StringComparison.Ordinal);
+        Assert.Equal(1, missingExit);
+        Assert.Contains("Error: no test matches 'nightly'", missingLog, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run still writes the results file when a filter selects no test.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var resultsPath = tempDir.GetFilePath("results.trx");
+        File.WriteAllText(configPath, SimpleYaml);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Act
+        using (var context = Context.Create(["--silent", "--results", resultsPath]))
+        {
+            config.Run(context, ["No Match"]);
+        }
+
+        // Assert
+        Assert.True(File.Exists(resultsPath));
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile throws when the file has no tests key.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException()
+    {
+        // Arrange - a file with content but no tests key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "other: value");
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile throws when the tests list is empty or has no value.
+    /// </summary>
+    [Theory]
+    [InlineData("tests: []")]
+    [InlineData("tests:")]
+    public void FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException(string yaml)
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile throws when the file is empty.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, string.Empty);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal("Configuration must specify at least one test under 'tests:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Loads a configuration file and runs it with the given filters.
+    /// </summary>
+    /// <param name="configPath">The configuration file to load.</param>
+    /// <param name="filters">The name or tag filters.</param>
+    /// <returns>The exit code and the text written to the log.</returns>
+    private static (int ExitCode, string Log) RunWithFilters(string configPath, string[] filters)
+    {
+        // The context is disposed before the log is read so that the log writer is flushed
+        var logPath = configPath + ".log";
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            config.Run(context, filters);
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty);
     }
 
     /// <summary>

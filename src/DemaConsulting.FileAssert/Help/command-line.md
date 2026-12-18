@@ -100,13 +100,17 @@ one line, and the tool exits 1.
 `{{tool}} --config suite.yaml smoke` runs only the tests named or tagged
 `smoke`; the case does not matter (full file: [[#suite]]). With several
 filters a test runs when it matches any of them. A filter that matches no
-test runs nothing and exits 0.
+test name or tag is an error: `Error: no test matches 'FILTER'`, reported
+for each such filter, and the run exits 1. The tests that the other
+filters select still run.
 
 ## Configuration file
 
-When .fileassert.yaml is missing and --config is not given, the tool says
-so and exits 0. A file that --config names must exist, or the run fails
-with exit code 1.
+When .fileassert.yaml is missing and --config is not given, the tool
+reports `Error: No configuration file found at '.fileassert.yaml'`, with a
+hint to create one or to use --config, and exits 1. A file that --config
+names must exist as well, or the run fails with exit code 1. A suite with
+no test is an error too ([[configuration]]).
 
 ## Results
 
@@ -122,9 +126,11 @@ place counts as missing), a --depth outside 1 to 6, or a log file that
 cannot be opened prints `Error: ...` and exits 1 (example:
 [[#unknown-option]]). These errors are found before --silent and --log
 take effect, so they are always printed and never logged; so is a test
-suite that is not valid YAML. Errors found later, such as a failed
-assertion or a results file that cannot be written, follow --silent and
---log, and also exit 1.
+suite that is not valid YAML or that has no test, and a test without
+files. Errors found later, such as a failed assertion, a pattern that
+matches no file, a filter that selects no test, a missing default
+configuration file, or a results file that cannot be written, follow
+--silent and --log, and also exit 1.
 
 ## Help
 

@@ -145,6 +145,73 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a configuration that defines no test.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_EmptySuite_ThrowsInvalidOperationException()
+    {
+        // Arrange - a configuration whose tests list is empty
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "tests: []");
+
+        // Act & Assert - the load fails instead of producing a suite that checks nothing
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Contains("at least one test", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a test that declares no files.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TestWithoutFiles_ThrowsInvalidOperationException()
+    {
+        // Arrange - a named test with no files key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Alpha"
+            """);
+
+        // Act & Assert - the load fails and names the test
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Contains("Test 'Alpha' must specify at least one entry under 'files:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem reports a filter that selects no test as an error.
+    /// </summary>
+    [Fact]
+    public void Configuration_Run_NoMatchingFilter_ReportsError()
+    {
+        // Arrange - a valid configuration and a filter that names no test or tag
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        var logPath = tempDir.GetFilePath("run.log");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Alpha"
+                files:
+                  - pattern: "alpha.txt"
+                    min: 1
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            config.Run(context, ["nightly"]);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: no test matches 'nightly'", File.ReadAllText(logPath));
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem writes a TRX results file
     ///     when a .trx results path is provided to the context.
     /// </summary>

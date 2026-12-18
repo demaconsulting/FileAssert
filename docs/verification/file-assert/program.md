@@ -71,16 +71,18 @@ confirming the help command is answered before the options are parsed.
 
 #### Program_Run_NoArguments_DisplaysDefaultBehavior
 
-**Scenario**: `Program.Run` is called with a context created from an empty argument array.
+**Scenario**: `Program.Run` is called with a context created from an empty argument array while the
+current working directory holds a `.fileassert.yaml` whose only assertion passes.
 
 **Expected**: Standard output contains the tool name and copyright notice; exit code is 0.
 
-#### Program_Run_NoArguments_MissingDefaultConfig_WritesGuidance
+#### Program_Run_NoArguments_MissingDefaultConfig_ReportsErrorWithGuidance
 
 **Scenario**: `Program.Run` is called with a context created from an empty argument array while the
 current working directory contains no `.fileassert.yaml`.
 
-**Expected**: Standard output contains "No configuration file found"; exit code is 0.
+**Expected**: Standard error contains "Error: No configuration file found at '.fileassert.yaml'" and the
+guidance "specify one with '--config <file>'"; exit code is 1.
 
 #### Program_Run_ExplicitConfigMissing_WritesError
 

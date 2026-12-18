@@ -42,7 +42,8 @@ public class FileAssertTestTests
         var data = new FileAssertTestData
         {
             Name = "My Test",
-            Tags = ["tag1", "tag2"]
+            Tags = ["tag1", "tag2"],
+            Files = AnyFiles()
         };
 
         // Act
@@ -51,7 +52,51 @@ public class FileAssertTestTests
         // Assert
         Assert.Equal("My Test", test.Name);
         Assert.Equal(2, test.Tags.Count);
-        Assert.Empty(test.Files);
+        Assert.Single(test.Files);
+    }
+
+    /// <summary>
+    ///     Verifies that Create throws <see cref="InvalidOperationException"/> when no files are declared.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_NoFiles_ThrowsInvalidOperationException()
+    {
+        // Arrange - a named test whose files list was never given
+        var data = new FileAssertTestData { Name = "Alpha", Files = null };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal("Test 'Alpha' must specify at least one entry under 'files:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create throws <see cref="InvalidOperationException"/> when the files list is empty.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_EmptyFiles_ThrowsInvalidOperationException()
+    {
+        // Arrange - a named test with an empty files list
+        var data = new FileAssertTestData { Name = "Alpha", Files = [] };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal("Test 'Alpha' must specify at least one entry under 'files:'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create passes the test name to its file assertions so that their messages name it.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_ValidData_PassesTestNameToFiles()
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = "Named", Files = AnyFiles() };
+
+        // Act
+        var test = FileAssertTest.Create(data);
+
+        // Assert
+        Assert.Equal("Named", test.Files[0].TestName);
     }
 
     /// <summary>
@@ -71,7 +116,7 @@ public class FileAssertTestTests
     public void FileAssertTest_Create_NullName_ThrowsInvalidOperationException()
     {
         // Arrange
-        var data = new FileAssertTestData { Name = null };
+        var data = new FileAssertTestData { Name = null, Files = AnyFiles() };
 
         // Act & Assert
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
@@ -99,7 +144,7 @@ public class FileAssertTestTests
     public void FileAssertTest_MatchesFilter_EmptyFilters_ReturnsTrue()
     {
         // Arrange
-        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Alpha" });
+        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Alpha", Files = AnyFiles() });
 
         // Act
         var result = test.MatchesFilter([]);
@@ -115,7 +160,7 @@ public class FileAssertTestTests
     public void FileAssertTest_MatchesFilter_MatchingName_ReturnsTrue()
     {
         // Arrange
-        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Alpha" });
+        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Alpha", Files = AnyFiles() });
 
         // Act
         var result = test.MatchesFilter(["Alpha"]);
@@ -134,7 +179,8 @@ public class FileAssertTestTests
         var test = FileAssertTest.Create(new FileAssertTestData
         {
             Name = "Alpha",
-            Tags = ["smoke", "regression"]
+            Tags = ["smoke", "regression"],
+            Files = AnyFiles()
         });
 
         // Act
@@ -154,7 +200,8 @@ public class FileAssertTestTests
         var test = FileAssertTest.Create(new FileAssertTestData
         {
             Name = "Alpha",
-            Tags = ["smoke"]
+            Tags = ["smoke"],
+            Files = AnyFiles()
         });
 
         // Act
@@ -171,7 +218,7 @@ public class FileAssertTestTests
     public void FileAssertTest_MatchesFilter_CaseInsensitiveName_ReturnsTrue()
     {
         // Arrange
-        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Alpha Test" });
+        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Alpha Test", Files = AnyFiles() });
 
         // Act
         var result = test.MatchesFilter(["ALPHA TEST"]);
@@ -190,7 +237,8 @@ public class FileAssertTestTests
         var test = FileAssertTest.Create(new FileAssertTestData
         {
             Name = "Alpha",
-            Tags = ["smoke"]
+            Tags = ["smoke"],
+            Files = AnyFiles()
         });
 
         // Act
@@ -236,7 +284,7 @@ public class FileAssertTestTests
     public void FileAssertTest_Create_NullFilters_ThrowsArgumentNullException()
     {
         // Arrange
-        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test" });
+        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test", Files = AnyFiles() });
 
         // Act & Assert
         Assert.Throws<ArgumentNullException>(() => test.MatchesFilter(null!));
@@ -249,7 +297,7 @@ public class FileAssertTestTests
     public void FileAssertTest_Run_NullContext_ThrowsArgumentNullException()
     {
         // Arrange
-        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test" });
+        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test", Files = AnyFiles() });
         var basePath = Directory.GetCurrentDirectory();
 
         // Act & Assert
@@ -263,10 +311,18 @@ public class FileAssertTestTests
     public void FileAssertTest_Run_NullBasePath_ThrowsArgumentNullException()
     {
         // Arrange
-        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test" });
+        var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test", Files = AnyFiles() });
         using var context = Context.Create(["--silent"]);
 
         // Act & Assert
         Assert.Throws<ArgumentNullException>(() => test.Run(context, null!));
     }
+
+    /// <summary>
+    ///     Creates a files list with one entry that passes when nothing matches, for tests that need a
+    ///     valid test but are not about its files.
+    /// </summary>
+    /// <returns>A list with a single file entry that declares <c>count: 0</c>.</returns>
+    private static List<FileAssertFileData> AnyFiles() =>
+        [new FileAssertFileData { Pattern = "*.txt", Count = 0 }];
 }

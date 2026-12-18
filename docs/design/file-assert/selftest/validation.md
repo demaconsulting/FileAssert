@@ -11,11 +11,12 @@ file.
 
 #### Class Structure
 
-`Validation` is implemented as a `partial class` spread across 9 source files:
+`Validation` is implemented as a `partial class` spread across 10 source files:
 `Validation.cs`, `ValidationFile.cs`, `ValidationText.cs`, `ValidationHtml.cs`,
 `ValidationXml.cs`, `ValidationYaml.cs`, `ValidationJson.cs`, `ValidationPdf.cs`,
-and `ValidationZip.cs`. The orchestrating `Run()` method and shared utilities remain
-in `Validation.cs`; each per-type test method lives in its own file.
+`ValidationZip.cs`, and `ValidationNothingChecked.cs`. The orchestrating `Run()` method and shared
+utilities remain in `Validation.cs`; each per-type test method lives in its own file, and the four
+tests for runs that must fail because nothing was checked share `ValidationNothingChecked.cs`.
 
 ##### Run Method
 
@@ -48,6 +49,22 @@ Entry point for self-validation. Executes the following steps:
 | `FileAssert_Json` |
 | `FileAssert_Pdf` |
 | `FileAssert_Zip` |
+| `FileAssert_NoMatchingFiles` |
+| `FileAssert_EmptySuite` |
+| `FileAssert_NoMatchingTest` |
+| `FileAssert_MissingConfig` |
+
+The first eleven tests exercise success paths. The last four expect the run to fail with exit code 1 and to
+write a specific message, which proves that a run that checks nothing is not reported as a pass:
+
+- `FileAssert_NoMatchingFiles`: a pattern matching no file, and a zip entry pattern matching nothing
+  (`matched no files in`), fail; the same pattern with `count: 0` passes.
+- `FileAssert_EmptySuite`: `tests: []`, a test without `files`, and a file without a `tests` key fail with
+  `at least one`.
+- `FileAssert_NoMatchingTest`: a filter that names no test fails with `no test matches 'nonexistent'`.
+- `FileAssert_MissingConfig`: a run from an empty folder, with no `--config`, fails with
+  `No configuration file found`. The current directory is process-wide, so the test restores it in a
+  `finally` block before its temporary directory is removed.
 
 Each test is dispatched via `RunValidationTest`, which handles the common boilerplate:
 
@@ -92,6 +109,20 @@ private static void RunValidationTest(
 Central dispatcher for all built-in tests. Executes `testBody`, maps its return value to
 a pass/fail outcome, logs the result to the context, handles unhandled exceptions, and adds
 the `TestResult` to the collection.
+
+##### RunCapturing and RunExpectingFailure Helpers
+
+```csharp
+private static (int ExitCode, string Text) RunCapturing(string[] args)
+private static string? RunExpectingFailure(string[] args, string expectedText, string scenario)
+```
+
+`RunCapturing` runs `Program.Run` in-process with `--silent` and a log file, and returns the exit code and the
+text that the run wrote. An expected failure that escapes `Program.Run` (see `Program.IsExpectedError`) is
+mapped the way `Program.Main` maps it: exit code 1 and an `Error: ` line from `Program.DescribeError`, so a
+load-time error such as an empty suite is seen the way a user sees it. `RunExpectingFailure` returns `null`
+when the run exits with code 1 and its text contains `expectedText`, and otherwise a message that starts
+with `scenario`. The tests that expect a failure are built on it.
 
 ##### Results Serialization
 
@@ -150,6 +181,12 @@ width of the value column of the information table.
 | `RunJsonTest(Context, TestResults)` *(private)* |
 | `RunPdfTest(Context, TestResults)` *(private)* |
 | `RunZipTest(Context, TestResults)` *(private)* |
+| `RunNoMatchingFilesTest(Context, TestResults)` *(private)* |
+| `RunEmptySuiteTest(Context, TestResults)` *(private)* |
+| `RunNoMatchingTestTest(Context, TestResults)` *(private)* |
+| `RunMissingConfigTest(Context, TestResults)` *(private)* |
+| `RunCapturing(string[])` *(private)* |
+| `RunExpectingFailure(string[], string, string)` *(private)* |
 | `RunValidationTest(Context, TestResults, string, Func<string?>)` *(private)* |
 | `WriteResultsFile(Context, TestResults)` *(private)* |
 | `CreateTestResult(string)` *(private)* |

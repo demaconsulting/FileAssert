@@ -60,6 +60,27 @@ meets the project minimum threshold.
 
 **Boundary / error path**: Whitespace name validation.
 
+##### FileAssertTest_Create_NoFiles_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertTest.Create` is called with data that has a name and no `Files` list.
+
+**Expected**: An `InvalidOperationException` with `Test '<name>' must specify at least one entry under
+'files:'` is thrown.
+
+**Boundary / error path**: A test that would pass without checking anything.
+
+##### FileAssertTest_Create_EmptyFiles_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertTest.Create` is called with data that has a name and an empty `Files` list.
+
+**Expected**: The same `InvalidOperationException` is thrown.
+
+##### FileAssertTest_Create_ValidData_PassesTestNameToFiles
+
+**Scenario**: `FileAssertTest.Create` is called with valid data.
+
+**Expected**: Each created `FileAssertFile` has the test name as its `TestName`.
+
 ##### FileAssertTest_MatchesFilter_EmptyFilters_ReturnsTrue
 
 **Scenario**: `FileAssertTest.MatchesFilter` is called with an empty filter list.

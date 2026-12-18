@@ -78,7 +78,6 @@ sections:
           - FileAssert-Context-ConfigFile
           - FileAssert-FileAssertConfig-ReadFromFile
           - FileAssert-Cli-ArgumentExposure
-          - FileAssert-Program-MissingDefaultConfig
           - FileAssert-Program-MissingExplicitConfig
         tests:
           - IntegrationTest_ValidConfig_PassingAssertions_ReturnsZero
@@ -136,6 +135,67 @@ sections:
           - FileAssert-Cli-ArgumentExposure
         tests:
           - IntegrationTest_TestFiltering_OnlyRunsMatchingTests
+
+      - id: FileAssert-System-NoMatchingFiles
+        title: |
+          The FileAssert tool shall report an error and return exit code 1 when a file pattern,
+          including a pattern inside a zip block, matches no file and its entry declares none of
+          min, max, or count; an entry that declares count 0 or max 0 shall pass without files.
+        justification: |
+          A pattern that matches no file would otherwise run its content checks over zero files
+          and pass without checking anything, so a misspelled pattern or a missing build output
+          would keep a CI/CD pipeline green. Entries that declare a count constraint keep the
+          ability to state that no file is expected.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-NoMatchingFiles
+        tests:
+          - IntegrationTest_NoMatchingFiles_ReportsErrorAndReturnsNonZero
+          - IntegrationTest_NoMatchingFiles_CountZero_ReturnsZero
+          - IntegrationTest_ZipAssert_EntryPatternMatchesNothing_ReportsError
+
+      - id: FileAssert-System-EmptySuite
+        title: |
+          The FileAssert tool shall report an error and return exit code 1 when the configuration
+          file has no tests key, an empty tests list, or a test with no files entry.
+        justification: |
+          A configuration with nothing to run passes without checking anything. A misspelled
+          top-level key or a forgotten files list must be reported so that it cannot look like
+          a successful run.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-EmptySuite
+        tests:
+          - IntegrationTest_EmptySuite_ReportsErrorAndReturnsNonZero
+          - IntegrationTest_TestWithoutFiles_ReportsErrorAndReturnsNonZero
+
+      - id: FileAssert-System-NoMatchingTest
+        title: |
+          The FileAssert tool shall report an error that names the filter and return exit code 1
+          for each name-or-tag filter that selects no test.
+        justification: |
+          A misspelled name or tag filter would run no test and pass. Reporting every filter
+          that selects nothing keeps a misspelled filter visible even when other filters match.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-NoMatchingTest
+        tests:
+          - IntegrationTest_NoMatchingTest_ReportsErrorAndReturnsNonZero
+
+      - id: FileAssert-System-MissingDefaultConfig
+        title: |
+          The FileAssert tool shall report an error that keeps the guidance on creating a
+          configuration file and return exit code 1 when --config is not given and the default
+          '.fileassert.yaml' does not exist.
+        justification: |
+          A CI/CD step that runs from the wrong folder must not stay green because the tool found
+          nothing to check. The guidance tells users how to create a configuration file or name
+          one with --config, as for an explicitly named file that does not exist.
+        tags: [system]
+        children:
+          - FileAssert-Program-MissingDefaultConfig
+        tests:
+          - IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
 
       - id: FileAssert-System-MinCountConstraint
         title: |

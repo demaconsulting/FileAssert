@@ -28,9 +28,11 @@ executable domain objects and drives the assertion logic.
 ### Subsystem Responsibilities
 
 - Construct domain objects from Configuration DTOs via static factory methods.
-- Validate required fields (test name, file pattern, rule type) during construction.
+- Validate required fields (test name, test files, file pattern, rule type) during construction.
 - Execute file glob matching using `Microsoft.Extensions.FileSystemGlobbing`.
 - Enforce minimum and maximum file count constraints.
+- Report a pattern that matches no file, and declares none of `min`, `max`, and `count`, as an error that
+  names the pattern, the test, and (inside a zip archive) the archive.
 - Apply positive (contains/matches) and negative (does-not-contain/does-not-match) content rules to matched file text.
 - Parse matched files as PDF, XML, HTML, YAML, or JSON documents when the corresponding assertion block is declared.
 - Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, PDF/A and
@@ -137,6 +139,11 @@ Domain objects are constructed and executed in the following layers:
 - **Immediate failure on parse error**: If a file-type assertion block is declared and the file
   cannot be parsed, an error is written immediately and no further assertions for that file are
   evaluated.
+- **A pattern that matches nothing is an error**: An entry that declares none of `min`, `max`, and `count`
+  means `min: 1`, so a wrong pattern cannot pass without checking anything; `count: 0` or `max: 0` states
+  intended emptiness. The test name is passed to `FileAssertFile.Create` and the archive name to
+  `FileAssertFile.Run`, so the message names the test and the archive without changing `IFileContainer`.
+  Entries of a `zip:` block use the same code path and so follow the same rule.
 - **Full assertion suite in zip archives**: `FileAssertZipAssert` wraps the zip entry stream in
   a `ZipFileContainer`, then runs `FileAssertFile` against it. This means every asserter (text,
   xml, html, yaml, json, pdf, and recursive zip) is available for zip entry validation without

@@ -59,12 +59,70 @@ meets the project minimum threshold.
 
 **Boundary / error path**: Blank pattern validation.
 
-##### FileAssertFile_Run_NoMatchingFiles_NoConstraints_NoError
+##### FileAssertFile_Run_NoMatchingFiles_NoConstraints_WritesError
 
-**Scenario**: `FileAssertFile.Run` is called with a pattern that matches no files and no count
-constraints are specified.
+**Scenario**: `FileAssertFile.Run` is called with a pattern that matches no files and none of `min`,
+`max`, and `count` is specified.
 
-**Expected**: No errors are written to the context; exit code is 0.
+**Expected**: The error `Error: pattern '<pattern>' matched no files` is written to the context; exit
+code is 1.
+
+**Boundary / error path**: The default minimum of one file.
+
+##### FileAssertFile_Run_NoMatchingFiles_WithTestName_NamesTest
+
+**Scenario**: The file is created with a test name, and `Run` is called with a pattern that matches no
+files.
+
+**Expected**: The message is `Error: pattern '<pattern>' in test '<name>' matched no files`.
+
+##### FileAssertFile_Run_NoMatchingFiles_WithoutTestName_OmitsTest
+
+**Scenario**: The file is created without a test name, and `Run` is called with a pattern that matches
+no files.
+
+**Expected**: The message does not contain `in test`.
+
+##### FileAssertFile_Run_NoMatchingFiles_ExplicitMinZero_NoError
+
+**Scenario**: `Run` is called with `min: 0` and a pattern that matches no files.
+
+**Expected**: No errors are written; exit code is 0.
+
+**Boundary / error path**: An explicit `min` replaces the default minimum.
+
+##### FileAssertFile_Run_NoMatchingFiles_CountZero_NoError
+
+**Scenario**: `Run` is called with `count: 0` and a pattern that matches no files.
+
+**Expected**: No errors are written; exit code is 0.
+
+##### FileAssertFile_Run_NoMatchingFiles_MaxZero_NoError
+
+**Scenario**: `Run` is called with `max: 0` and a pattern that matches no files.
+
+**Expected**: No errors are written; exit code is 0.
+
+##### FileAssertFile_Run_NoMatchingFiles_MaxOnly_NoError
+
+**Scenario**: `Run` is called with `max: 5` only and a pattern that matches no files.
+
+**Expected**: No errors are written; exit code is 0, because an explicit upper bound replaces the
+default minimum.
+
+##### FileAssertFile_Run_NoMatchingFiles_ExplicitMin_KeepsCountMessage
+
+**Scenario**: `Run` is called with `min: 2` and a pattern that matches no files.
+
+**Expected**: The message is `Pattern '<pattern>' matched 0 file(s), but expected at least 2`, not the
+no-match message; exit code is 1.
+
+##### FileAssertFile_Run_NoMatchingFiles_WithArchive_NamesArchive
+
+**Scenario**: `Run` is called with the archive overload and the display path `outer.zip` for a
+pattern that matches no files.
+
+**Expected**: The message ends with ` matched no files in 'outer.zip'`; exit code is 1.
 
 ##### FileAssertFile_Run_WithMatchingFiles_NoConstraints_NoError
 

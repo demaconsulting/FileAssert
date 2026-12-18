@@ -64,7 +64,9 @@ internal sealed class FileAssertTest
     /// <param name="data">The test data deserialized from YAML configuration.</param>
     /// <returns>A new <see cref="FileAssertTest"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the test name is not specified.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the test name is not specified or the test declares no entry under <c>files:</c>.
+    /// </exception>
     internal static FileAssertTest Create(FileAssertTestData data)
     {
         // Validate that data was provided
@@ -76,9 +78,16 @@ internal sealed class FileAssertTest
             throw new InvalidOperationException("Test must specify a name");
         }
 
-        // Build the list of file assertions from the YAML data
-        var files = (data.Files ?? [])
-            .Select(FileAssertFile.Create)
+        // Require at least one file assertion; a test with no files would pass without checking anything
+        if (data.Files is not { Count: > 0 })
+        {
+            throw new InvalidOperationException(
+                $"Test '{data.Name}' must specify at least one entry under 'files:'");
+        }
+
+        // Build the list of file assertions from the YAML data, naming this test in their messages
+        var files = data.Files
+            .Select(f => FileAssertFile.Create(f, data.Name))
             .ToList();
 
         // Capture tags, defaulting to empty if not specified

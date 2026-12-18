@@ -71,13 +71,14 @@ sections:
           - id: FileAssert-Program-MissingDefaultConfig
             title: |
               The Program class shall, when invoked with no `--config` and no `.fileassert.yaml`
-              in the current directory, print user guidance and exit with success.
+              in the current directory, write an error that keeps the guidance on creating a
+              configuration file and set a non-zero exit code.
             justification: |
-              Treating an absent default configuration as an informational state (rather than an
-              error) lets first-time users discover how to create a config without seeing a
-              confusing failure exit code.
+              A run that cannot find its configuration checked nothing, so a CI step that runs from
+              the wrong folder must not stay green. The message keeps the guidance so first-time users
+              still learn how to create a configuration file or name one with `--config`.
             tests:
-              - Program_Run_NoArguments_MissingDefaultConfig_WritesGuidance
+              - Program_Run_NoArguments_MissingDefaultConfig_ReportsErrorWithGuidance
 
           - id: FileAssert-Program-MissingExplicitConfig
             title: |

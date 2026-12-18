@@ -64,11 +64,53 @@ meets the project minimum threshold.
 
 **Expected**: Only the matching test runs; exit code reflects the result of that test.
 
-##### FileAssertConfig_Run_WithNonMatchingFilter_SkipsTests
+##### FileAssertConfig_Run_WithNonMatchingFilter_WritesError
 
 **Scenario**: `FileAssertConfig.Run` is called with a filter that matches no tests.
 
-**Expected**: No tests run; exit code is 0.
+**Expected**: `Error: no test matches '<filter>'` is written; no test runs; exit code is 1.
+
+##### FileAssertConfig_Run_OneUnmatchedFilterAmongSeveral_WritesErrorAndRunsOthers
+
+**Scenario**: `Run` is called with two filters: one selects a passing test and the other selects
+nothing.
+
+**Expected**: The error names only the unmatched filter; the selected test runs and a test that no
+filter selects does not; exit code is 1.
+
+##### FileAssertConfig_Run_NonMatchingTag_WritesError
+
+**Scenario**: `Run` is called with a tag that a test has, and then with a tag that no test has.
+
+**Expected**: The known tag selects the test with exit code 0; the unknown tag is reported as
+`Error: no test matches '<tag>'` with exit code 1.
+
+##### FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile
+
+**Scenario**: `Run` is called with a filter that matches no test and a `--results` path.
+
+**Expected**: The results file is still written.
+
+##### FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with a file that has content but no `tests` key.
+
+**Expected**: An `InvalidOperationException` with `Configuration must specify at least one test under
+'tests:'` is thrown.
+
+**Boundary / error path**: A misspelled or missing top-level key.
+
+##### FileAssertConfig_ReadFromFile_EmptyTestsList_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with `tests: []` and with `tests:` that has no value.
+
+**Expected**: The same `InvalidOperationException` is thrown for both.
+
+##### FileAssertConfig_ReadFromFile_EmptyFile_ThrowsInvalidOperationException
+
+**Scenario**: `ReadFromFile` is called with an empty file.
+
+**Expected**: The same `InvalidOperationException` is thrown.
 
 ##### FileAssertConfig_Run_WithResultsFile_WritesTrxWithPassedOutcome
 
