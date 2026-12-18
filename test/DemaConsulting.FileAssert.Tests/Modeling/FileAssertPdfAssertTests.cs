@@ -750,6 +750,68 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
+    ///     Verifies that Run keeps the hyphen of a compound word that breaks at its own hyphen.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_HyphenatedCompoundBreak_HyphenKept_NoError()
+    {
+        // Arrange - one paragraph in which the compound "well-known" is broken at its hyphen
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "This is a well-", 50, 700);
+        ShowTextAt(content, "known fact", 50, 686);
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Contains = "well-known" },
+                new FileAssertRuleData { DoesNotContain = "wellknown" },
+                new FileAssertRuleData { DoesNotContain = "well- known" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run joins a hyphenated break between letters and digits without a space.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_HyphenatedAlphanumericBreak_JoinedWithoutSpace_NoError()
+    {
+        // Arrange - one paragraph in which "ISO-9001" and "10-20" are each broken after the hyphen
+        using var document = PdfDocument.Create();
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "Certified to ISO-", 50, 700);
+        ShowTextAt(content, "9001 and rated 10-", 50, 686);
+        ShowTextAt(content, "20 points", 50, 672);
+        content.Finish();
+
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Contains = "ISO-9001" },
+                new FileAssertRuleData { Contains = "10-20" },
+                new FileAssertRuleData { DoesNotContain = "ISO- 9001" },
+                new FileAssertRuleData { DoesNotContain = "10- 20" }
+            ]
+        };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(document.ToArray(), data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
     ///     Verifies that Run reads a tagged page in the order and paragraphs of its structure rather
     ///     than by page geometry.
     /// </summary>

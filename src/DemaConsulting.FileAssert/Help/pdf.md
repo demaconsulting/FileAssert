@@ -114,10 +114,11 @@ paragraph that wraps are joined with a single space, so a phrase that wraps
 across two lines still matches as one phrase, and a rule cannot match a line
 break inside a paragraph. A word that is hyphenated across a line break is
 joined again by the PDF library, so `under-` followed by `standing` reads
-`understanding`. A compound word that happens to break at its own hyphen
-(`well-` followed by `known`) is joined too, and reads `wellknown`, so use a
-`matches` rule such as `well-?known` for such words. The text of each page is on
-its own lines, and the pages are joined with a line break.
+`understanding`. A compound word that happens to break at its own hyphen keeps
+the hyphen (`well-` followed by `known` reads `well-known`), and a break between
+letters and digits or between digits is joined without a space (`ISO-` followed
+by `9001` reads `ISO-9001`, and `10-` followed by `20` reads `10-20`). The text
+of each page is on its own lines, and the pages are joined with a line break.
 
 Only text that the PDF stores as text is found: a scanned page has none, unless
 the scan has an invisible text layer.

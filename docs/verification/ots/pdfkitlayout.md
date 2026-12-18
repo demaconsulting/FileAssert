@@ -109,6 +109,20 @@ analysis limit; PdfKit.Layout flags exactly those pages and the warning names th
 
 **Expected**: The test passes and the result appears in the TRX output.
 
+#### FileAssertPdfAssert_Run_HyphenatedCompoundBreak_HyphenKept_NoError
+
+**Scenario**: FileAssert renders a paragraph with a compound word broken at its own hyphen
+(`well-` and `known`); PdfKit.Layout dehyphenation keeps the hyphen and reads `well-known`.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_HyphenatedAlphanumericBreak_JoinedWithoutSpace_NoError
+
+**Scenario**: FileAssert renders a paragraph with breaks after `ISO-` and `10-`; PdfKit.Layout
+dehyphenation joins them without a space into `ISO-9001` and `10-20`.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
 #### FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
 
 **Scenario**: FileAssert lays out a tagged page; PdfKit.Layout reads it from its structure, in the

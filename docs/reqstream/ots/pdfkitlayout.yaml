@@ -41,10 +41,13 @@ sections:
             justification: |
               FileAssert relies on PdfKit.Layout's own dehyphenation option, rather than any
               hyphenation rule of its own, so a word that a producer hyphenated at the end of a line
-              reads as one word in the text the rules are applied to.
+              reads as one word in the text the rules are applied to, with the hyphen of a compound
+              word kept and a digit or alphanumeric break joined without a space.
             tags: [ots]
             tests:
               - FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError
+              - FileAssertPdfAssert_Run_HyphenatedCompoundBreak_HyphenKept_NoError
+              - FileAssertPdfAssert_Run_HyphenatedAlphanumericBreak_JoinedWithoutSpace_NoError
 
           - id: FileAssert-OTS-PdfKitLayout-TaggedStructure
             title: PdfKit.Layout shall lay out a page from its tagged structure when it is usable, and any other page by geometry.
