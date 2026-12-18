@@ -13,6 +13,7 @@ domain subsystem.
 | Unit | File | Responsibility |
 | :---------------------- | :------------------------ | :------------------------------------------------------------- |
 | `PathHelpers` | `PathHelpers.cs` | Safe path combination (no path traversal); output-folder creation. |
+| `EnvironmentTemplate` | `EnvironmentTemplate.cs` | Text with `${NAME}` references, parsed once, resolved on demand. |
 | `TemporaryDirectory` | `TemporaryDirectory.cs` | Temporary directory with safe path resolution, deleted on disposal. |
 | `IFileContainer` | `IFileContainer.cs` | Uniform file-access interface over directories and zip archives. |
 | `DirectoryFileContainer` | `DirectoryFileContainer.cs` | IFileContainer implementation backed by a local directory. |
@@ -25,6 +26,8 @@ domain subsystem.
 - Create the missing folder of an output file before the file is written, in one place for every
   output file the tool writes.
 - Create uniquely-named temporary directories and delete them automatically on disposal.
+- Substitute `${NAME}` environment variable references in a text value, so a secret can come from the
+  environment instead of a configuration file, without any message repeating the text.
 - Ensure all file paths within a temporary directory remain within its boundary.
 - Provide a uniform `IFileContainer` abstraction for enumerating, opening, and measuring file
   entries regardless of whether they reside on disk or inside a zip archive.
@@ -44,6 +47,8 @@ domain subsystem.
 | `TemporaryDirectory.DirectoryPath` | Full path to the temporary directory. |
 | `TemporaryDirectory.GetFilePath(relative)` | Resolves `relative` in the directory; creates intermediate directories. |
 | `TemporaryDirectory.Dispose()` | Deletes the temporary directory and all its contents. |
+| `EnvironmentTemplate.Parse(text)` | Parses `${NAME}` references; throws `FormatException` for a malformed one. |
+| `EnvironmentTemplate.TryResolve(lookup, ...)` | Substitutes the values; names the first undefined variable. |
 | `IFileContainer.GetEntries()` | Returns all relative entry paths with forward-slash separators. |
 | `IFileContainer.OpenEntry(entryPath)` | Opens the named entry as a readable stream; throws `IOException` on failure. |
 | `IFileContainer.GetEntrySize(entryPath)` | Returns the uncompressed byte length of the named entry. |
@@ -86,6 +91,12 @@ created the same way everywhere. It throws `ArgumentNullException` for a null pa
 3. Both implementations are `IDisposable`; `DirectoryFileContainer.Dispose` is a no-op while
    `ZipFileContainer.Dispose` closes the underlying archive and stream.
 
+`EnvironmentTemplate` is independent of the other units. It separates parsing from resolving: the
+syntax is checked once by `Parse` (so a caller can reject a malformed reference when a configuration
+is loaded), and `TryResolve` reads variables only through a lookup the caller supplies (so the
+process environment is read only when the value is needed, and tests need not change it). Nothing it
+reports contains the text or a resolved value, because the text may be a secret.
+
 Neither `PathHelpers` nor `TemporaryDirectory` holds references to `Context` or any other
 subsystem; they are pure utilities with no awareness of the tool's execution state.
 `IFileContainer` and its implementations are similarly isolated, depending only on .NET BCL
@@ -105,6 +116,7 @@ file-system and compression APIs.
 | Configuration | `FileAssertConfig` uses `PathHelpers.CreateParentDirectory` for the results file. |
 | Modeling | Uses `IFileContainer`, `DirectoryFileContainer`, and `ZipFileContainer` to abstract file |
 | | access across asserters, enabling the full assertion suite for both on-disk and zip files. |
+| | `FileAssertPdfAssert` uses `EnvironmentTemplate` to resolve the `password` of a `pdf:` block. |
 | Tests | Uses `TemporaryDirectory` for isolated file-system fixtures in all test projects. |
 
 ### Design Decisions
@@ -122,3 +134,7 @@ file-system and compression APIs.
 - **`IOException` from `ZipFileContainer.OpenEntry`**: Using the parent class rather than
   `FileNotFoundException` avoids conflating file-system semantics with archive-entry semantics.
   All asserter catch clauses handle `IOException` uniformly.
+- **`EnvironmentTemplate` in Utilities, with an injected lookup**: Substitution is a generic text
+  operation with no dependency on Configuration or Modeling, so it lives with the shared helpers. The
+  caller supplies the variable lookup instead of the unit reading the environment, which keeps the
+  unit deterministic and testable and lets the caller decide when the environment is read.

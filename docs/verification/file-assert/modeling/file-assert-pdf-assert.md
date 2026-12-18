@@ -11,8 +11,12 @@ generate PDF documents dynamically with PdfKit (`PdfDocument.Create`), write the
 files, and assert on page-count constraints, metadata field assertions, and text content
 assertions, including reading order, tagged structure, hyphenated line breaks, page furniture,
 truncated pages (a warning, with the text rules still applied), and encrypted documents (owner
-password only and user password). The log file of the context also receives warnings, so the tests
-read it to check them.
+password only and user password, in each encryption scheme PdfKit writes: AES-256, AES-128, and RC4
+with 128-bit and 40-bit keys). Passwords come from an injected environment lookup (a dictionary), so
+no test changes the process environment; a lookup that throws proves where the environment is not
+read. The password tests use throwaway passwords, and they assert that neither the password nor the
+text around a reference appears in the log, which is read from the log file of the context. The log
+file of the context also receives warnings, so the tests read it to check them.
 
 #### Test Environment
 
@@ -30,6 +34,7 @@ meets the project minimum threshold.
 | Dependency | Usage in Tests |
 | ------------ | ------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
+| `EnvironmentTemplate` | Used directly (not mocked); the variable lookup is injected. |
 
 #### Test Scenarios
 
@@ -259,7 +264,7 @@ seconds).
 ##### FileAssertPdfAssert_Run_EncryptedPdf_WritesError
 
 **Scenario**: `FileAssertPdfAssert.Run` is called on an AES-256 encrypted PDF that requires a user
-password.
+password, with no password configured.
 
 **Expected**: Exit code is non-zero and the error log states that the file could not be parsed as a
 PDF document because it is encrypted and requires a password.
@@ -274,3 +279,153 @@ text rules.
 
 **Expected**: Exit code is 0 and the log is empty, demonstrating that the document opens without a
 password and that its encrypted metadata and text can be asserted.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_LiteralPassword_NoError
+
+**Scenario**: `Run` is called on an AES-256 PDF with a user password, with the password given
+literally, and with metadata, page count, and text rules.
+
+**Expected**: Exit code is 0 and the log is empty.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+
+**Scenario**: A theory over AES-256, AES-128, RC4 128-bit, and RC4 40-bit; the PDF has a user and an
+owner password and `Run` is given the user password. The scheme name is the test data, so no test
+name contains a password.
+
+**Expected**: Exit code is 0 and the log is empty for every scheme.
+
+##### FileAssertPdfAssert_Run_OwnerPasswordAsPassword_NoError
+
+**Scenario**: `Run` is given the owner password of a PDF that also has a user password.
+
+**Expected**: Exit code is 0 and the log is empty.
+
+##### FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError
+
+**Scenario**: `Run` is given a password for a PDF that is not encrypted.
+
+**Expected**: Exit code is 0; the password is ignored.
+
+**Boundary / error path**: Password that is not needed.
+
+##### FileAssertPdfAssert_Run_OwnerPasswordOnlyPdf_WithOwnerPassword_NoError
+
+**Scenario**: `Run` is given the owner password of a PDF that has only an owner password.
+
+**Expected**: Exit code is 0 and the log is empty.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_EmptyPassword_TreatedAsNoPassword
+
+**Scenario**: `Run` is given an empty password for a PDF that needs a user password.
+
+**Expected**: Exit code is non-zero and the log says that the document is encrypted and requires a
+password, the same as with no password.
+
+**Boundary / error path**: Empty password.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFromEnvironment_NoError
+
+**Scenario**: The password is `${TEST_PDF_PASSWORD}` and the injected lookup defines that variable
+as the user password of the document.
+
+**Expected**: Exit code is 0 and the log is empty.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_ReferenceWithSurroundingText_NoError
+
+**Scenario**: The password is `pre-${TEST_PDF_PART}-post`, and the variable holds the middle part
+of the document's password.
+
+**Expected**: Exit code is 0; the text around the reference is kept.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_EscapedDollarBrace_UsedAsLiteral_NoError
+
+**Scenario**: The document password is the literal text `pw-${LITERAL}`, the configured password is
+`pw-$${LITERAL}`, and the injected lookup throws if it is called.
+
+**Expected**: Exit code is 0 and the lookup is never called; the escape gives the literal text.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_EmptyVariable_TreatedAsNoPassword
+
+**Scenario**: The password is a reference to a variable that is defined as the empty string, for a
+PDF that needs a user password.
+
+**Expected**: Exit code is non-zero and the log says that the document requires a password.
+
+**Boundary / error path**: Defined but empty variable.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_UndefinedVariable_WritesErrorNamingVariable
+
+**Scenario**: The password is a reference to a variable that the injected lookup does not define.
+
+**Expected**: Exit code is non-zero and the log says that environment variable
+`TEST_PDF_MISSING` is not defined.
+
+**Boundary / error path**: Undefined variable.
+
+##### FileAssertPdfAssert_Create_MalformedPasswordReference_ThrowsInvalidOperationException
+
+**Scenario**: A theory over passwords with an unterminated `${`, a `${` at the end, an empty name, a
+name that starts with a digit, and a name with a space or a dash.
+
+**Expected**: `Create` throws `InvalidOperationException` whose message says the reference is
+malformed.
+
+**Boundary / error path**: Malformed reference rejected at load time.
+
+##### FileAssertPdfAssert_Create_ValidPasswordReference_CreatesPdfAssert
+
+**Scenario**: `Create` is given a password with a valid reference and a lookup that throws when
+called.
+
+**Expected**: An instance is returned and the lookup is never called; the environment is read only
+when the assertions run.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_NoPassword_WritesErrorWithHint
+
+**Scenario**: `Run` is called on a PDF that needs a user password, with no password configured.
+
+**Expected**: Exit code is non-zero and the log says that the document requires a password and names
+the `password` option.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
+
+**Scenario**: `Run` is given a password that matches neither the user nor the owner password.
+
+**Expected**: Exit code is non-zero and the log says that the password is incorrect, not that a
+password is required.
+
+##### FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog
+
+**Scenario**: A theory over the four encryption schemes; each document is read once with no password
+and once with a wrong password.
+
+**Expected**: The first log says a password is required, the second says it is incorrect, and
+neither contains the document's password or the wrong password. This is the evidence that PdfKit
+tells the two failures apart for every scheme.
+
+##### FileAssertPdfAssert_Run_WrongPassword_LogDoesNotContainPassword
+
+**Scenario**: The wrong password comes from an environment variable, and the document has its own
+password.
+
+**Expected**: The run fails and the log contains neither the configured nor the document's password.
+
+##### FileAssertPdfAssert_Run_UndefinedVariable_LogDoesNotContainPasswordText
+
+**Scenario**: The password is `prefix-secret-15-${TEST_PDF_GONE}-suffix` and the variable is not
+defined.
+
+**Expected**: The log names the variable and contains none of the text around the reference.
+
+##### FileAssertPdfAssert_Create_MalformedPasswordReference_MessageOmitsPasswordText
+
+**Scenario**: `Create` is given a password with secret text before a malformed reference.
+
+**Expected**: The exception message contains neither the secret text nor the text of the reference.
+
+##### FileAssertPdfAssert_Run_ValidPassword_LogIsEmpty
+
+**Scenario**: `Run` opens a document with the right password.
+
+**Expected**: Exit code is 0 and the log is empty.

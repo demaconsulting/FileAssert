@@ -78,3 +78,20 @@ sections:
               - FileAssert-PathHelpers-OutputFolder
             tests:
               - Utilities_OutputFileWorkflow_MissingFolder_CreatesFolderForFile
+
+          - id: FileAssert-Utilities-EnvironmentSubstitution
+            title: |
+              The Utilities subsystem shall substitute environment variable references in a text value
+              from the process environment, so callers can keep secrets out of configuration files.
+            justification: |
+              A secret such as a password must not be written in a file that is stored, reviewed, and
+              shared. Substituting references from the environment lets the secret come from a secret
+              store of the build system. Providing it once in the Utilities subsystem gives every
+              caller the same syntax and the same rule that no message repeats the text.
+            children:
+              - FileAssert-EnvironmentTemplate-Substitution
+              - FileAssert-EnvironmentTemplate-Escape
+              - FileAssert-EnvironmentTemplate-MalformedReference
+              - FileAssert-EnvironmentTemplate-UndefinedVariable
+            tests:
+              - Utilities_EnvironmentSubstitution_ProcessEnvironmentVariable_ReplacesReference

@@ -39,6 +39,7 @@ This document covers the verification design for the same software items describ
 - **Utilities** — shared utility subsystem
   - **PathHelpers** — safe path combination utilities
   - **TemporaryDirectory** — temporary workspace lifecycle utility
+  - **EnvironmentTemplate** — environment variable references in text values
   - **IFileContainer** — uniform file-access abstraction over directories and zip archives
   - **DirectoryFileContainer** — filesystem-backed file container
   - **ZipFileContainer** — zip-archive-backed file container

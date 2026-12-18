@@ -391,6 +391,33 @@ sections:
           - IntegrationTest_PdfAssert_InvalidFile_ReturnsNonZero
           - IntegrationTest_PdfAssert_FailingAssertion_ReturnsNonZero
 
+      - id: FileAssert-System-PdfPassword
+        title: |
+          The FileAssert tool shall open PDF documents that need a user password using a password
+          declared in the `pdf:` block, given directly or through environment variable references,
+          and shall not disclose the password in any output.
+        justification: |
+          PDF documents delivered with a user password are common in regulated pipelines. The
+          password must come from a secret of the build system rather than from the configuration
+          file, so it can be given as an environment variable reference. A password that appears in
+          the console output, the log, or the result files would be published with them and would
+          defeat that purpose.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-PdfPasswordOption
+          - FileAssert-Modeling-PdfPasswordProtected
+          - FileAssert-Utilities-EnvironmentSubstitution
+          - FileAssert-OTS-PdfKitCore-OpenWithPassword
+        tests:
+          - IntegrationTest_PdfPassword_LiteralPassword_ReturnsZero
+          - IntegrationTest_PdfPassword_EnvironmentVariable_ReturnsZero
+          - IntegrationTest_PdfPassword_ZipEntryEnvironmentVariable_ReturnsZero
+          - IntegrationTest_PdfPassword_UndefinedVariable_NamesVariableAndFails
+          - IntegrationTest_PdfPassword_WrongPassword_ReportsIncorrectPassword
+          - IntegrationTest_PdfPassword_MissingPassword_ReportsHint
+          - IntegrationTest_PdfPassword_MalformedReference_ReportsConfigurationError
+          - IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults
+
       - id: FileAssert-System-XmlAssertions
         title: |
           The FileAssert tool shall evaluate XML document assertions declared in an `xml:` block

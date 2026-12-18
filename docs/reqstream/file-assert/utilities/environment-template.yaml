@@ -1,0 +1,70 @@
+---
+# Software Unit Requirements for the EnvironmentTemplate Class
+#
+# The EnvironmentTemplate class parses a text value that may contain environment variable
+# references and resolves it against a variable lookup. It lets a secret be supplied by the
+# environment instead of being written in a configuration file.
+
+sections:
+  - title: FileAssert Requirements
+    sections:
+      - title: Utilities Subsystem Requirements
+        sections:
+          - title: EnvironmentTemplate Unit Requirements
+            requirements:
+              - id: FileAssert-EnvironmentTemplate-Substitution
+                title: |
+                  The EnvironmentTemplate class shall replace each `${NAME}` reference, where NAME
+                  consists of letters, digits, and underscores and does not start with a digit, with
+                  the value of that variable, keep all other text unchanged, and not scan a
+                  substituted value again.
+                justification: |
+                  Replacing references is the purpose of the unit. A value that is substituted must be
+                  used exactly as it is: scanning it again would let the content of a variable change
+                  the meaning of the text, and would make a secret that contains reference syntax
+                  unusable.
+                tests:
+                  - EnvironmentTemplate_TryResolve_LiteralText_ReturnsTextUnchanged
+                  - EnvironmentTemplate_TryResolve_SingleReference_ReturnsValue
+                  - EnvironmentTemplate_TryResolve_ReferenceInsideText_ReturnsSubstitutedText
+                  - EnvironmentTemplate_TryResolve_MultipleReferences_ReturnsAllSubstituted
+                  - EnvironmentTemplate_TryResolve_ValueContainsReferenceSyntax_NotScannedAgain
+                  - EnvironmentTemplate_TryResolve_EmptyValue_ReturnsEmpty
+                  - EnvironmentTemplate_TryResolve_EmptyText_ReturnsEmpty
+                  - EnvironmentTemplate_TryResolve_LoneDollarSigns_AreLiteral
+                  - EnvironmentTemplate_Parse_ValidNames_AreAccepted
+
+              - id: FileAssert-EnvironmentTemplate-Escape
+                title: |
+                  The EnvironmentTemplate class shall treat `$${` as the literal text `${`.
+                justification: |
+                  A text that must contain the characters `${` as they are, such as a password that
+                  contains them, needs a way to say so that does not depend on a variable existing.
+                tests:
+                  - EnvironmentTemplate_TryResolve_EscapedReference_ReturnsLiteralDollarBrace
+                  - EnvironmentTemplate_TryResolve_EscapedThenReference_ResolvesOnlyTheReference
+
+              - id: FileAssert-EnvironmentTemplate-MalformedReference
+                title: |
+                  The EnvironmentTemplate class shall reject a malformed reference (a `${` that is not
+                  closed, an empty name, or a name with a character that is not allowed) with a message
+                  that does not contain the text being parsed.
+                justification: |
+                  A malformed reference is a mistake that would otherwise be used as literal text and
+                  fail later in a way that is hard to trace. The text may be a secret, so the message
+                  must describe the kind of mistake without repeating the text.
+                tests:
+                  - EnvironmentTemplate_Parse_MalformedReference_ThrowsFormatException
+                  - EnvironmentTemplate_Parse_MalformedReference_MessageOmitsText
+
+              - id: FileAssert-EnvironmentTemplate-UndefinedVariable
+                title: |
+                  The EnvironmentTemplate class shall report that a referenced variable is not defined,
+                  name the first such variable, and produce no value.
+                justification: |
+                  Silently using an empty value for a variable that is missing would hide a mistake in
+                  the environment, such as a secret that was never set. Naming the variable lets the
+                  user fix it, and producing no value prevents a partial secret from being used.
+                tests:
+                  - EnvironmentTemplate_TryResolve_UndefinedVariable_ReturnsFalseNamingVariable
+                  - EnvironmentTemplate_TryResolve_FirstOfTwoUndefined_NamesFirst

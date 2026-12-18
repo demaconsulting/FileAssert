@@ -50,3 +50,17 @@ sections:
             tests:
               - Configuration_Run_WithResultsFile_WritesTrxResultsFile
               - Configuration_Run_WithResultsFile_WritesJUnitResultsFile
+
+          - id: FileAssert-Configuration-PdfPasswordOption
+            title: |
+              The Configuration subsystem shall accept an optional `password` key in the `pdf:` block
+              of a test file and build the test hierarchy with it, rejecting a malformed environment
+              variable reference when the file is loaded.
+            justification: |
+              The password that opens a protected PDF document is part of the test-suite configuration.
+              A malformed reference is a mistake in the file, so it is reported when the file is loaded
+              rather than after other tests have run.
+            children:
+              - FileAssert-FileAssertData-PdfPassword
+            tests:
+              - Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError

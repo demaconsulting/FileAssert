@@ -71,6 +71,9 @@ implementations:
   string for assertion.
 - **File system** — Temporary files and directories are created and cleaned up within each test.
 - **Process exit code** — Returned by `Runner.Run` and asserted directly.
+- **Environment variables** — The password tests set the variable only in the environment of the
+  child process, with `Runner.RunWithEnvironment`, so the environment of the test process is never
+  changed.
 
 ## Integration Test Scenarios
 
@@ -306,6 +309,66 @@ current working directory without an explicit `--config` argument.
 (e.g., page count or text content) is not satisfied.
 
 **Expected**: Exit code non-zero.
+
+### IntegrationTest_PdfPassword_LiteralPassword_ReturnsZero
+
+**Scenario**: A PDF assertion with a literal `password` is configured against an AES-256 encrypted
+PDF that has a user password; metadata and text rules are asserted.
+
+**Expected**: Exit code 0.
+
+### IntegrationTest_PdfPassword_EnvironmentVariable_ReturnsZero
+
+**Scenario**: The `password` is `'${FILEASSERT_TEST_PDF_PASSWORD}'`, and the variable is set in the
+environment of the child process that runs the tool.
+
+**Expected**: Exit code 0.
+
+### IntegrationTest_PdfPassword_ZipEntryEnvironmentVariable_ReturnsZero
+
+**Scenario**: A zip archive holds an encrypted PDF; a `zip:` assertion applies a `pdf:` assertion
+whose `password` is an environment reference, set in the environment of the child process.
+
+**Expected**: Exit code 0.
+
+### IntegrationTest_PdfPassword_UndefinedVariable_NamesVariableAndFails
+
+**Scenario**: The `password` refers to a variable that is removed from the environment of the child
+process.
+
+**Expected**: Exit code non-zero and the output says that the environment variable, named in the
+message, is not defined.
+
+### IntegrationTest_PdfPassword_WrongPassword_ReportsIncorrectPassword
+
+**Scenario**: The `password` is not the password of the encrypted PDF.
+
+**Expected**: Exit code non-zero and the output says that the document is encrypted and the password
+is incorrect.
+
+### IntegrationTest_PdfPassword_MissingPassword_ReportsHint
+
+**Scenario**: No `password` is given for an encrypted PDF that needs a user password.
+
+**Expected**: Exit code non-zero and the output says that the document requires a password and names
+the `password` option.
+
+### IntegrationTest_PdfPassword_MalformedReference_ReportsConfigurationError
+
+**Scenario**: The `password` contains a `${` that is not closed.
+
+**Expected**: Exit code non-zero and the output has an `Error:` line that says the environment
+variable reference is malformed and does not contain the password text.
+
+### IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults
+
+**Scenario**: The tool runs six configurations (literal and environment passwords that are right,
+a wrong environment password, a wrong literal password, an undefined variable inside a longer
+password, and a malformed reference), each with `--log` and once with a TRX and once with a JUnit
+results file.
+
+**Expected**: Each run gives the expected exit code, and neither the console output, the log file,
+nor the results file contains any password or any text of a password around a reference.
 
 ### IntegrationTest_ZipAssert_PassingQuery_ReturnsZero
 

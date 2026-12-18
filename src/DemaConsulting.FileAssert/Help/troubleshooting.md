@@ -82,6 +82,13 @@ Find the message you see, then apply the fix below it.
   to the folder of the configuration file.
 - `returned 0 result(s)` for an XML query: The document has a default namespace, such as SVG; use `local-name()`
   ([[xml-html]]).
+- `encrypted and requires a password` for a PDF document: The document needs a user password. Set the `password`
+  option of the `pdf` block ([[pdf]]).
+- `encrypted and the password is incorrect` for a PDF document: The `password` is not the password of the document.
+- `environment variable 'NAME' is not defined` for a PDF password: The password refers to a variable that the run does
+  not have. Set it, for example from a secret of the build system.
+- `malformed environment variable reference` after `Error:`: The `password` has a `${` that is not a valid reference.
+  Write `$${` for the literal text `${`.
 
 The messages above that start with `Error:` are printed even with --silent
 and are not written to the --log file. Every message above except

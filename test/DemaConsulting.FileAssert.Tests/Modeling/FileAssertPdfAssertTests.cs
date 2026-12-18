@@ -1068,6 +1068,448 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
+    ///     Builds an encrypted PDF document with a title, a page count of one, and a line of body text.
+    /// </summary>
+    /// <param name="encryption">The encryption options to save the document with; null for no encryption.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildProtectedPdf(PdfEncryptionOptions? encryption)
+    {
+        using var document = PdfDocument.Create();
+        document.Info.Title = "Protected Title";
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowTextAt(content, "Protected body text", 50, 700);
+        content.Finish();
+        return encryption == null
+            ? document.ToArray()
+            : document.ToArray(new PdfSaveOptions { Encryption = encryption });
+    }
+
+    /// <summary>
+    ///     Creates encryption options for a named scheme. A scheme name is used as test data (rather than the
+    ///     options themselves) so the test display names never contain a password.
+    /// </summary>
+    /// <param name="scheme">One of aes256, aes128, rc4-128, or rc4-40.</param>
+    /// <param name="userPassword">The user password.</param>
+    /// <param name="ownerPassword">The owner password, or null to use the user password.</param>
+    /// <returns>The encryption options.</returns>
+    private static PdfEncryptionOptions CreateEncryption(string scheme, string userPassword, string? ownerPassword = null)
+    {
+        return scheme switch
+        {
+            "aes256" => PdfEncryptionOptions.Aes256(userPassword, ownerPassword),
+            "aes128" => PdfEncryptionOptions.Aes128(userPassword, ownerPassword),
+            "rc4-128" => PdfEncryptionOptions.LegacyRc4Key128(userPassword, ownerPassword),
+            "rc4-40" => PdfEncryptionOptions.LegacyRc4Key40(userPassword, ownerPassword),
+            _ => throw new ArgumentOutOfRangeException(nameof(scheme), scheme, "Unknown encryption scheme")
+        };
+    }
+
+    /// <summary>
+    ///     Creates PDF assertions that pass only when the document was opened and read: a title rule, a
+    ///     page-count rule, and a body text rule.
+    /// </summary>
+    /// <param name="password">The password setting, or null for none.</param>
+    /// <returns>The PDF assertion configuration.</returns>
+    private static FileAssertPdfData ProtectedPdfAssertions(string? password)
+    {
+        return new FileAssertPdfData
+        {
+            Password = password,
+            Metadata = [new FileAssertPdfMetadataRuleData { Field = "Title", Contains = "Protected Title" }],
+            Pages = new FileAssertPdfPagesData { Min = 1, Max = 1 },
+            Text = [new FileAssertRuleData { Contains = "Protected body text" }]
+        };
+    }
+
+    /// <summary>
+    ///     Verifies that Run opens a user-password PDF with a literal password and asserts its content.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_LiteralPassword_NoError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-1"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("user-pw-1"));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run opens a user-password PDF for each supported encryption scheme.
+    /// </summary>
+    /// <param name="scheme">The encryption scheme name.</param>
+    [Theory]
+    [InlineData("aes256")]
+    [InlineData("aes128")]
+    [InlineData("rc4-128")]
+    [InlineData("rc4-40")]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError(string scheme)
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(CreateEncryption(scheme, "user-pw-2", "owner-pw-2"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("user-pw-2"));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run opens a user-password PDF when given the owner password.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_OwnerPasswordAsPassword_NoError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-3", ownerPassword: "owner-pw-3"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("owner-pw-3"));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that a configured password does not matter for a PDF that is not encrypted.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(null);
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("unneeded-pw-4"));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that the owner password opens a PDF that has only an owner password (an empty user password).
+    ///     A password that matches neither is reported as incorrect, as for any other encrypted PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_OwnerPasswordOnlyPdf_WithOwnerPassword_NoError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256(string.Empty, ownerPassword: "owner-pw-5"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("owner-pw-5"));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that an empty password is treated as no password, so a user-password PDF still reports
+    ///     that it requires one.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_EmptyPassword_TreatedAsNoPassword()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-6"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions(string.Empty));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("encrypted and requires a password", log);
+    }
+
+    /// <summary>
+    ///     Verifies that Run takes the password from an environment variable.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFromEnvironment_NoError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("env-pw-7"));
+        var environment = new Dictionary<string, string> { ["TEST_PDF_PASSWORD"] = "env-pw-7" };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(
+            bytes,
+            ProtectedPdfAssertions("${TEST_PDF_PASSWORD}"),
+            name => environment.GetValueOrDefault(name));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that text around a reference is kept when the password is built.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_ReferenceWithSurroundingText_NoError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("pre-middle-post"));
+        var environment = new Dictionary<string, string> { ["TEST_PDF_PART"] = "middle" };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(
+            bytes,
+            ProtectedPdfAssertions("pre-${TEST_PDF_PART}-post"),
+            name => environment.GetValueOrDefault(name));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that an escaped dollar brace is used as literal text and not as a reference.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_EscapedDollarBrace_UsedAsLiteral_NoError()
+    {
+        // Arrange - the document password is the literal text "pw-${LITERAL}"
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("pw-${LITERAL}"));
+
+        // Act - the lookup throws if the escaped text is ever treated as a reference
+        var (exitCode, log) = RunOnPdf(
+            bytes,
+            ProtectedPdfAssertions("pw-$${LITERAL}"),
+            name => throw new InvalidOperationException("Unexpected lookup"));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
+    ///     Verifies that a variable defined as empty gives an empty password, which is treated as none.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_EmptyVariable_TreatedAsNoPassword()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-9"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("${TEST_PDF_EMPTY}"), _ => string.Empty);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("encrypted and requires a password", log);
+    }
+
+    /// <summary>
+    ///     Verifies that an undefined variable fails the file and names the variable.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_UndefinedVariable_WritesErrorNamingVariable()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-10"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("${TEST_PDF_MISSING}"), _ => null);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("environment variable 'TEST_PDF_MISSING' is not defined", log);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a malformed environment variable reference in the password.
+    /// </summary>
+    /// <param name="password">The malformed password text.</param>
+    [Theory]
+    [InlineData("${UNTERMINATED")]
+    [InlineData("pw${")]
+    [InlineData("${}")]
+    [InlineData("${1STARTS_WITH_DIGIT}")]
+    [InlineData("${HAS SPACE}")]
+    [InlineData("${HAS-DASH}")]
+    public void FileAssertPdfAssert_Create_MalformedPasswordReference_ThrowsInvalidOperationException(string password)
+    {
+        // Arrange
+        var data = new FileAssertPdfData { Password = password };
+
+        // Act & Assert
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+        Assert.Contains("malformed environment variable reference", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create accepts a well-formed password reference without reading the environment.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_ValidPasswordReference_CreatesPdfAssert()
+    {
+        // Arrange
+        var data = new FileAssertPdfData { Password = "pw-${TEST_PDF_NOT_YET_READ}" };
+
+        // Act - the lookup throws if Create reads the environment
+        var pdfAssert = FileAssertPdfAssert.Create(
+            data,
+            name => throw new InvalidOperationException("Unexpected lookup"));
+
+        // Assert
+        Assert.NotNull(pdfAssert);
+    }
+
+    /// <summary>
+    ///     Verifies that a missing password is reported with a hint naming the password option.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_NoPassword_WritesErrorWithHint()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-11"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, new FileAssertPdfData());
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("encrypted and requires a password", log);
+        Assert.Contains("'password' option", log);
+    }
+
+    /// <summary>
+    ///     Verifies that a wrong password is reported as incorrect and not as missing.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("user-pw-12"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("not-the-password-12"));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("encrypted and the password is incorrect", log);
+        Assert.DoesNotContain("requires a password", log);
+    }
+
+    /// <summary>
+    ///     Verifies that PdfKit opens a document with a user password for each supported scheme and raises
+    ///     the incorrect-password failure, distinct from the missing-password failure, for a wrong password.
+    /// </summary>
+    /// <param name="scheme">The encryption scheme name.</param>
+    [Theory]
+    [InlineData("aes256")]
+    [InlineData("aes128")]
+    [InlineData("rc4-128")]
+    [InlineData("rc4-40")]
+    public void FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog(string scheme)
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(CreateEncryption(scheme, "user-pw-13"));
+
+        // Act
+        var (missingExit, missingLog) = RunOnPdf(bytes, new FileAssertPdfData());
+        var (wrongExit, wrongLog) = RunOnPdf(bytes, ProtectedPdfAssertions("wrong-pw-13"));
+
+        // Assert
+        Assert.Equal(1, missingExit);
+        Assert.Contains("requires a password", missingLog);
+        Assert.Equal(1, wrongExit);
+        Assert.Contains("password is incorrect", wrongLog);
+        Assert.DoesNotContain("user-pw-13", wrongLog);
+        Assert.DoesNotContain("wrong-pw-13", wrongLog);
+    }
+
+    /// <summary>
+    ///     Verifies that the log of a run with a wrong password contains neither the configured nor the
+    ///     document's password.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_WrongPassword_LogDoesNotContainPassword()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("document-secret-14"));
+        var environment = new Dictionary<string, string> { ["TEST_PDF_WRONG"] = "configured-secret-14" };
+
+        // Act
+        var (exitCode, log) = RunOnPdf(
+            bytes,
+            ProtectedPdfAssertions("${TEST_PDF_WRONG}"),
+            name => environment.GetValueOrDefault(name));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.NotEqual(string.Empty, log);
+        Assert.DoesNotContain("configured-secret-14", log);
+        Assert.DoesNotContain("document-secret-14", log);
+    }
+
+    /// <summary>
+    ///     Verifies that the log of a run with an undefined variable names the variable but contains none of
+    ///     the surrounding password text.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_UndefinedVariable_LogDoesNotContainPasswordText()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("document-secret-15"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("prefix-secret-15-${TEST_PDF_GONE}-suffix"), _ => null);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("TEST_PDF_GONE", log);
+        Assert.DoesNotContain("prefix-secret-15", log);
+        Assert.DoesNotContain("-suffix", log);
+        Assert.DoesNotContain("document-secret-15", log);
+    }
+
+    /// <summary>
+    ///     Verifies that the message for a malformed reference does not contain the password text.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_MalformedPasswordReference_MessageOmitsPasswordText()
+    {
+        // Arrange
+        var data = new FileAssertPdfData { Password = "hunter2-secret-${bad name}" };
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertPdfAssert.Create(data));
+
+        // Assert
+        Assert.DoesNotContain("hunter2", ex.Message);
+        Assert.DoesNotContain("bad name", ex.Message);
+        Assert.DoesNotContain("secret", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a successful run with a password writes nothing to the log.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_ValidPassword_LogIsEmpty()
+    {
+        // Arrange
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("valid-secret-16"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("valid-secret-16"));
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, log);
+    }
+
+    /// <summary>
     ///     Adds a page of 260 000 letters in tiny type (above the 250 000 letter analysis limit), with a
     ///     marker text drawn first.
     /// </summary>
@@ -1108,13 +1550,17 @@ public sealed class FileAssertPdfAssertTests
     /// </summary>
     /// <param name="pdfBytes">The bytes of the PDF file.</param>
     /// <param name="data">The PDF assertion configuration.</param>
+    /// <param name="environmentLookup">The environment variable lookup, or null for the process environment.</param>
     /// <returns>The exit code of the context and the text of the error log.</returns>
-    private static (int ExitCode, string Log) RunOnPdf(byte[] pdfBytes, FileAssertPdfData data)
+    private static (int ExitCode, string Log) RunOnPdf(
+        byte[] pdfBytes,
+        FileAssertPdfData data,
+        Func<string, string?>? environmentLookup = null)
     {
         using var tempDir = new TemporaryDirectory();
         File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), pdfBytes);
         var logPath = tempDir.GetFilePath("errors.log");
-        var pdfAssert = FileAssertPdfAssert.Create(data);
+        var pdfAssert = FileAssertPdfAssert.Create(data, environmentLookup);
         using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
 
         // The context is disposed before the log is read so that the log writer is flushed

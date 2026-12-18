@@ -362,6 +362,178 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Builds an AES-256 encrypted one-page PDF with a title and body text.
+    /// </summary>
+    /// <param name="userPassword">The user password of the document.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildProtectedPdfBytes(string userPassword)
+    {
+        using var document = PdfDocument.Create();
+        document.Info.Title = "Protected Title";
+        document.AddPage(PdfPageSize.A4)
+            .BeginContent()
+            .BeginText()
+            .SetFont(PdfStandardFont.Helvetica, 12)
+            .MoveText(50, 700)
+            .ShowText("Protected body text")
+            .EndText()
+            .Finish();
+        return document.ToArray(new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256(userPassword) });
+    }
+
+    /// <summary>
+    ///     Creates the PDF assertions used by the password tests: they pass only when the document was opened.
+    /// </summary>
+    /// <param name="password">The password setting.</param>
+    /// <returns>The PDF assertion data.</returns>
+    private static FileAssertPdfData ProtectedPdfAssertions(string password)
+    {
+        return new FileAssertPdfData
+        {
+            Password = password,
+            Metadata = [new FileAssertPdfMetadataRuleData { Field = "Title", Contains = "Protected Title" }],
+            Text = [new FileAssertRuleData { Contains = "Protected body text" }]
+        };
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem opens a password-protected PDF with a password taken from an
+    ///     environment variable and applies the metadata and text assertions to it.
+    /// </summary>
+    [Fact]
+    public void Modeling_PasswordProtectedPdf_PasswordFromEnvironment_OpensAndAsserts_NoError()
+    {
+        // Arrange - an encrypted PDF and its password in a unique environment variable
+        const string variable = "FILEASSERT_TEST_MODELING_PDF_PASSWORD";
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("secure.pdf"), BuildProtectedPdfBytes("modeling-secret-1"));
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfPasswordCheck",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 1,
+                    Pdf = ProtectedPdfAssertions("${" + variable + "}")
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+        Environment.SetEnvironmentVariable(variable, "modeling-secret-1");
+
+        try
+        {
+            // Act
+            test.Run(context, tempDir.DirectoryPath);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem opens a password-protected PDF inside a zip archive.
+    /// </summary>
+    [Fact]
+    public void Modeling_PasswordProtectedPdf_ZipEntry_OpensAndAsserts_NoError()
+    {
+        // Arrange - a zip archive holding an encrypted PDF
+        const string variable = "FILEASSERT_TEST_MODELING_ZIP_PDF_PASSWORD";
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("package.zip"), ZipArchiveMode.Create))
+        {
+            using var stream = zip.CreateEntry("docs/secure.pdf").Open();
+            stream.Write(BuildProtectedPdfBytes("modeling-secret-2"));
+        }
+
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "ZipPdfPasswordCheck",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.zip",
+                    Zip = new FileAssertZipData
+                    {
+                        Files =
+                        [
+                            new FileAssertFileData
+                            {
+                                Pattern = "docs/*.pdf",
+                                Min = 1,
+                                Pdf = ProtectedPdfAssertions("${" + variable + "}")
+                            }
+                        ]
+                    }
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+        Environment.SetEnvironmentVariable(variable, "modeling-secret-2");
+
+        try
+        {
+            // Act
+            test.Run(context, tempDir.DirectoryPath);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem reports a wrong password as a failure whose message does not
+    ///     contain the password.
+    /// </summary>
+    [Fact]
+    public void Modeling_PasswordProtectedPdf_WrongPassword_ReportsFailureWithoutPassword()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("secure.pdf"), BuildProtectedPdfBytes("modeling-secret-3"));
+        var logPath = tempDir.GetFilePath("errors.log");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfWrongPasswordCheck",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 1,
+                    Pdf = ProtectedPdfAssertions("modeling-wrong-secret-3")
+                }
+            ]
+        });
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            test.Run(context, tempDir.DirectoryPath);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("password is incorrect", log);
+        Assert.DoesNotContain("modeling-wrong-secret-3", log);
+        Assert.DoesNotContain("modeling-secret-3", log);
+    }
+
+    /// <summary>
     ///     Verifies that the Modeling subsystem parses an HTML document and evaluates an XPath node
     ///     count query, reporting no error when the count constraint is satisfied.
     /// </summary>

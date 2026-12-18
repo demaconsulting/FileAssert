@@ -18,4 +18,7 @@ package FileAssert_FileAssertPdfAssert {
 
     // Reads the body text of PDF documents under test in reading order
     dependency FileAssertPdfAssert to OtsDependencies::PdfKitLayout;
+
+    // Resolves the environment variable references of the PDF password
+    dependency FileAssertPdfAssert to FileAssert_EnvironmentTemplate::EnvironmentTemplate;
 }

@@ -24,3 +24,16 @@ sections:
                 tests:
                   - FileAssertConfig_ReadFromFile_ValidFile_ReturnsConfig
                   - FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
+
+              - id: FileAssert-FileAssertData-PdfPassword
+                title: |
+                  The FileAssertData classes shall map the `password` key of the `pdf:` block to a
+                  nullable text property.
+                justification: |
+                  The password of a PDF document is an optional setting of the `pdf:` block, so its key
+                  must be part of the configuration schema and absent when not written. The value is
+                  kept as written, because environment variable references in it are resolved only when
+                  the assertions run.
+                tests:
+                  - FileAssertConfig_ReadFromFile_PdfPassword_OpensProtectedPdf_NoError
+                  - FileAssertConfig_ReadFromFile_PdfPasswordMalformedReference_ThrowsInvalidOperationException

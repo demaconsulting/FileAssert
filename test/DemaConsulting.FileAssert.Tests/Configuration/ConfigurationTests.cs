@@ -20,8 +20,8 @@
 
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
-
 using DemaConsulting.FileAssert.Utilities;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.Tests.Configuration;
 
@@ -218,5 +218,53 @@ public class ConfigurationTests
 
         // Act / Assert - invalid YAML must not silently produce an empty config
         Assert.ThrowsAny<Exception>(() => FileAssertConfig.ReadFromFile(configPath));
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem loads a <c>pdf:</c> block with a <c>password</c> key and
+    ///     that the resulting hierarchy opens an encrypted PDF using the password from the environment.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError()
+    {
+        // Arrange - an encrypted PDF and a configuration that names the password variable
+        const string variable = "FILEASSERT_TEST_CONFIGURATION_PDF_PASSWORD";
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4);
+            File.WriteAllBytes(
+                tempDir.GetFilePath("secure.pdf"),
+                document.ToArray(new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256("subsystem-secret") }));
+        }
+
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Protected"
+                files:
+                  - pattern: "secure.pdf"
+                    min: 1
+                    pdf:
+                      password: '${FILEASSERT_TEST_CONFIGURATION_PDF_PASSWORD}'
+                      pages:
+                        min: 1
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+        Environment.SetEnvironmentVariable(variable, "subsystem-secret");
+
+        try
+        {
+            // Act
+            config.Run(context, []);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
     }
 }

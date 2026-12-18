@@ -141,4 +141,39 @@ public class UtilitiesTests
         // Act & Assert: GetDisplayPath includes the archive breadcrumb prefix
         Assert.Equal("package.zip > lib/data.bin", container.GetDisplayPath("lib/data.bin"));
     }
+
+    /// <summary>
+    ///     Verifies that the Utilities subsystem substitutes an environment variable reference using the
+    ///     process environment.
+    /// </summary>
+    [Fact]
+    public void Utilities_EnvironmentSubstitution_ProcessEnvironmentVariable_ReplacesReference()
+    {
+        // Arrange: a unique process environment variable and a template that references it
+        const string variable = "FILEASSERT_TEST_UTILITIES_SUBSTITUTION";
+        var template = EnvironmentTemplate.Parse("pre-${" + variable + "}-post");
+        Environment.SetEnvironmentVariable(variable, "value");
+
+        try
+        {
+            // Act: resolve against the process environment
+            var resolved = template.TryResolve(
+                name => Environment.GetEnvironmentVariable(name),
+                out var value,
+                out var undefinedName);
+
+            // Assert: the reference is replaced
+            Assert.True(resolved);
+            Assert.Equal("pre-value-post", value);
+            Assert.Null(undefinedName);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+
+        // Act & Assert: once the variable is removed the same template reports it as undefined
+        Assert.False(template.TryResolve(name => Environment.GetEnvironmentVariable(name), out _, out var missing));
+        Assert.Equal(variable, missing);
+    }
 }

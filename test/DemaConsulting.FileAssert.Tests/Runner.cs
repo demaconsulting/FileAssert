@@ -51,6 +51,31 @@ internal static class Runner
         out string output,
         string? workingDirectory,
         string program,
+        params string[] arguments) =>
+        RunWithEnvironment(out output, workingDirectory, null, program, arguments);
+
+    /// <summary>
+    ///     Runs the specified program with changes to its environment variables and captures its output.
+    /// </summary>
+    /// <remarks>
+    ///     Only the environment of the child process is changed, so tests that need an environment variable
+    ///     never modify the environment of the test process itself.
+    /// </remarks>
+    /// <param name="output">Program output (stdout and stderr combined).</param>
+    /// <param name="workingDirectory">Working directory for the process, or null for the current directory.</param>
+    /// <param name="environment">
+    ///     Environment variable changes for the child process: a value sets the variable and a null value
+    ///     removes it. May be null for no changes.
+    /// </param>
+    /// <param name="program">Program name or path.</param>
+    /// <param name="arguments">Program arguments.</param>
+    /// <returns>Program exit code.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when process fails to start.</exception>
+    public static int RunWithEnvironment(
+        out string output,
+        string? workingDirectory,
+        IReadOnlyDictionary<string, string?>? environment,
+        string program,
         params string[] arguments)
     {
         // Construct the start information
@@ -66,6 +91,19 @@ internal static class Runner
         if (workingDirectory != null)
         {
             startInfo.WorkingDirectory = workingDirectory;
+        }
+
+        // Apply the environment changes to the child process only
+        foreach (var (name, value) in environment ?? new Dictionary<string, string?>())
+        {
+            if (value == null)
+            {
+                startInfo.Environment.Remove(name);
+            }
+            else
+            {
+                startInfo.Environment[name] = value;
+            }
         }
 
         // Add the arguments

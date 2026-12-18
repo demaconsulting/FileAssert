@@ -224,7 +224,8 @@ counts as a missing value, so `fileassert --log --silent` reports
 Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log`
 take effect, so they are always printed and never logged. The same applies to a configuration
 file that is not valid YAML or that misses a required key: the tool prints `Error: ...` and exits
-with code 1. Errors found later, such as a failed assertion or a results file that cannot be
+with code 1. A malformed environment variable reference in a PDF `password` (see *PDF Passwords*) is
+reported the same way. Errors found later, such as a failed assertion or a results file that cannot be
 written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
 the log file by `--log`, and still give exit code 1.
 
@@ -351,7 +352,8 @@ tests:
 | `text[].does-not-contain` | File must not contain the specified text |
 | `text[].matches` | File must match the specified regular expression |
 | `text[].does-not-contain-regex` | File must not match the specified regular expression |
-| `pdf:` | PDF document assertions (fails if file is not a valid PDF or needs a password to open) |
+| `pdf:` | PDF document assertions (fails if file is not a valid PDF, or needs a password that is not given) |
+| `pdf.password` | Password that opens a PDF document that needs one; may contain `${NAME}` references |
 | `pdf.metadata[].field` | PDF metadata field name to assert |
 | `pdf.metadata[].contains` | PDF metadata field must contain the specified text |
 | `pdf.metadata[].matches` | PDF metadata field must match the regular expression |
@@ -413,9 +415,74 @@ rule results may be partial`. The text rules still run, on the text that was rea
 as `does-not-contain` may pass because the text it names was beyond the limit. A warning does not
 change the exit code; `--silent` hides it from the console and `--log` records it.
 
-A PDF document that needs a password to open fails the file with a message that names the
-encryption, because the tool has no password option. A PDF document that has only an owner password
-(it restricts printing or copying but opens without a password) is read normally.
+A PDF document that has only an owner password (it restricts printing or copying but opens without
+a password) is read normally. A PDF document that needs a user password to open is covered in the
+next section.
+
+## PDF Passwords
+
+The `password` key of a `pdf:` block gives the password that opens a PDF document that needs a user
+password. It also works for a PDF document inside a `zip:` block. The value is the password itself,
+or text that contains references to environment variables, which are replaced when the test runs:
+
+```yaml
+tests:
+  - name: "Protected report"
+    files:
+      - pattern: "output/report.pdf"
+        count: 1
+        pdf:
+          password: '${PDF_PASSWORD}'
+          pages:
+            min: 1
+          text:
+            - contains: "Executive Summary"
+```
+
+The rules for the value are:
+
+- `${NAME}` is replaced by the value of the environment variable `NAME`. A name has letters, digits,
+  and underscores, and does not start with a digit. Text around a reference is kept, so
+  `'prefix-${PDF_PASSWORD}'` is allowed. A `$` that is not followed by `{` is an ordinary character.
+- `$${` stands for the literal text `${`, for a password that really contains those characters. The
+  text is read from left to right, and a value that is substituted is not read again, so a reference
+  inside the value of a variable is not replaced.
+- Only the `password` key is substituted. No other value of the file refers to the environment.
+- A reference that is not valid (a `${` without a closing brace, an empty name, or a character in the
+  name that is not a letter, digit, or underscore) is an error when the file is loaded: the tool
+  prints `Error: PDF 'password' contains a malformed environment variable reference: ...` and exits
+  with code 1. The message does not repeat the password.
+- A variable that is not defined fails the test that uses it, with a message such as
+  `File 'report.pdf' PDF password could not be resolved because environment variable 'PDF_PASSWORD'
+  is not defined`. Other tests are not affected, and a test that matches no file does not need the
+  variable. A variable that is defined as an empty string is substituted as an empty string.
+- An empty password is the same as no password.
+
+A PDF document that needs a password is reported in these cases:
+
+| Situation | Message ends with |
+| --------------------------------- | ------------------------------------------------------------ |
+| No password given | `encrypted and requires a password; set the 'password' option of the 'pdf:' block` |
+| Wrong password | `encrypted and the password is incorrect` |
+
+The user password or the owner password of the document opens it. A password given for a document
+that does not need one is ignored.
+
+The password is a secret and is never printed. It does not appear in the console output, in the
+`--log` file, or in the TRX and JUnit results files, and the help and validation output do not use it.
+A password that is written in the file is plain text, readable by everyone who can read the file, so
+prefer a reference and set the variable from the secret store of the build system. For example, in a
+GitHub Actions workflow:
+
+```yaml
+- name: Check the PDF documents
+  env:
+    PDF_PASSWORD: ${{ secrets.PDF_PASSWORD }}
+  run: fileassert --config .fileassert.yaml
+```
+
+Single quotes around the value are recommended, because they keep `$`, `{`, and `}` as they are in
+YAML.
 
 # Command-Line Options
 

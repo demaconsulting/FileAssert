@@ -12,8 +12,10 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
 
 ### Features Used
 
-- Opening a PDF document from a stream (`PdfDocument.Open(Stream)`); the library reads the stream
-  into memory itself and does not need it to be seekable.
+- Opening a PDF document from a stream, with an optional password
+  (`PdfDocument.Open(Stream, string?)`); the library reads the stream into memory itself and does
+  not need it to be seekable. The password may be the user password or the owner password, for each
+  encryption scheme the library supports, and is ignored for a document that is not encrypted.
 - The page count of an opened document (`PdfDocument.PageCount`), available without reading page
   content.
 - The document information fields Title, Author, Subject, Keywords, Creator, and Producer
@@ -26,9 +28,12 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
   (`PdfDocument.StructureBuilder`) to write tagged documents and `PdfEncryptionOptions` to write
   encrypted documents.
 - The `PdfException` family: `PdfFormatException` for input that is not a valid PDF,
-  `PdfPasswordException` for a document that needs a user password and is opened without it, and
-  `PdfUnsupportedFeatureException`; `PdfException` is the single base type for every PDF-specific
-  failure.
+  `PdfPasswordException` for a document that needs a user password and is opened without it or
+  with a wrong one, and `PdfUnsupportedFeatureException`; `PdfException` is the single base type
+  for every PDF-specific failure. The failure code of the exception (`PdfException.Code`;
+  `PdfErrorCodes.EncryptionPasswordRequired` or `EncryptionPasswordIncorrect`) tells a missing
+  password from an incorrect one, so FileAssert selects its message by the code and never reads or
+  writes the exception text.
 
 ### Integration Pattern
 

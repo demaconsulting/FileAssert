@@ -4,6 +4,7 @@ package FileAssert_UtilitiesSubsystem {
     public import FileAssert_ZipFileContainer::*;
     public import FileAssert_PathHelpers::*;
     public import FileAssert_TemporaryDirectory::*;
+    public import FileAssert_EnvironmentTemplate::*;
     private import SoftwareItemMetadata::*;
 
     part def UtilitiesSubsystem {
@@ -21,5 +22,6 @@ package FileAssert_UtilitiesSubsystem {
         part zipFileContainer : ZipFileContainer;
         part pathHelpers : PathHelpers;
         part temporaryDirectory : TemporaryDirectory;
+        part environmentTemplate : EnvironmentTemplate;
     }
 }

@@ -245,6 +245,21 @@ reviews:
       - "src/**/Utilities/TemporaryDirectory.cs"                         # implementation
       - "test/**/Utilities/TemporaryDirectoryTests.cs"                   # unit tests
 
+  # FileAssert-Utilities-EnvironmentTemplate Review (one per unit)
+  - id: FileAssert-Utilities-EnvironmentTemplate
+    title: Review that FileAssert Utilities EnvironmentTemplate Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/utilities.md"
+      - "docs/reqstream/file-assert/utilities.yaml"
+    paths:
+      - "docs/reqstream/file-assert/utilities/environment-template.yaml"  # requirements
+      - "docs/design/file-assert/utilities/environment-template.md"       # design
+      - "docs/verification/file-assert/utilities/environment-template.md"  # verification
+      - "src/**/Utilities/EnvironmentTemplate.cs"                         # implementation
+      - "test/**/Utilities/EnvironmentTemplateTests.cs"                   # unit tests
+
   # FileAssert-Modeling-FileAssertRule Review (one per unit)
   - id: FileAssert-Modeling-FileAssertRule
     title: Review that FileAssert Modeling FileAssertRule Implementation is Correct

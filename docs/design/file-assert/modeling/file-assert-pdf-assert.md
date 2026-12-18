@@ -11,7 +11,9 @@ The body text is extracted in reading order: a tagged page reads in the order an
 its structure, a multi-column page without usable tags reads column by column, a word hyphenated
 across a line break is joined, and headers, footers, and page numbers are included. A page with
 more text than the analysis limit does not fail the file: its text rules run on the text that
-was read and a warning says that the results may be partial.
+was read and a warning says that the results may be partial. A document that needs a user password
+is opened with the password of the `pdf:` block, which may be given through environment variable
+references that are resolved only when the assertions run (see *Passwords* below).
 
 #### Class Structure
 
@@ -91,14 +93,23 @@ The main class coordinating metadata, page count, and body text assertions for a
 | `_metadata` | `IReadOnlyList<PdfMetadataRule>` | Metadata field assertions. |
 | `_pages` | `PdfPages?` | Page count constraints (null if not declared). |
 | `_text` | `IReadOnlyList<FileAssertRule>` | Body text rules. |
+| `_password` | `EnvironmentTemplate?` | Parsed password text (null if not declared); a secret. |
+| `_environmentLookup` | `Func<string, string?>` | Reads an environment variable; null result = not defined. |
 
 ###### FileAssertPdfAssert Factory
 
 ```csharp
-internal static FileAssertPdfAssert Create(FileAssertPdfData data)
+internal static FileAssertPdfAssert Create(FileAssertPdfData data, Func<string, string?>? environmentLookup = null)
 ```
 
-Creates metadata rules, page constraints, and text rules from the DTO.
+Creates metadata rules, page constraints, and text rules from the DTO. When a password is declared
+it is parsed with `EnvironmentTemplate.Parse`, so a malformed reference is rejected here, when the
+configuration is loaded; a `FormatException` is rethrown as an `InvalidOperationException` whose
+message is `PDF 'password' contains a malformed environment variable reference: <reason>`, where
+the reason names only the kind of mistake, never the password. The `environmentLookup` parameter
+selects the environment the password is resolved against; null selects the process environment.
+Tests pass a lookup over a dictionary; the production path (through `FileAssertFile`) uses the
+default.
 
 ###### FileAssertPdfAssert Run
 
@@ -108,24 +119,31 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Opens the entry stream and reads it with `PdfDocument.Open(Stream)`. PdfKit copies the stream
-   into memory itself and does not need it to be seekable, so entries of any container (including
-   archive entries) are read directly.
-2. If an exception is thrown during open/read, the appropriate error is written and `Run`
+1. Resolves the password, when one is declared (see *Passwords*). If a referenced variable is not
+   defined, writes
+   `"File '<displayPath>' PDF password could not be resolved because environment variable '<NAME>' is not defined"`
+   and returns. An empty resolved password is treated as no password (`null`).
+2. Opens the entry stream and reads it with `PdfDocument.Open(Stream, password)`. PdfKit copies the
+   stream into memory itself and does not need it to be seekable, so entries of any container
+   (including archive entries) are read directly.
+3. If an exception is thrown during open/read, the appropriate error is written and `Run`
    returns immediately. Four layered catch clauses are used:
    - `catch (IOException ex)` — writes `"File '<displayPath>' could not be read: {ex.Message}"`.
    - `catch (UnauthorizedAccessException ex)` — writes the same `"could not be read"` message.
-   - `catch (PdfPasswordException)` — the document needs a user password the tool does not
-     accept. Writes
-     `"File '<displayPath>' could not be parsed as a PDF document because it is encrypted and requires a password"`.
+   - `catch (PdfPasswordException ex)` — the document needs a user password that was not given or
+     is wrong. The failure code (`PdfException.Code`), never the exception text, selects the
+     message: `PdfErrorCodes.EncryptionPasswordIncorrect` writes
+     `"File '<displayPath>' could not be parsed as a PDF document because it is encrypted and the password is incorrect"`;
+     any other code (the password is required) writes
+     `"File '<displayPath>' could not be parsed as a PDF document because it is encrypted and requires a password; set the 'password' option of the 'pdf:' block"`.
      A document with only an owner password does not throw: it opens without a password.
    - `catch (Exception)` — fallback for `PdfFormatException`, `PdfUnsupportedFeatureException`,
      and any unforeseen parse failure. Writes
      `"File '<displayPath>' could not be parsed as a PDF document"`.
-3. Applies each metadata rule for each declared field.
-4. If `Pages` is defined, applies page count assertions using `PdfDocument.PageCount`, which
+4. Applies each metadata rule for each declared field.
+5. If `Pages` is defined, applies page count assertions using `PdfDocument.PageCount`, which
    does not read any page content.
-5. If `Text` rules are defined, analyzes all pages in one `PdfLayoutAnalyzer.Analyze` call (see
+6. If `Text` rules are defined, analyzes all pages in one `PdfLayoutAnalyzer.Analyze` call (see
    Text Extraction below), writes a warning (and still continues) when a page was truncated, and
    applies each rule to the resulting string.
 
@@ -133,7 +151,8 @@ Execution proceeds in the following steps:
 
 ```text
 File '<fileName>' could not be parsed as a PDF document
-File '<fileName>' could not be parsed as a PDF document because it is encrypted and requires a password
+File '<fileName>' could not be parsed as a PDF document because it is encrypted and requires a password; ...
+File '<fileName>' could not be parsed as a PDF document because it is encrypted and the password is incorrect
 ```
 
 ###### FileAssertPdfAssert Text Extraction
@@ -208,8 +227,37 @@ File '<fileName>' PDF page(s) <n[, n...]> contain too much text to analyze fully
 
 A document protected only by an owner password (an empty user password) restricts permissions such
 as printing and copying but opens without a password, including its encrypted metadata, so it is
-supported and every assertion applies. A document that needs a user password fails to open with
-`PdfPasswordException`, and `Run` reports the encryption; the tool has no password option (yet).
+supported and every assertion applies. A document that needs a user password opens when the
+configured password is its user password or its owner password, for each encryption scheme PdfKit
+supports. A password that matches neither is reported as incorrect, also for a document with only
+an owner password. A password given for a document that is not encrypted is ignored.
+
+###### FileAssertPdfAssert Passwords
+
+The `password` option holds the password itself or text with `${NAME}` environment variable
+references; `EnvironmentTemplate` (see its design) defines the syntax: `${NAME}` is replaced by the
+value of the variable, `$${` is the literal text `${`, and every other `$` is literal.
+
+- **Parse at load, resolve at run.** A malformed reference is a static mistake in the configuration,
+  so it is rejected by `Create` and reaches the user as `Error: ...` with exit code 1, like any
+  other configuration error. Whether a variable is defined depends on the environment, not on the
+  file, so it is checked only when the password is needed. An undefined variable fails the test
+  that matches the file (a recorded failure in the results files), names the variable, and leaves
+  other tests unaffected; a test that matches no file never needs its secret.
+- **Empty means none.** The value passed to PdfKit is `null` when the resolved text is empty (also
+  when `password:` is empty or absent). PdfKit treats `null` as the empty user password, so the
+  behavior is the same as with no password and a document that needs one reports the missing
+  password.
+- **Zip entries.** A `pdf:` block inside a `zip:` block is created through the same `Create`, so
+  the option works for entries too and the default lookup reads the process environment.
+- **Secrecy.** The password is a secret. The resolved value exists only as a local variable that is
+  handed to `PdfDocument.Open`. No message, exception, warning, or `ToString` contains the password,
+  the unresolved text, or the offending text of a malformed reference: messages name only the file
+  and, for an undefined variable, the variable. The message text of `PdfPasswordException` and of
+  the fallback exception is never written, and the outcome is selected by the failure code. The DTO
+  is a plain class and `EnvironmentTemplate.ToString` returns a fixed placeholder, so neither prints
+  the value if it is ever formatted. A password written literally in the YAML file is plain text in
+  that file; the user guide recommends an environment variable supplied from a secret store.
 
 ###### FileAssertPdfAssert GetMetadataField
 
@@ -239,6 +287,7 @@ Any other field name returns `null`.
 files:
   - pattern: "**/*.pdf"
     pdf:
+      password: '${PDF_PASSWORD}'
       metadata:
         - field: Title
           contains: "Annual Report"
@@ -281,9 +330,17 @@ files:
   cannot change them silently.
 - **Paragraph text (`LineBreaks = false`)**: A wrapped paragraph reads as continuous text, as a
   reader sees it.
-- **Encrypted documents**: The tool has no password option, so a document that needs a user
-  password is reported with a message that names the encryption instead of a generic parse
-  failure.
+- **Encrypted documents**: A document that needs a user password is opened with the configured
+  password. Without one, or with a wrong one, the message names the encryption and says which of
+  the two it is (selected by the failure code, so no exception text is read), instead of a generic
+  parse failure.
+- **Environment references for the password**: A secret should not be written in a file that is
+  stored and reviewed, so the password may refer to environment variables. The syntax is checked
+  when the configuration is loaded and the variables are read when the password is needed, so a
+  mistake in the file is found at once while a missing secret fails only the test that needs it.
+  A literal password is allowed because some documents are test fixtures; it is plain text.
+- **Injectable environment lookup**: `Create` takes an optional lookup, so unit tests supply
+  variables without changing the process environment, and no other class needs to know about it.
 - **Owner-only protection is supported**: A document with only an owner password opens without a
   password, because the protection restricts permissions and not reading, so it is asserted like
   any other document.
@@ -304,6 +361,8 @@ using PdfKit as the PDF library.
 | `_metadata` | `IReadOnlyList<PdfMetadataRule>` | Ordered list of metadata field assertions. |
 | `_pages` | `PdfPages?` | Page count constraints; `null` if not declared. |
 | `_text` | `IReadOnlyList<FileAssertRule>` | Body text rules applied to extracted page text. |
+| `_password` | `EnvironmentTemplate?` | Parsed password text; `null` if not declared. A secret. |
+| `_environmentLookup` | `Func<string, string?>` | Environment variable lookup used to resolve the password. |
 
 Inner class `PdfMetadataRule` holds:
 
@@ -324,8 +383,9 @@ Inner class `PdfPages` holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertPdfData data)` | Builds metadata/page/text rules from DTO. |
-| `Run(IContext, IFileContainer, string)` | Opens PDF; applies metadata/page/text rules. |
+| `Create(FileAssertPdfData data, lookup)` | Builds metadata/page/text rules and the password template from DTO. |
+| `Run(IContext, IFileContainer, string)` | Resolves the password; opens PDF; applies metadata/page/text rules. |
+| `TryResolvePassword(...)` *(private)* | Resolves the password; reports an undefined variable by name. |
 | `BuildPageText(PdfLayoutDocument)` *(private)* | Assembles the reading-order text of all pages. |
 | `GetMetadataField(PdfDocument doc, string field)` *(private)* | Maps field to `Info` property. |
 | `PdfMetadataRule.FromData(FileAssertPdfMetadataRuleData)` *(inner)* | Creates a `PdfMetadataRule` from DTO. |
@@ -338,7 +398,9 @@ Inner class `PdfPages` holds:
 | Scenario | Handling |
 | :------------------------------------------ | :------------------------------------------------------------------- |
 | PdfKit throws on `PdfDocument.Open` | Error written via `context.WriteError`; `Run` returns immediately. |
-| Document is encrypted (`PdfPasswordException`) | Error names the encryption; `Run` returns immediately. |
+| Document is encrypted (`PdfPasswordException`) | Error says the password is missing or incorrect; `Run` returns. |
+| Password has a malformed reference | `Create` throws `InvalidOperationException` without the password text. |
+| Password refers to an undefined variable | Error names the variable only; `Run` returns immediately. |
 | Document has only an owner password | Opens without a password; all assertions apply. |
 | A page exceeds the text analysis limit | One warning naming the pages via `WriteWarning`; all rules run. |
 | Metadata field value fails `Contains` check | Error written via `context.WriteError`; other rules continue. |
@@ -350,8 +412,9 @@ Inner class `PdfPages` holds:
 #### Dependencies
 
 - **Delegates to**: `FileAssertRule.Apply` for body text validation.
-- **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs and reading the page count and
-  metadata, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text extraction.
+- **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password.
+- **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs (with the password) and reading the
+  page count and metadata, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text extraction.
 - **Configuration dependency**: `FileAssertPdfData`, `FileAssertPdfMetadataRuleData`,
   `FileAssertPdfPagesData`, and `FileAssertRuleData` DTOs from the Configuration subsystem.
 

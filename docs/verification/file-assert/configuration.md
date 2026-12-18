@@ -72,6 +72,15 @@ extension is provided to the context via `--results`.
 `<testsuites` root element) is written to the specified path. This confirms the subsystem selects
 the JUnit format from the file extension, complementing the TRX scenario above.
 
+#### Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
+
+**Scenario**: A YAML file with a `pdf:` block whose `password` refers to a unique environment
+variable is loaded with `FileAssertConfig.ReadFromFile` and run against an encrypted PDF. The test
+sets the variable in the real process environment (the test collection is sequential) and removes it
+in a `finally` block.
+
+**Expected**: The hierarchy runs without errors; exit code is 0.
+
 #### Configuration_LoadYaml_InvalidYaml_ThrowsOrReportsParseError
 
 **Scenario** (negative): A YAML file containing syntactically invalid YAML (for example, an

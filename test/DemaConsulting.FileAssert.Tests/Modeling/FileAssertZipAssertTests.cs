@@ -781,6 +781,71 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that Run opens a password-protected PDF zip entry using the password of the
+    ///     <c>pdf:</c> asserter, resolved from the process environment.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EntryPasswordProtectedPdf_PasswordApplied_NoError()
+    {
+        // Arrange - an AES-256 encrypted PDF stored as a zip entry, and a password in a unique variable
+        const string variable = "FILEASSERT_TEST_ZIP_ENTRY_PDF_PASSWORD";
+        byte[] pdfBytes;
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4)
+                .BeginContent()
+                    .BeginText()
+                    .SetFont(PdfStandardFont.Helvetica, 12)
+                    .MoveText(50, 700)
+                    .ShowText("Hello World")
+                    .EndText()
+                    .Finish();
+            pdfBytes = document.ToArray(
+                new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256("zip-entry-secret") });
+        }
+
+        var tempFile = Path.GetTempFileName();
+        Environment.SetEnvironmentVariable(variable, "zip-entry-secret");
+        try
+        {
+            CreateZipFileWithBinaryEntry(tempFile, "report.pdf", pdfBytes);
+            var data = new FileAssertZipData
+            {
+                Files =
+                [
+                    new FileAssertFileData
+                    {
+                        Pattern = "report.pdf",
+                        Pdf = new FileAssertPdfData
+                        {
+                            Password = "${" + variable + "}",
+                            Text = [new FileAssertRuleData { Contains = "Hello" }]
+                        }
+                    }
+                ]
+            };
+            var zipAssert = FileAssertZipAssert.Create(data);
+            using var context = Context.Create(["--silent"]);
+
+            var dir = Path.GetDirectoryName(tempFile)!;
+            var fileName = Path.GetFileName(tempFile);
+            using var container = new DirectoryFileContainer(dir);
+
+            // Act
+            zipAssert.Run(context, container, fileName);
+
+            // Assert
+            Assert.Equal(0, context.ExitCode);
+            Assert.Equal(0, context.ErrorCount);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that Run produces no error when a zip entry contains YAML that satisfies
     ///     the dot-notation query count constraint.
     /// </summary>

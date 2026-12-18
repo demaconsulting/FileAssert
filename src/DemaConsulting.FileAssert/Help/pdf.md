@@ -35,14 +35,30 @@ examples:
     language: shell
     description: Run the test suite. Exits 0 when every check passes.
     content: '{{tool}} --config pdf.yaml'
+  - name: protected
+    kind: source
+    language: yaml
+    save-as: protected.yaml
+    description: Open a PDF with a user password taken from an environment variable.
+    content: |
+      tests:
+        - name: Protected report
+          files:
+            - pattern: report.pdf
+              count: 1
+              pdf:
+                password: '${PDF_PASSWORD}'
+                pages:
+                  min: 1
 ---
 A `pdf` block checks the metadata, the page count, and the text of each
-matching PDF document (full file: [[#manual]]). It has up to three parts:
+matching PDF document (full file: [[#manual]]). It has up to four parts:
 
 - metadata: A list of rules on the document information.
 - pages: min and max, the limits of the number of pages.
 - text: A list of text rules, as in a `text` block ([[text]]), checked against the text of all pages in reading
   order, joined with line breaks.
+- password: The password that opens a PDF document that needs one (see *Password*).
 
 ```shell
 {{tool}} --config pdf.yaml
@@ -50,10 +66,34 @@ matching PDF document (full file: [[#manual]]). It has up to three parts:
 
 Every matching file must be a PDF document, or it fails with
 `could not be parsed as a PDF document`. A PDF document that needs a password
-to open fails the same way, and the message says that it is encrypted and needs
-a password; there is no password option. A PDF document that has only an owner
+to open fails the same way when no password is given, and the message says that
+it is encrypted and needs a password. A PDF document that has only an owner
 password (it restricts printing or copying but opens without a password) is read
 normally.
+
+## Password
+
+The `password` option opens a PDF document that needs a user password (full
+file: [[#protected]]). It also works for a PDF document inside a `zip` block.
+The value is the password itself or contains references to environment
+variables, which are replaced when the check runs:
+
+- `${NAME}` is replaced by the value of the environment variable NAME. A name
+  has letters, digits, and underscores, and does not start with a digit.
+- `$${` stands for the text `${`, when the password itself has that text.
+- A reference that is not valid, such as `${` without a closing brace, is an
+  error when the file is loaded.
+- A variable that is not defined fails the test that uses it, and the message
+  names the variable. Other tests are not affected.
+
+An empty password is the same as no password. The password is ignored when the
+document does not need one. The wrong password fails with a message that the
+password is incorrect. The password is never shown in the output, the --log
+file, or the results files.
+
+A password written in the configuration file is plain text. To keep a secret
+out of the file, use a reference, and set the variable from the secrets of the
+build system.
 
 ## Metadata
 

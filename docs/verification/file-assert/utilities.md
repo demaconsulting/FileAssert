@@ -10,7 +10,9 @@ The `Utilities` subsystem is verified by integration tests defined in `Utilities
 test exercises the `PathHelpers` unit through realistic path-combination workflows, confirming that
 valid paths are resolved correctly and traversal attacks are rejected, and that an output file
 can be written below a folder that did not exist once `PathHelpers.CreateParentDirectory` has
-created it.
+created it. One test sets a unique variable in the real process environment (the test collection is
+sequential, and the variable is removed in a `finally` block) to confirm that `EnvironmentTemplate`
+substitutes from the environment.
 
 ### Dependencies and Mocking Strategy
 
@@ -57,6 +59,15 @@ temporary directory with `PathHelpers.SafePathCombine`, its folder is created wi
 
 **Expected**: All entries are enumerated, content is read back correctly, entry sizes report
 the uncompressed lengths, and display paths include the archive breadcrumb prefix.
+
+#### Utilities_EnvironmentSubstitution_ProcessEnvironmentVariable_ReplacesReference
+
+**Scenario**: A unique environment variable is set in the real process environment, an
+`EnvironmentTemplate` with a reference to it is resolved with a lookup over the process environment,
+and the variable is removed in a `finally` block. The template is then resolved again.
+
+**Expected**: The first resolution replaces the reference with the value of the variable. After the
+variable is removed, the second resolution fails and names the variable.
 
 ### TemporaryDirectory Verification
 

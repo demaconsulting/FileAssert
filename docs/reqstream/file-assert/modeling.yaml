@@ -82,6 +82,26 @@ sections:
             tests:
               - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
 
+          - id: FileAssert-Modeling-PdfPasswordProtected
+            title: |
+              The Modeling subsystem shall open a matched PDF document that needs a user password
+              using the configured password, including a PDF document inside a zip archive, and
+              shall report a missing or incorrect password as a failure that does not contain the
+              password.
+            justification: |
+              Documents delivered with a user password must be testable wherever they are found, on
+              disk or inside an archive, and the password is a secret that must not leak through the
+              failure messages the subsystem reports.
+            children:
+              - FileAssert-FileAssertPdfAssert-PasswordProtectedDocuments
+              - FileAssert-FileAssertPdfAssert-PasswordEnvironment
+              - FileAssert-FileAssertPdfAssert-PasswordErrors
+              - FileAssert-FileAssertPdfAssert-PasswordSecrecy
+            tests:
+              - Modeling_PasswordProtectedPdf_PasswordFromEnvironment_OpensAndAsserts_NoError
+              - Modeling_PasswordProtectedPdf_ZipEntry_OpensAndAsserts_NoError
+              - Modeling_PasswordProtectedPdf_WrongPassword_ReportsFailureWithoutPassword
+
           - id: FileAssert-Modeling-FileTypeParsing-Xml
             title: The Modeling subsystem shall parse matched files as XML documents when an `xml:` block is declared.
             justification: |

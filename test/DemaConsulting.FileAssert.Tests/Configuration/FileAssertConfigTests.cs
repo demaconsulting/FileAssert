@@ -22,6 +22,7 @@ using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.Tests.Configuration;
 
@@ -347,5 +348,103 @@ public class FileAssertConfigTests
         Assert.Equal("report.pdf", fileAssertion.Pattern);
         Assert.NotNull(fileAssertion.PdfAssert);
 
+    }
+
+    /// <summary>
+    ///     Builds an AES-256 encrypted one-page PDF with a title and body text.
+    /// </summary>
+    /// <param name="userPassword">The user password of the document.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildProtectedPdfBytes(string userPassword)
+    {
+        using var document = PdfDocument.Create();
+        document.Info.Title = "Protected Title";
+        document.AddPage(PdfPageSize.A4)
+            .BeginContent()
+            .BeginText()
+            .SetFont(PdfStandardFont.Helvetica, 12)
+            .MoveText(50, 700)
+            .ShowText("Protected body text")
+            .EndText()
+            .Finish();
+        return document.ToArray(new PdfSaveOptions { Encryption = PdfEncryptionOptions.Aes256(userPassword) });
+    }
+
+    /// <summary>
+    ///     Verifies that the <c>password</c> key of a <c>pdf:</c> block is read and used to open an encrypted
+    ///     PDF, both as a quoted literal and as an unquoted environment variable reference.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfPassword_OpensProtectedPdf_NoError()
+    {
+        // Arrange - an encrypted PDF, one test with a quoted literal password and one with an unquoted reference
+        const string variable = "FILEASSERT_TEST_CONFIG_PDF_PASSWORD";
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("secure.pdf"), BuildProtectedPdfBytes("config-secret-1"));
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Literal"
+                files:
+                  - pattern: "secure.pdf"
+                    min: 1
+                    pdf:
+                      password: 'config-secret-1'
+                      metadata:
+                        - field: Title
+                          contains: "Protected Title"
+              - name: "Reference"
+                files:
+                  - pattern: "secure.pdf"
+                    min: 1
+                    pdf:
+                      password: ${FILEASSERT_TEST_CONFIG_PDF_PASSWORD}
+                      text:
+                        - contains: "Protected body text"
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+        Environment.SetEnvironmentVariable(variable, "config-secret-1");
+
+        try
+        {
+            // Act
+            config.Run(context, []);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+
+        // Assert
+        Assert.Equal(2, config.Tests.Count);
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that a malformed environment variable reference in the <c>password</c> key is rejected
+    ///     when the file is loaded, without echoing the password.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_PdfPasswordMalformedReference_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Malformed"
+                files:
+                  - pattern: "secure.pdf"
+                    pdf:
+                      password: 'config-secret-2-${UNTERMINATED'
+            """);
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Contains("malformed environment variable reference", ex.Message);
+        Assert.DoesNotContain("config-secret-2", ex.Message);
     }
 }
