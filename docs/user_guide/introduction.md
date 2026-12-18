@@ -388,7 +388,7 @@ A run that checks nothing is an error, not a pass. The tool reports these cases 
 | A query that matches nothing, no `count`/`min`/`max` | `File '<file>' query '<query>' matched nothing (...)` |
 | A section, key, or item with nothing in it | `Error: Empty section '<key>' in <path> (line <n>, column <n>) ...` |
 | A `pdf` block with no check | `Error: PDF assertion must specify at least one check, such as 'pages' ...` |
-| A text rule with an empty string as value | `Error: Rule '<key>' must not be empty` |
+| A text rule with an empty string as value | `Error: Empty value for '<key>' in <path> (line <n>, column <n>) ...` |
 | No `--config` and no `.fileassert.yaml` | `Error: No configuration file found at '.fileassert.yaml'. ...` |
 
 A file entry that declares none of `count`, `min`, and `max` means `min: 1`. Declaring any of the three
@@ -446,12 +446,23 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
 
   The `tests` and `files` lists keep their own messages (see *What Counts as Checked*), and a `tags` list may be
   absent or empty, because tags are not checks. A null tag is an error, because no filter can select it:
-  `Error: Empty item in tests[0].tags[0] (line 3, column 12) - give it a value or remove it`. A quoted empty string
-  (`""`) is a value, not a missing one, and is judged by
-  the check that reads it: `contains: ""` and `matches: ""` are always true and `does-not-contain: ""` is always
-  false, so an empty value of any of the four rule keys is an error, `Error: Rule 'contains' must not be empty`. The
-  same holds for the `contains` and `matches` of a `pdf.metadata[]` rule, and a blank tag (`''`) is rejected as well,
-  `Error: Test 'NAME' has an empty tag at index 0 of 'tags:' - give it a value or remove it`.
+  `Error: Empty item in tests[0].tags[0] (line 3, column 12) - give it a value or remove it`, and so is a blank tag
+  (`''` or `' '`).
+- **A quoted empty or blank string where a value is required.** A quoted empty string (`""`) is a value to YAML,
+  but one that could never be meaningful: `contains: ""` and `matches: ""` are always true and
+  `does-not-contain: ""` is always false. It is reported with the key, its path, and its position, like the other
+  problems:
+
+  ```text
+  Error: Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it
+  ```
+
+  The same message covers the `name` of a test, the `pattern` of a file entry or zip entry, the `query` of an
+  `xml`, `html`, `json`, or `yaml` entry, the `field` of a `pdf.metadata[]` rule, and the `min` and `max` of
+  `pdf.version` and the `pdfa` of `pdf.conformance`; for those a value of only blanks is rejected too. A text rule
+  value (`contains`, `does-not-contain`, `matches`, `does-not-contain-regex`) and the `contains` and `matches` of
+  a `pdf.metadata[]` rule are rejected only when empty, because a value of only blanks (`contains: " "`) is a text
+  to look for. The `pdf.password` accepts any value, including an empty one, which is the empty user password.
 - **A `pdf` block that checks nothing.** A `pdf` block needs at least one check: `metadata`, `pages`, `text`,
   `signatures`, or one of the document checks. A block with only a `password` opens the file but checks nothing, so
   it is an error, `Error: PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or

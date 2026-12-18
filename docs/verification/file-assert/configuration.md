@@ -102,6 +102,15 @@ list has a null second item.
 a value or remove it`; the second throws a message that starts with `Empty item in tests[0].files[0].text[1] (line
 7, column `.
 
+#### Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
+
+**Scenario** (negative): A configuration file whose text rule has `contains: ""` is loaded, then one whose test has
+`tags: [a, ' ']`.
+
+**Expected**: The first load throws `Empty value for 'contains' in tests[0].files[0].text[0] (line 6, column 13) -
+give it a value or remove it`; the second throws `Empty item in tests[0].tags[1] (line 3, column 15) - give it a
+value or remove it`. An empty or blank string is reported with its location like every other configuration error.
+
 #### Configuration_LoadYaml_ContainerLists_KeepOwnMessages
 
 **Scenario** (negative): A file with `tests:` and no value is loaded, then a test whose `files` list is `[]` and

@@ -217,7 +217,11 @@ All properties are nullable so that absent YAML keys deserialize cleanly to `nul
 carries a `[YamlMember(Alias = ...)]`: the aliases are the YAML key names and also the schema of
 the configuration file. `FileAssertConfigSchema` reads them by reflection to reject an unknown key,
 so a new key needs only a property with an alias here. The same walk reports a property written with no
-value, as `[]`, or as `{}`, because the deserializer cannot tell that from an absent key.
+value, as `[]`, or as `{}`, because the deserializer cannot tell that from an absent key, and a string written as a
+quoted empty or blank string. A string property may carry `[BlankValue(BlankValuePolicy)]` to change how a blank
+value is judged: `RejectEmptyOnly` for the text rule keys and the PDF metadata `contains` and `matches` (a
+whitespace-only text is a value), and `Allow` for `password`; the default rejects empty and whitespace-only values.
+The attribute only describes the schema and is read by the walk, so the DTOs still hold no validation logic.
 
 #### Key Methods
 

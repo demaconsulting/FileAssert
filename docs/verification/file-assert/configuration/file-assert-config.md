@@ -172,18 +172,27 @@ has no value (line L`, never a `NullReferenceException` or an `ArgumentNullExcep
 
 **Boundary / error path**: The null reaches no code that dereferences it.
 
-##### FileAssertConfig_ReadFromFile_BlankString_ThrowsNamedMessage
+##### FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation
 
 **Scenario**: A theory with a quoted empty or blank string where a value is required: the test `name`, the file
 `pattern` (also in a zip entry), a tag (empty or blank, after a valid tag), the `query` of an `xml`, `html`,
-`yaml`, and `json` entry, and the `field` of a PDF metadata rule.
+`yaml`, and `json` entry, the `field`, `contains`, and `matches` of a PDF metadata rule, the `contains` of a
+`pdf.text[]` rule, the `pdf.version.min`, and the `pdf.conformance.pdfa`.
 
-**Expected**: `ReadFromFile` throws an `InvalidOperationException` with the exact message of the missing item (for
-example `File assertion must specify a pattern` or `Test 't' has an empty tag at index 0 of 'tags:' - give it a
-value or remove it`).
+**Expected**: `ReadFromFile` throws an `InvalidOperationException` with the exact message, including the line and
+column: `Empty value for '<key>' in <path> (line L, column C) - give it a value or remove it`, or
+`Empty item in tests[0].tags[<i>] (line L, column C) - give it a value or remove it` for a tag.
 
-**Boundary / error path**: A quoted empty string is a value, so the schema walk leaves it to the modeling classes,
-which reject it with a message that names what is missing.
+**Boundary / error path**: The schema walk reports the value before the modeling classes, which keep their own
+checks only as a backstop for objects built without a file, so every error from a value in the file has a location.
+
+##### FileAssertConfig_ReadFromFile_LegitimateBlankValue_Accepted
+
+**Scenario**: A theory with whitespace-only `contains` and `does-not-contain` text rule values, a blank PDF
+`password` (empty and a single space), and a whitespace-only `contains` of a PDF metadata rule.
+
+**Expected**: `ReadFromFile` loads the file and returns its test: a whitespace-only text is something to look for
+and a blank password is the empty user password.
 
 ##### FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
 
@@ -200,12 +209,13 @@ for a `signatures` block with no check can run.
 **Expected**: An `InvalidOperationException` with the message `PDF assertion must specify at least one check,
 such as 'pages', 'metadata', 'text', or 'well-formed'`.
 
-##### FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsInvalidOperationException
+##### FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsEmptyValueWithLocation
 
 **Scenario**: A theory with one file per rule key, each with a quoted empty string as the value.
 
-**Expected**: An `InvalidOperationException` with the message `Rule '<key>' must not be empty`. A quoted empty
-string passes the schema walk, so the rule judges it.
+**Expected**: An `InvalidOperationException` with the message `Empty value for '<key>' in
+tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it`. The schema walk reports it with its
+position; the rule factory's `Rule '<key>' must not be empty` stays as the backstop for programmatic construction.
 
 ##### FileAssertConfig_ReadFromFile_MultiKeyRule_ThrowsNamingKeys
 

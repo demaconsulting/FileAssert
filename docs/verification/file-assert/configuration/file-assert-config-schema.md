@@ -176,13 +176,53 @@ list keep applying, and an absent or empty `tags` list, which holds no check, is
 **Boundary / error path**: The exemption is the one place where the walk deliberately leaves an empty value
 alone.
 
-##### FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue
+##### FileAssertConfigSchema_Validate_LegitimateQuotedValue_IsAccepted
 
-**Scenario**: A theory with `contains: ""`, `contains: ''`, `contains: "null"`, `contains: '~'`, and
-`password: ""` in the places where a string is expected.
+**Scenario**: A theory with `contains: "null"`, `contains: '~'`, whitespace-only `contains`, `does-not-contain`,
+`matches`, and `does-not-contain-regex` values, `pdf.password` as `""` and as `' '`, and whitespace-only `contains`
+and `matches` of a `pdf.metadata[]` rule.
 
-**Expected**: The walk raises no `InvalidOperationException`: a quoted scalar is a value, which the modeling
-classes judge (an empty rule value is rejected there).
+**Expected**: The walk raises nothing: a quoted spelling of null is a string, a whitespace-only text is something
+to look for, and a blank password is the empty user password.
+
+**Boundary / error path**: These are the documented blank values that stay valid.
+
+##### FileAssertConfigSchema_Validate_BlankString_ThrowsEmptyValueWithLocation
+
+**Scenario**: A theory with a quoted empty or blank string for each key that cannot be blank: the four text rule
+keys (`""` and `''`, also as the second item of a list), `query` of `xml`, `html`, `yaml`, and `json` entries,
+`field`, `contains`, and `matches` of a `pdf.metadata[]` rule, `contains` of a `pdf.text[]` rule, `pdf.version.max`,
+`pdf.conformance.pdfa`, and `pattern` of a `zip.files[]` entry, also in a nested `zip`.
+
+**Expected**: Exactly `Empty value for '<key>' in <path> (line L, column C) - give it a value or remove it`, with the
+line and column of the key.
+
+##### FileAssertConfigSchema_Validate_BlankNameOrPattern_ThrowsEmptyValueWithLocation
+
+**Scenario**: A theory with `name: ""` and `name: '   '` of a test, `pattern: ""` and `pattern: '  '` of a file
+entry, and an empty `pattern` in the second test.
+
+**Expected**: `Empty value for 'name' in tests[0] (line 2, column 5) - ...` and `Empty value for 'pattern' in
+tests[<n>].files[0] (line L, column 9) - ...`, each ending in `give it a value or remove it`.
+
+##### FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem
+
+**Scenario**: A theory with `tags: ['']`, `tags: [""]`, `tags: [a, ' ']`, and a block list whose second item is
+`'  '`.
+
+**Expected**: `Empty item in tests[0].tags[<i>] (line L, column C) - give it a value or remove it`, the message that
+a null tag gets.
+
+##### FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt
+
+**Scenario**: For every string property of every data class, found by reflection, a one-line document reaches the
+class through the shortest path of keys and writes first `""` and then `"   "` as the value.
+
+**Expected**: Each is reported as `Empty value for '<alias>' in <path> (line ` except the documented exemptions: the
+empty string is accepted only for `pdf.password`, and the whitespace-only string for `pdf.password`, the four text
+rule keys, and `contains` and `matches` of a `pdf.metadata[]` rule.
+
+**Boundary / error path**: This is the guard that a new string property must decide its blank policy.
 
 ##### FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
 

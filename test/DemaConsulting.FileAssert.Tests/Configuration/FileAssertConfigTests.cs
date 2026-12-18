@@ -497,23 +497,30 @@ public class FileAssertConfigTests
 
     /// <summary>
     ///     Verifies that ReadFromFile rejects a quoted empty or blank string where a value is required with a
-    ///     message that names what is missing, never with a null reference or an obscure exception.
+    ///     message that names the key and gives its line and column, never with a null reference or an
+    ///     obscure exception.
     /// </summary>
     /// <param name="yaml">The configuration document.</param>
     /// <param name="expectedMessage">The message that must be reported.</param>
     [Theory]
-    [InlineData("tests:\n  - name: ''\n    files:\n      - pattern: a\n", "Test must specify a name")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: ''\n", "File assertion must specify a pattern")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: '  '\n", "File assertion must specify a pattern")]
-    [InlineData("tests:\n  - name: t\n    tags: ['']\n    files:\n      - pattern: a\n", "Test 't' has an empty tag at index 0 of 'tags:' - give it a value or remove it")]
-    [InlineData("tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n", "Test 't' has an empty tag at index 1 of 'tags:' - give it a value or remove it")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - query: ''\n", "XML query assertion must specify a 'query'")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        html:\n          - query: ''\n", "HTML query assertion must specify a 'query'")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        yaml:\n          - query: ''\n", "YAML query assertion must specify a 'query'")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: ''\n", "JSON query assertion must specify a 'query'")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: ''\n", "PDF metadata rule must specify a 'field'")]
-    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            - pattern: ''\n", "File assertion must specify a pattern")]
-    public void FileAssertConfig_ReadFromFile_BlankString_ThrowsNamedMessage(string yaml, string expectedMessage)
+    [InlineData("tests:\n  - name: ''\n    files:\n      - pattern: a\n", "Empty value for 'name' in tests[0] (line 2, column 5) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: '  '\n    files:\n      - pattern: a\n", "Empty value for 'name' in tests[0] (line 2, column 5) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: ''\n", "Empty value for 'pattern' in tests[0].files[0] (line 4, column 9) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: '  '\n", "Empty value for 'pattern' in tests[0].files[0] (line 4, column 9) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    tags: ['']\n    files:\n      - pattern: a\n", "Empty item in tests[0].tags[0] (line 3, column 12) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n", "Empty item in tests[0].tags[1] (line 3, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        xml:\n          - query: ''\n", "Empty value for 'query' in tests[0].files[0].xml[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        html:\n          - query: ''\n", "Empty value for 'query' in tests[0].files[0].html[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        yaml:\n          - query: ' '\n", "Empty value for 'query' in tests[0].files[0].yaml[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        json:\n          - query: ''\n", "Empty value for 'query' in tests[0].files[0].json[0] (line 6, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: ''\n", "Empty value for 'field' in tests[0].files[0].pdf.metadata[0] (line 7, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              contains: ''\n", "Empty value for 'contains' in tests[0].files[0].pdf.metadata[0] (line 8, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          metadata:\n            - field: Title\n              matches: ''\n", "Empty value for 'matches' in tests[0].files[0].pdf.metadata[0] (line 8, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          text:\n            - contains: ''\n", "Empty value for 'contains' in tests[0].files[0].pdf.text[0] (line 7, column 15) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          version:\n            min: ''\n", "Empty value for 'min' in tests[0].files[0].pdf.version (line 7, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf:\n          conformance:\n            pdfa: ' '\n", "Empty value for 'pdfa' in tests[0].files[0].pdf.conformance (line 7, column 13) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        zip:\n          files:\n            - pattern: ''\n", "Empty value for 'pattern' in tests[0].files[0].zip.files[0] (line 7, column 15) - give it a value or remove it")]
+    public void FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation(string yaml, string expectedMessage)
     {
         // Arrange
         using var tempDir = new TemporaryDirectory();
@@ -544,7 +551,8 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that ReadFromFile rejects an empty string as the value of each rule key.
+    ///     Verifies that ReadFromFile rejects an empty string as the value of each rule key with the line and
+    ///     column of the key.
     /// </summary>
     /// <param name="key">The rule key that is given an empty string.</param>
     [Theory]
@@ -552,9 +560,9 @@ public class FileAssertConfigTests
     [InlineData("does-not-contain")]
     [InlineData("matches")]
     [InlineData("does-not-contain-regex")]
-    public void FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsInvalidOperationException(string key)
+    public void FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsEmptyValueWithLocation(string key)
     {
-        // Arrange - a quoted empty string is a value, so the walk accepts it and the rule rejects it
+        // Arrange - the key sits on line 6 under the file entry
         using var tempDir = new TemporaryDirectory();
         var configPath = tempDir.GetFilePath("config.yaml");
         File.WriteAllText(
@@ -563,7 +571,35 @@ public class FileAssertConfigTests
 
         // Act & Assert
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
-        Assert.Equal($"Rule '{key}' must not be empty", exception.Message);
+        Assert.Equal(
+            $"Empty value for '{key}' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that ReadFromFile accepts a whitespace-only text rule value, which is a text to look for,
+    ///     and a blank PDF password, which is the empty user password.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    [Theory]
+    [InlineData("text:\n  - contains: ' '")]
+    [InlineData("text:\n  - does-not-contain: '   '")]
+    [InlineData("pdf:\n  password: ''\n  well-formed: true")]
+    [InlineData("pdf:\n  password: ' '\n  well-formed: true")]
+    [InlineData("pdf:\n  metadata:\n    - field: Title\n      contains: ' '")]
+    public void FileAssertConfig_ReadFromFile_LegitimateBlankValue_Accepted(string fileEntryBody)
+    {
+        // Arrange - indent the body to sit beside the 'pattern' key
+        var indented = string.Join("\n", fileEntryBody.Split('\n').Select(line => "        " + line));
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Single(config.Tests);
     }
 
     /// <summary>

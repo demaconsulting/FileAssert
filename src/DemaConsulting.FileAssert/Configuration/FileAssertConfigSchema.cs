@@ -52,7 +52,17 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         matched by a filter). The <c>tests</c> and <c>files</c> lists are exempt, because the
 ///         configuration loader already reports an absent or empty one with its own message, and so is an
 ///         absent or empty list of plain strings (<c>tags:</c> and <c>tags: []</c>), which holds no check.
-///         A quoted empty string (<c>""</c>) is a value, not a null, and is judged by the modeling classes.
+///     </para>
+///     <para>
+///         A quoted string with no usable text (<c>""</c>, <c>''</c>, or only blanks) is a value, not a null,
+///         to the deserializer, but one that could never be meaningful for most keys, so the walk reports it
+///         as an empty value (<c>Empty value for 'contains' in PATH (line L, column C)</c>) and a blank tag as
+///         an empty item. The policy is declared per property with <see cref="BlankValueAttribute"/>: by
+///         default an empty or whitespace-only string is rejected; for the text rule keys and the PDF
+///         metadata <c>contains</c> and <c>matches</c> only the empty string is rejected, because a
+///         whitespace-only text is something to look for; the PDF <c>password</c> accepts any string,
+///         because an empty password is the empty user password. The modeling classes keep their own checks
+///         as a backstop for objects that are built without a configuration file.
 ///     </para>
 /// </remarks>
 internal static class FileAssertConfigSchema
@@ -97,8 +107,8 @@ internal static class FileAssertConfigSchema
     /// <exception cref="InvalidOperationException">
     ///     Thrown for the first problem in document order: an unknown key (the message names the key, its
     ///     path, its line and column, and a suggestion when a known key is close), an empty section, a key
-    ///     with no value, or an empty list item (each message names the key or item, its path, and its
-    ///     line and column).
+    ///     with no value, an empty value (a string key whose value is blank), or an empty list item (a null
+    ///     item, or a blank tag). Each message names the key or item, its path, and its line and column.
     /// </exception>
     internal static void Validate(string yamlText)
     {
@@ -284,10 +294,13 @@ internal static class FileAssertConfigSchema
     /// <exception cref="InvalidOperationException">Thrown for the first problem found in or below the mapping.</exception>
     private static void WalkMapping(YamlMappingNode mapping, Type type, string path)
     {
-        // The schema of this mapping: key name to property type, in declaration order
+        // The schema of this mapping: key name to property type and blank-value policy, in declaration order
         var properties = type.GetProperties()
             .OrderBy(property => property.MetadataToken)
-            .Select(property => (Alias: property.GetCustomAttribute<YamlMemberAttribute>()?.Alias, property.PropertyType))
+            .Select(property => (
+                Alias: property.GetCustomAttribute<YamlMemberAttribute>()?.Alias,
+                property.PropertyType,
+                Policy: property.GetCustomAttribute<BlankValueAttribute>()?.Policy ?? BlankValuePolicy.Reject))
             .Where(property => property.Alias != null)
             .ToList();
 
@@ -307,6 +320,12 @@ internal static class FileAssertConfigSchema
                 throw IsSchemaType(property.PropertyType) || IsListOfSchemaType(property.PropertyType)
                     ? EmptySection(keyNode, key, path)
                     : NoValue(keyNode, key, path);
+            }
+
+            // A quoted string with no usable text is a value to the deserializer but not to the checks
+            if (property.PropertyType == typeof(string) && IsBlankScalar(valueNode, property.Policy))
+            {
+                throw EmptyValue(keyNode, key, path);
             }
 
             // Descend into the value with the type of the property that the key names
@@ -347,20 +366,51 @@ internal static class FileAssertConfigSchema
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
 
     /// <summary>
-    ///     Determines whether an item of a list holds nothing: a null scalar in any list, or <c>{}</c> in a
-    ///     list of schema objects.
+    ///     Determines whether an item of a list holds nothing: a null scalar in any list, <c>{}</c> in a
+    ///     list of schema objects, or a blank string in a list of plain strings.
     /// </summary>
     /// <remarks>
-    ///     A null item of a list of plain strings (such as a tag) would deserialize to a null string that
-    ///     has no meaning and that code reading the list could not tell from a value.
+    ///     A null or blank item of a list of plain strings (such as a tag) has no meaning and no filter
+    ///     can select it; code reading the list could not tell a null from a value.
     /// </remarks>
     /// <param name="item">The item node.</param>
     /// <param name="itemType">The item type of the list.</param>
     /// <returns>True when the item is empty and must be reported.</returns>
     private static bool IsEmptyItem(YamlNode item, Type itemType)
     {
-        var isNull = IsNullScalar(item);
-        return IsSchemaType(itemType) ? isNull || IsEmptyMapping(item) : isNull;
+        // A schema object is empty when it is null or has no entry
+        if (IsSchemaType(itemType))
+        {
+            return IsNullScalar(item) || IsEmptyMapping(item);
+        }
+
+        // A plain value (a tag) is empty when it is null, or when it is a string with no usable text
+        return IsNullScalar(item) || (itemType == typeof(string) && IsBlankScalar(item, BlankValuePolicy.Reject));
+    }
+
+    /// <summary>
+    ///     Determines whether a node is a scalar whose text counts as blank under a policy.
+    /// </summary>
+    /// <remarks>
+    ///     A null scalar has no text and is judged elsewhere, so it is not blank here; a node that is not a
+    ///     scalar is a value of the wrong shape, which the deserializer reports.
+    /// </remarks>
+    /// <param name="node">The node to test.</param>
+    /// <param name="policy">How a blank string is treated.</param>
+    /// <returns>True when the node is a scalar string that the policy rejects as blank.</returns>
+    private static bool IsBlankScalar(YamlNode node, BlankValuePolicy policy)
+    {
+        if (node is not YamlScalarNode { Value: { } text } scalar || IsNullScalar(scalar))
+        {
+            return false;
+        }
+
+        return policy switch
+        {
+            BlankValuePolicy.Reject => string.IsNullOrWhiteSpace(text),
+            BlankValuePolicy.RejectEmptyOnly => text.Length == 0,
+            _ => false
+        };
     }
 
     /// <summary>
@@ -488,6 +538,21 @@ internal static class FileAssertConfigSchema
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
         return new InvalidOperationException(
             $"Key '{key}' {where} has no value (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
+            " - give it a value or remove it");
+    }
+
+    /// <summary>
+    ///     Builds the exception that reports a string key written with an empty or blank value.
+    /// </summary>
+    /// <param name="keyNode">The key node, which carries the line and column.</param>
+    /// <param name="key">The key text.</param>
+    /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
+    /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
+    private static InvalidOperationException EmptyValue(YamlNode keyNode, string key, string path)
+    {
+        var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        return new InvalidOperationException(
+            $"Empty value for '{key}' {where} (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
             " - give it a value or remove it");
     }
 

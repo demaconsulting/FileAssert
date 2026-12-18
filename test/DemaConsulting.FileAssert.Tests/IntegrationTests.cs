@@ -914,7 +914,8 @@ public partial class IntegrationTests
     }
 
     /// <summary>
-    ///     Test that an empty string as the value of a rule key is reported as an error that names the key.
+    ///     Test that an empty string as the value of a rule key is reported as an error that names the key
+    ///     and gives its line and column.
     /// </summary>
     [Fact]
     public void IntegrationTest_EmptyRuleValue_ReportsError()
@@ -938,7 +939,9 @@ public partial class IntegrationTests
 
         // Assert
         Assert.Equal(1, exitCode);
-        Assert.Contains("Error: Rule 'contains' must not be empty", output);
+        Assert.Contains(
+            "Error: Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it",
+            output);
     }
 
     /// <summary>

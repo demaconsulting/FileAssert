@@ -103,4 +103,5 @@ A `text` block needs at least one rule: `text:` with no value, or `text: []`,
 is an error that names the section and its position, and so is a rule item
 with no key. A value must not be an empty string: `contains: ""` and
 `matches: ""` are always true and `does-not-contain: ""` is always false, so
-each is an error, `Rule 'KEY' must not be empty`.
+each is an error, `Empty value for 'KEY' in PATH (line N, column N)`. A value
+of only blanks (`contains: " "`) is a text to look for and is accepted.

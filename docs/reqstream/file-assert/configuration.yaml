@@ -85,21 +85,26 @@ sections:
           - id: FileAssert-Configuration-EmptySection
             title: |
               The Configuration subsystem shall reject, when the file is loaded, a section, key, or list
-              item of the configuration file that is written with no value, as an empty list, or as an
-              empty mapping, naming it with its path, line, and column, and shall leave an empty tests or
-              files list to its own message.
+              item of the configuration file that is written with no value, as an empty list, as an
+              empty mapping, or as a quoted empty or blank string where a value is required, naming it
+              with its path, line, and column, and shall leave an empty tests or files list to its own
+              message.
             justification: |
               A section with nothing in it would be read as an absent key and the check it names would
               never run, so the pipeline stays green. Rejecting it while the file is loaded, with its
               position, reports the mistake before any test runs, and the tests and files lists keep the
-              messages that already describe them.
+              messages that already describe them. An empty string value would check nothing useful, and
+              it is reported with its position like the other mistakes rather than without one.
             children:
               - FileAssert-FileAssertConfigSchema-EmptySection
+              - FileAssert-FileAssertConfigSchema-EmptyValue
               - FileAssert-FileAssertConfig-EmptySections
               - FileAssert-FileAssertTest-EmptyTagsAndEntries
             tests:
               - Configuration_LoadYaml_EmptySection_NestedBlocks_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_EmptyKeyAndItem_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
+              - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
               - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
 
           - id: FileAssert-Configuration-ResultsFiles

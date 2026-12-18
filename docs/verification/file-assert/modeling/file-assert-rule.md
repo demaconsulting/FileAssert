@@ -152,6 +152,8 @@ specifies 'contains', 'does-not-contain', 'matches' and 'does-not-contain-regex'
 
 **Expected**: An `InvalidOperationException` with the message `Rule '<key>' must not be empty`: an empty
 `contains` or `matches` is always true and an empty `does-not-contain` or `does-not-contain-regex` is always false.
+This is the backstop for programmatic construction; a value read from YAML is reported earlier, with its location,
+by the schema walk.
 
 ##### FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule
 

@@ -220,7 +220,7 @@ run (example: [[#empty-section-run]]):
 Error: Empty section 'text' in tests[0].files[0] (line 6, column 9) - it would check nothing; add a check or remove it
 ```
 
-The other forms are `Key 'min-size' in PATH has no value (line N, column N)`
-and `Empty item in PATH[N] (line N, column N)`, also for a null tag. An
-empty `tests` or `files` list keeps its own message, above. A quoted `""`
-is a value, which the check that reads it judges ([[text]]).
+The other forms are `Key 'min-size' in PATH has no value (line N, column N)`,
+`Empty item in PATH[N] (line N, column N)` (also for a null or blank tag), and
+`Empty value for 'KEY' in PATH (line N, column N)` for a `""` value. An empty
+`tests` or `files` list keeps its own message, above.

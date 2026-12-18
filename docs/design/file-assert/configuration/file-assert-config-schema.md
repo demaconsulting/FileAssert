@@ -39,14 +39,17 @@ Unknown key '<non-scalar key>' in tests[0] (line 4, column 5)
 Empty section 'text' in tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it
 Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it
 Empty item in tests[0].files[0].text[1] (line 7, column 12) - add a check or remove it
+Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it
 ```
 
 The first form has a close match, the second has none, the third is a top-level key, and the fourth is a
 key that is not a plain scalar (which never gets a suggestion). The fifth is a section (a schema class, or
 a list of schema classes) written with no value, as `[]`, or as `{}`; the sixth is a scalar key written with
-no value; the seventh is a list item that is null or `{}`. For the empty-section and no-value forms the
+no value; the seventh is a list item that is null or `{}` (or, in a list of strings, a null or blank tag, with the
+advice `give it a value or remove it`); the eighth is a string key written as a quoted empty or blank string. For the
+empty-section, no-value, and empty-value forms the
 position is that of the key, and for the empty item it is that of the item node. `at the top level`
-replaces `in <path>` for a key of the document root, in the empty-section and no-value forms as well.
+replaces `in <path>` for a key of the document root, in the empty-section, no-value, and empty-value forms as well.
 
 The path is the full path from the top of the document: `.` joins mapping keys and `[n]` is the
 zero-based index of a list item, so a user can find the key even in a long file. Line and column are
@@ -87,6 +90,22 @@ two apart. `IsEmptyValue` decides by the type of the property that the key names
 | `tests` and `files` lists (also in `zip`) | never | none; their own messages stay |
 | `List<string>` (`tags`) | never (absent, null, or `[]` is allowed) | none; tags are not checks |
 | Any scalar property (`min-size`, `tagged`, `query`, `name`, ...) | null | `Key ... has no value` |
+| A `string` property (`name`, `query`, `contains`, ...) | blank, by policy | `Empty value for ...` |
+
+The blank-string rule is the last row and runs after the null test, so a null is still `has no value`. The policy
+of a string property is declared with `[BlankValue(...)]` in `FileAssertData.cs` and read by reflection, so the data
+classes stay the single source of truth:
+
+| Policy | Rejected | Properties |
+| :----- | :------- | :--------- |
+| `Reject` (default) | empty and whitespace-only | all other strings: `name`, `pattern`, `query`, `field`, ... |
+| `RejectEmptyOnly` | the empty string only | the four text rule keys; `contains` and `matches` of PDF metadata |
+| `Allow` | nothing | `pdf.password` (an empty password is the empty user password) |
+
+`RejectEmptyOnly` is for values where a whitespace-only text is something a file can contain. A blank item of a list
+of strings (a tag) is an empty item, like a null one. A unit test probes every string property
+of every data class, so a new one must decide its policy. The modeling factories keep their own blank checks as a
+backstop for objects that are built without a configuration file.
 
 A list item that is null is an empty item in every list: the message is
 `Empty item in <path>[<i>] (line L, column C) - add a check or remove it` for a list of schema classes (including
@@ -94,8 +113,8 @@ A list item that is null is an empty item in every list: the message is
 strings, so `tags: [null]` never deserializes a null tag. `IsEmptyItem` makes that decision and `IsNullScalar`
 recognizes the YAML null forms: a plain scalar whose text is empty (the bare `key:`), `~`, `null`, `Null`, or `NULL`
 (`NullSpellings`), and a scalar explicitly tagged `!!null`. The test is made on the scalar style as well as the text:
-the quoted `""`, `''`, `"null"`, and `'~'` are strings, not nulls, so they are values that the modeling classes judge
-(an empty rule value is rejected by `FileAssertRule`). YamlDotNet represents the bare `key:`, `key: ~`, and `key: null`
+the quoted `""`, `''`, `"null"`, and `'~'` are strings, not nulls, so they are values; a blank one is then judged by its
+blank policy (above). YamlDotNet represents the bare `key:`, `key: ~`, and `key: null`
 as plain scalars with the text `""`, `~`, and `null`, and `key: ""` and `key: ''` as double and single quoted scalars
 with the text `""`; the tests cover each form.
 
@@ -147,7 +166,7 @@ The class has no instance data.
 | Null argument | `ArgumentNullException` propagated to the caller. |
 | Invalid YAML or a repeated key | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Unknown key | `InvalidOperationException` with the message above (`Error:`, exit 1). |
-| Empty section, key with no value, or item | `InvalidOperationException` as above (`Error:`, exit 1). |
+| Empty section, key with no value, empty value, or item | `InvalidOperationException` as above (`Error:`, exit 1). |
 | Value of the wrong shape (for example `text: foo`) | Not reported here; the deserializer reports it. |
 | Empty `tests` or `files` list, empty `tags` | Not reported here; their own messages apply. |
 
@@ -165,11 +184,11 @@ The class has no instance data.
 - **Only the first problem**: One precise message is easier to act on than a list, and the next run
   reports the next problem. Unknown keys and empty values are found in one pass, so the file order decides
   which is reported first.
-- **The walk owns what is explicit and syntactic**: A key with no value, `[]`, or `{}` can be seen only in the
-  node graph, which also has the position. What is semantic and visible in the data objects (a `pdf` block with
-  only a `password`, a `pages` block with no bound, an empty rule value) is left to the `Create` methods of the
-  modeling classes. A custom type converter or a "was set" flag on every data object was rejected as invasive
-  and because it loses the line and column.
+- **The walk owns what is explicit and syntactic**: A key with no value, `[]`, `{}`, or a blank string can be seen only
+  in the node graph, which also has the position, so that every error from a value in the file carries a line and
+  column. What is semantic and visible in the data objects (a `pdf` block with only a `password`, a `pages` block with
+  no bound) is left to the `Create` methods of the modeling classes. A custom type converter or a "was set" flag on
+  every data object was rejected as invasive and because it loses the line and column.
 - **`tests`, `files`, and an absent `tags` are exempt**: An absent or empty `tests` or `files` list already has a
   message (`Configuration must specify at least one test`, `Test '...' must specify at least one entry under
   'files:'`), so reporting it here would change a message that users and tests rely on. An absent or empty

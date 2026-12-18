@@ -23,12 +23,62 @@ using YamlDotNet.Serialization;
 namespace DemaConsulting.FileAssert.Configuration;
 
 /// <summary>
+///     Says how the configuration schema walk treats a string value that is written as blank.
+/// </summary>
+internal enum BlankValuePolicy
+{
+    /// <summary>
+    ///     An empty or whitespace-only string is a configuration error. This is the default for a string
+    ///     property that has no <see cref="BlankValueAttribute"/>.
+    /// </summary>
+    Reject,
+
+    /// <summary>
+    ///     Only the empty string is a configuration error; a whitespace-only string is a legitimate value
+    ///     (a text to look for, for example).
+    /// </summary>
+    RejectEmptyOnly,
+
+    /// <summary>
+    ///     Any string, including the empty string, is accepted.
+    /// </summary>
+    Allow
+}
+
+/// <summary>
+///     Marks a string property of a data transfer object whose blank values are judged differently from the
+///     default (<see cref="BlankValuePolicy.Reject"/>).
+/// </summary>
+/// <remarks>
+///     The schema walk reads this attribute, so the data classes stay the single source of truth for the
+///     schema and a blank value is reported with the line and column of its key.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property)]
+internal sealed class BlankValueAttribute : Attribute
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="BlankValueAttribute"/> class.
+    /// </summary>
+    /// <param name="policy">How a blank value of the property is treated.</param>
+    public BlankValueAttribute(BlankValuePolicy policy)
+    {
+        Policy = policy;
+    }
+
+    /// <summary>
+    ///     Gets how a blank value of the property is treated.
+    /// </summary>
+    public BlankValuePolicy Policy { get; }
+}
+
+/// <summary>
 ///     YAML data transfer object representing a single file assertion rule.
 /// </summary>
 /// <remarks>
 ///     A rule states exactly one of its four keys, and the value must not be an empty string (an empty
 ///     <c>contains</c> or <c>matches</c> is always true and an empty <c>does-not-contain</c> or
-///     <c>does-not-contain-regex</c> is always false).
+///     <c>does-not-contain-regex</c> is always false). A whitespace-only value is a legitimate text to look
+///     for, so only the empty string is rejected.
 /// </remarks>
 internal sealed class FileAssertRuleData
 {
@@ -36,24 +86,28 @@ internal sealed class FileAssertRuleData
     ///     Gets or sets the substring that the file content must contain.
     /// </summary>
     [YamlMember(Alias = "contains")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Contains { get; set; }
 
     /// <summary>
     ///     Gets or sets the substring that the file content must NOT contain.
     /// </summary>
     [YamlMember(Alias = "does-not-contain")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? DoesNotContain { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern that the file content must match.
     /// </summary>
     [YamlMember(Alias = "matches")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Matches { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern that the file content must NOT match.
     /// </summary>
     [YamlMember(Alias = "does-not-contain-regex")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? DoesNotContainRegex { get; set; }
 }
 
@@ -156,12 +210,14 @@ internal sealed class FileAssertPdfMetadataRuleData
     ///     Gets or sets the substring that the field value must contain.
     /// </summary>
     [YamlMember(Alias = "contains")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Contains { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern the field value must match.
     /// </summary>
     [YamlMember(Alias = "matches")]
+    [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Matches { get; set; }
 }
 
@@ -315,9 +371,13 @@ internal sealed class FileAssertPdfData
     /// <remarks>
     ///     The value is a secret. It may contain <c>${NAME}</c> environment variable references, which are
     ///     resolved when the assertions run, so the secret can be supplied by the environment rather than
-    ///     written in the configuration file. This class deliberately has no member that prints it.
+    ///     written in the configuration file. This class deliberately has no member that prints it. A blank
+    ///     value is accepted: an empty password is the empty user password that PdfKit tries by default, so
+    ///     it is not a mistake, and a reference to an environment variable that is set to nothing resolves
+    ///     to it as well.
     /// </remarks>
     [YamlMember(Alias = "password")]
+    [BlankValue(BlankValuePolicy.Allow)]
     public string? Password { get; set; }
 
     /// <summary>

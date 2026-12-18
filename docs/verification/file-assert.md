@@ -331,7 +331,8 @@ because the configuration is rejected before any test runs.
 
 **Scenario**: A configuration whose `text` rule has `contains: ""` is run with `--config`.
 
-**Expected**: Exit code 1; the output contains `Error: Rule 'contains' must not be empty`.
+**Expected**: Exit code 1; the output contains `Error: Empty value for 'contains' in
+tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it`.
 
 ### IntegrationTest_PassingAssertions_WritesTrxWithPassedResults
 

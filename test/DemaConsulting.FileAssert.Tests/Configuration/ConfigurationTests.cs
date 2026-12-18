@@ -277,6 +277,34 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a quoted empty or blank string where a value
+    ///     is required, and reports each with its path and its position.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+
+        // Act & Assert - an empty text rule value
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: \"\"\n");
+        var emptyValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Empty value for 'contains' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
+            emptyValue.Message);
+
+        // Act & Assert - a blank tag
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n");
+        var blankTag = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Equal(
+            "Empty item in tests[0].tags[1] (line 3, column 15) - give it a value or remove it",
+            blankTag.Message);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem leaves an absent or empty <c>tests</c> or <c>files</c>
     ///     list to the messages that those lists already have.
     /// </summary>

@@ -78,7 +78,9 @@ sections:
                   - FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
                   - FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
                   - FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation
-                  - FileAssertConfig_ReadFromFile_BlankString_ThrowsNamedMessage
+                  - FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation
+                  - FileAssertConfig_ReadFromFile_EmptyRuleValue_ThrowsEmptyValueWithLocation
+                  - FileAssertConfig_ReadFromFile_LegitimateBlankValue_Accepted
                   - FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertConfig-NoMatchingFilter

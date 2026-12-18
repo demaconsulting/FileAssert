@@ -70,16 +70,15 @@ sections:
                   The FileAssertConfigSchema class shall report the first section, key, or list item of a
                   configuration document that is written with no value, as an empty list, or as an empty
                   mapping, with its path and its line and column, in document order, including a null item
-                  of the tags list, and shall not report an absent or empty tests, files, or tags list, a
-                  quoted empty string, or a value of the wrong shape.
+                  of the tags list, and shall not report an absent or empty tests, files, or tags list or a
+                  value of the wrong shape.
                 justification: |
                   Only the node graph can tell a section written with nothing in it from an absent key, and
                   only it knows the position. The tests and files lists already have messages of their own,
-                  an absent or empty tags list holds no check, and a quoted empty string is a value that the
-                  check which reads it judges. A null tag, however, would deserialize to a null string that
-                  a filtered run would dereference, so a null item is reported in every list. The null forms
-                  of YAML (a bare key, a tilde, and the null spellings) are all recognized, so that none of
-                  them slips through as a missing check.
+                  and an absent or empty tags list holds no check. A null tag, however, would deserialize to
+                  a null string that a filtered run would dereference, so a null item is reported in every
+                  list. The null forms of YAML (a bare key, a tilde, and the null spellings) are all
+                  recognized, so that none of them slips through as a missing check.
                 children:
                   - FileAssert-OTS-YamlDotNet
                 tests:
@@ -94,5 +93,28 @@ sections:
                   - FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
                   - FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
                   - FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
-                  - FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue
                   - FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+
+              - id: FileAssert-FileAssertConfigSchema-EmptyValue
+                title: |
+                  The FileAssertConfigSchema class shall report the first string value of a configuration
+                  document that is written as a quoted empty or blank string where such a value could never
+                  be meaningful (a test name, a pattern, a query, a PDF metadata field, a PDF version bound,
+                  a PDF/A claim, and a tag, and for a text rule value or PDF metadata contains or matches the
+                  empty string only), with its key, its path, and its line and column, in document order, and
+                  shall accept a whitespace-only text to look for, a blank PDF password, and a quoted spelling
+                  of null.
+                justification: |
+                  A quoted empty string is a value to the deserializer, so only the schema walk, which knows
+                  the position, can report it with a line and a column like every other configuration
+                  error. An empty rule value is always true or always false and so checks nothing useful, and
+                  a blank name, pattern, query, or tag could never select or name anything. A whitespace-only
+                  text is something a file can contain, and a blank password is the empty user password, so
+                  those stay valid. The policy is declared on the data transfer objects, so a new string
+                  property must decide its policy.
+                tests:
+                  - FileAssertConfigSchema_Validate_LegitimateQuotedValue_IsAccepted
+                  - FileAssertConfigSchema_Validate_BlankString_ThrowsEmptyValueWithLocation
+                  - FileAssertConfigSchema_Validate_BlankNameOrPattern_ThrowsEmptyValueWithLocation
+                  - FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem
+                  - FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt

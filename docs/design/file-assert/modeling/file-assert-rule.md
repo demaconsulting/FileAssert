@@ -23,20 +23,21 @@ correct concrete implementation based on the deserialized YAML data.
 internal static FileAssertRule Create(FileAssertRuleData data)
 ```
 
-The factory counts the non-null properties among `Contains`, `DoesNotContain`, `Matches`, and
-`DoesNotContainRegex`. More than one is an error: it throws `InvalidOperationException` with
-`Rule must specify only one key, but specifies 'contains' and 'matches'` (the keys in declaration order;
-three or more are listed as `'a', 'b' and 'c'`), so a key is never dropped silently. Exactly one
-determines the concrete type returned. If no property is set the factory
-throws `InvalidOperationException` with a descriptive message listing all four
-supported rule types. When the single key holds an empty string the factory throws
-`InvalidOperationException` with `Rule '<key>' must not be empty`: an empty `contains` or `matches` is always
-true and an empty `does-not-contain` or `does-not-contain-regex` is always false, so such a rule would pass or
-fail whatever the file holds. The empty-value check runs after the more-than-one-key check, and only the empty
-string is rejected (a value of white space is a real value). A rule can then be vacuous only through the
-content of a regular expression, such as `.*`, which is not policed. The checks live here, and not in the YAML
-reading, so that they cover every place that takes a text rule (`text`, `pdf.text`, and the entries of a
-`zip:` block) and can be tested without YAML.
+The factory counts the non-null properties among `Contains`, `DoesNotContain`, `Matches`, and `DoesNotContainRegex`.
+More than one is an error: it throws `InvalidOperationException` with
+`Rule must specify only one key, but specifies 'contains' and 'matches'` (the keys in declaration order; three or more
+are listed as `'a', 'b' and 'c'`), so a key is never dropped silently. Exactly one determines the concrete type
+returned. If no property is set the factory throws `InvalidOperationException` with a descriptive message listing all
+four supported rule types. When the single key holds an empty string the factory throws `InvalidOperationException` with
+`Rule '<key>' must not be empty`: an empty `contains` or `matches` is always true and an empty `does-not-contain` or
+`does-not-contain-regex` is always false, so such a rule would pass or fail whatever the file holds. The empty-value
+check runs after the more-than-one-key check, and only the empty string is rejected (a value of white space is a real
+value). The check is a backstop for objects that are built without a configuration file: a value read from YAML is
+reported earlier, with its line and column, by `FileAssertConfigSchema`
+(`Empty value for '<key>' in <path> (line N, column N) ...`). A rule can then be vacuous only through the content of a
+regular expression, such as `.*`, which is not policed. The checks live here, and not in the YAML reading, so that they
+cover every place that takes a text rule (`text`, `pdf.text`, and the entries of a `zip:` block) and can be tested
+without YAML.
 
 ##### Abstract Method
 

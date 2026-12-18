@@ -33,7 +33,9 @@ The factory:
    `InvalidOperationException` for the first problem in document order: an unknown key
    (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a
    section, key, or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
-   `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`).
+   `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted
+   empty or blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
+   `Empty item in <path>[<i>] ...` for a tag).
 4. Deserializes the text using `YamlDotNet` with a strict deserializer (no
    `IgnoreUnmatchedProperties()`), so a key that the schema check did not catch would still fail
    the load instead of being dropped.

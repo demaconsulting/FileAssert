@@ -34,7 +34,9 @@ is treated as an empty collection, but a tag that is null, empty, or whitespace 
 `InvalidOperationException` with `Test '<name>' has an empty tag at index <i> of 'tags:' - give it a value or
 remove it`, because no filter can select it and a filtered run would otherwise dereference a null tag. Each file
 assertion is created with the test name (`FileAssertFile.Create(data, name)`) so that its messages can name the
-test. Passing a null `data` argument throws `ArgumentNullException`.
+test. Passing a null `data` argument throws `ArgumentNullException`. The blank name and blank tag checks are a
+backstop for objects that are built without a configuration file: a value read from YAML is reported earlier, with
+its line and column, by `FileAssertConfigSchema`.
 
 ##### Filter Method
 

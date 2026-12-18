@@ -682,23 +682,181 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate treats a quoted empty string, and a quoted spelling of null, as a value
-    ///     rather than as a missing value, because only a plain scalar resolves to null.
+    ///     Verifies that Validate treats a quoted spelling of null, a quoted empty password, and a
+    ///     whitespace-only text to look for as values, because only a plain scalar resolves to null and
+    ///     only a value that could never be meaningful is rejected as blank.
     /// </summary>
     /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
     [Theory]
-    [InlineData("text:\n  - contains: \"\"")]
-    [InlineData("text:\n  - contains: ''")]
     [InlineData("text:\n  - contains: \"null\"")]
     [InlineData("text:\n  - contains: '~'")]
+    [InlineData("text:\n  - contains: \"  \"")]
+    [InlineData("text:\n  - does-not-contain: ' '")]
+    [InlineData("text:\n  - matches: ' '")]
+    [InlineData("text:\n  - does-not-contain-regex: ' '")]
     [InlineData("pdf:\n  password: \"\"")]
-    public void FileAssertConfigSchema_Validate_QuotedEmptyString_IsAValue(string fileEntryBody)
+    [InlineData("pdf:\n  password: ' '")]
+    [InlineData("pdf:\n  metadata:\n    - field: Title\n      contains: ' '")]
+    [InlineData("pdf:\n  metadata:\n    - field: Title\n      matches: ' '")]
+    public void FileAssertConfigSchema_Validate_LegitimateQuotedValue_IsAccepted(string fileEntryBody)
     {
         // Act
         var exception = Record.Exception(() => FileAssertConfigSchema.Validate(ConfigWithFileEntry(fileEntryBody)));
 
-        // Assert - the walk raises none of its errors; the modeling classes judge the value itself
-        Assert.IsNotType<InvalidOperationException>(exception);
+        // Assert - the walk raises no error
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a quoted empty or blank string where a value is required as an
+    ///     empty value, naming the key, its path, and its line and column.
+    /// </summary>
+    /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
+    /// <param name="key">The key that holds the blank value.</param>
+    /// <param name="path">The path of the mapping that holds the key.</param>
+    /// <param name="position">The line and column of the key, as <c>line L, column C</c>.</param>
+    [Theory]
+    [InlineData("text:\n  - contains: \"\"", "contains", "tests[0].files[0].text[0]", "line 6, column 13")]
+    [InlineData("text:\n  - contains: ''", "contains", "tests[0].files[0].text[0]", "line 6, column 13")]
+    [InlineData("text:\n  - does-not-contain: \"\"", "does-not-contain", "tests[0].files[0].text[0]", "line 6, column 13")]
+    [InlineData("text:\n  - matches: \"\"", "matches", "tests[0].files[0].text[0]", "line 6, column 13")]
+    [InlineData("text:\n  - does-not-contain-regex: \"\"", "does-not-contain-regex", "tests[0].files[0].text[0]", "line 6, column 13")]
+    [InlineData("text:\n  - contains: a\n  - contains: \"\"", "contains", "tests[0].files[0].text[1]", "line 7, column 13")]
+    [InlineData("xml:\n  - query: \"\"", "query", "tests[0].files[0].xml[0]", "line 6, column 13")]
+    [InlineData("html:\n  - query: ' '", "query", "tests[0].files[0].html[0]", "line 6, column 13")]
+    [InlineData("yaml:\n  - query: \"\"", "query", "tests[0].files[0].yaml[0]", "line 6, column 13")]
+    [InlineData("json:\n  - query: \"  \"", "query", "tests[0].files[0].json[0]", "line 6, column 13")]
+    [InlineData("pdf:\n  metadata:\n    - field: \"\"", "field", "tests[0].files[0].pdf.metadata[0]", "line 7, column 15")]
+    [InlineData("pdf:\n  metadata:\n    - field: ' '", "field", "tests[0].files[0].pdf.metadata[0]", "line 7, column 15")]
+    [InlineData("pdf:\n  metadata:\n    - field: Title\n      contains: \"\"", "contains", "tests[0].files[0].pdf.metadata[0]", "line 8, column 15")]
+    [InlineData("pdf:\n  metadata:\n    - field: Title\n      matches: \"\"", "matches", "tests[0].files[0].pdf.metadata[0]", "line 8, column 15")]
+    [InlineData("pdf:\n  text:\n    - contains: \"\"", "contains", "tests[0].files[0].pdf.text[0]", "line 7, column 15")]
+    [InlineData("pdf:\n  version:\n    max: \"\"", "max", "tests[0].files[0].pdf.version", "line 7, column 13")]
+    [InlineData("pdf:\n  conformance:\n    pdfa: ' '", "pdfa", "tests[0].files[0].pdf.conformance", "line 7, column 13")]
+    [InlineData("zip:\n  files:\n    - pattern: \"\"", "pattern", "tests[0].files[0].zip.files[0]", "line 7, column 15")]
+    [InlineData("zip:\n  files:\n    - pattern: x\n      zip:\n        files:\n          - pattern: \" \"", "pattern", "tests[0].files[0].zip.files[0].zip.files[0]", "line 10, column 21")]
+    public void FileAssertConfigSchema_Validate_BlankString_ThrowsEmptyValueWithLocation(
+        string fileEntryBody, string key, string path, string position)
+    {
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithFileEntry(fileEntryBody)));
+        Assert.Equal(
+            $"Empty value for '{key}' in {path} ({position}) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports the blank <c>name</c> and <c>pattern</c> of an entry, which sit
+    ///     outside the file entry body, with their line and column.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    /// <param name="expectedMessage">The message that must be reported.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: \"\"\n    files:\n      - pattern: a\n", "Empty value for 'name' in tests[0] (line 2, column 5) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: '   '\n    files:\n      - pattern: a\n", "Empty value for 'name' in tests[0] (line 2, column 5) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: a\n    files:\n      - pattern: \"\"\n", "Empty value for 'pattern' in tests[0].files[0] (line 4, column 9) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: a\n    files:\n      - pattern: '  '\n", "Empty value for 'pattern' in tests[0].files[0] (line 4, column 9) - give it a value or remove it")]
+    [InlineData("tests:\n  - name: a\n    files:\n      - pattern: x\n  - name: b\n    files:\n      - pattern: \"\"\n", "Empty value for 'pattern' in tests[1].files[0] (line 7, column 9) - give it a value or remove it")]
+    public void FileAssertConfigSchema_Validate_BlankNameOrPattern_ThrowsEmptyValueWithLocation(
+        string yaml, string expectedMessage)
+    {
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(expectedMessage, exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a quoted empty or blank tag as an empty item with its path, line,
+    ///     and column, the same as a null tag.
+    /// </summary>
+    /// <param name="tagsLines">The lines that declare the tags, placed under the test name on line 3.</param>
+    /// <param name="path">The path of the empty item, ending in its index.</param>
+    /// <param name="position">The line and column of the item, as <c>line L, column C</c>.</param>
+    [Theory]
+    [InlineData("tags: ['']", "tests[0].tags[0]", "line 3, column 12")]
+    [InlineData("tags: [\"\"]", "tests[0].tags[0]", "line 3, column 12")]
+    [InlineData("tags: [a, ' ']", "tests[0].tags[1]", "line 3, column 15")]
+    [InlineData("tags:\n      - a\n      - '  '", "tests[0].tags[1]", "line 5, column 9")]
+    public void FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem(string tagsLines, string path, string position)
+    {
+        // Arrange - the tags sit under the test name; the files entry follows them
+        var yaml = $"tests:\n  - name: t\n    {tagsLines}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal($"Empty item in {path} ({position}) - give it a value or remove it", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a blank string written for every string property of every schema class is reported
+    ///     as an empty value, except the documented exemptions: a whitespace-only text rule value or PDF
+    ///     metadata <c>contains</c> or <c>matches</c> is a text to look for, and a PDF password may be blank.
+    ///     A new string property fails here until its blank policy is decided and tested.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt()
+    {
+        // Arrange - the exempt properties, by owner class and key
+        string[] emptyAllowed = ["FileAssertPdfData.password"];
+        string[] whitespaceAllowed =
+        [
+            "FileAssertPdfData.password",
+            "FileAssertRuleData.contains",
+            "FileAssertRuleData.does-not-contain",
+            "FileAssertRuleData.matches",
+            "FileAssertRuleData.does-not-contain-regex",
+            "FileAssertPdfMetadataRuleData.contains",
+            "FileAssertPdfMetadataRuleData.matches"
+        ];
+        var paths = FindDtoPaths();
+
+        // Act - write an empty and a blank string for each string property and collect the misbehavior
+        var stringProperties = paths
+            .SelectMany(entry => DtoProperties(entry.Key)
+                .Where(property => property.Type == typeof(string))
+                .Select(property => (Path: entry.Value, Name: $"{entry.Key.Name}.{property.Alias}", property.Alias)))
+            .ToList();
+        var problems = stringProperties
+            .SelectMany(item => new[]
+            {
+                CheckBlankProperty(item.Path, item.Alias, string.Empty, !emptyAllowed.Contains(item.Name)),
+                CheckBlankProperty(item.Path, item.Alias, "   ", !whitespaceAllowed.Contains(item.Name))
+            })
+            .Where(problem => problem != null)
+            .ToList();
+
+        // Assert - the string properties were probed and none misbehaved
+        Assert.True(stringProperties.Count > 10);
+        Assert.Empty(problems);
+    }
+
+    /// <summary>
+    ///     Writes a quoted blank string for one property and checks it against the policy.
+    /// </summary>
+    /// <param name="path">The keys from the document root to the mapping that holds the property.</param>
+    /// <param name="alias">The key of the property.</param>
+    /// <param name="blank">The blank text to write.</param>
+    /// <param name="shouldReport">True when the text must be reported as an empty value.</param>
+    /// <returns>A description of the misbehavior, or null when the property behaves as the policy says.</returns>
+    private static string? CheckBlankProperty(
+        IReadOnlyList<(string Alias, bool IsList)> path, string alias, string blank, bool shouldReport)
+    {
+        var yaml = FlowDocument(path, $"{alias}: \"{blank}\"");
+        var owner = string.Join(".", path.Select(step => step.IsList ? $"{step.Alias}[0]" : step.Alias));
+        var exception = Record.Exception(() => FileAssertConfigSchema.Validate(yaml));
+
+        // An exemption raises nothing
+        if (!shouldReport)
+        {
+            return exception == null ? null : $"{yaml} should be accepted but raised: {exception.Message}";
+        }
+
+        // Everything else is reported as an empty value at the key
+        var message = (exception as InvalidOperationException)?.Message;
+        var expectedStart = $"Empty value for '{alias}' in {owner} (line ";
+        var isExpected = message != null && message.StartsWith(expectedStart, StringComparison.Ordinal);
+        return isExpected ? null : $"{yaml} should report '{expectedStart}' but gave: {exception?.Message ?? "no error"}";
     }
 
     /// <summary>

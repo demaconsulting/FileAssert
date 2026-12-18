@@ -113,7 +113,8 @@ Find the message you see, then apply the fix below it.
   with `(line N, column N)`: A block, key, or list item is written with nothing in it (example: [[#empty-key]]). Add
   the check, give the value, or remove it ([[configuration]]).
 - `Error: PDF assertion must specify at least one check`: A `pdf` block has no check; a `password` is not one ([[pdf]]).
-- `Error: Rule 'KEY' must not be empty`: A text rule has `""` as its value ([[text]]).
+- `Error: Empty value for 'KEY' in PATH (line N, column N)`: A string such as a test `name`, a `pattern`, a `query`,
+  or a text rule value is written as `""` or only blanks ([[configuration]]).
 - `Error: Test must specify a name`, `Error: File assertion must specify a pattern`, or `Error: Rule must specify`:
   A test without `name`, an entry without `pattern`, or a text rule without a known key.
 - `Error:` followed by a parser message and `(line N, column N)`: The configuration file is not valid YAML. Check the
