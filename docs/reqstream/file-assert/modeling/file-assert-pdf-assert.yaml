@@ -312,4 +312,3 @@ sections:
                   - FileAssertPdfAssert_Run_SignatureChecks_EntryOpenedTwice_PasswordPdf_NoError
                   - FileAssertPdfAssert_RunSignatureChecks_OpenThrows_WritesCouldNotBeChecked_OtherChecksUnaffected
                   - FileAssertPdfAssert_Run_SignatureChecks_NonPdf_WritesParseErrorOnly
-                  - FileAssertZipAssert_Run_EntryPdfSignature_ReReadsEntry_NoError

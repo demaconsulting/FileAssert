@@ -548,7 +548,7 @@ an error while checking one file fails only that file.
 
 The `signatures` block of a `pdf:` block verifies the digital signatures of the document. It needs at
 least one of its keys, and it is verified only when the block is written; the file is then read a second
-time for the verification.
+time for the verification. It also works for a PDF document inside a `zip:` block.
 
 ```yaml
 tests:
