@@ -15,6 +15,7 @@ declares a dependency on it:
 | YamlDotNet | Parses YAML configuration (`FileAssertConfig`, `FileAssertData`) and documents (`FileAssertYamlAssert`) |
 | PdfKit.Core | Opens PDFs for `pdf:` assertions; creates PDF fixtures (`FileAssertPdfAssert`, `Validation`) |
 | PdfKit.Layout | Extracts the body text of PDF documents in reading order (`FileAssertPdfAssert`) |
+| PdfKit.Signing | Verifies the signatures of PDF documents (`FileAssertPdfSignatureChecks`); signs test fixtures |
 | HtmlAgilityPack | Parses HTML documents for `html:` XPath assertions (`FileAssertHtmlAssert`) |
 | FileSystemGlobbing | Resolves glob patterns against candidate files (`FileAssertFile`) |
 | HelpCards | Serves and validates the built-in help cards (`HelpCommand`) |
@@ -101,7 +102,8 @@ OTS items in this project fall into three integration categories:
 - **NuGet package** (xUnit) — referenced in the test project file and consumed through standard
   .NET package restore. No explicit initialization or configuration code is required beyond the
   test-project target framework declaration.
-- **NuGet package libraries** (YamlDotNet, PdfKit.Core, PdfKit.Layout, HtmlAgilityPack, FileSystemGlobbing,
+- **NuGet package libraries** (YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack,
+  FileSystemGlobbing,
   HelpCards, TestResults) — referenced directly by the main `DemaConsulting.FileAssert` project and invoked
   through their public API from production code to implement assertion functionality and the
   built-in help. Each library is wrapped by a thin FileAssert-owned adapter (the corresponding

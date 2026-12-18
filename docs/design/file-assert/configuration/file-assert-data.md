@@ -109,6 +109,17 @@ Represents the count constraints of attachments, bookmarks, and form fields.
 | `Min` | `min` | `int?` | Minimum count. |
 | `Max` | `max` | `int?` | Maximum count. |
 
+##### FileAssertPdfSignaturesData
+
+Represents the `signatures` block of the `pdf:` block: the digital signature checks.
+
+| Property | YAML alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `Count` | `count` | `FileAssertPdfCountData?` | Bounds of the number of signatures, including document timestamps. |
+| `Valid` | `valid` | `bool?` | Every signature is intact (only true is accepted). |
+| `Trusted` | `trusted` | `bool?` | Every signature is intact and trusted (only true is accepted). |
+| `CoversWholeFile` | `covers-whole-file` | `bool?` | A signature covers the whole file (only true is accepted). |
+
 ##### FileAssertPdfData
 
 Represents the `pdf:` assertion block for a file entry.
@@ -123,12 +134,15 @@ Represents the `pdf:` assertion block for a file entry.
 | `Tagged` | `tagged` | `bool?` | The document is (true) or is not (false) a tagged PDF. |
 | `Encrypted` | `encrypted` | `bool?` | The document is (true) or is not (false) encrypted. |
 | `Conformance` | `conformance` | `FileAssertPdfConformanceData?` | Claimed PDF/A and PDF/UA conformance. |
+| `PdfaClean` | `pdfa-clean` | `bool?` | The PDF/A-3 problem check finds no problem (true) or at least one (false). |
+| `PdfuaClean` | `pdfua-clean` | `bool?` | The PDF/UA problem check finds no error (true) or at least one (false). |
 | `Attachments` | `attachments` | `FileAssertPdfCountData?` | Embedded file count constraints. |
 | `Bookmarks` | `bookmarks` | `FileAssertPdfCountData?` | Bookmark (outline item) count constraints. |
 | `FormFields` | `form-fields` | `FileAssertPdfCountData?` | Terminal form field count constraints. |
 | `WellFormed` | `well-formed` | `bool?` | The document must be well formed (only true is accepted). |
 | `TextComplete` | `text-complete` | `bool?` | The text must be completely readable (only true is accepted). |
 | `HiddenText` | `hidden-text` | `bool?` | The document does (true) or does not (false) contain hidden text. |
+| `Signatures` | `signatures` | `FileAssertPdfSignaturesData?` | Digital signature checks. |
 
 The `password` value is kept as written. Environment variable references in it are parsed when
 `FileAssertPdfAssert.Create` runs and resolved when the assertions run, so the Configuration
@@ -195,6 +209,7 @@ by YamlDotNet.
 | `FileAssertPdfVersionData` | `Min: string?`, `Max: string?` |
 | `FileAssertPdfConformanceData` | `Pdfa: string?`, `Pdfua: int?` |
 | `FileAssertPdfCountData` | `Min: int?`, `Max: int?` |
+| `FileAssertPdfSignaturesData` | `Count?, Valid?, Trusted?, CoversWholeFile?` |
 | `FileAssertQueryData` | `Query?, Count?, Min?, Max?` |
 | `FileAssertZipData` | `Files: List<FileAssertFileData>?` (deserialized from the YAML `files:` key) |
 

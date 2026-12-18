@@ -22,6 +22,8 @@ package FileAssert_FileAssertData {
         attribute pdfEncrypted : Boolean [0..1];
         attribute pdfConformancePdfa : String [0..1];
         attribute pdfConformancePdfua : Integer [0..1];
+        attribute pdfPdfaClean : Boolean [0..1];
+        attribute pdfPdfuaClean : Boolean [0..1];
         attribute pdfAttachmentsMin : Integer [0..1];
         attribute pdfAttachmentsMax : Integer [0..1];
         attribute pdfBookmarksMin : Integer [0..1];
@@ -31,6 +33,11 @@ package FileAssert_FileAssertData {
         attribute pdfWellFormed : Boolean [0..1];
         attribute pdfTextComplete : Boolean [0..1];
         attribute pdfHiddenText : Boolean [0..1];
+        attribute pdfSignaturesCountMin : Integer [0..1];
+        attribute pdfSignaturesCountMax : Integer [0..1];
+        attribute pdfSignaturesValid : Boolean [0..1];
+        attribute pdfSignaturesTrusted : Boolean [0..1];
+        attribute pdfSignaturesCoversWholeFile : Boolean [0..1];
         attribute pdfPagesMin : Integer [0..1];
         attribute pdfPagesMax : Integer [0..1];
     }

@@ -239,6 +239,41 @@ internal sealed class FileAssertPdfCountData
 }
 
 /// <summary>
+///     YAML data transfer object for the digital signature checks of a PDF document.
+/// </summary>
+internal sealed class FileAssertPdfSignaturesData
+{
+    /// <summary>
+    ///     Gets or sets the bounds of the number of signatures (signature fields with a value, including
+    ///     document timestamps).
+    /// </summary>
+    [YamlMember(Alias = "count")]
+    public FileAssertPdfCountData? Count { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the document must have at least one signature and every signature must be
+    ///     intact; only true is accepted, and null leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "valid")]
+    public bool? Valid { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the document must have at least one signature and every signature must be
+    ///     intact with a signer certificate chain to a trusted root; only true is accepted, and null
+    ///     leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "trusted")]
+    public bool? Trusted { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether a signature must cover the whole file, so that nothing follows the last
+    ///     signature; only true is accepted, and null leaves it unchecked.
+    /// </summary>
+    [YamlMember(Alias = "covers-whole-file")]
+    public bool? CoversWholeFile { get; set; }
+}
+
+/// <summary>
 ///     YAML data transfer object for the PDF assertion block.
 /// </summary>
 internal sealed class FileAssertPdfData
@@ -294,10 +329,31 @@ internal sealed class FileAssertPdfData
 
     /// <summary>
     ///     Gets or sets the PDF/A and PDF/UA conformance claims the document must make. The claims are
-    ///     read from the document's XMP metadata; conformance is never validated.
+    ///     read from the document's XMP metadata and are not validated; use <c>pdfa-clean</c> and
+    ///     <c>pdfua-clean</c> for the problem checks.
     /// </summary>
     [YamlMember(Alias = "conformance")]
     public FileAssertPdfConformanceData? Conformance { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the PDF/A-3 problem check must find no problem (true) or at least one
+    ///     (false); null leaves it unchecked. It is a checker, not a validator.
+    /// </summary>
+    [YamlMember(Alias = "pdfa-clean")]
+    public bool? PdfaClean { get; set; }
+
+    /// <summary>
+    ///     Gets or sets whether the PDF/UA problem check must find no error (true) or at least one
+    ///     (false); null leaves it unchecked. It is a checker, not a validator.
+    /// </summary>
+    [YamlMember(Alias = "pdfua-clean")]
+    public bool? PdfuaClean { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the digital signature checks (count, valid, trusted, covers-whole-file).
+    /// </summary>
+    [YamlMember(Alias = "signatures")]
+    public FileAssertPdfSignaturesData? Signatures { get; set; }
 
     /// <summary>
     ///     Gets or sets the embedded file (attachment) count constraints.

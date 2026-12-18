@@ -411,6 +411,44 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem applies the PDF/A and PDF/UA problem checks of a <c>pdf:</c>
+    ///     block to a matched file through the file assertion.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfConformanceChecks_FileAssertFile_AppliesChecks_NoError()
+    {
+        // Arrange - a blank PDF/A-3B document: clean for PDF/A, with PDF/UA problems
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4);
+            document.EnablePdfA(PdfAConformance.A3b);
+            File.WriteAllBytes(tempDir.GetFilePath("report.pdf"), document.ToArray());
+        }
+
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfConformanceChecks",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 1,
+                    Pdf = new FileAssertPdfData { PdfaClean = true, PdfuaClean = false }
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
     ///     Verifies that the Modeling subsystem reports a PDF that fails its checks for that file only and
     ///     keeps checking the files after it.
     /// </summary>
@@ -455,6 +493,90 @@ public class ModelingTests
         }
 
         // Assert - both failing files are named (the run went on after the first), the passing file is not
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("a-first.pdf", log);
+        Assert.Contains("c-last.pdf", log);
+        Assert.DoesNotContain("b-middle.pdf", log);
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem applies the signature checks of a <c>pdf:</c> block to a matched
+    ///     signed file through the file assertion.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfSignatureChecks_FileAssertFile_AppliesChecks_NoError()
+    {
+        // Arrange - a signed PDF
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("signed.pdf"), FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfSignatureChecks",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 1,
+                    Pdf = new FileAssertPdfData
+                    {
+                        Signatures = new FileAssertPdfSignaturesData
+                        {
+                            Count = new FileAssertPdfCountData { Min = 1, Max = 1 },
+                            Valid = true,
+                            CoversWholeFile = true
+                        }
+                    }
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Modeling subsystem reports a PDF whose signature is not valid for that file only
+    ///     and keeps checking the files after it.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfSignatureChecks_TamperedSignature_FailsOnlyThatFile_OtherFilesChecked()
+    {
+        // Arrange - two tampered files around one intact file
+        using var tempDir = new TemporaryDirectory();
+        var signed = FileAssertPdfSignatureChecksTests.BuildSignedPdf();
+        File.WriteAllBytes(tempDir.GetFilePath("a-first.pdf"), FileAssertPdfSignatureChecksTests.Tamper(signed));
+        File.WriteAllBytes(tempDir.GetFilePath("b-middle.pdf"), signed);
+        File.WriteAllBytes(tempDir.GetFilePath("c-last.pdf"), FileAssertPdfSignatureChecksTests.Tamper(signed));
+        var logPath = tempDir.GetFilePath("errors.log");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "PdfSignatureIsolation",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "*.pdf",
+                    Min = 3,
+                    Pdf = new FileAssertPdfData { Signatures = new FileAssertPdfSignaturesData { Valid = true } }
+                }
+            ]
+        });
+
+        // Act - the context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            test.Run(context, tempDir.DirectoryPath);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert - both tampered files are named (the run went on after the first), the intact file is not
         var log = File.ReadAllText(logPath);
         Assert.Equal(1, exitCode);
         Assert.Contains("a-first.pdf", log);

@@ -133,6 +133,14 @@ body-text `contains` rule. The PDF is generated in memory and stored as a binary
 
 **Expected**: No errors are written to the context; exit code is 0.
 
+##### FileAssertZipAssert_Run_EntryPdfSignature_ReReadsEntry_NoError
+
+**Scenario**: `FileAssertZipAssert.Run` is called on a zip archive whose matching entry is a signed
+PDF document, validated through a `pdf:` asserter with a `signatures` block (one signature, valid,
+covering the whole file). The entry is read a second time for the signature verification.
+
+**Expected**: No errors are written to the context; exit code is 0.
+
 ##### FileAssertZipAssert_Run_EntryPasswordProtectedPdf_PasswordApplied_NoError
 
 **Scenario**: `FileAssertZipAssert.Run` is called on a zip archive whose matching entry is an

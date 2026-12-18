@@ -98,6 +98,29 @@ PDF/A-3B document with a language and a bookmark.
 
 **Expected**: Exit code is 0.
 
+#### Modeling_PdfConformanceChecks_FileAssertFile_AppliesChecks_NoError
+
+**Scenario**: A `FileAssertFile` with a `pdf:` assertion that declares `pdfa-clean: true` and
+`pdfua-clean: false` is run against a generated blank-page PDF/A-3B document.
+
+**Expected**: Exit code is 0.
+
+#### Modeling_PdfSignatureChecks_FileAssertFile_AppliesChecks_NoError
+
+**Scenario**: A `FileAssertFile` with a `pdf:` assertion that declares `signatures` with a `count` of one,
+`valid`, and `covers-whole-file` is run against a generated PDF that is signed with a certificate created for
+the test.
+
+**Expected**: Exit code is 0.
+
+#### Modeling_PdfSignatureChecks_TamperedSignature_FailsOnlyThatFile_OtherFilesChecked
+
+**Scenario**: Three signed PDFs are matched by one pattern with `valid`; the first and the last have a byte
+changed inside the signed range and the one between is intact. The log file of the context is read.
+
+**Expected**: Exit code is 1, the log names the first and the last file (so the run went on after the first
+failure) and does not name the one in the middle.
+
 #### Modeling_PdfCheckFailure_FailsOnlyThatFile_OtherFilesChecked
 
 **Scenario**: Three PDFs are matched by one pattern with an `attachments` minimum of 1; the first and the

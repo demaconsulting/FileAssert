@@ -519,3 +519,55 @@ ObjectDisposedException", for the broken file; the good file adds no failure.
 **Scenario**: The same oversized document is asserted with `text-complete`.
 
 **Expected**: Exit code is 1 and the log says the text is not complete.
+
+##### FileAssertPdfAssert_Run_SignatureChecks_ValidSignedPdf_NoError
+
+**Scenario**: A document signed with a certificate created for the test is asserted with `signatures` `count`,
+`valid`, `trusted`, and `covers-whole-file`, with a chain policy that trusts that certificate injected.
+
+**Expected**: Exit code is 0 and the entry was opened twice: once for the document, once for the signatures.
+
+##### FileAssertPdfAssert_Run_SignatureChecks_TamperedPdf_WritesError
+
+**Scenario**: A signed document with a byte changed inside the signed range is asserted with `valid`.
+
+**Expected**: Exit code is 1 and the log says the signatures are not valid.
+
+##### FileAssertPdfAssert_Run_SignatureChecks_UntrustedSignedPdf_WritesError
+
+**Scenario**: A self-signed document is asserted with `valid` and `trusted` under the default policy.
+
+**Expected**: Exit code is 1 and the log says the signatures are not trusted, but not that they are not valid.
+
+##### FileAssertPdfAssert_Run_NoSignaturesKey_EntryOpenedOnce
+
+**Scenario**: A signed document is asserted with a page count only.
+
+**Expected**: Exit code is 0 and the entry was opened once, so the signatures were not read.
+
+##### FileAssertPdfAssert_Run_SignatureChecks_EntryOpenedTwice_PasswordPdf_NoError
+
+**Scenario**: An encrypted document without signatures is asserted with its password and a `count` maximum of 0.
+
+**Expected**: Exit code is 0 and the entry was opened twice, so the password also opened the second read.
+
+##### FileAssertPdfAssert_RunSignatureChecks_OpenThrows_WritesCouldNotBeChecked_OtherChecksUnaffected
+
+**Scenario**: `RunDocumentAssertions` is called, then `RunSignatureChecks` with an entry that cannot be opened.
+
+**Expected**: The log has one failure that says the signatures could not be checked and names the exception,
+and no failure about the document checks.
+
+##### FileAssertPdfAssert_RunSignatureChecks_Failure_NoPasswordInLog
+
+**Scenario**: `RunSignatureChecks` is given an encrypted document and a wrong password.
+
+**Expected**: The log says the signatures could not be checked and names the password exception by its code;
+it contains neither password.
+
+##### FileAssertPdfAssert_Run_SignatureChecks_NonPdf_WritesParseErrorOnly
+
+**Scenario**: A file that is not a PDF is asserted with `valid`.
+
+**Expected**: The log has the parse error only, there is no message about signatures, and the entry was opened
+once.

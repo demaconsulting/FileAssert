@@ -18,6 +18,7 @@ executable domain objects and drives the assertion logic.
 | `FileAssertTextAssert` | `FileAssertTextAssert.cs` | Applies text content rules to matched file text. |
 | `FileAssertPdfAssert` | `FileAssertPdfAssert.cs` | Parses PDF; applies metadata, page, text, and document checks. |
 | `FileAssertPdfDocumentChecks` | `FileAssertPdfDocumentChecks.cs` | Applies the document-level PDF checks. |
+| `FileAssertPdfSignatureChecks` | `FileAssertPdfSignatureChecks.cs` | Verifies PDF signatures. |
 | `FileAssertXmlAssert` | `FileAssertXmlAssert.cs` | Parses XML; applies XPath node count assertions. |
 | `FileAssertHtmlAssert` | `FileAssertHtmlAssert.cs` | Parses HTML; applies XPath node count assertions. |
 | `FileAssertYamlAssert` | `FileAssertYamlAssert.cs` | Parses YAML; applies dot-notation path assertions. |
@@ -32,7 +33,8 @@ executable domain objects and drives the assertion logic.
 - Enforce minimum and maximum file count constraints.
 - Apply positive (contains/matches) and negative (does-not-contain/does-not-match) content rules to matched file text.
 - Parse matched files as PDF, XML, HTML, YAML, or JSON documents when the corresponding assertion block is declared.
-- Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, attachments,
+- Apply the optional document-level PDF checks (version, tagging, encryption, claimed conformance, PDF/A and
+  PDF/UA problem checks, attachments,
   bookmarks, form fields, well-formedness, text completeness, hidden text) and contain a failure while one PDF is
   checked to that file, so the run continues.
 - Report an immediate error when a file cannot be parsed as the declared format.
@@ -53,7 +55,8 @@ FileAssertTest
     │       ├── FileAssertMatchesRule
     │       └── FileAssertDoesNotMatchRule
     ├── FileAssertPdfAssert? (zero or one)
-    │   └── FileAssertPdfDocumentChecks (one)
+    │   ├── FileAssertPdfDocumentChecks (one)
+    │   └── FileAssertPdfSignatureChecks? (zero or one)
     ├── FileAssertXmlAssert? (zero or one)
     ├── FileAssertHtmlAssert? (zero or one)
     ├── FileAssertYamlAssert? (zero or one)
@@ -105,7 +108,7 @@ Domain objects are constructed and executed in the following layers:
 
 | Dependency | Usage |
 | :------------ | :------------------------------------------------------------- |
-| OTS: PdfKit | `FileAssertPdfAssert` and `FileAssertPdfDocumentChecks` read PDF documents. |
+| OTS: PdfKit | PDF units read PDF documents; `FileAssertPdfSignatureChecks` verifies their signatures. |
 | Cli | Receives `IContext` to report assertion failures. |
 | Utilities | Accesses files via `IFileContainer` and `ZipFileContainer`; resolves the PDF password with |
 | | `EnvironmentTemplate`. |

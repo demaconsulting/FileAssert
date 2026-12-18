@@ -33,6 +33,9 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
   with a truncation flag that is set when the library stopped reading at its limit.
 - The repair status (`PdfDocument.IsRepaired`) and the issues found when the pages are validated
   (`PdfDocument.ValidatePages`), each with a severity and a message.
+- The PDF/A-3 problem checker (`PdfAChecker.Check`) and the PDF/UA-1 problem checker
+  (`PdfUaChecker.Check`), each returning a list of issues with a kind and a message; a PDF/UA issue also
+  has a severity and the zero-based page it belongs to. They are checkers, not validators.
 - Creating a document with pages, text, and document information (`PdfDocument.Create`,
   `AddPage`, the page content builder, the `Info` setters, and `ToArray`), used by the
   self-validation test and the test fixtures only. The fixtures also use the structure builder
@@ -62,7 +65,7 @@ continues. PdfKit messages describe the file and never carry the password FileAs
 
 PdfKit is pre-1.0 and its API can change in any pre-release. The package reference is therefore
 pinned to an exact version, with a comment in the project file, and is bumped together with
-PdfKit.Layout, which depends on the same version of PdfKit.Core.
+PdfKit.Layout and PdfKit.Signing, which depend on the same version of PdfKit.Core.
 
 ### Licensing
 

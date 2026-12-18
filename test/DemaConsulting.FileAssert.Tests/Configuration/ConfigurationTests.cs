@@ -319,6 +319,100 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem loads the PDF/A and PDF/UA problem check keys, builds
+    ///     the hierarchy, and applies the checks to a generated PDF.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfConformanceChecks_BuildsAndRuns_NoError()
+    {
+        // Arrange - a PDF/A-3B document that is clean for PDF/A and has PDF/UA problems
+        using var tempDir = new TemporaryDirectory();
+        using (var document = PdfDocument.Create())
+        {
+            document.AddPage(PdfPageSize.A4);
+            document.EnablePdfA(PdfAConformance.A3b);
+            File.WriteAllBytes(tempDir.GetFilePath("checks.pdf"), document.ToArray());
+        }
+
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Conformance"
+                files:
+                  - pattern: "checks.pdf"
+                    min: 1
+                    pdf:
+                      pdfa-clean: true
+                      pdfua-clean: false
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem loads the <c>signatures</c> block of a <c>pdf:</c> block,
+    ///     builds the hierarchy, and applies the checks to a generated signed PDF.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfSignatureChecks_BuildsAndRuns_NoError()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Signatures"
+                files:
+                  - pattern: "signed.pdf"
+                    min: 1
+                    pdf:
+                      signatures:
+                        count: { min: 1, max: 1 }
+                        valid: true
+                        covers-whole-file: true
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects an invalid <c>signatures</c> block while loading.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_PdfSignatureChecksInvalid_ThrowsInvalidOperationException()
+    {
+        // Arrange - the block asks for a trusted signature to be absent
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Invalid"
+                files:
+                  - pattern: "signed.pdf"
+                    pdf:
+                      signatures:
+                        trusted: false
+            """);
+
+        // Act & Assert
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.Contains("'signatures trusted' must be true", ex.Message);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem rejects an invalid document-check value while loading.
     /// </summary>
     [Fact]

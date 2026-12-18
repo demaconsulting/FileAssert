@@ -233,6 +233,7 @@ sections:
                   - FileAssertPdfAssert_Create_MalformedPasswordReference_MessageOmitsPasswordText
                   - FileAssertPdfAssert_Run_ValidPassword_LogIsEmpty
                   - FileAssertPdfAssert_RunDocumentAssertions_FailureOnProtectedDocument_LogOmitsPassword
+                  - FileAssertPdfAssert_RunSignatureChecks_Failure_NoPasswordInLog
 
               - id: FileAssert-FileAssertPdfAssert-LanguageMetadata
                 title: |
@@ -290,3 +291,24 @@ sections:
                   - FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
                   - FileAssertPdfAssert_Run_OnlyDocumentChecks_NoTextWork_NoWarning
                   - FileAssertPdfAssert_Run_TextCompleteOnOversizedPage_WritesError
+
+              - id: FileAssert-FileAssertPdfAssert-SignatureChecks
+                title: |
+                  The FileAssertPdfAssert class shall create the digital signature checks when the
+                  PDF assertion data has a `signatures` block, read the entry a second time to verify
+                  the signatures only then, pass the password to the verification, report a failure to
+                  verify one file as a failure of that file only, and leave a file that is not a PDF
+                  with the parse error alone.
+                justification: |
+                  The signature verification needs the raw file, which the PDF library does not keep
+                  once the document is open, so the entry is read again. Reading it only when a
+                  signature check is configured keeps every other configuration unchanged. A failure
+                  must not stop the run or hide the other files, and it must never carry the password.
+                tests:
+                  - FileAssertPdfAssert_Run_SignatureChecks_ValidSignedPdf_NoError
+                  - FileAssertPdfAssert_Run_SignatureChecks_TamperedPdf_WritesError
+                  - FileAssertPdfAssert_Run_SignatureChecks_UntrustedSignedPdf_WritesError
+                  - FileAssertPdfAssert_Run_NoSignaturesKey_EntryOpenedOnce
+                  - FileAssertPdfAssert_Run_SignatureChecks_EntryOpenedTwice_PasswordPdf_NoError
+                  - FileAssertPdfAssert_RunSignatureChecks_OpenThrows_WritesCouldNotBeChecked_OtherChecksUnaffected
+                  - FileAssertPdfAssert_Run_SignatureChecks_NonPdf_WritesParseErrorOnly

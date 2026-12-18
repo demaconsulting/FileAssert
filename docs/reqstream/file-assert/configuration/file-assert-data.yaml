@@ -40,6 +40,28 @@ sections:
                   - FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException
                   - FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException
 
+              - id: FileAssert-FileAssertData-PdfConformanceChecks
+                title: |
+                  The FileAssertData classes shall map the `pdfa-clean` and `pdfua-clean` keys of the
+                  `pdf:` block to nullable boolean properties.
+                justification: |
+                  Both checks are optional and accept both values, so an absent key must stay distinct
+                  from `false`, and the kebab-case names follow the existing keys.
+                tests:
+                  - FileAssertConfig_ReadFromFile_PdfConformanceChecks_ParsesKeys_NoError
+
+              - id: FileAssert-FileAssertData-PdfSignatureChecks
+                title: |
+                  The FileAssertData classes shall map the `signatures` block of the `pdf:` block
+                  (`count`, `valid`, `trusted`, and `covers-whole-file`) to nullable typed properties.
+                justification: |
+                  Every signature check is optional, so each key must be absent when not written, and
+                  the count reuses the shape of the other counts. The kebab-case names follow the
+                  existing keys.
+                tests:
+                  - FileAssertConfig_ReadFromFile_PdfSignatureChecks_ParsesAllKeys_ReportsOnlyUntrusted
+                  - FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
+
               - id: FileAssert-FileAssertData-PdfPassword
                 title: |
                   The FileAssertData classes shall map the `password` key of the `pdf:` block to a

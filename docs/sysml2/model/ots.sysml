@@ -33,6 +33,16 @@ package OtsDependencies {
         }
     }
 
+    part def PdfKitSigning {
+        doc /* OTS: PdfKit.Signing. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/pdfkitsigning.md");
+            verificationFiles = ("docs/verification/ots/pdfkitsigning.md");
+            requirementFiles = ("docs/reqstream/ots/pdfkitsigning.yaml");
+        }
+    }
+
     part def HtmlAgilityPack {
         doc /* OTS: HtmlAgilityPack. */
 

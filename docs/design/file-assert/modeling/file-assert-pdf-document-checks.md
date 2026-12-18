@@ -6,16 +6,19 @@
 
 The `FileAssertPdfDocumentChecks` class validates and applies the optional document-level checks of
 the `pdf:` block to a PDF document that `FileAssertPdfAssert` has already opened: the PDF version,
-whether the document is tagged or encrypted, the PDF/A and PDF/UA conformance it claims, the number
-of attachments, bookmarks, and form fields, whether the document is well formed, whether its text is
-complete, and whether it contains hidden text.
+whether the document is tagged or encrypted, the PDF/A and PDF/UA conformance it claims, whether PdfKit's
+PDF/A-3 and PDF/UA problem checkers find any problem, the number of attachments, bookmarks, and form
+fields, whether the document is well formed, whether its text is complete, and whether it contains
+hidden text.
 
 Every key is optional and a check that is not configured is not evaluated and costs nothing. The
 expensive analyses run only on demand: the structure tree is read only for the `tagged` check, and the
 per-page layout analysis, which yields the text statistics, is evaluated only for `text-complete`,
 `hidden-text`, or when a layout already exists (it is shared with the body text rules through a
-`Lazy<PdfLayoutDocument>`). Conformance is a *claim* read from the XMP metadata of the document; it is
-never validated, and PDF/A and PDF/UA validation and digital signatures are out of scope.
+`Lazy<PdfLayoutDocument>`). The `conformance` key reads a *claim* from the XMP metadata of the document
+and does not validate it. The `pdfa-clean` and `pdfua-clean` keys run the PdfKit problem checkers, which
+look for known problems and are checkers, not validators: finding no problem does not prove conformance.
+Digital signatures are checked by the separate `FileAssertPdfSignatureChecks` unit.
 
 #### YAML Schema
 
@@ -25,6 +28,8 @@ never validated, and PDF/A and PDF/UA validation and digital signatures are out 
 | `tagged` | `true` or `false` | The document does (true) or does not (false) claim to be a tagged PDF. |
 | `encrypted` | `true` or `false` | The document is (true) or is not (false) encrypted. |
 | `conformance` | `{ pdfa: "3b", pdfua: 1 }` | PDF/A part with an optional level, and PDF/UA part, claimed in XMP. |
+| `pdfa-clean` | `true` or `false` | The PDF/A-3 problem check finds no problem (true) or at least one (false). |
+| `pdfua-clean` | `true` or `false` | The PDF/UA problem check finds no error (true) or at least one (false). |
 | `attachments` | `{ min: 0, max: 0 }` | Number of embedded files. |
 | `bookmarks` | `{ min: 1 }` | Number of outline items at every level. |
 | `form-fields` | `{ max: 0 }` | Number of terminal (value-holding) form fields. |
@@ -47,6 +52,8 @@ other than 1 or 2, a `conformance` block without a claim, and `false` for `well-
 | `_tagged` | `bool?` | Expected tagged claim; null when not checked. |
 | `_encrypted` | `bool?` | Expected encryption; null when not checked. |
 | `_conformance` | `ConformanceClaim?` | Expected PDF/A part and level and PDF/UA part; null when not checked. |
+| `_pdfaClean` | `bool?` | Expected result of the PDF/A problem check; null when not checked. |
+| `_pdfuaClean` | `bool?` | Expected result of the PDF/UA problem check; null when not checked. |
 | `_attachments` | `CountConstraint?` | Attachment bounds; null when not checked. |
 | `_bookmarks` | `CountConstraint?` | Bookmark bounds; null when not checked. |
 | `_formFields` | `CountConstraint?` | Form field bounds; null when not checked. |
@@ -67,12 +74,15 @@ parsed and validated bounds of their keys. `RequiresLayout` is true when `text-c
 | `Apply(IContext, string, PdfDocument, Lazy<...>)` | Evaluates the configured checks in a fixed order. |
 | `ApplyCount(IContext, string, string, int, bool, int?, int?)` | Compares a count with its bounds (see *Counts*). |
 | `DescribeWellFormedProblems(bool, IReadOnlyList<string>)` | Builds the well-formed message. |
+| `DescribeIssueList(IReadOnlyList<string>)` | Builds the bounded, sanitized issue list of the problem checks. |
+| `Sanitize(string)` | Replaces the control characters of document text with spaces. |
 | `FormatPageList(IEnumerable<int>)` | Names at most 20 one-based pages, then `and others`. |
 
 #### Evaluation
 
-`Apply` evaluates the configured checks in this order: version, tagged, encrypted, conformance,
-attachments, bookmarks, form fields, text completeness, hidden text, and well-formedness. Each violated
+`Apply` evaluates the configured checks in this order: version, tagged, encrypted, conformance claim,
+PDF/A problems, PDF/UA problems, attachments, bookmarks, form fields, text completeness, hidden text, and
+well-formedness. Each violated
 check reports one failure through `IContext.WriteError`. Well-formedness is last because reading the
 document can itself repair it, and the repair flag is complete only after everything was read.
 
@@ -85,6 +95,15 @@ document can itself repair it, and the repair flag is complete only after everyt
   for one with only an owner password.
 - **conformance**: `PdfDocument.GetXmpInfo()` with `PdfA` (part, conformance) and `PdfUaPart`. The part must
   equal the claimed part; a PDF/A level, when configured, must equal the claimed level ignoring case.
+- **PDF/A problems**: `PdfAChecker.Check(document)`, which checks a fixed PDF/A-3 profile (levels A, B, and
+  U) and reports every issue as an error. When the XMP metadata is well formed and claims a PDF/A part
+  other than 3, the document cannot be validated and the check fails whichever value is configured. A
+  missing or unreadable claim is left to the checker, which reports the missing identification as a
+  problem.
+- **PDF/UA problems**: `PdfUaChecker.Check(document)`, which applies the rules of PDF/UA-1. Only
+  error-severity issues are problems. Warning-severity issues are written with `IContext.WriteWarning`
+  and never change the result, and a claim of PDF/UA part 2 also writes a warning that the rules of
+  part 1 are applied.
 - **attachments**: `PdfDocument.EmbeddedFiles.Count`, which includes name-tree attachments, file attachment
   annotations, and associated files.
 - **bookmarks**: `PdfDocument.Outline.TotalCount`. Every level counts, independent of nesting and of open
@@ -112,6 +131,21 @@ File '<path>' PDF claims PDF/A-1B, not the expected PDF/A-3B
 ```
 
 The same four forms exist for PDF/UA (`PDF/UA-1`).
+
+##### Problem check messages
+
+The two problem checks list at most five issue messages and the number of further issues. An issue of a
+PDF/UA page names the one-based page. The issue text comes from the document, so every control character
+is replaced by a space before it is written.
+
+```text
+File '<path>' PDF/A check found 2 issue(s): <message>; <message>
+File '<path>' PDF/A check found no issues but issues are required
+File '<path>' PDF claims PDF/A-1B; the PDF/A check supports only PDF/A-3 (levels A, B, and U), so the document cannot be validated
+File '<path>' PDF/UA check found 7 issue(s): page 1: <message>; <message>; ...; and 2 more
+File '<path>' PDF/UA check found no errors but errors are required
+File '<path>' PDF claims PDF/UA-2; the PDF/UA check applies the rules of PDF/UA-1
+```
 
 ##### Counts
 
@@ -164,11 +198,15 @@ File '<path>' PDF is not well formed: the file structure had to be repaired to r
 
 #### Design Decisions
 
-- **Its own unit**: Ten checks need configuration validation and evaluators of their own. Inside
+- **Its own unit**: The document checks need configuration validation and evaluators of their own. Inside
   `FileAssertPdfAssert` they would bury the open, password, metadata, and text flow, so this unit holds
   them and `FileAssertPdfAssert` delegates.
-- **Claim, not validation**: The unit reads what the document states. PDF/A and PDF/UA validation is a
-  separate, much larger problem and is out of scope.
+- **Claim, not validation**: The `conformance` key reads what the document states. The `pdfa-clean` and
+  `pdfua-clean` keys are named "clean" and not "compliant" because PdfKit's checkers report what they can
+  see; an empty list means that none of the listed problems was found, not that the document conforms. A
+  validator such as veraPDF remains the authority.
+- **Unsupported PDF/A part fails**: The PDF/A checker tests only PDF/A-3, so a document that claims
+  another part is refused instead of being given an answer that says nothing about it.
 - **Optional and lazy**: A key that is absent costs nothing, and the structure tree and the layout
   analysis are created only when a check needs them; the tagged check reuses the layout when it exists.
 - **Truncated counts fail**: A partial count is never compared with a bound.
@@ -184,9 +222,9 @@ File '<path>' PDF is not well formed: the file structure had to be repaired to r
 
 - **Modeling dependency**: `RegexTimeout` (the shared constant of the Modeling subsystem) for the
   evaluation timeout of the regular expression of the PDF/A claim parser.
-- **OTS dependency**: PdfKit.Core (`PdfDocument`, `PdfStructureTree`, `PdfXmpInfo`, `PdfIssue`) for the
-  document properties, and PdfKit.Layout (`PdfLayoutDocument`, `PdfLayoutPage`, `PdfTextStatistics`) for
-  the tagged claim and the text statistics.
+- **OTS dependency**: PdfKit.Core (`PdfDocument`, `PdfStructureTree`, `PdfXmpInfo`, `PdfIssue`,
+  `PdfAChecker`, `PdfUaChecker`) for the document properties and the problem checks, and PdfKit.Layout
+  (`PdfLayoutDocument`, `PdfLayoutPage`, `PdfTextStatistics`) for the tagged claim and the text statistics.
 - **Configuration dependency**: `FileAssertPdfData`, `FileAssertPdfVersionData`,
   `FileAssertPdfConformanceData`, and `FileAssertPdfCountData` DTOs from the Configuration subsystem.
 - **Cli dependency**: `IContext` to report failures.

@@ -1595,6 +1595,236 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Builds a blank-page PDF document that the PDF/A-3 and PDF/UA problem checks both find clean:
+    ///     PDF/A-3B, tagged with an empty document element, with a language and a title.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildConformanceCleanPdf()
+    {
+        using var document = PdfDocument.Create();
+        document.Language = "en-US";
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        var structure = document.StructureBuilder;
+        structure.EnablePdfUa("Archive");
+        structure.BeginElement(PdfStandardStructureType.Document).End();
+        content.Finish();
+        document.EnablePdfA(PdfAConformance.A3b);
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a blank-page PDF document whose XMP metadata claims PDF/A-1B, which the PDF/A check does not support.
+    /// </summary>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildPdfa1ClaimPdf()
+    {
+        using var document = PdfDocument.Create();
+        document.AddPage(PdfPageSize.A4);
+        document.SetXmpMetadata(
+            "<?xpacket begin=\"\" id=\"packet\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" +
+            "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">" +
+            "<pdfaid:part>1</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>" +
+            "</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>");
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Writes a configuration that applies the PDF/A and PDF/UA problem checks to <c>*.pdf</c>.
+    /// </summary>
+    /// <param name="directory">The directory holding the configuration.</param>
+    /// <returns>The path of the configuration file.</returns>
+    private static string WriteConformanceChecksConfig(TemporaryDirectory directory)
+    {
+        var configPath = directory.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Archive copy"
+                files:
+                  - pattern: "*.pdf"
+                    min: 1
+                    pdf:
+                      pdfa-clean: true
+                      pdfua-clean: true
+            """);
+        return configPath;
+    }
+
+    /// <summary>
+    ///     Test that a PDF the PDF/A and PDF/UA problem checks find clean returns zero.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfConformanceChecks_CleanDocuments_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("archive.pdf"), BuildConformanceCleanPdf());
+        var configPath = WriteConformanceChecksConfig(tempDir);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a plain PDF fails both problem checks and each check lists its problems.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfConformanceChecks_ProblemsFound_ReportsEachProblem()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("plain.pdf"), BuildPlainPdf());
+        var configPath = WriteConformanceChecksConfig(tempDir);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("PDF/A check found", log);
+        Assert.Contains("PDF/UA check found", log);
+    }
+
+    /// <summary>
+    ///     Test that a PDF claiming a PDF/A part the check does not support fails with a message that it cannot be validated.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfConformanceChecks_UnsupportedPdfaPart_ReportsCannotBeValidated()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("legacy.pdf"), BuildPdfa1ClaimPdf());
+        var configPath = WriteConformanceChecksConfig(tempDir);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("PDF claims PDF/A-1B; the PDF/A check supports only PDF/A-3", log);
+        Assert.Contains("cannot be validated", log);
+    }
+
+    /// <summary>
+    ///     Writes a configuration that checks the signatures of <c>*.pdf</c>.
+    /// </summary>
+    /// <param name="directory">The directory holding the configuration.</param>
+    /// <param name="valid">The text of the <c>valid</c> value.</param>
+    /// <param name="trusted">Whether to add the <c>trusted</c> check.</param>
+    /// <returns>The path of the configuration file.</returns>
+    private static string WriteSignatureChecksConfig(TemporaryDirectory directory, string valid = "true", bool trusted = false)
+    {
+        var configPath = directory.GetFilePath(".fileassert.yaml");
+        var trustedLine = trusted ? "trusted: true" : string.Empty;
+        File.WriteAllText(configPath, $"""
+            tests:
+              - name: "Signed contract"
+                files:
+                  - pattern: "*.pdf"
+                    count: 1
+                    pdf:
+                      signatures:
+                        count:
+                          min: 1
+                        valid: {valid}
+                        covers-whole-file: true
+                        {trustedLine}
+            """);
+        return configPath;
+    }
+
+    /// <summary>
+    ///     Test that a PDF with an intact signature that covers the whole file returns zero.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_ValidSignature_ReturnsZero()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("contract-signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = WriteSignatureChecksConfig(tempDir);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.True(exitCode == 0, output);
+    }
+
+    /// <summary>
+    ///     Test that a PDF changed after it was signed returns non-zero and the log says the signature is not valid.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_TamperedSignature_ReportsInvalid()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(
+            tempDir.GetFilePath("contract-signed.pdf"),
+            Modeling.FileAssertPdfSignatureChecksTests.Tamper(Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf()));
+        var configPath = WriteSignatureChecksConfig(tempDir);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("PDF signatures are not valid: signature 'Signature1' is not intact", log);
+    }
+
+    /// <summary>
+    ///     Test that a self-signed signature is valid but not trusted: the offline operating system policy
+    ///     does not trust a certificate that nobody installed.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_SelfSignedCertificate_ReportsNotTrusted()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("contract-signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = WriteSignatureChecksConfig(tempDir, trusted: true);
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act
+        var exitCode = Runner.Run(out _, "dotnet", _dllPath, "--silent", "--log", logPath, "--config", configPath);
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("PDF signatures are not trusted", log);
+        Assert.DoesNotContain("are not valid", log);
+    }
+
+    /// <summary>
+    ///     Test that an invalid <c>signatures</c> block is reported as a configuration error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PdfSignatureChecks_InvalidConfiguration_ReportsConfigurationError()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("contract-signed.pdf"), Modeling.FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+        var configPath = WriteSignatureChecksConfig(tempDir, "false");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--silent", "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error:", output);
+        Assert.Contains("'signatures valid' must be true", output);
+    }
+
+    /// <summary>
     ///     Builds a plain one-page PDF document.
     /// </summary>
     /// <returns>The bytes of the PDF document.</returns>

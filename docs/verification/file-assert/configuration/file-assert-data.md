@@ -63,6 +63,21 @@ The following named scenarios exercise the `FileAssertData` schema indirectly vi
   `FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException` and
   `FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException`.
 
+- **PDF problem check keys deserialize** — A YAML file with `pdfa-clean: true` and `pdfua-clean: false` is
+  loaded and run against a generated PDF/A-3B document that satisfies both. Both keys reach their nullable
+  boolean properties.
+  Covered by: `FileAssertConfig_ReadFromFile_PdfConformanceChecks_ParsesKeys_NoError`.
+
+- **Signature check keys deserialize** — A YAML file with a `signatures` block that has `count` (`min` and
+  `max`), `valid`, `trusted`, and `covers-whole-file` is loaded and run against a generated signed document
+  that satisfies every key but trust. Every key reaches its typed property: the satisfied keys pass and the
+  self-signed signature is reported as not trusted.
+  Covered by: `FileAssertConfig_ReadFromFile_PdfSignatureChecks_ParsesAllKeys_ReportsOnlyUntrusted`.
+
+- **An empty `signatures` block is rejected on load** — A `signatures` block without any key makes
+  `FileAssertConfig.ReadFromFile` throw `InvalidOperationException`.
+  Covered by: `FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException`.
+
 #### Coverage
 
 `FileAssertData` objects are verified indirectly by every `FileAssertConfig_ReadFromFile_*` test

@@ -37,8 +37,10 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///     Every check is optional: a check whose key is absent from the configuration is not evaluated and
 ///     costs nothing. The expensive analyses (the per-page layout that yields text statistics, or the
 ///     structure tree that yields the tagged claim) run only when a check needs them, and the per-page
-///     layout is shared with the body text rules through a lazily created layout. Conformance is a
-///     <em>claim</em> read from the document's XMP metadata; it is never validated. A count that PdfKit
+///     layout is shared with the body text rules through a lazily created layout. The <c>conformance</c>
+///     key is a <em>claim</em> read from the document's XMP metadata and is not validated; the
+///     <c>pdfa-clean</c> and <c>pdfua-clean</c> keys run PdfKit's PDF/A-3 and PDF/UA problem checkers.
+///     Those are checkers, not validators: no problem found does not prove conformance. A count that PdfKit
 ///     could only read in part is never compared with its bounds: the check fails because the count
 ///     could not be fully determined.
 /// </remarks>
@@ -49,6 +51,9 @@ internal sealed class FileAssertPdfDocumentChecks
 
     /// <summary>The maximum number of document issue messages quoted in the well-formed message.</summary>
     private const int MaxNamedIssues = 5;
+
+    /// <summary>The only PDF/A part the PDF/A problem check supports.</summary>
+    private const int SupportedPdfaPart = 3;
 
     /// <summary>
     ///     Represents the parsed PDF version bounds.
@@ -368,7 +373,7 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <summary>
     ///     Represents the bounds of an element count (attachments, bookmarks, or form fields).
     /// </summary>
-    private sealed class CountConstraint
+    internal sealed class CountConstraint
     {
         /// <summary>
         ///     Initializes a new instance of the <see cref="CountConstraint"/> class.
@@ -447,6 +452,18 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <summary>Whether the document must be well formed.</summary>
     private readonly bool _wellFormed;
 
+    /// <summary>
+    ///     Whether the PDF/A-3 problem check must find no problem (true) or at least one (false); null when
+    ///     not checked.
+    /// </summary>
+    private readonly bool? _pdfaClean;
+
+    /// <summary>
+    ///     Whether the PDF/UA problem check must find no error (true) or at least one (false); null when
+    ///     not checked.
+    /// </summary>
+    private readonly bool? _pdfuaClean;
+
     /// <summary>Whether the text of every page must be completely readable.</summary>
     private readonly bool _textComplete;
 
@@ -472,6 +489,8 @@ internal sealed class FileAssertPdfDocumentChecks
         _formFields = data.FormFields != null
             ? CountConstraint.FromData("form-fields", "form field(s)", data.FormFields)
             : null;
+        _pdfaClean = data.PdfaClean;
+        _pdfuaClean = data.PdfuaClean;
         _wellFormed = RequireTrue(data.WellFormed, "well-formed");
         _textComplete = RequireTrue(data.TextComplete, "text-complete");
         _hiddenText = data.HiddenText;
@@ -504,7 +523,8 @@ internal sealed class FileAssertPdfDocumentChecks
     ///     Applies the configured document checks to an opened PDF document, reporting violations.
     /// </summary>
     /// <remarks>
-    ///     The checks run in a fixed order: version, tagged, encrypted, conformance, attachments, bookmarks,
+    ///     The checks run in a fixed order: version, tagged, encrypted, conformance claim, the PDF/A problem
+    ///     check, the PDF/UA problem check, attachments, bookmarks,
     ///     form fields, text completeness, hidden text, and well-formedness last, because reading the
     ///     document can repair it and the repair flag is only complete after everything was read. Each
     ///     violated check reports once. The layout is created only when a check needs it.
@@ -536,6 +556,16 @@ internal sealed class FileAssertPdfDocumentChecks
         }
 
         _conformance?.Apply(context, displayPath, document.GetXmpInfo());
+
+        if (_pdfaClean != null)
+        {
+            ApplyPdfaClean(context, displayPath, document, _pdfaClean.Value);
+        }
+
+        if (_pdfuaClean != null)
+        {
+            ApplyPdfuaClean(context, displayPath, document, _pdfuaClean.Value);
+        }
 
         if (_attachments != null)
         {
@@ -643,7 +673,7 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <param name="key">The configuration key, used in the error message.</param>
     /// <returns>True when the check is configured (the value is true).</returns>
     /// <exception cref="InvalidOperationException">Thrown when the value is false.</exception>
-    private static bool RequireTrue(bool? value, string key)
+    internal static bool RequireTrue(bool? value, string key)
     {
         if (value == false)
         {
@@ -674,6 +704,102 @@ internal sealed class FileAssertPdfDocumentChecks
                 ? $"File '{displayPath}' PDF is not a tagged PDF but is required to be"
                 : $"File '{displayPath}' PDF is a tagged PDF but is required not to be");
         }
+    }
+
+    /// <summary>
+    ///     Applies the PDF/A problem check.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit's checker tests a fixed PDF/A-3 profile and is a checker, not a validator: an empty list
+    ///     means that none of the problems it knows was found. A document whose XMP metadata claims another
+    ///     PDF/A part is not validated at all, which is a failure whichever value is configured, because
+    ///     neither answer could be given.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="displayPath">The file being validated.</param>
+    /// <param name="document">The opened PDF document.</param>
+    /// <param name="expectClean">Whether no problem (true) or at least one problem (false) is required.</param>
+    private static void ApplyPdfaClean(IContext context, string displayPath, PdfDocument document, bool expectClean)
+    {
+        // A readable claim of another part cannot be validated; a missing or unreadable claim is left to the
+        // checker, which reports it as a problem
+        var xmp = document.GetXmpInfo();
+        var claim = xmp is { IsWellFormed: true } ? xmp.PdfA : null;
+        if (claim != null && claim.Part != SupportedPdfaPart)
+        {
+            context.WriteError(
+                $"File '{displayPath}' PDF claims PDF/A-{claim.Part}{claim.Conformance?.ToUpperInvariant()}; the PDF/A check supports only PDF/A-3 (levels A, B, and U), so the document cannot be validated");
+            return;
+        }
+
+        var problems = PdfAChecker.Check(document).Select(issue => issue.Message).ToList();
+        if (expectClean && problems.Count > 0)
+        {
+            context.WriteError($"File '{displayPath}' PDF/A check found {DescribeIssueList(problems)}");
+        }
+        else if (!expectClean && problems.Count == 0)
+        {
+            context.WriteError($"File '{displayPath}' PDF/A check found no issues but issues are required");
+        }
+    }
+
+    /// <summary>
+    ///     Applies the PDF/UA problem check.
+    /// </summary>
+    /// <remarks>
+    ///     Only error-severity issues are problems, as for the well-formed check. Warning-severity issues
+    ///     (which PdfKit says may be a false alarm) are reported as warnings and never change the result.
+    ///     PdfKit checks the rules of PDF/UA-1 whichever part the document claims, so a claim of part 2
+    ///     is reported as a warning.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="displayPath">The file being validated.</param>
+    /// <param name="document">The opened PDF document.</param>
+    /// <param name="expectClean">Whether no error (true) or at least one error (false) is required.</param>
+    private static void ApplyPdfuaClean(IContext context, string displayPath, PdfDocument document, bool expectClean)
+    {
+        var xmp = document.GetXmpInfo();
+        if (xmp is { IsWellFormed: true, PdfUaPart: 2 })
+        {
+            context.WriteWarning(
+                $"File '{displayPath}' PDF claims PDF/UA-2; the PDF/UA check applies the rules of PDF/UA-1");
+        }
+
+        var issues = PdfUaChecker.Check(document);
+        var errors = issues
+            .Where(issue => issue.Severity == PdfIssueSeverity.Error)
+            .Select(DescribeUaIssue)
+            .ToList();
+        var warnings = issues
+            .Where(issue => issue.Severity != PdfIssueSeverity.Error)
+            .Select(DescribeUaIssue)
+            .ToList();
+
+        if (warnings.Count > 0)
+        {
+            context.WriteWarning($"File '{displayPath}' PDF/UA check found {DescribeIssueList(warnings)} (warnings)");
+        }
+
+        if (expectClean && errors.Count > 0)
+        {
+            context.WriteError($"File '{displayPath}' PDF/UA check found {DescribeIssueList(errors)}");
+        }
+        else if (!expectClean && errors.Count == 0)
+        {
+            context.WriteError($"File '{displayPath}' PDF/UA check found no errors but errors are required");
+        }
+    }
+
+    /// <summary>
+    ///     Describes one PDF/UA issue, naming its page when it has one.
+    /// </summary>
+    /// <param name="issue">The issue.</param>
+    /// <returns>The message, prefixed by the one-based page number for an issue of a page.</returns>
+    private static string DescribeUaIssue(PdfUaIssue issue)
+    {
+        return issue.PageIndex == null
+            ? issue.Message
+            : string.Create(CultureInfo.InvariantCulture, $"page {issue.PageIndex.Value + 1}: {issue.Message}");
     }
 
     /// <summary>
@@ -849,5 +975,44 @@ internal sealed class FileAssertPdfDocumentChecks
         }
 
         return string.Join("; ", problems);
+    }
+
+    /// <summary>
+    ///     Describes a list of issue messages, quoting a bounded number of them.
+    /// </summary>
+    /// <remarks>
+    ///     The messages derive from the document, so each is sanitized before it reaches a log.
+    /// </remarks>
+    /// <param name="messages">The issue messages.</param>
+    /// <returns>
+    ///     The number of issues, the first messages separated by semicolons, and the number of further
+    ///     issues when there are more than the limit.
+    /// </returns>
+    internal static string DescribeIssueList(IReadOnlyList<string> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var quoted = string.Join("; ", messages.Take(MaxNamedIssues).Select(Sanitize));
+        var more = messages.Count > MaxNamedIssues ? $"; and {messages.Count - MaxNamedIssues} more" : string.Empty;
+        return string.Create(CultureInfo.InvariantCulture, $"{messages.Count} issue(s): {quoted}{more}");
+    }
+
+    /// <summary>
+    ///     Replaces the control characters of text that derives from a document with spaces, so the text
+    ///     cannot start a new log line.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The text without control characters.</returns>
+    internal static string Sanitize(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        return string.Create(text.Length, text, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                span[i] = char.IsControl(source[i]) ? ' ' : source[i];
+            }
+        });
     }
 }

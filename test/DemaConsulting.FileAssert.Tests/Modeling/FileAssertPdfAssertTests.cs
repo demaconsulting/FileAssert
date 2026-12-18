@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Security.Cryptography.X509Certificates;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
@@ -1868,6 +1869,254 @@ public sealed class FileAssertPdfAssertTests
             .MoveText(x, y)
             .ShowText(text)
             .EndText();
+    }
+
+    // ----- signature checks -----
+
+    /// <summary>
+    ///     A container that counts how often an entry is opened.
+    /// </summary>
+    /// <param name="inner">The container that holds the entries.</param>
+    private sealed class CountingContainer(IFileContainer inner) : IFileContainer
+    {
+        /// <summary>Gets the number of times an entry was opened.</summary>
+        public int OpenCount { get; private set; }
+
+        /// <inheritdoc />
+        public IReadOnlyList<string> GetEntries() => inner.GetEntries();
+
+        /// <inheritdoc />
+        public Stream OpenEntry(string entryPath)
+        {
+            OpenCount++;
+            return inner.OpenEntry(entryPath);
+        }
+
+        /// <inheritdoc />
+        public long GetEntrySize(string entryPath) => inner.GetEntrySize(entryPath);
+
+        /// <inheritdoc />
+        public string GetDisplayPath(string entryPath) => inner.GetDisplayPath(entryPath);
+    }
+
+    /// <summary>
+    ///     Runs the PDF assertions on a file and counts how often its entry was opened.
+    /// </summary>
+    /// <param name="pdfBytes">The bytes of the file.</param>
+    /// <param name="data">The PDF assertion configuration.</param>
+    /// <param name="chainPolicyFactory">The chain policy factory, or null for the offline system policy.</param>
+    /// <returns>The exit code, the error log, and the number of times the entry was opened.</returns>
+    private static (int ExitCode, string Log, int OpenCount) RunCounting(
+        byte[] pdfBytes,
+        FileAssertPdfData data,
+        Func<X509ChainPolicy>? chainPolicyFactory = null)
+    {
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), pdfBytes);
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(data, null, null, chainPolicyFactory);
+        using var directory = new DirectoryFileContainer(tempDir.DirectoryPath);
+        var container = new CountingContainer(directory);
+
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.Run(context, container, "input.pdf");
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty, container.OpenCount);
+    }
+
+    /// <summary>
+    ///     Creates a PDF configuration that checks the signatures.
+    /// </summary>
+    /// <param name="signatures">The signature checks.</param>
+    /// <returns>The PDF assertion configuration.</returns>
+    private static FileAssertPdfData SignatureData(FileAssertPdfSignaturesData signatures)
+    {
+        return new FileAssertPdfData { Signatures = signatures };
+    }
+
+    /// <summary>
+    ///     Verifies that Run applies the signature checks to a signed PDF whose signer is trusted by the
+    ///     injected policy, reading the entry a second time.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_SignatureChecks_ValidSignedPdf_NoError()
+    {
+        // Arrange
+        using var certificate = FileAssertPdfSignatureChecksTests.CreateCertificate("Signer");
+        var bytes = FileAssertPdfSignatureChecksTests.Sign(FileAssertPdfSignatureChecksTests.BuildPdf(), certificate);
+        var data = SignatureData(new FileAssertPdfSignaturesData
+        {
+            Count = new FileAssertPdfCountData { Min = 1 },
+            Valid = true,
+            Trusted = true,
+            CoversWholeFile = true
+        });
+
+        // Act
+        var (exitCode, log, openCount) = RunCounting(
+            bytes,
+            data,
+            () => FileAssertPdfSignatureChecksTests.CreateCustomRootPolicy(certificate));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(2, openCount);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports a tampered signed PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_SignatureChecks_TamperedPdf_WritesError()
+    {
+        // Arrange
+        var bytes = FileAssertPdfSignatureChecksTests.Tamper(FileAssertPdfSignatureChecksTests.BuildSignedPdf());
+
+        // Act
+        var (exitCode, log, _) = RunCounting(
+            bytes,
+            SignatureData(new FileAssertPdfSignaturesData { Valid = true }));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF signatures are not valid", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports a self-signed signature as not trusted under the default policy.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_SignatureChecks_UntrustedSignedPdf_WritesError()
+    {
+        // Act
+        var (exitCode, log, _) = RunCounting(
+            FileAssertPdfSignatureChecksTests.BuildSignedPdf(),
+            SignatureData(new FileAssertPdfSignaturesData { Valid = true, Trusted = true }));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF signatures are not trusted", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("are not valid", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a configuration without a <c>signatures</c> key opens the entry only once.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_NoSignaturesKey_EntryOpenedOnce()
+    {
+        // Act
+        var (exitCode, log, openCount) = RunCounting(
+            FileAssertPdfSignatureChecksTests.BuildSignedPdf(),
+            new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(1, openCount);
+    }
+
+    /// <summary>
+    ///     Verifies that the password also opens the second read of an encrypted PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_SignatureChecks_EntryOpenedTwice_PasswordPdf_NoError()
+    {
+        // Arrange - an unsigned encrypted document
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("sig-pw-1"));
+        var data = new FileAssertPdfData
+        {
+            Password = "sig-pw-1",
+            Signatures = new FileAssertPdfSignaturesData { Count = new FileAssertPdfCountData { Max = 0 } }
+        };
+
+        // Act
+        var (exitCode, log, openCount) = RunCounting(bytes, data);
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+        Assert.Equal(2, openCount);
+    }
+
+    /// <summary>
+    ///     Verifies that a failure to read the entry again is reported for that file and does not affect the
+    ///     other checks.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_RunSignatureChecks_OpenThrows_WritesCouldNotBeChecked_OtherChecksUnaffected()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(SignatureData(new FileAssertPdfSignaturesData { Valid = true }));
+        using var document = PdfDocument.Create();
+        document.AddPage(PdfPageSize.A4);
+
+        // Act
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.RunDocumentAssertions(context, "input.pdf", document);
+            pdfAssert.RunSignatureChecks(context, "input.pdf", () => throw new IOException("disk gone"), null);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert - the document checks (none configured) passed and only the signature read failed
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "File 'input.pdf' PDF signatures could not be checked: IOException: disk gone",
+            log,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be fully checked", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a password failure of the signature verification is described by its code and the
+    ///     password is never written.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_RunSignatureChecks_Failure_NoPasswordInLog()
+    {
+        // Arrange - the verification is given a wrong password for an encrypted document
+        const string wrongPassword = "wrong-sig-pw-77";
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256("right-sig-pw"));
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(SignatureData(new FileAssertPdfSignaturesData { Valid = true }));
+
+        // Act
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.RunSignatureChecks(context, "input.pdf", () => new MemoryStream(bytes), wrongPassword);
+        }
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.Contains("PDF signatures could not be checked: PdfPasswordException (", log, StringComparison.Ordinal);
+        Assert.DoesNotContain(wrongPassword, log, StringComparison.Ordinal);
+        Assert.DoesNotContain("right-sig-pw", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a file that is not a PDF gets the parse error only; the signatures are not attempted.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_SignatureChecks_NonPdf_WritesParseErrorOnly()
+    {
+        // Act
+        var (exitCode, log, openCount) = RunCounting(
+            "not a pdf"u8.ToArray(),
+            SignatureData(new FileAssertPdfSignaturesData { Valid = true }));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("could not be parsed as a PDF document", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("signatures could not be checked", log, StringComparison.Ordinal);
+        Assert.Equal(1, openCount);
     }
 
     /// <summary>

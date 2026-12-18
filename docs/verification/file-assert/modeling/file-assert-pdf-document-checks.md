@@ -17,7 +17,9 @@ mapping to Unicode, an outline nested beyond the library's reading limit, a dama
 (a repaired document), and a page tree that cannot be used (error-severity issues). Truncated text uses a
 page above the letter limit. The count comparison is also driven directly through the internal
 `ApplyCount` method with a truncation flag, and the bounded well-formed message through
-`DescribeWellFormedProblems`, because a bounded list of issues cannot be produced with the writer.
+`DescribeWellFormedProblems`, because a bounded list of issues cannot be produced with the writer. The
+problem checks use a blank PDF/A-3B document and a tagged blank document that PdfKit writes, a figure
+without alternate text, and a structure tree marked as suspect.
 
 The tests apply the checks to the opened document with a lazy layout and read the error log of the
 context, which is flushed when the context is disposed. A "no layout work" test checks that the lazy
@@ -341,6 +343,126 @@ and the reason (`invisible render mode: 6`), and missing hidden text where it is
 **Scenario**: A document with a truncated page is checked for `hidden-text` true and false.
 
 **Expected**: The message says hidden text could not be fully determined.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError
+
+**Scenario**: A blank page document that PdfKit wrote as PDF/A-3B is checked for `pdfa-clean: true`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaCleanPlainDocument_ListsProblems
+
+**Scenario**: A plain document without PDF/A identification is checked for `pdfa-clean: true`.
+
+**Expected**: One failure that says the PDF/A check found issues, and lists them.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaCleanFalse_WithProblems_NoError
+
+**Scenario**: A plain document is checked for `pdfa-clean: false`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaCleanFalse_WithoutProblems_ReportsRequiredProblems
+
+**Scenario**: A PDF/A-3B document is checked for `pdfa-clean: false`.
+
+**Expected**: The failure says the PDF/A check found no issues but issues are required.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaCleanClaimsOtherPart_ReportsCannotBeValidated
+
+**Scenario**: Documents whose XMP metadata claims PDF/A-1B, PDF/A-2U, and PDF/A-4F are checked for
+`pdfa-clean` true and false.
+
+**Expected**: One failure for each combination that names the claim and says the document cannot be validated.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaCleanNoXmp_ReportsMissingIdentification
+
+**Scenario**: A document without XMP metadata is checked for `pdfa-clean: true`.
+
+**Expected**: The check fails with a problem of the checker and does not say that the document cannot be
+validated.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError
+
+**Scenario**: A tagged document with a language, a title, and a PDF/UA identification is checked for
+`pdfua-clean: true`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanPlainDocument_ListsProblems
+
+**Scenario**: A plain document is checked for `pdfua-clean: true`.
+
+**Expected**: One failure that says the PDF/UA check found issues, and lists them.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage
+
+**Scenario**: A tagged document with a figure that has no alternate text is checked for `pdfua-clean: true`.
+
+**Expected**: The failure names page 1 and the missing alternate description.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithErrors_NoError
+
+**Scenario**: A plain document is checked for `pdfua-clean: false`.
+
+**Expected**: No error.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithoutErrors_ReportsRequiredErrors
+
+**Scenario**: A clean PDF/UA document is checked for `pdfua-clean: false`.
+
+**Expected**: The failure says the PDF/UA check found no errors but errors are required.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanWarningOnly_WritesWarningNotError
+
+**Scenario**: A tagged document whose structure tree is marked as suspect is checked for `pdfua-clean: true`.
+
+**Expected**: The exit code stays zero and the log holds a warning.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfuaCleanClaimsPart2_WritesWarning
+
+**Scenario**: A document whose XMP metadata claims PDF/UA part 2 is checked for `pdfua-clean: false`.
+
+**Expected**: A warning says that the rules of PDF/UA-1 are applied, and there is no error.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaPdfuaKeysAbsent_RunsNoChecker
+
+**Scenario**: A plain document is checked with a configuration that has neither `pdfa-clean` nor `pdfua-clean`.
+
+**Expected**: No error and no mention of either check.
+
+##### FileAssertPdfDocumentChecks_Create_PdfaCleanBothValues_Creates
+
+**Scenario**: `Create` is called with `true` and with `false` for both keys.
+
+**Expected**: The checks are created and need no layout.
+
+##### FileAssertPdfDocumentChecks_DescribeIssueList_MoreThanFive_AppendsCount
+
+**Scenario**: Eight issue messages are described.
+
+**Expected**: The text quotes the first five and ends with `and 3 more`.
+
+##### FileAssertPdfDocumentChecks_DescribeIssueList_ControlCharacters_Sanitized
+
+**Scenario**: An issue message that contains a line break and a tab is described.
+
+**Expected**: Each control character is replaced by a space.
+
+##### FileAssertPdfDocumentChecks_PdfKitCore_PdfAChecker_ReportsIssueKinds
+
+**Scenario**: `PdfAChecker.Check` is run on a plain document and on a PDF/A-3B document.
+
+**Expected**: The plain document has issues, including a missing identification, all of error severity;
+the PDF/A-3B document has none (PdfKit.Core evidence).
+
+##### FileAssertPdfDocumentChecks_PdfKitCore_PdfUaChecker_ReportsIssuesWithSeverityAndPage
+
+**Scenario**: `PdfUaChecker.Check` is run on a document with a figure without alternate text and on one
+with a suspect structure tree.
+
+**Expected**: The figure issue is an error on page index 0, and the suspect tree gives one warning
+(PdfKit.Core evidence).
 
 ##### FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce
 

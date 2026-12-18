@@ -2,8 +2,9 @@
 # Software Unit Requirements for the FileAssertPdfDocumentChecks Class
 #
 # The FileAssertPdfDocumentChecks class validates and applies the optional document-level checks of
-# the `pdf:` block: version, tagging, encryption, claimed PDF/A and PDF/UA conformance, attachments,
-# bookmarks, form fields, well-formedness, text completeness, and hidden text.
+# the `pdf:` block: version, tagging, encryption, claimed PDF/A and PDF/UA conformance, the PDF/A-3 and
+# PDF/UA problem checks, attachments, bookmarks, form fields, well-formedness, text completeness, and
+# hidden text.
 
 sections:
   - title: FileAssert Requirements
@@ -37,6 +38,7 @@ sections:
                   - FileAssertPdfDocumentChecks_Create_CountNoBound_ThrowsInvalidOperationException
                   - FileAssertPdfDocumentChecks_Create_TrueOnlyCheckFalse_ThrowsInvalidOperationException
                   - FileAssertPdfDocumentChecks_Create_ValidFullData_Creates
+                  - FileAssertPdfDocumentChecks_Create_PdfaCleanBothValues_Creates
 
               - id: FileAssert-FileAssertPdfDocumentChecks-UncheckedWhenAbsent
                 title: |
@@ -51,6 +53,7 @@ sections:
                   - FileAssertPdfDocumentChecks_Create_NoChecks_DoesNotRequireLayout
                   - FileAssertPdfDocumentChecks_Create_TextStatisticsChecks_RequireLayout
                   - FileAssertPdfDocumentChecks_Apply_AllKeysAbsent_ReportsNothingAndBuildsNoLayout
+                  - FileAssertPdfDocumentChecks_Apply_PdfaPdfuaKeysAbsent_RunsNoChecker
 
               - id: FileAssert-FileAssertPdfDocumentChecks-Version
                 title: |
@@ -99,8 +102,8 @@ sections:
                   validate conformance.
                 justification: |
                   Producers state PDF/A and PDF/UA conformance in the XMP metadata, and users want to
-                  confirm the statement is present and correct. Validating conformance is a separate,
-                  much larger task, so the check says "claim" everywhere. The four situations need
+                  confirm the statement is present and correct. Checking for problems is a separate
+                  requirement, so this check says "claim" everywhere. The four situations need
                   different fixes, so they are told apart.
                 tests:
                   - FileAssertPdfDocumentChecks_Apply_ConformancePdfaMatching_NoError
@@ -113,6 +116,73 @@ sections:
                   - FileAssertPdfDocumentChecks_Apply_ConformancePdfuaDifferent_ReportsClaimedAndExpected
                   - FileAssertPdfDocumentChecks_Apply_ConformancePdfuaNoClaim_ReportsNoClaim
                   - FileAssertPdfDocumentChecks_Apply_ConformanceBothConfiguredOneFails_ReportsOneError
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-PdfaClean
+                title: |
+                  The FileAssertPdfDocumentChecks class shall run the PDF library's PDF/A-3 problem
+                  checker when `pdfa-clean` is configured, and shall report an error listing the
+                  problems found when `true` is configured and any were found, or stating that
+                  problems are required when `false` is configured and none were found.
+                justification: |
+                  Archives need to know that a document has none of the problems that keep it from
+                  being PDF/A, and a pipeline that tests its own detection needs the opposite. The
+                  checker looks for known problems and does not validate, so the message says "check
+                  found" and never "conforms".
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError
+                  - FileAssertPdfDocumentChecks_Apply_PdfaCleanPlainDocument_ListsProblems
+                  - FileAssertPdfDocumentChecks_Apply_PdfaCleanFalse_WithProblems_NoError
+                  - FileAssertPdfDocumentChecks_Apply_PdfaCleanFalse_WithoutProblems_ReportsRequiredProblems
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-PdfaLevelSupport
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report an error stating that the
+                  document cannot be validated, whichever value of `pdfa-clean` is configured, when
+                  the XMP metadata claims a PDF/A part other than 3, and shall leave a missing or
+                  unreadable claim to the checker, which reports the missing identification as a
+                  problem.
+                justification: |
+                  The PDF library checks a fixed PDF/A-3 profile. A document that claims another part
+                  would otherwise be reported as a mismatch of identification, or pass a `false`
+                  check, and neither answer says anything about that document, so the check refuses
+                  instead of guessing.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_PdfaCleanClaimsOtherPart_ReportsCannotBeValidated
+                  - FileAssertPdfDocumentChecks_Apply_PdfaCleanNoXmp_ReportsMissingIdentification
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-PdfuaClean
+                title: |
+                  The FileAssertPdfDocumentChecks class shall run the PDF library's PDF/UA problem
+                  checker when `pdfua-clean` is configured, count only error-severity issues as
+                  problems, name the one-based page of an issue that belongs to a page, write
+                  warning-severity issues as warnings that never change the result, and write a
+                  warning when the document claims PDF/UA part 2 because the rules of part 1 are
+                  applied.
+                justification: |
+                  Accessible documents are an obligation for many publishers. The warning-severity
+                  issues of the checker may be false alarms, so failing them would reject good
+                  documents, and the page number lets the user find the problem.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanPlainDocument_ListsProblems
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithErrors_NoError
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithoutErrors_ReportsRequiredErrors
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanWarningOnly_WritesWarningNotError
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanClaimsPart2_WritesWarning
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-IssueReporting
+                title: |
+                  The FileAssertPdfDocumentChecks class shall quote at most five issue messages of a
+                  problem check followed by the number of further issues, and shall replace the control
+                  characters of the quoted text with spaces.
+                justification: |
+                  A document can produce thousands of issues, and the messages derive from the document,
+                  so they could carry line breaks that forge log lines. Bounding and sanitizing keeps
+                  the log short and trustworthy.
+                tests:
+                  - FileAssertPdfDocumentChecks_DescribeIssueList_MoreThanFive_AppendsCount
+                  - FileAssertPdfDocumentChecks_DescribeIssueList_ControlCharacters_Sanitized
 
               - id: FileAssert-FileAssertPdfDocumentChecks-Counts
                 title: |
@@ -193,8 +263,9 @@ sections:
               - id: FileAssert-FileAssertPdfDocumentChecks-FailureReporting
                 title: |
                   The FileAssertPdfDocumentChecks class shall report each violated check once, in
-                  the fixed order version, tagged, encrypted, conformance, attachments, bookmarks, form
-                  fields, text completeness, hidden text, and well-formedness.
+                  the fixed order version, tagged, encrypted, conformance claim, PDF/A problems, PDF/UA
+                  problems, attachments, bookmarks, form fields, text completeness, hidden text, and
+                  well-formedness.
                 justification: |
                   One message per violated check tells the user exactly what to fix without repeating
                   itself, and a fixed order makes the output stable between runs.

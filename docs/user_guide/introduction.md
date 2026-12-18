@@ -369,6 +369,8 @@ tests:
 | `pdf.encrypted` | `true`: the document is encrypted; `false`: it is not |
 | `pdf.conformance.pdfa` | PDF/A part (1 to 4) with an optional level, such as `3b`, that the document claims |
 | `pdf.conformance.pdfua` | PDF/UA part (1 or 2) that the document claims |
+| `pdf.pdfa-clean` | `true`: the PDF/A-3 problem check finds no problem; `false`: it finds at least one |
+| `pdf.pdfua-clean` | `true`: the PDF/UA problem check finds no error; `false`: it finds at least one |
 | `pdf.attachments.min` | Minimum number of attachments (embedded files) |
 | `pdf.attachments.max` | Maximum number of attachments |
 | `pdf.bookmarks.min` | Minimum number of bookmarks, at every level |
@@ -378,6 +380,11 @@ tests:
 | `pdf.well-formed` | `true`: the document needed no repair and has no error in its pages |
 | `pdf.text-complete` | `true`: no page has too much text to analyze or characters that cannot be mapped |
 | `pdf.hidden-text` | `false`: the document has no hidden text; `true`: it has some |
+| `pdf.signatures.count.min` | Minimum number of signatures (document timestamps included) |
+| `pdf.signatures.count.max` | Maximum number of signatures (document timestamps included) |
+| `pdf.signatures.valid` | `true`: there is a signature and every signature is intact |
+| `pdf.signatures.trusted` | `true`: there is a signature and every signature is intact and trusted |
+| `pdf.signatures.covers-whole-file` | `true`: a signature covers the whole file |
 | `xml:` | XML document assertions (fails if file is not valid XML) |
 | `xml[].query` | XPath expression selecting nodes |
 | `xml[].count` | Exact number of matched XML nodes |
@@ -472,12 +479,12 @@ tests:
   tagged when it has a structure tree that is marked as tagged.
 - **`encrypted`**: `true` or `false`. A document that was opened with its password, and one that has only
   an owner password, are encrypted.
-- **`conformance`**: the PDF/A and PDF/UA conformance that the document *claims* in its XMP metadata.
-  The claim is only read; the document is not validated, so a claim does not mean the document
-  conforms. `pdfa` is a part from 1 to 4 optionally followed by a level (`a`, `b`, or `u`; `e` or `f` for
-  part 4), such as `3b`; a part alone, such as `3`, accepts any level of that part, and the case does not
-  matter. `pdfua` is 1 or 2. The failure message tells apart a document without XMP metadata, XMP
-  metadata that is not well formed, a document that makes no such claim, and a different claim.
+- **`conformance`**: the PDF/A and PDF/UA conformance that the document *claims* in its XMP metadata. The claim is only
+  read; the document is not validated, so a claim does not mean the document conforms (see the next section for the
+  problem checks). `pdfa` is a part from 1 to 4 optionally followed by a level (`a`, `b`, or `u`; `e` or `f` for part
+  4), such as `3b`; a part alone, such as `3`, accepts any level of that part, and the case does not matter. `pdfua` is
+  1 or 2. The failure message tells apart a document without XMP metadata, XMP metadata that is not well formed, a
+  document that makes no such claim, and a different claim.
 - **`attachments`, `bookmarks`, `form-fields`**: `min` and `max` (at least one; they must not be
   negative). Attachments are embedded files, file attachment annotations, and associated files.
   Bookmarks are counted at every level, whether or not branches are open. Form fields are the fields
@@ -499,6 +506,100 @@ A failure while one file is checked, such as an unexpected error in the PDF libr
 `matches` expression that takes too long, fails only the test of that file: the message says that the
 file could not be fully checked or that the expression could not be evaluated, and the other files are
 still checked.
+
+## PDF Conformance Problems and Digital Signatures
+
+### PDF/A and PDF/UA problem checks
+
+The `pdfa-clean` and `pdfua-clean` keys of a `pdf:` block run the problem checkers of the PDF
+library. They look for known problems; they are *checkers, not validators*. Finding no problem does
+not prove that a document conforms, because the checkers do not test everything a standard requires
+(for example color spaces, glyph widths, annotation appearances, and the structure of the XMP packet).
+To prove conformance, use a validator such as veraPDF.
+
+```yaml
+tests:
+  - name: Archive copy
+    files:
+      - pattern: "output/archive.pdf"
+        count: 1
+        pdf:
+          pdfa-clean: true
+          pdfua-clean: true
+```
+
+- **`pdfa-clean`**: `true` fails when the PDF/A check finds at least one problem, and the message lists
+  at most five of them and the number of further ones. `false` fails when it finds none, which is useful
+  to test that a pipeline detects a bad document. The check tests PDF/A-3 (levels A, B, and U) only. A
+  document whose XMP metadata claims another PDF/A part, such as `PDF/A-1B`, fails whichever value is
+  written, with a message that the document cannot be validated, because neither answer would say
+  anything about it. A document with no XMP metadata, or with XMP metadata that cannot be read, is not
+  unsupported: the missing identification is a problem that the check reports.
+- **`pdfua-clean`**: `true` fails when the PDF/UA check finds at least one error, and `false` fails when
+  it finds none. A message about a page names the page by its number, starting at 1. Issues of warning
+  severity may be false alarms, so they are written as warnings and never change the result. The check
+  applies the rules of PDF/UA-1; for a document that claims PDF/UA-2, a warning says so.
+
+The text of the issues comes from the document, so control characters in it are replaced by spaces.
+The checks run only when a key is written, in the order `conformance`, `pdfa-clean`, `pdfua-clean`, and
+an error while checking one file fails only that file.
+
+### Digital signatures
+
+The `signatures` block of a `pdf:` block verifies the digital signatures of the document. It needs at
+least one of its keys, and it is verified only when the block is written; the file is then read a second
+time for the verification. It also works for a PDF document inside a `zip:` block.
+
+```yaml
+tests:
+  - name: Signed contract
+    files:
+      - pattern: "output/contract.pdf"
+        count: 1
+        pdf:
+          signatures:
+            count: { min: 1 }
+            valid: true
+            trusted: true
+            covers-whole-file: true
+```
+
+- **`count`**: `min` and `max` (at least one; they must not be negative) of the signatures. Document
+  timestamps are counted with the signatures. A maximum of zero asserts that a document is unsigned.
+- **`valid`**: only `true`. Every signature must be intact: its byte range, digest, and signature are
+  correct, and only permitted changes follow it (a change that the certification level or the field locks
+  of the signature disallow makes it not intact). The message names each signature by its field name and
+  quotes the reason. `valid` says nothing about who signed.
+- **`trusted`**: only `true`. Every signature must be intact and its signer certificate must build a chain
+  to a root that the operating system trusts. A signature that is not intact is reported as not intact; an
+  intact one whose certificate is not trusted is reported with the status of its chain. The trust of a
+  timestamp authority is not evaluated.
+- **`covers-whole-file`**: only `true`. A signature must cover the final bytes of the file, so nothing
+  follows the last signature. The message says whether later revisions or other bytes follow it. A file
+  with several signatures passes when any of them covers the whole file, because the signatures are in field
+  order and not in the order of the revisions. The check does not look at the validity, so combine it with
+  `valid`.
+
+A document without a signature fails `valid`, `trusted`, and `covers-whole-file`, so these keys also
+require a signature, and a pass never comes from nothing having been checked. If the PDF library could not read all
+signature fields, or could not analyze all the changes that follow a signature, the result is not compared:
+the failure says that it could not be fully determined.
+
+The trust check is offline and does not depend on the network: it uses the trust store of the operating
+system (the Windows certificate store, the OpenSSL trust directories on Linux, or the keychains on macOS),
+does not check revocation, and does not download certificates. These consequences are by design:
+
+- A certificate that was revoked is not detected.
+- An intermediate certificate must be embedded in the signature or be in the operating system store.
+- The validity period of the certificates is evaluated when the check runs, so an archived document whose
+  signer certificate has expired is not trusted.
+- The result can differ between machines that have different trust stores. FileAssert never installs a
+  certificate into any store.
+
+The password of the `pdf:` block also opens an encrypted document for the verification. At most five
+signatures are named in a message, and the names and the messages that come from the document are shown
+without control characters and with long names shortened. An error while the signatures of one file are
+checked fails only that file.
 
 ## PDF Passwords
 

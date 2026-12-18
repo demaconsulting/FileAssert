@@ -52,7 +52,7 @@ text that was read, because failing or skipping would make documents with a very
 is not changed.
 
 PdfKit is pre-1.0 and its API can change in any pre-release. The package reference is pinned to the
-same exact version as PdfKit.Core, with a comment in the project file, so the two are bumped
+same exact version as PdfKit.Core, with a comment in the project file, so the packages are bumped
 together.
 
 ### Licensing

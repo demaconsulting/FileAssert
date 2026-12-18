@@ -67,6 +67,34 @@ sections:
               - Configuration_LoadYaml_PdfDocumentChecks_BuildsAndRuns_NoError
               - Configuration_LoadYaml_PdfDocumentChecksInvalidValue_ThrowsInvalidOperationException
 
+          - id: FileAssert-Configuration-PdfConformanceChecksOptions
+            title: |
+              The Configuration subsystem shall accept the optional `pdfa-clean` and `pdfua-clean`
+              keys of the `pdf:` block, each as `true` or `false`, and build the test hierarchy with
+              them.
+            justification: |
+              The PDF/A and PDF/UA problem checks are part of the test-suite configuration, and a
+              negative expectation is useful for testing a pipeline's own detection.
+            children:
+              - FileAssert-FileAssertData-PdfConformanceChecks
+            tests:
+              - Configuration_LoadYaml_PdfConformanceChecks_BuildsAndRuns_NoError
+
+          - id: FileAssert-Configuration-PdfSignatureChecksOptions
+            title: |
+              The Configuration subsystem shall accept the optional `signatures` block of the `pdf:`
+              block (`count`, `valid`, `trusted`, and `covers-whole-file`) and build the test
+              hierarchy with it, rejecting an invalid block when the file is loaded.
+            justification: |
+              The signature checks are part of the test-suite configuration. An invalid block is a
+              mistake in the file, so it is reported when the file is loaded rather than after other
+              tests have run.
+            children:
+              - FileAssert-FileAssertData-PdfSignatureChecks
+            tests:
+              - Configuration_LoadYaml_PdfSignatureChecks_BuildsAndRuns_NoError
+              - Configuration_LoadYaml_PdfSignatureChecksInvalid_ThrowsInvalidOperationException
+
           - id: FileAssert-Configuration-PdfPasswordOption
             title: |
               The Configuration subsystem shall accept an optional `password` key in the `pdf:` block

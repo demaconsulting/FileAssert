@@ -5,6 +5,7 @@ package FileAssert_ModelingSubsystem {
     public import FileAssert_FileAssertTextAssert::*;
     public import FileAssert_FileAssertPdfAssert::*;
     public import FileAssert_FileAssertPdfDocumentChecks::*;
+    public import FileAssert_FileAssertPdfSignatureChecks::*;
     public import FileAssert_FileAssertXmlAssert::*;
     public import FileAssert_FileAssertHtmlAssert::*;
     public import FileAssert_FileAssertYamlAssert::*;
@@ -28,6 +29,7 @@ package FileAssert_ModelingSubsystem {
         part fileAssertTextAssert : FileAssertTextAssert;
         part fileAssertPdfAssert : FileAssertPdfAssert;
         part fileAssertPdfDocumentChecks : FileAssertPdfDocumentChecks;
+        part fileAssertPdfSignatureChecks : FileAssertPdfSignatureChecks;
         part fileAssertXmlAssert : FileAssertXmlAssert;
         part fileAssertHtmlAssert : FileAssertHtmlAssert;
         part fileAssertYamlAssert : FileAssertYamlAssert;
