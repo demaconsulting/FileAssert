@@ -756,6 +756,135 @@ public sealed class FileAssertXmlAssertTests
     }
 
     /// <summary>
+    ///     Runs the XML assertion for one query against the given content under the given limits and returns the
+    ///     errors it wrote.
+    /// </summary>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="limits">The fixed limits to apply, or null for the defaults.</param>
+    /// <returns>The error messages and the name of the file.</returns>
+    private static (List<string> Errors, string FileName) RunWithLimits(string content, InputLimits? limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, content);
+            var assertion = FileAssertXmlAssert.Create([new FileAssertQueryData { Query = "//a", Min = 0 }], limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return ([.. context.Errors], container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Builds an XML document whose elements nest the given number of levels.
+    /// </summary>
+    /// <param name="levels">The number of nested elements.</param>
+    /// <param name="close">Whether to write the closing tags, which makes the document well-formed.</param>
+    /// <returns>The document text.</returns>
+    private static string NestedXml(int levels, bool close) =>
+        string.Concat(Enumerable.Repeat("<a>", levels)) + (close ? string.Concat(Enumerable.Repeat("</a>", levels)) : string.Empty);
+
+    /// <summary>
+    ///     Verifies that an XML file larger than the document limit fails with a message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit()
+    {
+        // Arrange - a well-formed document of more than 1,024 bytes
+        var content = "<a>" + new string('x', 1100) + "</a>";
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be parsed as an XML document: " +
+            "The XML document exceeds the fixed limit of 1,024 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested deeper than the limit fails with a message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_NestingOverLimit_FailsFile()
+    {
+        // Arrange - six levels against a limit of five
+        var content = NestedXml(6, close: true);
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be parsed as an XML document: " +
+            "The XML document is nested deeper than the fixed limit of 5 levels",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested exactly as deep as the limit is parsed and queried.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_NestingAtLimit_IsChecked()
+    {
+        // Arrange - five levels against a limit of five
+        var content = NestedXml(5, close: true);
+
+        // Act
+        var (errors, _) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested 100,000 levels deep, which would take half a minute to parse without the
+    ///     guard, fails with the nesting limit of the default limits.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit()
+    {
+        // Arrange - 100,000 unclosed elements (the guard stops long before the end)
+        var content = NestedXml(100_000, close: false);
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, null);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be parsed as an XML document: " +
+            "The XML document is nested deeper than the fixed limit of 1,000 levels",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested exactly as deep as the default limit is parsed and queried.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_DepthAtDefaultLimit_IsChecked()
+    {
+        // Arrange - 1,000 levels against the default limit of 1,000
+        var content = NestedXml(1000, close: true);
+
+        // Act
+        var (errors, _) = RunWithLimits(content, null);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
     ///     A file container whose entry opens normally but whose stream fails with the given exception on the
     ///     first read, to simulate corrupt archive data.
     /// </summary>

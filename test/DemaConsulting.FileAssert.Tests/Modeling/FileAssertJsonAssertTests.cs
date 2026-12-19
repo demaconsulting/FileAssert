@@ -615,6 +615,65 @@ public sealed class FileAssertJsonAssertTests
     }
 
     /// <summary>
+    ///     Runs the JSON assertion for one query against the given content under the given limits and returns the
+    ///     errors it wrote.
+    /// </summary>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="limits">The fixed limits to apply.</param>
+    /// <returns>The error messages and the name of the file.</returns>
+    private static (List<string> Errors, string FileName) RunWithLimits(string content, InputLimits limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, content);
+            var assertion = FileAssertJsonAssert.Create([new FileAssertQueryData { Query = "a" }], limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return ([.. context.Errors], container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a JSON file larger than the content limit fails with a message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertJsonAssert_Run_OverContentLimit_FailsFileNamingLimit()
+    {
+        // Arrange - a valid document of more than 1,024 bytes
+        var content = "{\"a\":1,\"pad\":\"" + new string('x', 1100) + "\"}";
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be read as JSON: The JSON content exceeds the fixed limit of 1,024 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a JSON file within the content limit is parsed and queried normally.
+    /// </summary>
+    [Fact]
+    public void FileAssertJsonAssert_Run_WithinContentLimit_IsChecked()
+    {
+        // Arrange - a small valid document
+        var (errors, _) = RunWithLimits("{\"a\":1}", InputLimits.Small);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
     ///     A file container whose entry opens normally but whose stream fails with the given exception on the
     ///     first read, to simulate corrupt archive data.
     /// </summary>

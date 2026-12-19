@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -56,7 +57,7 @@ internal static class HtmlTarget
         """;
 
     /// <summary>The HTML assert unit built once from <see cref="Config"/>.</summary>
-    private static readonly FileAssertHtmlAssert Checks = FileAssertHtmlAssert.Create(TargetSupport.LoadFileData(Config).Html!);
+    private static readonly FileAssertHtmlAssert Checks = FileAssertHtmlAssert.Create(TargetSupport.LoadFileData(Config).Html!, InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.

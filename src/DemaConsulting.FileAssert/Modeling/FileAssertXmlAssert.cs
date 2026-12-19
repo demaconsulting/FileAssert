@@ -47,24 +47,36 @@ internal sealed class FileAssertXmlAssert
     private readonly IReadOnlyList<XmlQuery> _queries;
 
     /// <summary>
+    ///     The fixed limits that bound the content read and the element nesting.
+    /// </summary>
+    private readonly InputLimits _limits;
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertXmlAssert"/> class.
     /// </summary>
     /// <param name="queries">The list of XPath query assertions to apply.</param>
-    private FileAssertXmlAssert(IReadOnlyList<XmlQuery> queries)
+    /// <param name="limits">The fixed limits that bound the content read and the element nesting.</param>
+    private FileAssertXmlAssert(IReadOnlyList<XmlQuery> queries, InputLimits limits)
     {
         _queries = queries;
+        _limits = limits;
     }
 
     /// <summary>
     ///     Creates a new <see cref="FileAssertXmlAssert"/> from the provided query data.
     /// </summary>
     /// <param name="data">The list of query data objects from YAML configuration.</param>
+    /// <param name="limits">
+    ///     The fixed limits that bound the content read and the element nesting, or null for
+    ///     <see cref="InputLimits.Default"/>. Production code never passes a value; it exists so that tests and the
+    ///     fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertXmlAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when no query is given or when a query does not specify a query string.
     /// </exception>
-    internal static FileAssertXmlAssert Create(IEnumerable<FileAssertQueryData> data)
+    internal static FileAssertXmlAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -84,12 +96,17 @@ internal sealed class FileAssertXmlAssert
             throw new InvalidOperationException("XML assertion must specify at least one query");
         }
 
-        return new FileAssertXmlAssert(queries.AsReadOnly());
+        return new FileAssertXmlAssert(queries.AsReadOnly(), limits ?? InputLimits.Default);
     }
 
     /// <summary>
     ///     Parses the XML entry and evaluates all configured XPath queries, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     At most <see cref="InputLimits.MaxDocumentBytes"/> bytes are read and the elements may nest at most
+    ///     <see cref="InputLimits.MaxNestingDepth"/> levels deep; a document beyond either limit fails the file with a
+    ///     message that names the limit.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container from which the entry is opened.</param>
     /// <param name="entryPath">The relative path of the entry to validate.</param>
@@ -107,7 +124,14 @@ internal sealed class FileAssertXmlAssert
         try
         {
             using var stream = container.OpenEntry(entryPath);
-            document = LoadDocument(stream);
+            document = LoadDocument(stream, _limits);
+        }
+        catch (InputLimitException ex)
+        {
+            // A fixed limit (content size or element nesting) is a failure of this file, and the message names the
+            // limit and its value
+            context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {ex.Message}");
+            return;
         }
         catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
         {
@@ -116,7 +140,7 @@ internal sealed class FileAssertXmlAssert
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException)
         {
-            // Corrupt archive data (and any fixed limit) fails this file, and so does the argument error that
+            // Corrupt archive data fails this file, and so does the argument error that
             // the XML reader raises for some malformed byte sequences; both carry the reason
             context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {ex.Message}");
             return;
@@ -158,11 +182,22 @@ internal sealed class FileAssertXmlAssert
     ///     defined there is ever expanded and an entity-expansion bomb is inert. A reference to an entity that only a
     ///     DTD defines therefore fails the file as one that cannot be parsed. No resolver is set, so no external resource is ever
     ///     fetched. The reader is disposed before the stream is, and does not close the stream.
+    ///     <para>
+    ///         The document is first read into memory, at most <see cref="InputLimits.MaxDocumentBytes"/> bytes, and then
+    ///         scanned once for its element nesting before the tree is built: building and querying a tree grows
+    ///         quadratically with the nesting, so a document nested beyond <see cref="InputLimits.MaxNestingDepth"/>
+    ///         levels is rejected before any tree exists. The scan stops at the first element beyond the limit, so its
+    ///         cost is bounded by the limit and not by the document.
+    ///     </para>
     /// </remarks>
     /// <param name="stream">The stream that holds the XML document. Must not be null.</param>
+    /// <param name="limits">The fixed limits that bound the content read and the element nesting.</param>
     /// <returns>The loaded document.</returns>
     /// <exception cref="XmlException">Thrown when the stream is not a well-formed XML document.</exception>
-    private static XDocument LoadDocument(Stream stream)
+    /// <exception cref="InputLimitException">
+    ///     Thrown when the document is larger than the content limit or nested deeper than the nesting limit.
+    /// </exception>
+    private static XDocument LoadDocument(Stream stream, InputLimits limits)
     {
         // Ignore the DTD and resolve nothing external, so the document cannot trigger entity expansion or I/O
         var settings = new XmlReaderSettings
@@ -171,8 +206,37 @@ internal sealed class FileAssertXmlAssert
             XmlResolver = null
         };
 
-        using var reader = XmlReader.Create(stream, settings);
+        // Read the bytes within the size limit, so the document is never larger in memory than the limit
+        var bytes = InputLimits.ReadAllBytes(stream, limits.MaxDocumentBytes, "The XML document");
+        using var content = new MemoryStream(bytes, writable: false);
+
+        // Scan the nesting before the tree is built, then rewind for the real parse
+        ScanNesting(content, settings, limits.MaxNestingDepth);
+        content.Position = 0;
+
+        using var reader = XmlReader.Create(content, settings);
         return XDocument.Load(reader);
+    }
+
+    /// <summary>
+    ///     Reads a document node by node and fails as soon as an element is nested deeper than the limit.
+    /// </summary>
+    /// <param name="content">The stream that holds the XML document, positioned at its start.</param>
+    /// <param name="settings">The reader settings, which are the settings of the parse that follows.</param>
+    /// <param name="maxDepth">The deepest element nesting accepted, counted with the root element as level one.</param>
+    /// <exception cref="XmlException">Thrown when the content is not well-formed XML.</exception>
+    /// <exception cref="InputLimitException">Thrown when an element is nested deeper than <paramref name="maxDepth"/>.</exception>
+    private static void ScanNesting(Stream content, XmlReaderSettings settings, int maxDepth)
+    {
+        using var reader = XmlReader.Create(content, settings);
+        while (reader.Read())
+        {
+            // The root element has depth 0, so an element at depth maxDepth is on level maxDepth + 1
+            if (reader.NodeType == XmlNodeType.Element && reader.Depth >= maxDepth)
+            {
+                throw InputLimits.NestingExceeded(maxDepth, "The XML document");
+            }
+        }
     }
 
     /// <summary>

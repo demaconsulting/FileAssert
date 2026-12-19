@@ -443,6 +443,351 @@ public sealed class IFileContainerTests
     }
 
     // ---------------------------------------------------------------------------
+    // ZipFileContainer fixed-limit tests
+    // ---------------------------------------------------------------------------
+
+    /// <summary>
+    ///     Verifies that an archive with more entries than the limit is rejected as soon as it is opened, naming the
+    ///     limit.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException()
+    {
+        // Arrange - nine entries against a limit of eight
+        var bytes = CreateZipBytes(Enumerable.Range(1, 9).Select(i => ($"f{i}.txt", "x")));
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - the message names the count and the limit, and the stream was released with the archive
+        Assert.Equal("The zip archive holds 9 entries, more than the fixed limit of 8 entries", ex.Message);
+        Assert.False(stream.CanRead);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive with exactly the permitted number of entries opens.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_EntriesAtLimit_Opens()
+    {
+        // Arrange - eight entries against a limit of eight
+        var bytes = CreateZipBytes(Enumerable.Range(1, 8).Select(i => ($"f{i}.txt", "x")));
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Equal(8, container.GetEntries().Count);
+    }
+
+    /// <summary>
+    ///     Verifies that the default limits apply when none are given: an ordinary archive opens.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NoLimits_UsesDefaults()
+    {
+        // Arrange - more entries than the small limit allows, far fewer than the default
+        var bytes = CreateZipBytes(Enumerable.Range(1, 20).Select(i => ($"f{i}.txt", "x")));
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip");
+
+        // Assert
+        Assert.Equal(20, container.GetEntries().Count);
+    }
+
+    /// <summary>
+    ///     Verifies that reading an entry fails during the read that passes the byte budget of the archive, naming the
+    ///     limit.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_OpenEntry_ExpandedBudgetExceeded_ThrowsDuringRead()
+    {
+        // Arrange - one entry of 100 KiB that compresses to a few hundred bytes, against a 16 KiB budget
+        var bytes = CreateZipBytes([("bomb.txt", new string('a', 100 * 1024))]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip", InputLimits.Small);
+        using var entry = container.OpenEntry("bomb.txt");
+        var buffer = new byte[4096];
+        long total = 0;
+
+        // Act - read until the budget fails the read
+        var ex = Assert.Throws<InputLimitException>(() =>
+        {
+            int read;
+            while ((read = entry.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+            }
+        });
+
+        // Assert - no more than the budget was handed out, and the message names the limit
+        Assert.True(total <= 16 * 1024);
+        Assert.Equal("The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the byte budget is shared by every entry of the archive, so many small entries cannot
+    ///     together pass it.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_OpenEntry_BudgetSharedAcrossEntries_ThrowsOnTotal()
+    {
+        // Arrange - two entries of 10 KiB each against a 16 KiB budget: each alone is fine
+        var bytes = CreateZipBytes([("a.txt", new string('a', 10 * 1024)), ("b.txt", new string('b', 10 * 1024))]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip", InputLimits.Small);
+
+        // Act
+        var first = ReadEntry(container, "a.txt");
+        var ex = Assert.Throws<InputLimitException>(() => ReadEntry(container, "b.txt"));
+
+        // Assert
+        Assert.Equal(10 * 1024, first.Length);
+        Assert.Contains("fixed limit of 16,384 bytes", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry whose header claims a smaller size than its data cannot be used to read more than
+    ///     the byte budget: the bytes are counted as they are read, whatever the header says and however the runtime
+    ///     reacts to the lie (it may clamp the read or fail it).
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted()
+    {
+        // Arrange - 200 KiB of data in an entry whose headers claim only 1 KiB
+        var bytes = CreateZipBytes([("lie.txt", new string('a', 200 * 1024))]);
+        PatchUncompressedSize(bytes, 1024);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip", InputLimits.Small);
+        var claimed = container.GetEntrySize("lie.txt");
+        using var entry = container.OpenEntry("lie.txt");
+        var buffer = new byte[4096];
+        long total = 0;
+        Exception? failure = null;
+
+        // Act - read to the end or until the read fails
+        try
+        {
+            int read;
+            while ((read = entry.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+            }
+        }
+        catch (Exception ex) when (ex is InputLimitException or InvalidDataException)
+        {
+            failure = ex;
+        }
+
+        // Assert - the header claim is what GetEntrySize reports, and no more than the budget was ever handed out,
+        // whether the runtime clamped the data to the claim (no failure) or failed the read
+        Assert.Equal(1024, claimed);
+        Assert.True(total <= 16 * 1024);
+        Assert.True(failure is null || total <= 1024 || failure is InputLimitException);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry whose header claims a larger size than its data is reported with that claim and
+    ///     still read by the bytes it holds.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted()
+    {
+        // Arrange - 100 bytes of data in an entry whose headers claim 5 KiB
+        var bytes = CreateZipBytes([("big.txt", new string('a', 100))]);
+        PatchUncompressedSize(bytes, 5 * 1024);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip", InputLimits.Small);
+        var claimed = container.GetEntrySize("big.txt");
+        long total = 0;
+
+        // Act - read what the entry yields (it may end early or fail as a corrupt entry)
+        try
+        {
+            using var entry = container.OpenEntry("big.txt");
+            var buffer = new byte[4096];
+            int read;
+            while ((read = entry.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+            }
+        }
+        catch (InvalidDataException)
+        {
+            // A runtime that checks the claimed size against the data fails the read: also acceptable
+        }
+
+        // Assert
+        Assert.Equal(5 * 1024, claimed);
+        Assert.True(total <= 100);
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive that cannot seek is buffered only up to the nested-archive limit: a larger one
+    ///     is rejected while it is read, naming the limit.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws()
+    {
+        // Arrange - an archive of about 8 KiB of incompressible data against a nested limit of 4 KiB
+        var bytes = CreateZipBytes([("data.bin", RandomText(8 * 1024))]);
+        using var stream = new NonSeekableStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "outer.zip > inner.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Equal("A nested zip archive exceeds the fixed limit of 4,096 bytes", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive that cannot seek and is within the limit is read normally.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens()
+    {
+        // Arrange - a small archive behind a stream that cannot seek
+        var bytes = CreateZipBytes([("a.txt", "inner")]);
+        using var stream = new NonSeekableStream(bytes);
+        using var container = new ZipFileContainer(stream, "outer.zip > inner.zip", InputLimits.Small);
+
+        // Act
+        var text = ReadEntry(container, "a.txt");
+
+        // Assert
+        Assert.Equal("inner", text);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive on a stream that can seek is read in place and is not subject to the
+    ///     nested-archive buffer limit, which exists only for streams that must be copied into memory.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_SeekableStream_NotSubjectToNestedLimit()
+    {
+        // Arrange - an archive larger than the 4 KiB nested limit, on a seekable stream
+        var bytes = CreateZipBytes([("data.bin", RandomText(8 * 1024))]);
+        Assert.True(bytes.Length > InputLimits.Small.MaxNestedArchiveBytes);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Single(container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Creates incompressible text of the given length, so that an archive holding it is about as large as the text.
+    /// </summary>
+    /// <param name="length">The number of characters.</param>
+    /// <returns>Pseudo-random letters from a fixed seed.</returns>
+    private static string RandomText(int length)
+    {
+        var random = new Random(12345);
+        return string.Create(length, random, static (span, rng) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i] = (char)('a' + rng.Next(26));
+            }
+        });
+    }
+
+    /// <summary>
+    ///     Rewrites the uncompressed-size field of every local and central directory header of an archive that was
+    ///     created in memory, to simulate a header that lies about the size of the entry.
+    /// </summary>
+    /// <param name="archive">The archive bytes, changed in place.</param>
+    /// <param name="claimed">The size to claim.</param>
+    private static void PatchUncompressedSize(byte[] archive, int claimed)
+    {
+        // The signatures of a local file header and a central directory header, and where each keeps the size
+        byte[] local = [0x50, 0x4B, 0x03, 0x04];
+        byte[] central = [0x50, 0x4B, 0x01, 0x02];
+        var span = archive.AsSpan();
+        var patched = 0;
+        for (var i = 0; i + 4 <= archive.Length; i++)
+        {
+            var offset = -1;
+            if (span.Slice(i, 4).SequenceEqual(local))
+            {
+                offset = 22;
+            }
+            else if (span.Slice(i, 4).SequenceEqual(central))
+            {
+                offset = 24;
+            }
+
+            if (offset > 0)
+            {
+                BitConverter.TryWriteBytes(span.Slice(i + offset, 4), claimed);
+                patched++;
+            }
+        }
+
+        // Both headers of the one entry must have been found, or the test would pass without a lie
+        Assert.Equal(2, patched);
+    }
+
+    /// <summary>
+    ///     A readable stream over bytes that cannot seek, like the stream of a compressed archive entry.
+    /// </summary>
+    /// <param name="bytes">The bytes the stream holds.</param>
+    private sealed class NonSeekableStream(byte[] bytes) : Stream
+    {
+        private readonly MemoryStream _inner = new(bytes);
+
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    // ---------------------------------------------------------------------------
     // DirectoryFileContainer null-input tests
     // ---------------------------------------------------------------------------
 

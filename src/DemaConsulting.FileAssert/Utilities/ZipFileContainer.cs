@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Globalization;
 using System.IO.Compression;
 
 namespace DemaConsulting.FileAssert.Utilities;
@@ -81,31 +82,71 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     private readonly string _displayName;
 
     /// <summary>
+    ///     The budget of bytes that may be read from the entries of this archive, shared by every entry stream that
+    ///     <see cref="OpenEntry"/> returns.
+    /// </summary>
+    private readonly InputLimits.ReadBudget _expandedBudget;
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="ZipFileContainer"/> class from a stream.
     /// </summary>
     /// <remarks>
     ///     Opening from a stream (rather than a file path) supports the zip-in-zip scenario
     ///     where FileAssertZipAssert opens an entry stream from a parent ZipFileContainer.
     ///     The archive takes ownership of the stream and closes it on disposal.
+    ///     <para>
+    ///         The fixed limits of <see cref="InputLimits"/> apply. A stream that cannot seek is copied into memory by the
+    ///         archive reader, so it is read through a bound of <see cref="InputLimits.MaxNestedArchiveBytes"/> bytes; a
+    ///         stream that can seek is read in place and is not wrapped, so no copy is forced. An archive that holds
+    ///         more than <see cref="InputLimits.MaxArchiveEntries"/> entries is rejected as soon as it opens (the
+    ///         reader has parsed the whole central directory by then; the directory is bounded by the archive size).
+    ///         The bytes later read from the entries are bounded by <see cref="InputLimits.MaxArchiveExpandedBytes"/>
+    ///         (see <see cref="OpenEntry"/>).
+    ///     </para>
     /// </remarks>
     /// <param name="stream">The stream containing zip archive data. Must not be null.</param>
     /// <param name="displayName">
     ///     The display name of this container, used as a breadcrumb prefix in error messages.
     ///     Must not be null.
     /// </param>
+    /// <param name="limits">The fixed limits to apply, or null for <see cref="InputLimits.Default"/>.</param>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="stream"/> or <paramref name="displayName"/> is null.
     /// </exception>
     /// <exception cref="InvalidDataException">Thrown when the stream is not a valid zip archive.</exception>
-    internal ZipFileContainer(Stream stream, string displayName)
+    /// <exception cref="InputLimitException">
+    ///     Thrown when a fixed limit is exceeded: the archive holds too many entries, or the nested archive is larger
+    ///     than may be buffered in memory.
+    /// </exception>
+    internal ZipFileContainer(Stream stream, string displayName, InputLimits? limits = null)
     {
         // Validate required parameters before opening the archive
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(displayName);
+        var effective = limits ?? InputLimits.Default;
+        _expandedBudget = new InputLimits.ReadBudget(
+            effective.MaxArchiveExpandedBytes, "The expanded content of one zip archive");
 
-        // Open the archive in read mode; leaveOpen: false so the stream is closed with the archive
-        _archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+        // Open the archive in read mode; leaveOpen: false so the stream is closed with the archive. A stream that
+        // cannot seek is buffered by the reader, so it is read through the bound of a nested archive.
+        _archive = new ZipArchive(
+            stream.CanSeek
+                ? stream
+                : new InputLimits.BoundedReadStream(
+                    stream, new InputLimits.ReadBudget(effective.MaxNestedArchiveBytes, "A nested zip archive")),
+            ZipArchiveMode.Read,
+            leaveOpen: false);
         _displayName = displayName;
+
+        // Reject an archive with more entries than the limit before any entry is listed or indexed
+        if (_archive.Entries.Count > effective.MaxArchiveEntries)
+        {
+            var count = _archive.Entries.Count;
+            _archive.Dispose();
+            throw new InputLimitException(
+                $"The zip archive holds {count.ToString("N0", CultureInfo.InvariantCulture)} entries, more than the " +
+                $"fixed limit of {effective.MaxArchiveEntries.ToString("N0", CultureInfo.InvariantCulture)} entries");
+        }
 
         // List the file entries (directory markers excluded) under their forward-slash names, keeping every
         // one: an entry whose name another entry also has gets a key that includes its archive position
@@ -197,6 +238,12 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <summary>
     ///     Opens the zip archive entry at the specified path and returns a readable stream.
     /// </summary>
+    /// <remarks>
+    ///     The stream is charged to the byte budget of the archive (<see cref="InputLimits.MaxArchiveExpandedBytes"/>):
+    ///     every byte actually read, from every entry stream, counts, and the read that passes the limit throws an
+    ///     <see cref="InputLimitException"/>. The size that the entry header claims is never trusted (see
+    ///     <see cref="GetEntrySize"/>).
+    /// </remarks>
     /// <param name="entryPath">
     ///     The relative path of the entry to open. Must match a value returned by
     ///     <see cref="GetEntries"/>. Must not be null.
@@ -204,11 +251,17 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <returns>A readable <see cref="Stream"/> over the entry content.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     /// <exception cref="IOException">Thrown when the entry cannot be found or opened.</exception>
-    public Stream OpenEntry(string entryPath) => FindEntry(entryPath).Entry.Open();
+    public Stream OpenEntry(string entryPath) =>
+        new InputLimits.BoundedReadStream(FindEntry(entryPath).Entry.Open(), _expandedBudget);
 
     /// <summary>
     ///     Returns the uncompressed size of the specified zip archive entry in bytes.
     /// </summary>
+    /// <remarks>
+    ///     This is the size the entry header claims, which a crafted archive can set to any value. It is used only
+    ///     to evaluate the size constraints of a file entry; no limit relies on it, because every limit is enforced on
+    ///     the bytes actually read.
+    /// </remarks>
     /// <param name="entryPath">
     ///     The relative path of the entry. Must match a value returned by <see cref="GetEntries"/>.
     ///     Must not be null.

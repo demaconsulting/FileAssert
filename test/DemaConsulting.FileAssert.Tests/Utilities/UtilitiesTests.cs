@@ -201,4 +201,75 @@ public class UtilitiesTests
         Assert.False(template.TryResolve(name => Environment.GetEnvironmentVariable(name), out _, out var missing));
         Assert.Equal(variable, missing);
     }
+
+    /// <summary>
+    ///     Verifies that the Utilities subsystem enforces its fixed limits on archives and content read from a real
+    ///     file system: an archive with too many entries, an archive that expands past its byte budget, a nested
+    ///     archive too large to buffer, and oversize content each fail with a limit exception that names the limit.
+    /// </summary>
+    [Fact]
+    public void Utilities_ResourceLimits_ZipBombAndOversizeContent_FailCleanly()
+    {
+        // Arrange: a real directory with three archives - many entries, one highly compressible entry (a bomb), and an
+        // archive that holds an incompressible archive inside
+        using var tempDir = new TemporaryDirectory();
+        var limits = InputLimits.Small;
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("many.zip"), ZipArchiveMode.Create))
+        {
+            foreach (var i in Enumerable.Range(1, limits.MaxArchiveEntries + 1))
+            {
+                zip.CreateEntry($"f{i}.txt");
+            }
+        }
+
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("bomb.zip"), ZipArchiveMode.Create))
+        {
+            using var stream = zip.CreateEntry("bomb.txt").Open();
+            stream.Write(new byte[(int)(limits.MaxArchiveExpandedBytes * 4)]);
+        }
+
+        var noise = new byte[8 * 1024];
+        new Random(7).NextBytes(noise);
+        using (var inner = new MemoryStream())
+        {
+            using (var innerZip = new ZipArchive(inner, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using var entry = innerZip.CreateEntry("noise.bin").Open();
+                entry.Write(noise);
+            }
+
+            using var outer = ZipFile.Open(tempDir.GetFilePath("nested.zip"), ZipArchiveMode.Create);
+            using var nested = outer.CreateEntry("inner.zip").Open();
+            nested.Write(inner.ToArray());
+        }
+
+        using var directory = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act & Assert: too many entries is refused when the archive opens
+        var tooMany = Assert.Throws<InputLimitException>(
+            () => new ZipFileContainer(directory.OpenEntry("many.zip"), "many.zip", limits));
+        Assert.Contains("fixed limit of 8 entries", tooMany.Message, StringComparison.Ordinal);
+
+        // Act & Assert: the bomb entry fails during the read that passes the byte budget of the archive
+        using (var bomb = new ZipFileContainer(directory.OpenEntry("bomb.zip"), "bomb.zip", limits))
+        {
+            using var entry = bomb.OpenEntry("bomb.txt");
+            var failure = Assert.Throws<InputLimitException>(() => entry.CopyTo(Stream.Null));
+            Assert.Contains("fixed limit of 16,384 bytes", failure.Message, StringComparison.Ordinal);
+        }
+
+        // Act & Assert: the nested archive is refused when buffering it would pass the nested-archive limit
+        using (var outer = new ZipFileContainer(directory.OpenEntry("nested.zip"), "nested.zip", limits))
+        {
+            var nested = Assert.Throws<InputLimitException>(
+                () => new ZipFileContainer(outer.OpenEntry("inner.zip"), "nested.zip > inner.zip", limits));
+            Assert.Contains("fixed limit of 4,096 bytes", nested.Message, StringComparison.Ordinal);
+        }
+
+        // Act & Assert: content beyond a limit is refused by the bounded read
+        using var oversize = directory.OpenEntry("bomb.zip");
+        var tooLarge = Assert.Throws<InputLimitException>(
+            () => InputLimits.ReadAllBytes(oversize, 50, "The test content"));
+        Assert.Contains("fixed limit of 50 bytes", tooLarge.Message, StringComparison.Ordinal);
+    }
 }

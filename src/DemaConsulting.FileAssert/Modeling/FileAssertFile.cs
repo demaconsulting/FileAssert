@@ -209,13 +209,18 @@ internal sealed class FileAssertFile
     ///     The name of the owning test, named in the message written when the pattern matches no
     ///     file; null omits the test name from the message.
     /// </param>
+    /// <param name="limits">
+    ///     The fixed limits applied to the content, archives, and nesting this entry checks, or null for
+    ///     <see cref="InputLimits.Default"/>. Production code never passes a value; it exists so that tests and the
+    ///     fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertFile"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the pattern is not specified, is an absolute, UNC, or drive-qualified path, or is not a
     ///     valid glob pattern (the message names the pattern, the test, and the reason).
     /// </exception>
-    internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
+    internal static FileAssertFile Create(FileAssertFileData data, string? testName = null, InputLimits? limits = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -230,14 +235,15 @@ internal sealed class FileAssertFile
         // loaded, naming the pattern and the test, rather than on the first run
         var glob = CompilePattern(data.Pattern, testName);
 
-        // Build file-type assert units from the YAML data when declared
-        var textAssert = data.Text != null ? FileAssertTextAssert.Create(data.Text) : null;
+        // Build file-type assert units from the YAML data when declared, giving each the fixed limits
+        var effective = limits ?? InputLimits.Default;
+        var textAssert = data.Text != null ? FileAssertTextAssert.Create(data.Text, limits: effective) : null;
         var pdfAssert = data.Pdf != null ? FileAssertPdfAssert.Create(data.Pdf) : null;
-        var xmlAssert = data.Xml != null ? FileAssertXmlAssert.Create(data.Xml) : null;
-        var htmlAssert = data.Html != null ? FileAssertHtmlAssert.Create(data.Html) : null;
-        var yamlAssert = data.Yaml != null ? FileAssertYamlAssert.Create(data.Yaml) : null;
-        var jsonAssert = data.Json != null ? FileAssertJsonAssert.Create(data.Json) : null;
-        var zipAssert = data.Zip != null ? FileAssertZipAssert.Create(data.Zip, testName) : null;
+        var xmlAssert = data.Xml != null ? FileAssertXmlAssert.Create(data.Xml, effective) : null;
+        var htmlAssert = data.Html != null ? FileAssertHtmlAssert.Create(data.Html, effective) : null;
+        var yamlAssert = data.Yaml != null ? FileAssertYamlAssert.Create(data.Yaml, effective) : null;
+        var jsonAssert = data.Json != null ? FileAssertJsonAssert.Create(data.Json, effective) : null;
+        var zipAssert = data.Zip != null ? FileAssertZipAssert.Create(data.Zip, testName, effective) : null;
 
         // Return the fully constructed file assertion
         return new FileAssertFile(

@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -55,7 +56,7 @@ internal static class YamlTarget
         """;
 
     /// <summary>The YAML assert unit built once from <see cref="Config"/>.</summary>
-    private static readonly FileAssertYamlAssert Checks = FileAssertYamlAssert.Create(TargetSupport.LoadFileData(Config).Yaml!);
+    private static readonly FileAssertYamlAssert Checks = FileAssertYamlAssert.Create(TargetSupport.LoadFileData(Config).Yaml!, InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.

@@ -3390,6 +3390,133 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that content larger than the fixed content limit (a 65 MiB text file, and the same size held in a
+    ///     zip entry) fails its own test with a message that names the limit, never crashes the run, and leaves the
+    ///     healthy test passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_OversizeContent_FailsWithLimitMessage()
+    {
+        // Arrange - a text file of 65 MiB of zero bytes (written without allocating it), a zip archive whose one
+        // entry expands to the same size, and a healthy file
+        const long size = 65L * 1024 * 1024;
+        using var tempDir = new TemporaryDirectory();
+        using (var big = new FileStream(tempDir.GetFilePath("big.txt"), FileMode.Create, FileAccess.Write))
+        {
+            big.SetLength(size);
+        }
+
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("big.zip"), ZipArchiveMode.Create))
+        {
+            using var entry = zip.CreateEntry("inner.txt").Open();
+            var chunk = new byte[1024 * 1024];
+            for (var written = 0L; written < size; written += chunk.Length)
+            {
+                entry.Write(chunk);
+            }
+        }
+
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: BigText
+                files:
+                  - pattern: "big.txt"
+                    text:
+                      - contains: "hello"
+              - name: BigZipEntry
+                files:
+                  - pattern: "big.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "hello"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and the limit is named
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "big.txt' could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "big.zip > inner.txt' could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes",
+            output,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["BigText"]);
+        Assert.Equal("Failed", outcomes["BigZipEntry"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
+    ///     Test that XML and HTML documents nested 100,000 levels deep (which take the parsers many seconds without
+    ///     the nesting limit) fail their own tests with a message that names the limit, and leave the healthy test
+    ///     passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage()
+    {
+        // Arrange - an unclosed 100,000-level XML document, an HTML document of the same depth, and a healthy file
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("deep.xml"), string.Concat(Enumerable.Repeat("<a>", 100_000)));
+        File.WriteAllText(tempDir.GetFilePath("deep.html"), string.Concat(Enumerable.Repeat("<div>", 100_000)) + "<p>x</p>");
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: DeepXml
+                files:
+                  - pattern: "deep.xml"
+                    xml:
+                      - query: "//a"
+              - name: DeepHtml
+                files:
+                  - pattern: "deep.html"
+                    html:
+                      - query: "//p"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and the limits are named
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "deep.xml' could not be parsed as an XML document: " +
+            "The XML document is nested deeper than the fixed limit of 1,000 levels",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains("deep.html' could not be parsed as an HTML document: ", output, StringComparison.Ordinal);
+        Assert.Contains("1000 nested", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["DeepXml"]);
+        Assert.Equal("Failed", outcomes["DeepHtml"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
     ///     Test that the help verb lists the help topics.
     /// </summary>
     [Fact]

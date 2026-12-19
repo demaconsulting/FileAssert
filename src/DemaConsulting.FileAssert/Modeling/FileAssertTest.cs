@@ -62,13 +62,17 @@ internal sealed class FileAssertTest
     ///     Creates a new <see cref="FileAssertTest"/> from the provided YAML data.
     /// </summary>
     /// <param name="data">The test data deserialized from YAML configuration.</param>
+    /// <param name="limits">
+    ///     The fixed limits applied to every file entry of the test, or null for <see cref="InputLimits.Default"/>.
+    ///     Production code never passes a value; it exists so that tests and the fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertTest"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the test name is not specified, the test declares no entry under <c>files:</c> or an
     ///     empty one, or a tag is null or blank.
     /// </exception>
-    internal static FileAssertTest Create(FileAssertTestData data)
+    internal static FileAssertTest Create(FileAssertTestData data, InputLimits? limits = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -104,7 +108,7 @@ internal sealed class FileAssertTest
 
         // Build the list of file assertions from the YAML data, naming this test in their messages
         var files = data.Files
-            .Select(f => FileAssertFile.Create(f, data.Name))
+            .Select(f => FileAssertFile.Create(f, data.Name, limits))
             .ToList();
 
         // Capture the validated tags

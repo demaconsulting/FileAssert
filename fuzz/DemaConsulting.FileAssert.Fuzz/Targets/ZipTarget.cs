@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -91,7 +92,8 @@ internal static class ZipTarget
         """;
 
     /// <summary>The file entry built once from <see cref="Config"/>.</summary>
-    private static readonly FileAssertFile Checks = FileAssertFile.Create(TargetSupport.LoadFileData(Config), "fuzz-zip");
+    private static readonly FileAssertFile Checks = FileAssertFile.Create(
+        TargetSupport.LoadFileData(Config), "fuzz-zip", InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.

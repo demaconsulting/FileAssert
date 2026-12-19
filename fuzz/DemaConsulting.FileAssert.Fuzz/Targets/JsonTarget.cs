@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -56,7 +57,7 @@ internal static class JsonTarget
         """;
 
     /// <summary>The JSON assert unit built once from <see cref="Config"/>.</summary>
-    private static readonly FileAssertJsonAssert Checks = FileAssertJsonAssert.Create(TargetSupport.LoadFileData(Config).Json!);
+    private static readonly FileAssertJsonAssert Checks = FileAssertJsonAssert.Create(TargetSupport.LoadFileData(Config).Json!, InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.

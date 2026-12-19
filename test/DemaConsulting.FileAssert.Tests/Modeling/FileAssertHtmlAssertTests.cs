@@ -650,6 +650,114 @@ public sealed class FileAssertHtmlAssertTests
     }
 
     /// <summary>
+    ///     Runs the HTML assertion for one query against the given content under the given limits and returns the
+    ///     errors it wrote.
+    /// </summary>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="limits">The fixed limits to apply, or null for the defaults.</param>
+    /// <returns>The error messages and the name of the file.</returns>
+    private static (List<string> Errors, string FileName) RunWithLimits(string content, InputLimits? limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, content);
+            var assertion = FileAssertHtmlAssert.Create([new FileAssertQueryData { Query = "//p", Min = 0 }], limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return ([.. context.Errors], container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Builds an HTML document whose elements nest the given number of levels, left unclosed as sloppy HTML often is.
+    /// </summary>
+    /// <param name="levels">The number of nested elements.</param>
+    /// <returns>The document text.</returns>
+    private static string NestedHtml(int levels) => string.Concat(Enumerable.Repeat("<div>", levels)) + "<p>x</p>";
+
+    /// <summary>
+    ///     Verifies that an HTML file larger than the document limit fails with a message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit()
+    {
+        // Arrange - a document of more than 1,024 bytes
+        var content = "<p>" + new string('x', 1100) + "</p>";
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be parsed as an HTML document: " +
+            "The HTML document exceeds the fixed limit of 1,024 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested deeper than the limit fails, the parser's plain exception being mapped to a
+    ///     failure of the file that names the limit value.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_NestingOverLimit_FailsFile()
+    {
+        // Arrange - ten levels against a limit of five
+        var content = NestedHtml(10);
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert - one failure for the file, which names the nesting limit of five
+        var error = Assert.Single(errors);
+        Assert.StartsWith($"File '{fileName}' could not be parsed as an HTML document: ", error, StringComparison.Ordinal);
+        Assert.Contains("5 nested", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested within the limit is parsed and queried.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_NestingWithinLimit_IsChecked()
+    {
+        // Arrange - three levels against a limit of five
+        var content = NestedHtml(3);
+
+        // Act
+        var (errors, _) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a document nested 100,000 levels deep, which takes the parser minutes without the nesting
+    ///     option, fails with the default nesting limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit()
+    {
+        // Arrange - 100,000 unclosed elements
+        var content = NestedHtml(100_000);
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, null);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.StartsWith($"File '{fileName}' could not be parsed as an HTML document: ", error, StringComparison.Ordinal);
+        Assert.Contains("1000 nested", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Captures error messages written via <see cref="WriteError"/> for assertion in tests.
     /// </summary>
     private sealed class CapturingContext : IContext

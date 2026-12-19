@@ -110,6 +110,10 @@ internal sealed class FileAssertConfig
     ///     The path of the configuration file, used to compute the base directory of the file patterns when the
     ///     tests run. It is not read.
     /// </param>
+    /// <param name="limits">
+    ///     The fixed limits applied to every file the tests check, or null for <see cref="InputLimits.Default"/>.
+    ///     Production code never passes a value; it exists so that tests can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertConfig"/> instance with all tests created.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> or <paramref name="path"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
@@ -119,7 +123,7 @@ internal sealed class FileAssertConfig
     /// <exception cref="YamlDotNet.Core.YamlException">
     ///     Thrown when the text is not valid YAML or a value has the wrong type.
     /// </exception>
-    internal static FileAssertConfig Parse(string text, string path)
+    internal static FileAssertConfig Parse(string text, string path, InputLimits? limits = null)
     {
         // Validate that the text and the path were provided
         ArgumentNullException.ThrowIfNull(text);
@@ -145,7 +149,7 @@ internal sealed class FileAssertConfig
         }
 
         var tests = data.Tests
-            .Select(FileAssertTest.Create)
+            .Select(test => FileAssertTest.Create(test, limits))
             .ToList();
 
         // Return the configuration bound to its file path for base directory resolution

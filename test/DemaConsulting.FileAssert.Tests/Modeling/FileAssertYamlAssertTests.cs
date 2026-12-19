@@ -656,6 +656,66 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
+    ///     Runs the YAML assertion for one query against the given content under the given limits and returns the
+    ///     errors it wrote.
+    /// </summary>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="limits">The fixed limits to apply.</param>
+    /// <returns>The error messages and the name of the file.</returns>
+    private static (List<string> Errors, string FileName) RunWithLimits(string content, InputLimits limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, content);
+            var assertion = FileAssertYamlAssert.Create([new FileAssertQueryData { Query = "a" }], limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return ([.. context.Errors], container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML file larger than the document limit fails with a message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_OverDocumentLimit_FailsFileNamingLimit()
+    {
+        // Arrange - a valid document of more than 1,024 bytes
+        var content = "a: 1\npad: " + new string('x', 1100) + "\n";
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be parsed as a YAML document: " +
+            "The YAML document exceeds the fixed limit of 1,024 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML file within the document limit is parsed and queried normally.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_WithinDocumentLimit_IsChecked()
+    {
+        // Arrange - a small valid document
+        var (errors, _) = RunWithLimits("a: 1\n", InputLimits.Small);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
     ///     A file container whose entry opens normally but whose stream fails with the given exception on the
     ///     first read, to simulate corrupt archive data.
     /// </summary>

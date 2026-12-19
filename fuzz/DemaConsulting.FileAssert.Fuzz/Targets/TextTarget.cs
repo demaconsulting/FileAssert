@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -52,7 +53,7 @@ internal static class TextTarget
 
     /// <summary>The text assert unit built once from <see cref="Config"/>.</summary>
     private static readonly FileAssertTextAssert Checks = FileAssertTextAssert.Create(
-        TargetSupport.LoadFileData(Config).Text!, TimeSpan.FromMilliseconds(100));
+        TargetSupport.LoadFileData(Config).Text!, TimeSpan.FromMilliseconds(100), InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.

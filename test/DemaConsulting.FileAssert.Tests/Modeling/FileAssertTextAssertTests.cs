@@ -256,6 +256,71 @@ public sealed class FileAssertTextAssertTests
     }
 
     /// <summary>
+    ///     Runs a text assertion that requires the text <c>a</c> against a file with the given content, under the
+    ///     given limits, and returns the errors it wrote.
+    /// </summary>
+    /// <param name="content">The bytes of the file to check.</param>
+    /// <param name="limits">The fixed limits to apply.</param>
+    /// <returns>The error messages and the name of the file.</returns>
+    private static (List<string> Errors, string FileName) RunWithLimits(byte[] content, InputLimits limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(tempFile, content);
+            var textAssert = FileAssertTextAssert.Create([new FileAssertRuleData { Contains = "a" }], limits: limits);
+            using var context = Context.Create(["--silent"]);
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            textAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            return ([.. context.ErrorMessages], container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a file larger than the content limit fails with a message that names the limit, and that no
+    ///     rule is applied to a truncated text.
+    /// </summary>
+    [Fact]
+    public void FileAssertTextAssert_Run_OverContentLimit_FailsFileNamingLimit()
+    {
+        // Arrange - 1,025 bytes against a limit of 1,024; the text would satisfy the rule if it were truncated
+        var content = new byte[1025];
+        Array.Fill(content, (byte)'a');
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert - one failure that names the file and the limit, and not a rule result
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be read as text: The text content exceeds the fixed limit of 1,024 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a file of exactly the content limit is checked normally.
+    /// </summary>
+    [Fact]
+    public void FileAssertTextAssert_Run_AtContentLimit_IsChecked()
+    {
+        // Arrange - exactly 1,024 bytes
+        var content = new byte[1024];
+        Array.Fill(content, (byte)'a');
+
+        // Act
+        var (errors, _) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert - the rule ran and passed
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
     ///     A file container whose entry opens normally but whose stream fails with the given exception on the
     ///     first read, to simulate corrupt archive data.
     /// </summary>

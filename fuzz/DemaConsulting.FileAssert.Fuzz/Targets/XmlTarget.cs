@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -62,7 +63,7 @@ internal static class XmlTarget
         """;
 
     /// <summary>The XML assert unit built once from <see cref="Config"/>.</summary>
-    private static readonly FileAssertXmlAssert Checks = FileAssertXmlAssert.Create(TargetSupport.LoadFileData(Config).Xml!);
+    private static readonly FileAssertXmlAssert Checks = FileAssertXmlAssert.Create(TargetSupport.LoadFileData(Config).Xml!, InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.
