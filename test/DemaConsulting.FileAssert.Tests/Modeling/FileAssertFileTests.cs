@@ -752,6 +752,40 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that resource exhaustion while a file is opened by a file-type assert that has a broad parser catch
+    ///     (HTML, PDF) reaches the safety net and is reported as an unexpected failure, not as a parse error.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_OutOfMemoryInBroadParserCatch_IsReportedAsUnexpected()
+    {
+        // Arrange - an HTML file and a PDF file whose entries run out of memory when opened
+        var htmlFile = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.html",
+            Html = [new FileAssertQueryData { Query = "//p" }]
+        });
+        var pdfFile = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.pdf",
+            Pdf = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } }
+        });
+        var htmlContext = new TypedContext();
+        var pdfContext = new TypedContext();
+
+        // Act
+        htmlFile.Run(htmlContext, new ScriptedContainer(["a.html"], openFault: new OutOfMemoryException("no memory"), faultingName: "a.html"));
+        pdfFile.Run(pdfContext, new ScriptedContainer(["a.pdf"], openFault: new OutOfMemoryException("no memory"), faultingName: "a.pdf"));
+
+        // Assert - each is one unexpected failure that names the exception, never a parse error
+        foreach (var context in new[] { htmlContext, pdfContext })
+        {
+            var message = Assert.Single(context.Unexpected);
+            Assert.Contains("failed unexpectedly: OutOfMemoryException: no memory", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("could not be parsed", message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     ///     An <see cref="IContext"/> that records ordinary and unexpected errors apart.
     /// </summary>
     private sealed class TypedContext : IContext

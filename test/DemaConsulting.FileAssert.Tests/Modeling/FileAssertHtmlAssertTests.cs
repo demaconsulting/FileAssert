@@ -631,6 +631,30 @@ public sealed class FileAssertHtmlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that resource exhaustion raised while an HTML document is parsed is not turned into an ordinary
+    ///     parse error: it propagates to the caller (the safety net of the file), while a plain exception is still a
+    ///     parse failure of that file.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_OutOfMemoryWhileParsing_PropagatesInsteadOfParseError()
+    {
+        // Arrange - an entry whose stream runs out of memory on the first read, and one that fails with a plain exception
+        var assertion = FileAssertHtmlAssert.Create([new FileAssertQueryData { Query = "//p" }]);
+        var memoryContext = new CapturingContext();
+        var plainContext = new CapturingContext();
+
+        // Act
+        var thrown = Assert.Throws<OutOfMemoryException>(
+            () => assertion.Run(memoryContext, new FaultingFileContainer(new OutOfMemoryException("no memory")), "page.html"));
+        assertion.Run(plainContext, new FaultingFileContainer(new Exception("parser failure")), "page.html");
+
+        // Assert - nothing was reported for the fatal one, and the plain failure is a parse error of the file
+        Assert.Equal("no memory", thrown.Message);
+        Assert.Empty(memoryContext.Errors);
+        Assert.Equal("File 'page.html' could not be parsed as an HTML document: parser failure", Assert.Single(plainContext.Errors));
+    }
+
+    /// <summary>
     ///     Verifies that a query that does not select nodes (a number such as <c>count(//p)</c>) fails with a
     ///     message that says what a query must be, and does not throw.
     /// </summary>

@@ -769,6 +769,28 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that valid archive bytes followed by trailing bytes that hold a partial end record signature are
+    ///     refused as ambiguous, whether or not the real record is over a limit.
+    /// </summary>
+    /// <param name="announcedEntries">The entry count of the real record.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(65_535)]
+    public void ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous(int announcedEntries)
+    {
+        // Arrange - an end record (valid, or announcing too many entries) followed by a byte and a partial signature
+        var bytes = CreateZipBytes([("a.txt", "1")]);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 10), (ushort)announcedEntries);
+        using var stream = new MemoryStream([.. bytes, 0x00, 0x50, 0x4B, 0x05, 0x06]);
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("is ambiguous", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that an end record followed by extra bytes (so its comment does not reach the end) is still checked,
     ///     because the archive reader would use it.
     /// </summary>

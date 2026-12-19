@@ -49,6 +49,17 @@ Limits that already exist elsewhere are not repeated here: JSON nesting is bound
 YAML nesting by YamlDotNet (its own limit, which fails the file), and regular expressions by their 10-second
 timeout.
 
+##### IsResourceFatal Method
+
+```csharp
+public static bool IsResourceFatal(Exception ex)
+```
+
+Returns true for `OutOfMemoryException` (and its derived types), `InsufficientExecutionStackException`,
+`StackOverflowException`, and `AccessViolationException`. A parser-specific broad catch excludes them with
+`when (!InputLimits.IsResourceFatal(ex))`, so that resource exhaustion reaches the safety net of the file and is
+reported as an unexpected failure instead of an ordinary parse error. Pure function.
+
 ##### ReadAllBytes Method
 
 ```csharp

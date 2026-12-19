@@ -189,6 +189,14 @@ type outside the I/O family.
 
 **Expected**: One error that names the file, says it could not be parsed as an HTML document, and carries the reason.
 
+##### FileAssertHtmlAssert_Run_OutOfMemoryWhileParsing_PropagatesInsteadOfParseError
+
+**Scenario**: The entry stream throws an `OutOfMemoryException` on its first read, and in a second run a plain
+`Exception`.
+
+**Expected**: The out-of-memory exception propagates to the caller (the safety net of the file) and nothing is reported
+as a parse error; the plain exception is reported as `could not be parsed as an HTML document: parser failure`.
+
 ##### FileAssertHtmlAssert_Run_NonNodeQuery_FailsWithClearMessage
 
 **Scenario**: The query `count(//p)`, which evaluates to a number, is run against an HTML page.

@@ -155,6 +155,7 @@ sections:
                   - ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData
                   - ZipFileContainer_Constructor_OrdinaryComment_Opens
                   - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+                  - ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens

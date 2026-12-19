@@ -297,8 +297,9 @@ internal sealed class FileAssertConfig
         }
         // Generic catch is justified here as a top-level handler to log file write errors. Expected exceptions
         // include IOException, UnauthorizedAccessException, and the FileScope path exceptions from
-        // PathHelpers.WriteOutputFile, which are reported as an error (exit code 1) rather than a crash.
-        catch (Exception ex)
+        // PathHelpers.WriteOutputFile, which are reported as an error (exit code 1) rather than a crash. Resource
+        // exhaustion is not reported here: it reaches the top-level handler of Program as an unexpected error.
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             context.WriteError($"Error: Failed to write results file: {ex.Message}");
         }

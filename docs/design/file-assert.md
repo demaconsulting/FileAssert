@@ -151,6 +151,14 @@ exit code 1, without a stack trace and without re-throwing.
 The generic `catch (Exception)` clauses of tiers 2 and 3, of `Program.Execute`, and around the HTML parser (which
 throws a plain `System.Exception` for some documents) are deliberate and are listed in `.github/codeql-config.yml`.
 
+**Resource exhaustion is never a parse error.** Every broad catch that turns "anything the parser throws" into an
+ordinary failure of a file (the HTML parser, the PDF open and check handlers, the writing of the results and log files,
+the self-test runner) excludes `OutOfMemoryException`, `InsufficientExecutionStackException`, and the other
+resource-fatal types with `when (!InputLimits.IsResourceFatal(ex))`. Such an exception then reaches the safety net of
+tier 2 (or, outside a file check, `Program.Execute`), which still contains it to the one file but reports it through
+`WriteUnexpectedError` (or as `Unexpected error`), so it is seen as a defect and the fuzz harness treats it as a
+crash. The safety nets themselves keep catching everything: they are the place where it is reported.
+
 ## Architecture
 
 The FileAssert system contains one top-level unit and five subsystems. There is no

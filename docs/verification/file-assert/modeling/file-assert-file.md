@@ -583,6 +583,14 @@ and message.
 **Expected**: The surprise is reported through `WriteUnexpectedError` (and is an error); the I/O failure is an ordinary
 error with no unexpected call.
 
+##### FileAssertFile_Run_OutOfMemoryInBroadParserCatch_IsReportedAsUnexpected
+
+**Scenario**: An HTML file and a PDF file whose entries throw `OutOfMemoryException` when opened, each run against a
+context that records unexpected errors apart.
+
+**Expected**: Each produces one unexpected failure naming `OutOfMemoryException`, and none is a parse error: the broad
+parser catches of the HTML and PDF units exclude resource exhaustion, so it reaches the safety net.
+
 ##### FileAssertFile_Run_FileNamedLikeMarker_IsOrdinaryError
 
 **Scenario**: An entry named `failed unexpectedly.txt` fails a `contains` rule.

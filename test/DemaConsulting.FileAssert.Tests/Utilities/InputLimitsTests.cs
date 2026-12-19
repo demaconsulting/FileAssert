@@ -78,6 +78,22 @@ public sealed class InputLimitsTests
     }
 
     /// <summary>
+    ///     Verifies that only resource-exhaustion exceptions are classified as fatal for the parser catches.
+    /// </summary>
+    [Fact]
+    public void InputLimits_IsResourceFatal_ClassifiesExceptions()
+    {
+        // Act and Assert - exhaustion is fatal (including a derived type); data and I/O problems are not
+        Assert.True(InputLimits.IsResourceFatal(new OutOfMemoryException()));
+        Assert.True(InputLimits.IsResourceFatal(new InsufficientMemoryException()));
+        Assert.True(InputLimits.IsResourceFatal(new InsufficientExecutionStackException()));
+        Assert.True(InputLimits.IsResourceFatal(new AccessViolationException()));
+        Assert.False(InputLimits.IsResourceFatal(new InvalidOperationException()));
+        Assert.False(InputLimits.IsResourceFatal(new IOException()));
+        Assert.False(InputLimits.IsResourceFatal(new Exception()));
+    }
+
+    /// <summary>
     ///     Verifies that a stream of exactly the limit is read completely.
     /// </summary>
     [Fact]

@@ -37,6 +37,15 @@ content.
 
 **Requirement coverage**: `FileAssert-InputLimits-FixedLimits`.
 
+##### InputLimits_IsResourceFatal_ClassifiesExceptions
+
+**Scenario**: `IsResourceFatal` is asked about out-of-memory (and a derived type), insufficient-stack, and
+access-violation exceptions, and about an invalid-operation, an I/O, and a plain exception.
+
+**Expected**: The first group is fatal; the second is not.
+
+**Requirement coverage**: `FileAssert-InputLimits-FixedLimits`.
+
 ##### InputLimits_SmallAndFuzzProfiles_AreBelowDefaults
 
 **Scenario**: The `Small` and `Fuzz` profiles are read.

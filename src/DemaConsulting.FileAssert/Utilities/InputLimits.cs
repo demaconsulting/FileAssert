@@ -166,6 +166,25 @@ internal sealed record InputLimits
     };
 
     /// <summary>
+    ///     Determines whether an exception reports that the process ran out of a resource that makes continuing to
+    ///     parse unsafe or meaningless: memory or execution stack.
+    /// </summary>
+    /// <remarks>
+    ///     A parser-specific catch that turns "anything the parser throws" into an ordinary parse failure must not
+    ///     include these: they say that FileAssert (or a library it uses) used too much of a resource for a file, which
+    ///     is a defect to be seen, not a problem with the data. Such a catch excludes them with
+    ///     <c>when (!InputLimits.IsResourceFatal(ex))</c>, so they reach the safety net of
+    ///     <c>FileAssertFile</c>, which still contains them to the one file but reports them as unexpected (through
+    ///     <see cref="Cli.IContext.WriteUnexpectedError"/>), and the fuzz harness treats them as a crash. Pure function.
+    ///     <see cref="StackOverflowException"/> and <see cref="AccessViolationException"/> cannot normally be caught
+    ///     and are listed so that a type that is raised explicitly is treated alike.
+    /// </remarks>
+    /// <param name="ex">The exception. Must not be null.</param>
+    /// <returns>True for out-of-memory, insufficient-stack, stack-overflow, and access-violation exceptions.</returns>
+    public static bool IsResourceFatal(Exception ex) =>
+        ex is OutOfMemoryException or InsufficientExecutionStackException or StackOverflowException or AccessViolationException;
+
+    /// <summary>
     ///     Reads a stream to its end into memory, failing as soon as it holds more than the given number of bytes.
     /// </summary>
     /// <remarks>

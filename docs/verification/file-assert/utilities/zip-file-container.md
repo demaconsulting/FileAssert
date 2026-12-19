@@ -312,6 +312,16 @@ is checked even when it is not accepted as the end record.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 
+##### ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous
+
+**Scenario**: An end record (valid in one case, announcing 65,535 entries in the other) is followed by a byte and the
+four bytes of the end record signature, where no whole record can fit.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous, in both cases: a trailing partial signature is
+refused before anything else is decided.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
 ##### ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
 
 **Scenario**: A two-entry archive whose whole comment is a fake end record that announces no entries.

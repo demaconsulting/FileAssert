@@ -32,8 +32,13 @@ limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Th
    occur inside the archive comment. A position is accepted as the end record only when its comment length reaches
    exactly the end of the stream. The last signature is the one the archive reader uses, so it has to be the one and
    only accepted record: an archive with more than one accepted record, or whose last signature is not the accepted
-   record (a signature inside the comment, even a partial one at the very end), is refused with `InvalidDataException`
-   as ambiguous, because the reader and the structure of the archive can disagree about where the directory is and
+   record (a signature inside the comment), is refused with `InvalidDataException`
+   as ambiguous, and so is an archive that ends with a partial signature (fewer than 22 bytes remain after it), which is
+   refused before anything else is decided. The preflight therefore proceeds only when no signature exists (the reader
+   rejects the stream), or when the last signature is a whole record that is either the only accepted record or, with
+   none accepted, checked as it stands (an archive with trailing bytes); an inner archive stored in an entry holds an
+   earlier signature that is not the last and does not count. The refusal is made because the reader and the structure
+   of the archive can disagree about where the directory is and
    reading it would silently show the wrong entries (for example none). When no record is accepted (an archive with
    trailing bytes) the last signature is checked as it stands, because the reader would use it. For each checked
    record the constructor reads the announced entry count and the size and offset of the directory. It uses the

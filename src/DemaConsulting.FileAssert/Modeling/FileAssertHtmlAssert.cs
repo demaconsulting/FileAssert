@@ -143,8 +143,9 @@ internal sealed class FileAssertHtmlAssert
         // Generic catch is justified here: HtmlAgilityPack throws a plain System.Exception for some documents
         // (for example when its nesting limit is exceeded), so the parse failure has no narrower type to catch.
         // The exception comes from the parser or the entry stream, and the message names the reason; the file
-        // fails, and the run continues.
-        catch (Exception ex)
+        // fails, and the run continues. Resource exhaustion is not a parse error: it is excluded so that it reaches
+        // the safety net of FileAssertFile and is reported as an unexpected failure.
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             context.WriteError($"File '{displayPath}' could not be parsed as an HTML document: {ex.Message}");
             return;

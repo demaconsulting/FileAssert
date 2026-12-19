@@ -288,8 +288,20 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             stream.Position = length - tail.Length;
             stream.ReadExactly(tail);
 
+            // A signature too close to the end for a whole record to follow it is a partial end record. It is not a
+            // record, and an archive reader that scans for the last signature may or may not stop on it, so the
+            // archive is refused before anything else is decided: the preflight proceeds only when the last
+            // signature is a whole record
+            if (tail.AsSpan().LastIndexOf(EndRecordSignature) > tail.Length - EndRecordSize)
+            {
+                throw new InvalidDataException(
+                    "The zip archive is ambiguous: a partial signature of an end-of-central-directory record follows its end record");
+            }
+
             // Every position of the signature is a candidate. One whose comment reaches the end is an end record. The
-            // last signature is the one the archive reader will use, so it must be the one and only record
+            // last signature is the one the archive reader will use, so it must be the one and only record. The
+            // preflight proceeds only when no signature exists (the reader rejects the stream), or when the last one
+            // is a whole record that is either the only accepted record or, with none accepted, checked as it stands
             var lastSignature = -1;
             var accepted = 0;
             for (var end = tail.Length - EndRecordSignature.Length; end >= 0; end--)
@@ -324,11 +336,8 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
                         "The zip archive is ambiguous: a signature of an end-of-central-directory record follows its real end record inside the comment");
                 }
 
-                // No record was accepted, so the reader uses this last signature as it stands; check what it says
-                if (lastSignature <= tail.Length - EndRecordSize)
-                {
-                    CheckEndRecord(stream, tail.AsSpan(lastSignature, EndRecordSize), length - tail.Length + lastSignature, length, limits);
-                }
+                // No record was accepted, so the reader uses this last (whole) signature as it stands; check what it says
+                CheckEndRecord(stream, tail.AsSpan(lastSignature, EndRecordSize), length - tail.Length + lastSignature, length, limits);
             }
         }
         finally

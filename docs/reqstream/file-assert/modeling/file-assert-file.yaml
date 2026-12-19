@@ -206,3 +206,4 @@ sections:
                   - FileAssertFile_Run_UnexpectedFailure_MessageCarriesMarker
                   - FileAssertFile_Run_UnexpectedAndExpectedFailures_UseTypedSignalOnlyForUnexpected
                   - FileAssertFile_Run_FileNamedLikeMarker_IsOrdinaryError
+                  - FileAssertFile_Run_OutOfMemoryInBroadParserCatch_IsReportedAsUnexpected
