@@ -1034,6 +1034,18 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
+    ///     Verifies that Validate refuses a mapping key that is an alias of an anchor defined later (YamlDotNet
+    ///     overflows the stack on it, found by fuzzing) as a YAML error that carries the position.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException()
+    {
+        // Act & Assert
+        var exception = Assert.Throws<YamlException>(() => FileAssertConfigSchema.Validate("tests: []\n*b: &b 1\n"));
+        Assert.Equal(2, exception.Start.Line);
+    }
+
+    /// <summary>
     ///     Verifies that Validate reports a key that is not a plain scalar as an unknown key.
     /// </summary>
     [Fact]

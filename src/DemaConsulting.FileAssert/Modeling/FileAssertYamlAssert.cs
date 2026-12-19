@@ -133,7 +133,7 @@ internal sealed class FileAssertYamlAssert
         {
             using var stream = container.OpenEntry(entryPath);
             using var reader = InputLimits.OpenReader(stream, _limits.MaxDocumentBytes, "The YAML document");
-            yaml.Load(reader);
+            SafeYamlLoader.Load(yaml, reader);
         }
         catch (InputLimitException ex)
         {

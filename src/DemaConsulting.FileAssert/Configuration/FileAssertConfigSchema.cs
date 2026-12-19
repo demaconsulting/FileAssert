@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using System.Reflection;
+using DemaConsulting.FileAssert.Utilities;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
@@ -133,7 +134,7 @@ internal static class FileAssertConfigSchema
         var stream = new YamlStream();
         try
         {
-            stream.Load(reader);
+            SafeYamlLoader.Load(stream, reader);
         }
         catch (InvalidOperationException ex)
         {
