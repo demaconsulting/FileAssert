@@ -235,7 +235,7 @@ internal static class YamlLoader
     ///     Refuses a mapping that has the same scalar key twice, without recursion.
     /// </summary>
     /// <remarks>
-    ///     Keys are compared by their text, ordinally, whether they are plain or quoted, so <c>a</c> and <c>'a'</c>
+    ///     Keys are compared by their text with an ordinal comparison, whether they are plain or quoted, so <c>a</c> and <c>'a'</c>
     ///     repeat each other and <c>1</c> and <c>01</c> do not. A key that is not a scalar is never compared. The
     ///     walk is bounded by the alias expansion limit.
     /// </remarks>

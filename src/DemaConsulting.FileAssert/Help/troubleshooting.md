@@ -101,8 +101,7 @@ Find the message you see, then apply the fix below it.
   or no content.
 - `Error: Test 'NAME' must specify at least one entry under 'files:'`: The test has no `files` or an empty list.
 - `Error: Unsupported argument 'X'`: An unknown or misspelled option.
-- `Error: --log requires a filename argument`: An option that takes a value was last, or another option took the
-  place of its value.
+- `Error: --log requires a filename argument`: An option that takes a value was last or was followed by another option.
 - `Error: Unknown key 'KEY' in PATH (line N, column N)`, with `- did you mean 'KEY'?` when a known key is close: The
   file has a key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]). Only the
   first unknown key is reported, so fix it and run again. A top-level key is reported as `at the top level`
@@ -119,8 +118,9 @@ Find the message you see, then apply the fix below it.
   or a text rule value is written as `""` or only blanks ([[configuration]]).
 - `Error: Test must specify a name`, `Error: File assertion must specify a pattern`, or `Error: Rule must specify`:
   A test without `name`, an entry without `pattern`, or a text rule without a known key.
-- `Error:` followed by a parser message and `(line N, column N)`: The configuration file is not valid YAML. Check the
-  indentation there, and quote values that start with `*`.
+- `Error:` then a YAML message and `(line N, column N)`: Invalid YAML 1.2: indentation, `yes` for a boolean (use
+  `true`), a tag such as `!custom`, a repeated key, two `---` documents, or nesting over 64 levels. Quote values that
+  start with `*`.
 - `Pattern 'GLOB' matched N file(s), but expected ...`: The number of matching files is wrong. Patterns are relative
   to the folder of the configuration file.
 - `returned 0 result(s)` for an XML query: The document has a default namespace, such as SVG; use `local-name()`
@@ -141,7 +141,6 @@ exit code 1.
 
 ## A check passes that should fail
 
-- Patterns are relative to the folder of the configuration file.
 - An XML query in a document with a default namespace, such as SVG, selects nothing unless it uses `local-name()`
   ([[xml-html]]).
 

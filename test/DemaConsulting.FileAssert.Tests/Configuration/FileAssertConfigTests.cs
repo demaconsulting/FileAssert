@@ -1508,6 +1508,6 @@ public class FileAssertConfigTests
         var config = FileAssertConfig.ReadFromFile(configPath);
 
         // Assert
-        Assert.Equal("a\uFFFD", Assert.Single(config.Tests).Name);
+        Assert.Equal("a" + char.ConvertFromUtf32(0xFFFD), Assert.Single(config.Tests).Name);
     }
 }

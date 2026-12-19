@@ -809,4 +809,36 @@ public class ConfigurationTests
         Assert.StartsWith("Unknown key '", keyError.Message, StringComparison.Ordinal);
         Assert.True(keyError.Message.Length < 200, keyError.Message.Length.ToString());
     }
+
+    /// <summary>
+    ///     Verifies that the YAML 1.2 rules of the configuration (a boolean spelled <c>yes</c>, an unknown tag, a
+    ///     repeated key, a second document, and nesting beyond the fixed limit) are each reported as an error with
+    ///     a reason and a position, by the full load pipeline.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_Yaml12Rules_ReportConfigurationErrors()
+    {
+        // Arrange
+        const string Prefix = "tests:\n  - name: t\n    files:\n      - pattern: a\n";
+        var boolean = Prefix + "        pdf:\n          tagged: yes\n";
+        var tag = Prefix + "        min-size: !custom 5\n";
+        var duplicate = Prefix + "        pattern: b\n";
+        var documents = Prefix + "---\ntests: []\n";
+        var deep = new string('[', 100);
+
+        // Act
+        var booleanError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(boolean, "c.yaml"));
+        var tagError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
+        var duplicateError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(duplicate, "c.yaml"));
+        var documentsError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(documents, "c.yaml"));
+        var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "c.yaml"));
+
+        // Assert - each error names its cause and gives a position
+        Assert.Equal("Invalid boolean scalar 'yes'. (line 6, column 19)", Program.DescribeError(booleanError));
+        Assert.Contains("Unknown tag '!custom'", tagError.Message, StringComparison.Ordinal);
+        Assert.Contains("(line 5, column 19)", tagError.Message, StringComparison.Ordinal);
+        Assert.Equal("Duplicate key pattern (line 5, column 9)", Program.DescribeError(duplicateError));
+        Assert.Equal("The configuration holds more than one YAML document (line 5, column 1)", Program.DescribeError(documentsError));
+        Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
+    }
 }

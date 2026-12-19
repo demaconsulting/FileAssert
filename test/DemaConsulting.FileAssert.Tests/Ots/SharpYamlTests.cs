@@ -258,7 +258,7 @@ public class SharpYamlTests
         Assert.Throws<DecoderFallbackException>(() => YamlSerializer.Deserialize<YamlElement>(stream, Options));
         var decoded = YamlSerializer.Deserialize<YamlElement>(Encoding.UTF8.GetString(bytes), Options);
         var value = Assert.IsType<YamlValue>(Assert.IsType<YamlMapping>(decoded)[0].Value);
-        Assert.Equal("\uFFFD", value.Value);
+        Assert.Equal(char.ConvertFromUtf32(0xFFFD), value.Value);
     }
 
     /// <summary>

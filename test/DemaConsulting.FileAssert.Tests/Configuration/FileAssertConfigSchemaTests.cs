@@ -1230,6 +1230,63 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
+    ///     Builds a configuration whose file entry nests the given number of <c>zip</c> blocks, each with its
+    ///     own <c>files</c> list and one entry.
+    /// </summary>
+    /// <remarks>
+    ///     The document is 5 levels deep down to the first file entry, and every <c>zip</c> block adds 3 levels (the
+    ///     <c>zip</c> mapping, its <c>files</c> list, and the entry), so <c>zips</c> blocks are <c>3 * zips + 5</c>
+    ///     levels deep.
+    /// </remarks>
+    /// <param name="zips">The number of nested <c>zip</c> blocks.</param>
+    /// <returns>The YAML text of the whole configuration.</returns>
+    private static string ConfigWithNestedZips(int zips)
+    {
+        var text = new System.Text.StringBuilder("tests:\n  - name: t\n    files:\n      - pattern: a\n");
+        var indent = 8;
+        for (var level = 0; level < zips; level++)
+        {
+            text.Append(' ', indent).Append("zip:\n");
+            text.Append(' ', indent + 2).Append("files:\n");
+            text.Append(' ', indent + 4).Append("- pattern: p\n");
+            indent += 6;
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
+    ///     Verifies that Validate loads a configuration with 19 nested zip blocks, the deepest that fits the fixed
+    ///     nesting limit of 64 levels (each block costs 3 levels, so the document is 62 levels deep).
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ZipNestedNineteenLevels_Loads()
+    {
+        // Arrange - 19 nested zip blocks: 3 * 19 + 5 = 62 levels
+        var yaml = ConfigWithNestedZips(19);
+
+        // Act & Assert - no exception
+        FileAssertConfigSchema.Validate(yaml);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate refuses a configuration with 20 nested zip blocks (65 levels), one more than the
+    ///     fixed nesting limit allows, as a YAML error that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ZipNestedTwentyLevels_ThrowsYamlException()
+    {
+        // Arrange - 20 nested zip blocks: 3 * 20 + 5 = 65 levels
+        var yaml = ConfigWithNestedZips(20);
+
+        // Act
+        var ex = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert
+        Assert.Contains("maximum nesting depth of 64", ex.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that Suggest returns no suggestion for a key longer than the cap, without comparing it (a
     ///     one-megabyte key must neither allocate a huge table nor take long).
     /// </summary>
