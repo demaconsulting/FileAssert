@@ -243,7 +243,7 @@ limit per run (peak resident set size and wall time of the whole process, includ
 | YAML 16 MiB, 4.2 million sequence items | 626 MB | 4.0 s | checked |
 | YAML 15 MiB, 1.3 million mapping pairs | 589 MB | 3.9 s | checked |
 | YAML 16 MiB, 5.6 million empty flow sequences | 840 MB | 5.6 s | checked |
-| YAML, 7 levels of aliases of 9 (billion laughs) | 41 MB | 0.2 s | checked; aliases are not expanded |
+| YAML, nested aliases (billion laughs) | 41 MB | 0.2 s | checked; aliases are not expanded |
 | JSON 64 MiB, 33 million numbers | 1,152 MB | 2.2 s | checked |
 | JSON 8 MiB, 700,000 properties | 98 MB | 0.4 s | checked |
 | Text 64 MiB, 33 million lines, two rules | 1,550 MB | 10.8 s | a regex timed out after 10 s: contained |

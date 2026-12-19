@@ -32,8 +32,8 @@ SharpYaml is an exact-pin NuGet package reference of the main `DemaConsulting.Fi
 through the `YamlLoader` unit; no other unit calls the library to read YAML text.
 
 - **The node tree, not the model API.** Untrusted YAML is loaded only with `YamlSerializer.Deserialize<YamlElement>`.
-  The model loader (`YamlStream`, `YamlNode`, `YamlDocument`) has no limit on alias expansion: a document of a few
-  hundred bytes of nested alias fan-out hangs it, so it is never used.
+  The model loader (`YamlStream`, `YamlNode`, `YamlDocument`) has no limit on alias expansion: a small
+  document with nested aliases can exhaust time and memory, so it is never used.
 - **Fixed limits, stated explicitly.** `MaxDepth` is 64 and `MaxAliasExpansion` is 100,000, set on every
   `YamlSerializerOptions` by `YamlLoader.CreateOptions`; the schema is `Core`. A fresh `YamlSerializerOptions` reports
   zero for both limits, which means "the default of the library", so the constants are stated rather than inherited.

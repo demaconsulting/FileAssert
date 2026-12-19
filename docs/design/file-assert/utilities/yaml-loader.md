@@ -14,9 +14,8 @@ the files under test are build outputs and downloaded packages. Two hazards end 
 the document unbounded, so this unit is the only place YAML is loaded:
 
 - A document nested a few thousand levels deep overflows the stack, which ends the process and cannot be caught.
-- A document of a few kilobytes whose aliases fan out (a nine-way fan-out over six levels is over half a million nodes,
-  and every further level multiplies it by nine) exhausts memory and time. The model loader of SharpYaml
-  (`YamlStream.Load`) has no limit on this expansion and is never used.
+- A small document whose aliases fan out (alias expansion) exhausts memory and time. The model loader
+  of SharpYaml (`YamlStream.Load`) has no limit on this expansion and is never used.
 
 #### Class Structure
 

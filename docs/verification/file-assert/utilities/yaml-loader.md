@@ -6,12 +6,11 @@ dependency usage, and requirement coverage for `Utilities/YamlLoader.cs`.
 #### Verification Approach
 
 `YamlLoader` is verified with unit tests defined in `YamlLoaderTests.cs`. The tests load YAML text from strings and
-inspect the returned SharpYaml node tree or the `YamlException` that is thrown (SharpYaml is used directly, not
-mocked). Documents that are hostile by size (a hundred thousand levels of nesting, an alias fan-out, a key of a
-hundred thousand characters) are built in the test, so no large file is committed. The callers are verified in their
-own unit tests (`FileAssertYamlAssert_Run_*`, `FileAssertConfigSchema_Validate_*`, and `FileAssertConfig_Parse_*`), the
-behavior of the library that the loader relies on is pinned in `Ots/SharpYamlTests.cs`, and the subsystem and system
-levels have their own tests.
+inspect the returned SharpYaml node tree or the `YamlException` that is thrown (SharpYaml is used directly, not mocked).
+Documents that are hostile by size (very deep nesting, an alias fan-out, a very long key) are built in the test, so no
+large file is committed. The callers are verified in their own unit tests (`FileAssertYamlAssert_Run_*`,
+`FileAssertConfigSchema_Validate_*`, and `FileAssertConfig_Parse_*`), the behavior of the library that the loader relies
+on is pinned in `Ots/SharpYamlTests.cs`, and the subsystem and system levels have their own tests.
 
 #### Test Environment
 
@@ -77,7 +76,8 @@ column 65. The process survives (no stack overflow).
 
 ##### YamlLoader_Load_AliasExpansionBomb_ThrowsYamlException
 
-**Scenario**: A document of six levels, each a flow sequence of nine aliases of the level below.
+**Scenario**: A document of several levels, each a flow sequence of aliases of the level below, whose expansion is
+far beyond the bound.
 
 **Expected**: A `YamlException` whose reason names the bound of `100000`, without expanding the document.
 
@@ -85,7 +85,7 @@ column 65. The process survives (no stack overflow).
 
 ##### YamlLoader_Load_AliasExpansionBelowBound_Loads
 
-**Scenario**: Two levels of nine aliases, which expand to 81 nodes.
+**Scenario**: A small document of aliases of aliases that expands to far fewer nodes than the bound.
 
 **Expected**: The document loads.
 
@@ -110,9 +110,10 @@ explicit key, a value, a sequence item, and an alias of a name that never appear
 
 ##### YamlLoader_Load_AliasNameEndingInColon_IsSyntaxError
 
-**Scenario**: `*b: &b 1`, which the YAML 1.2 reading takes as an alias named `b:`.
+**Scenario**: An alias name directly followed by a colon, which the YAML 1.2 reading takes as part of the alias name.
 
-**Expected**: A `YamlException` (the mapping has no colon); the migration advice is to write `*b :`.
+**Expected**: A `YamlException` (the mapping has no colon); the migration advice is to separate the colon from the alias
+name with a space.
 
 **Requirement coverage**: `FileAssert-YamlLoader-AliasReferences`.
 

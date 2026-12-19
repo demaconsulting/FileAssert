@@ -217,7 +217,8 @@ limit.
 
 ##### FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
 
-**Scenario**: A file of six levels of flow sequences, each holding nine aliases of the level below, is checked.
+**Scenario**: A file whose nested flow sequences hold aliases of the level below, expanding far beyond the bound, is
+checked.
 
 **Expected**: One error that starts with `could not be parsed as a YAML document: ` and names the bound of `100000`.
 

@@ -103,7 +103,7 @@ FileAssert refuses a repeated key itself and enumerates mappings.
 
 #### SharpYaml_Deserialize_AliasFanOut_IsBoundedByMaxAliasExpansion
 
-**Scenario**: A document whose aliases fan out (nine aliases per level over six levels) is deserialized with the
+**Scenario**: A document whose aliases fan out (several levels, each multiplying the one below) is deserialized with the
 alias expansion limit of 100,000.
 
 **Expected**: A `YamlException` naming the bound, promptly.
