@@ -322,3 +322,17 @@ failing `text: contains:` rule on a zip entry. The combined stdout/stderr output
 
 **Expected**: Exit code is non-zero and the output contains both the zip filename and the entry
 name as breadcrumbs.
+
+##### FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason
+
+**Scenario**: The target file holds plain text, not an archive.
+
+**Expected**: One error, `could not be read as a zip archive: ` followed by the reason; nothing is thrown.
+
+##### FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly
+
+**Scenario**: An archive of two text entries whose first local file header is damaged (the central directory is
+intact), checked with a `text:` rule over `*.txt` (an input class found by fuzzing).
+
+**Expected**: Two errors: the first entry could not be read as text (with the reason), and the second entry's own
+rule failure, proving the rest of the archive was still checked.

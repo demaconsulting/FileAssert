@@ -142,6 +142,7 @@ Each `YamlQuery` (private nested record) holds:
 | :--- | :--- |
 | `YamlException` or `IOException` | Error written via `context.WriteError`; `Run` returns immediately. |
 | `UnauthorizedAccessException` | Error written via `context.WriteError`; `Run` returns immediately. |
+| `InvalidOperationException` or `InvalidDataException` | `could not be parsed ...: {message}` error; `Run` returns. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |

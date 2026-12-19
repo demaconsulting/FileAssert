@@ -171,3 +171,55 @@ none of count, min, or max must match at least once`. This is the implicit minim
 **Expected**: An `InvalidOperationException` with the message `XML assertion must specify at least one query`.
 
 **Boundary / error path**: A block with no query would check nothing.
+
+##### FileAssertXmlAssert_Run_NonElementQuery_FailsWithClearMessage
+
+**Scenario**: A theory over `count(//item)`, `string(//item)`, `not(//item)`, `//item/@id`, and `//item/text()`,
+none of which selects elements.
+
+**Expected**: One error that says the query `must select elements`; nothing is thrown.
+
+##### FileAssertXmlAssert_Run_MalformedXPath_ReportsInvalidExpression
+
+**Scenario**: The query `//item[` is evaluated.
+
+**Expected**: One error, `is not a valid XPath expression`.
+
+##### FileAssertXmlAssert_Run_DtdEntityBomb_IsInertAndFailsFile
+
+**Scenario**: A document whose DTD defines nine levels of entities, each ten references to the one before (a billion
+characters if expanded), and whose root refers to the last.
+
+**Expected**: One error, `could not be parsed as an XML document`, returned at once: the DTD is ignored, so nothing
+expands.
+
+##### FileAssertXmlAssert_Run_DoctypeDeclaration_IsAcceptedAndIgnored
+
+**Scenario**: A document with a `DOCTYPE` and an internal subset that no content refers to, queried with `//item`.
+
+**Expected**: No error; the declaration is accepted and skipped.
+
+##### FileAssertXmlAssert_Run_ExternalDtdReference_IsNotFollowed
+
+**Scenario**: A document whose `DOCTYPE` names an external DTD at an address that cannot be reached.
+
+**Expected**: No error and no delay; the reference is never followed because no resolver is set.
+
+##### FileAssertXmlAssert_Run_UndeclaredEntityReference_FailsFile
+
+**Scenario**: A document that refers to `&custom;` without any DTD.
+
+**Expected**: One error, `could not be parsed as an XML document`.
+
+##### FileAssertXmlAssert_Run_UndecodableBytesInDeclaration_FailsFileCleanly
+
+**Scenario**: An XML declaration whose version value holds a `0xFF` byte, reduced from an input found by fuzzing that
+made the XML reader throw an `ArgumentOutOfRangeException`.
+
+**Expected**: One error, `could not be parsed as an XML document`; nothing is thrown.
+
+##### FileAssertXmlAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read.
+
+**Expected**: One error, `File 'data' could not be parsed as an XML document: A local file header is corrupt.`

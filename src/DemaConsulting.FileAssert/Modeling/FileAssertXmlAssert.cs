@@ -156,7 +156,7 @@ internal sealed class FileAssertXmlAssert
     ///     The document type declaration is ignored (<see cref="DtdProcessing.Ignore"/>): a document that carries a
     ///     <c>DOCTYPE</c> (XHTML, a property list, many SVG files) still loads, but its DTD is skipped, so no entity
     ///     defined there is ever expanded and an entity-expansion bomb is inert. A reference to an entity that only a
-    ///     DTD defines therefore fails the file as unparseable. No resolver is set, so no external resource is ever
+    ///     DTD defines therefore fails the file as one that cannot be parsed. No resolver is set, so no external resource is ever
     ///     fetched. The reader is disposed before the stream is, and does not close the stream.
     /// </remarks>
     /// <param name="stream">The stream that holds the XML document. Must not be null.</param>

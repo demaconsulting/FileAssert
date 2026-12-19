@@ -150,6 +150,8 @@ Each `JsonQuery` (private nested record) holds:
 | `JsonException` during `JsonDocument.Parse` | Parse error written via `context.WriteError`; `Run` returns. |
 | `IOException` opening or reading the entry | I/O error written via `context.WriteError`; `Run` returns. |
 | `UnauthorizedAccessException` accessing the entry | I/O error written via `context.WriteError`; `Run` returns. |
+| `InvalidDataException` (corrupt archive data) | `could not be read as JSON: {reason}` error; `Run` returns. |
+| `InvalidOperationException` evaluating a query | `could not be evaluated: {reason}` error; the next query runs. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |

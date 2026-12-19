@@ -120,6 +120,8 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 | Empty rule list passed to `Create` | `InvalidOperationException` thrown before any file access. |
 | Null `context`, `container`, or `entryPath` passed to `Run` | `ArgumentNullException` thrown. |
 | `IOException` or `UnauthorizedAccessException` on read | Error via `context.WriteError`; `Run` returns. |
+| `InvalidDataException` on read (corrupt archive data) | `could not be read as text: {reason}` error; `Run` returns. |
+| A regular expression rule times out | Handled by the rule (see *FileAssertRule Design*); other rules run. |
 | Individual rule check fails | Error via `context` in `Rule.Apply`; rules continue. |
 
 #### Dependencies

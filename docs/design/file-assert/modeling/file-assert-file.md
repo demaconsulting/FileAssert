@@ -88,6 +88,12 @@ Execution proceeds in six phases:
    g. If `JsonAssert` is defined, delegates to `FileAssertJsonAssert.Run(context, container, entryPath)`.
    h. If `ZipAssert` is defined, delegates to `FileAssertZipAssert.Run(context, container, entryPath)`.
 
+   The size check and every assert call (a to h) run through a private guard, the safety net of the failure
+   containment. The listing in phase 1 is guarded the same way. A failure that no assert unit handled fails only
+   that check of that file and the remaining checks and files still run; see *Error Handling*. The constant
+   `FileAssertFile.UnexpectedFailureMarker` (`failed unexpectedly`) is the text that marks a failure the unit
+   did not expect. The fuzz harness and the user guide rely on it, so it must not change without changing both.
+
 ##### Count Constraint Error Messages
 
 ```text
@@ -319,6 +325,8 @@ delegates per-file content validation to file-type-specific assert units.
 | Count not equal to `Count` constraint | Error written via `context.WriteError`; `Run` returns immediately. |
 | File size outside `MinSize`/`MaxSize` | Error written via `context.WriteError`; per-file assertions continue. |
 | Parse errors in assert units | Assert units catch parse exceptions and call `context.WriteError`. |
+| Listing the matches fails | `could not list files` (expected kinds) or `failed unexpectedly`; `Run` returns. |
+| Size check or assert unit throws | `could not be completed` (expected kinds) or `failed unexpectedly`. |
 
 #### Dependencies
 

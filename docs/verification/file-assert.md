@@ -717,6 +717,29 @@ text content rule against the nested entry is satisfied.
 **Expected**: Exit code non-zero; the error message contains the breadcrumb-style entry path
 identifying the enclosing archive and the failing entry.
 
+### IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues
+
+**Scenario**: A configuration holds two tests. The first checks an archive that opens correctly but whose only
+entry has a damaged local file header; the second checks a healthy text file. The tool is run with `--results` and a
+`.trx` path.
+
+**Expected**: Exit code 1; the output names the damaged entry (`archive.zip > inner.txt`) and says that it could
+not be read as text; the output contains neither `Unhandled exception` nor `Unexpected error`; the results file
+records the first test as `Failed` and the second as `Passed`, proving that the failure was contained to its test
+and that the run continued and wrote its results.
+
+### IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
+
+**Scenario**: A configuration holds six tests, each over one file: an archive with a damaged entry, an XML document
+whose DTD defines nested entities (an entity-expansion bomb), an XML document queried with `count(//a)`, a YAML
+file of 100,000 nested sequences, JSON with an escaped lone surrogate in a property name, and a healthy text file.
+
+**Expected**: Exit code 1; the run completes; the output contains none of `Unhandled exception`,
+`Unexpected error`, or `failed unexpectedly`; each hostile file is named with its own failure message (the entry
+could not be read, the XML could not be parsed, the query must select elements, the YAML could not be parsed, the
+query could not be evaluated); the results file records the five hostile tests as `Failed` and the healthy test as
+`Passed`. The deeply nested XML and HTML cases belong to the fixed-limits work and are not part of this scenario.
+
 ### IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
 
 **Scenario**: An HTML assertion is configured with an XPath query that yields no matching elements

@@ -832,6 +832,41 @@ sections:
           - IntegrationTest_ZipAssert_NestedZipTextContent_ReturnsZero
           - IntegrationTest_ZipAssert_FailingContentAssertion_ErrorContainsEntryPath
 
+      - id: FileAssert-System-FileFailureContainment
+        title: |
+          The FileAssert tool shall report a failure while checking one file (a damaged archive entry, an
+          unreadable file, or an unexpected internal error) as a failure of the test that checks it, naming
+          the file and the cause, shall run the remaining tests, shall write the results file, and shall
+          return a non-zero exit code without crashing.
+        justification: |
+          A build output folder can hold damaged or unexpected files. If checking one of them ended the run,
+          every later test would be skipped and no results file would be written, so one bad file would hide
+          the state of the whole build. Containing the failure to the test that raised it keeps every other
+          result trustworthy and keeps the exit code a reliable signal for CI.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-FileFailureContainment
+          - FileAssert-Program-UnexpectedErrors
+        tests:
+          - IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues
+          - IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
+
+      - id: FileAssert-System-HostileInputSafety
+        title: |
+          The FileAssert tool shall check hostile or malformed files and configuration (a corrupt archive,
+          an entity-expansion document, content nested far too deeply, or an expression that selects no
+          elements) without crashing, hanging, or expanding resources, reporting each as a clear failure.
+        justification: |
+          The tool is run over build outputs and downloaded packages that may be damaged or deliberately
+          constructed. It must treat every such file as data to report on, never as a way to end the run,
+          exhaust memory, or read resources the configuration did not name.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-HostileContent
+          - FileAssert-Configuration-HostileConfiguration
+        tests:
+          - IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
+
       - id: FileAssert-System-DefaultBehavior
         title: |
           The FileAssert tool shall load and execute the `.fileassert.yaml` configuration file

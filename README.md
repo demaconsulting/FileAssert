@@ -43,6 +43,8 @@ FileAssert provides:
   build
 - 🧐 **Strict Configuration**: An unknown or misspelled key, a text rule with several keys, or a section written with
   nothing in it is an error with its location and a suggestion, never silently ignored
+- 🛡️ **Damaged Files Fail One Test**: A corrupt archive, a malformed or hostile file, or a runaway regular expression
+  fails only the test that checks it, never the run
 - 💡 **Built-in Help**: `fileassert help` serves help cards with examples, search, and JSON for AI agents
 - ✅ **Self-Validation**: Built-in tests show that the installed tool works
 - 🖥️ **Multi-Platform Support**: Runs on Windows, Linux, and macOS

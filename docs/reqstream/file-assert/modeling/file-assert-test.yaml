@@ -86,3 +86,16 @@ sections:
                 tests:
                   - FileAssertTest_Run_NullContext_ThrowsArgumentNullException
                   - FileAssertTest_Run_NullBasePath_ThrowsArgumentNullException
+
+              - id: FileAssert-FileAssertTest-RunContainment
+                title: |
+                  The FileAssertTest class shall, when a failure escapes the checks of one of its file
+                  entries, report it as a failure of the test with the text `failed unexpectedly`, naming
+                  the test and the pattern, and shall still run the remaining file entries.
+                justification: |
+                  This is the outermost guard of the failure containment. Whatever an inner handler did not
+                  expect must fail only the test that holds the file entry; the next entry and the next test
+                  still run and the results file is still written, so one defect cannot hide the results of
+                  everything else.
+                tests:
+                  - FileAssertTest_Run_FileEntryThrows_FailsAndRunsNextEntry

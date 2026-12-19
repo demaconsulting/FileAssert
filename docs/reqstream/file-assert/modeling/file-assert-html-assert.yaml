@@ -78,3 +78,18 @@ sections:
                   configuration error before any file is read.
                 tests:
                   - FileAssertHtmlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertHtmlAssert-SafeParsing
+                title: |
+                  The FileAssertHtmlAssert class shall report an HTML file that the parser fails on, or that
+                  cannot be read (including corrupt archive data), and a query that does not select nodes, as
+                  a failure with the reason, without ending the run.
+                justification: |
+                  The HTML parser is lenient but not infallible, and it reports some failures with a plain
+                  exception type that has no narrower handler. Each such file must fail its own test with a
+                  reason, and a query that is not a node query must say so, so one hostile page cannot end
+                  the run.
+                tests:
+                  - FileAssertHtmlAssert_Run_ParserThrowsUnexpectedException_FailsFileWithReason
+                  - FileAssertHtmlAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertHtmlAssert_Run_NonNodeQuery_FailsWithClearMessage

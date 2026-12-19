@@ -276,6 +276,31 @@ the log file by `--log`, and still give exit code 1.
 A warning, such as a PDF page with too much text to analyze fully, is printed to standard error
 with a `Warning:` prefix. It follows `--silent` and `--log` too, and it never changes the exit code.
 
+### Damaged and Hostile Files
+
+A problem with one file fails only the test that checks it. The run goes on with the next file and the next
+test, the results file (`--results`) is still written, and the exit code is 1 at the end. A damaged or hostile
+file can therefore never stop the tool from checking everything else, and never makes it crash.
+
+| Condition | Outcome |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| A file cannot be read (I/O error, access denied, damaged entry) | The test fails; the message names file and reason |
+| A file is not valid XML, HTML, JSON, YAML, PDF, or zip | The test fails with `could not be parsed as ...` |
+| A YAML file is nested too deeply for the YAML parser | The test fails for that file, with the parser's reason |
+| A query does not select elements or nodes, such as `count(//a)` | The test fails for that query; others run |
+| A regular expression rule takes longer than 10 seconds | The test fails for that rule; the other rules run |
+| An unexpected internal error while a file is checked | The test fails with `failed unexpectedly`; report it |
+| A configuration problem (bad YAML, unknown key, bad pattern) | `Error: ...`, exit code 1, nothing runs |
+| Anything else that reaches the top of the program | `Error: Unexpected error: ...`, exit code 1 |
+
+The messages are `must select elements` (XML), `is not a valid XPath expression that selects nodes` (HTML),
+`could not be evaluated: the regular expression timed out` (a rule), and `failed unexpectedly` (an internal error).
+
+XML files are read with their document type declaration (`DOCTYPE`) ignored. A document that has one, such as an
+XHTML page, a property list, or an SVG file, is accepted and queried as usual. Entities that the declaration
+defines are never expanded, and no external DTD or resource is ever fetched. A document that refers to an entity
+that only its declaration defines therefore fails as `could not be parsed as an XML document`.
+
 # FileAssert YAML Format
 
 The tests file (`.fileassert.yaml` by default) defines one or more named tests. Each test specifies a

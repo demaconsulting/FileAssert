@@ -154,8 +154,9 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 | Null `data` passed to `Create` | `ArgumentNullException` thrown. |
 | File entry with null or whitespace pattern in `Create` | `InvalidOperationException` thrown. |
 | `IOException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
-| `InvalidDataException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
+| `InvalidDataException` opening entry as zip | `could not be read as a zip archive: {reason}` error; `Run` returns. |
 | `UnauthorizedAccessException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
+| An entry of the archive has corrupt data | The asserter that reads it reports it; other entries are still checked. |
 | Entry match count below `Min` | Reported by the `FileAssertFile` instance. |
 | Entry match count above `Max` | Reported by the `FileAssertFile` instance. |
 | Entry pattern matches nothing, no `Min`/`Max`/`Count` | `FileAssertFile` reports it, naming the archive. |

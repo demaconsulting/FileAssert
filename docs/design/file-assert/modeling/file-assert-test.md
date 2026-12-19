@@ -59,8 +59,11 @@ internal void Run(IContext context, string basePath)
 ```
 
 Creates a `DirectoryFileContainer(basePath)` and then iterates `Files`, calling
-`Run(context, container)` on each entry. Errors reported by individual file assertions
-accumulate in the context and do not stop subsequent assertions from running. Passing a null
+`Run(context, container)` on each entry inside a guard. Errors reported by individual file assertions
+accumulate in the context and do not stop subsequent assertions from running. An exception that escapes the
+checks of one file entry is the outermost tier of the failure containment: it is caught and written as
+`Test '<name>' pattern '<pattern>' failed unexpectedly: <Type>: <Message>` (the text is
+`FileAssertFile.UnexpectedFailureMarker`), which fails the test, and the next file entry still runs. Passing a null
 `context` or null `basePath` throws `ArgumentNullException`.
 
 #### YAML Configuration
@@ -121,6 +124,7 @@ filter criteria for selective execution, and drive execution of its assertions.
 | Null entry in `Files` or a null, empty, or whitespace tag | `InvalidOperationException` thrown by `Create`. |
 | Null `filters` passed to `MatchesFilter` | `ArgumentNullException` thrown. |
 | Null `context` or `basePath` in `Run` | `ArgumentNullException` thrown. |
+| An exception escapes one file entry in `Run` | `failed unexpectedly` error naming test and pattern; next entry runs. |
 | Individual file assertion failures | Accumulated in `context`; subsequent files continue. |
 
 #### Dependencies

@@ -473,6 +473,15 @@ fails.
 **Expected**: Exit code is 1; the log says the first regular expression timed out and also reports the
 second rule, so the remaining rules still run.
 
+##### FileAssertPdfAssert_Run_TextMatchesRule_RegexTimesOut_WritesErrorAndContinues
+
+**Scenario**: `Create` is given a regex timeout of 50 milliseconds. A body text `matches` rule with a
+catastrophically backtracking pattern runs against a 41-character page text, followed by a `contains` rule that
+fails.
+
+**Expected**: Exit code is 1; the log says the first rule could not be evaluated (the timeout reaches the shared
+text rules) and also reports the second rule, so the remaining rules still run.
+
 ##### FileAssertPdfAssert_RunDocumentAssertions_DisposedDocument_WritesErrorAndRunContinues
 
 **Scenario**: A document that was disposed (so every read throws `ObjectDisposedException`) is passed to

@@ -78,3 +78,17 @@ sections:
                   configuration error before any file is read.
                 tests:
                   - FileAssertJsonAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertJsonAssert-UnreadableContent
+                title: |
+                  The FileAssertJsonAssert class shall report a file whose content cannot be read (including
+                  corrupt archive data), and a query that the JSON reader cannot evaluate, as a failure with
+                  the reason, without ending the run.
+                justification: |
+                  JSON files come from folders and archives that can be damaged, and a property name written
+                  with an escape the reader cannot decode makes the lookup fail. Each such file or query must
+                  fail its own test with a reason, so the remaining queries, files, and tests are still
+                  checked.
+                tests:
+                  - FileAssertJsonAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertJsonAssert_Run_EscapedLoneSurrogateInPropertyName_FailsQueryCleanly

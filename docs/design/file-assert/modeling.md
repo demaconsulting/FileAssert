@@ -170,6 +170,16 @@ Domain objects are constructed and executed in the following layers:
 - **Failure isolation for PDF files**: A parse or runtime error while one PDF is checked, and a metadata regular
   expression that times out, are reported as an assertion failure of that file, so the remaining files are
   still checked and recorded (see *FileAssertPdfAssert Design*).
+- **Three-tier failure containment for every file**: The file-type assert units catch the exceptions that their
+  parsers are documented to raise; `FileAssertFile` guards the listing, the size check, and every assert unit per
+  file and writes anything unexpected with `FileAssertFile.UnexpectedFailureMarker` (`failed unexpectedly`);
+  `FileAssertTest` guards each file entry. A failure while one file is checked therefore fails only the test that
+  checks it, and the run, the results file, and the exit code are unaffected otherwise (see the system design,
+  *Failure Containment*).
+- **Hostile content**: A regular expression rule that times out is a failure of that rule; XML is parsed with the
+  document type declaration ignored and no resolver, so entities are never expanded and nothing external is
+  fetched; a query that does not select elements fails that query with a message that says so; JSON and YAML
+  depth is bounded by the parsers' own limits and exceeded limits fail the file.
 - **Secrets never reach a message**: The password of a `pdf:` block is a secret. It is resolved at
   run time from the environment, and no failure message, exception, or warning of the subsystem
   contains it (see *FileAssertPdfAssert Design*).

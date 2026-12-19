@@ -93,3 +93,15 @@ sections:
                 tests:
                   - FileAssertZipAssert_Run_InvalidZipFile_WritesError
                   - FileAssertZipAssert_Run_NonExistentFile_WritesError
+                  - FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason
+
+              - id: FileAssert-FileAssertZipAssert-CorruptEntry
+                title: |
+                  The FileAssertZipAssert class shall report an archive entry whose data is corrupt as a
+                  failure of that entry with the reason, and shall still check the other entries of the archive.
+                justification: |
+                  An archive can open correctly and still hold an entry whose data is damaged. That entry must
+                  fail its own check, with the reason, instead of ending the run, so the other entries and
+                  the other tests are still checked.
+                tests:
+                  - FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly

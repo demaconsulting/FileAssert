@@ -532,3 +532,45 @@ Entries that report the same name (the same stored name twice, or `a/b.txt` and 
 **Scenario**: A zip archive nested in a zip archive, with patterns in a different case at every level.
 
 **Expected**: Every level matches and no error is written.
+
+##### FileAssertFile_Run_AsserterThrows_FailsFileAndContinues
+
+**Scenario**: A scripted container lists `a.txt` and `b.txt`; opening `a.txt` throws an `InvalidCastException`, a
+type that the text assert does not handle. The entry has a `text:` rule that `b.txt` does not satisfy.
+
+**Expected**: `Run` does not throw; two errors: `File 'a.txt' text checks failed unexpectedly: InvalidCastException:
+boom`, then the rule failure of `b.txt`, proving the next entry was checked.
+
+##### FileAssertFile_Run_SizeCheckThrows_FailsFileAndContinues
+
+**Scenario**: Every size query of the scripted container throws an `InvalidOperationException`; each entry also has a
+`text:` rule it fails.
+
+**Expected**: Four errors, in order: for each entry the size failure (with the marker and the cause), then its text
+rule failure, so the checks after the failed one and the next entry still ran.
+
+##### FileAssertFile_Run_SizeCheckIoFailure_ReportsWithoutMarker
+
+**Scenario**: The size query throws an `IOException`.
+
+**Expected**: One error, `File 'a.txt' size checks could not be completed: file vanished`, without the marker,
+because an I/O failure is an expected kind.
+
+##### FileAssertFile_Run_ListingThrows_ReportsPatternFailure
+
+**Scenario**: Listing the container throws an `UnauthorizedAccessException`.
+
+**Expected**: One error, `Pattern '*.txt' in test 'Docs' could not list files: denied`; nothing is thrown.
+
+##### FileAssertFile_Run_ListingThrowsUnexpected_MessageCarriesMarker
+
+**Scenario**: Listing the container throws a `NotSupportedException`.
+
+**Expected**: One error that names the pattern and the test and carries `failed unexpectedly` with the exception type
+and message.
+
+##### FileAssertFile_Run_UnexpectedFailure_MessageCarriesMarker
+
+**Scenario**: An entry fails with an `ArithmeticException`, a type no assert unit handles.
+
+**Expected**: `FileAssertFile.UnexpectedFailureMarker` equals `failed unexpectedly` and the single error contains it.

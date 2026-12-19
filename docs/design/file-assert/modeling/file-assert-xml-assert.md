@@ -46,19 +46,34 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 Execution proceeds in the following steps:
 
 1. Opens the matched entry via `container.OpenEntry(entryPath)` and loads the resulting stream
-   using `XDocument.Load(stream)`.
-2. If an exception is thrown, writes the error below and returns immediately.
+   through `XmlReader.Create` with safe settings (see *FileAssertXmlAssert Safe Parsing*) and
+   `XDocument.Load(XmlReader)`.
+2. If an `XmlException`, `IOException`, or `UnauthorizedAccessException` is thrown, writes the parse error below and
+   returns immediately. An `InvalidDataException` (corrupt archive data) or the `ArgumentOutOfRangeException` that the
+   XML reader raises for some malformed byte sequences writes the same message followed by `: {reason}` and returns.
 3. For each query entry: evaluates the XPath expression against the document using
    `System.Xml.XPath` extension methods. If the XPath expression is malformed and throws
-   an `XPathException`, writes the error below and continues to the next query. Otherwise,
-   counts the matching nodes and applies `Count`, `Min`, and `Max` constraints against the
-   match count.
+   an `XPathException`, writes the error below and continues to the next query. If the expression does not select
+   elements (it evaluates to a number, a string, a Boolean, an attribute, a text node, or the document, which the
+   evaluator reports as an `InvalidOperationException`), writes the `must select elements` error below and
+   continues to the next query. Otherwise, counts the matching nodes and applies `Count`, `Min`, and `Max`
+   constraints against the match count.
 
 ###### FileAssertXmlAssert Parse Error Message
 
 ```text
 File '<fileName>' could not be parsed as an XML document
+File '<fileName>' could not be parsed as an XML document: <reason>
 ```
+
+###### FileAssertXmlAssert Safe Parsing
+
+The document is read with `DtdProcessing.Ignore` and a null `XmlResolver`. A document that carries a document type
+declaration (XHTML, a property list, many SVG files) still loads, but the declaration is skipped: an entity defined
+there is never expanded, so an entity-expansion document is inert, and a reference to such an entity fails the file as
+not parseable (`Reference to undeclared entity`). No external DTD or entity is fetched, because no resolver exists.
+`DtdProcessing.Prohibit` was rejected because it would refuse every legitimate document that merely declares a type.
+The depth of an element tree is not limited by this unit (see the known limitation in the system design).
 
 ###### FileAssertXmlAssert Implicit Minimum
 
@@ -72,6 +87,7 @@ follows it, including the zero count of an empty document or an empty array.
 
 ```text
 File '<fileName>' query '<query>' is not a valid XPath expression
+File '<fileName>' query '<query>' must select elements; it evaluated to something else (a number, string, Boolean, attribute, text, or the document)
 File '<fileName>' query '<query>' returned <n> result(s) which is below the minimum of <Min>
 File '<fileName>' query '<query>' returned <n> result(s) which exceeds the maximum of <Max>
 File '<fileName>' query '<query>' returned <n> result(s) but expected exactly <Count>
@@ -139,7 +155,10 @@ Each `XmlQuery` (private nested record) holds:
 | :---------------------------------------- | :----------------------------------------------------------------------- |
 | Blank/whitespace query passed to `Create` | `InvalidOperationException` thrown before any file access. |
 | `XDocument.Load` throws on parse failure | Error written via `context.WriteError`; `Run` returns immediately. |
+| `InvalidDataException` or `ArgumentOutOfRangeException` from the reader | Parse error with the reason. |
+| Document type declaration | Ignored (`DtdProcessing.Ignore`); no entity expanded, nothing fetched. |
 | Malformed XPath (`XPathException`) | Error written via `context.WriteError`; the next query is evaluated. |
+| Query does not select elements | `must select elements` error; the next query is evaluated. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |

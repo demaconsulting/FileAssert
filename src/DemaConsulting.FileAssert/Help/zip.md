@@ -79,7 +79,9 @@ the name. Messages tell the entries apart: `a/b.txt (occurrence 2 of 2)`.
 
 Any zip format works, so the same block checks a NuGet package (.nupkg) or
 another format that is a zip archive. A file that is not a zip archive
-fails with `could not be read as a zip archive`.
+fails with `could not be read as a zip archive`. An entry whose data is
+damaged fails with the reason, such as `could not be read as text`, and the
+other entries and tests are still checked.
 
 ## Messages
 

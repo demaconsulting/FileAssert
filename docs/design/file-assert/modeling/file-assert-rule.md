@@ -83,7 +83,15 @@ catastrophic backtracking on adversarial or malformed content.
 
 ```text
 File '<fileName>' does not match pattern '<Pattern>'
+File '<fileName>' rule '<Pattern>' could not be evaluated: the regular expression timed out after <n> s
 ```
+
+The timeout is the default (ten seconds) unless a caller injects another through the optional `regexTimeout`
+parameter of `FileAssertRule.Create` and of the rule constructors; production code never does, so tests can use a
+timeout of a few milliseconds. A timeout is caught in `Apply` and reported as a failure of that rule for that file
+(a rule that could not be evaluated cannot be reported as satisfied); the remaining rules and files still run. The
+message holds the pattern, never any of the file's content. The PDF unit passes its own timeout to the rules that
+check the page text.
 
 ##### FileAssertDoesNotMatchRule
 
@@ -167,7 +175,7 @@ Regex objects are compiled at construction with a ten-second evaluation timeout.
 | More than one rule type set in `FileAssertRuleData` | `InvalidOperationException` from `Create`, naming the keys. |
 | Empty string as the value of a rule key | `InvalidOperationException` from `Create`, naming the key. |
 | Invalid regex pattern in `FileAssertRuleData` | `ArgumentException` from `Regex` constructor in `Create`. |
-| Regex evaluation timeout (>10 seconds) | `RegexMatchTimeoutException` propagated to `Apply` caller. |
+| Regex evaluation timeout (10 s default) | `Apply` reports `could not be evaluated ... timed out`; other rules run. |
 | Rule check fails at `Apply` time | Error written via `context.WriteError`; no exception thrown. |
 
 #### Dependencies

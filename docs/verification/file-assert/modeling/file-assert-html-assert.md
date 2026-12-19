@@ -175,3 +175,22 @@ none of count, min, or max must match at least once`. This is the implicit minim
 **Expected**: An `InvalidOperationException` with the message `HTML assertion must specify at least one query`.
 
 **Boundary / error path**: A block with no query would check nothing.
+
+##### FileAssertHtmlAssert_Run_ParserThrowsUnexpectedException_FailsFileWithReason
+
+**Scenario**: The entry stream throws a `NotSupportedException` on its first read, standing for a parser failure of a
+type outside the I/O family.
+
+**Expected**: One error, `File 'page.html' could not be parsed as an HTML document: parser gave up`.
+
+##### FileAssertHtmlAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read.
+
+**Expected**: One error that names the file, says it could not be parsed as an HTML document, and carries the reason.
+
+##### FileAssertHtmlAssert_Run_NonNodeQuery_FailsWithClearMessage
+
+**Scenario**: The query `count(//p)`, which evaluates to a number, is run against an HTML page.
+
+**Expected**: One error that names the query and says it `is not a valid XPath expression that selects nodes`.

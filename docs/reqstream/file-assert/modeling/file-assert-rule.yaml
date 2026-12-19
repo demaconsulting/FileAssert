@@ -103,3 +103,18 @@ sections:
                 tests:
                   - FileAssertRule_Create_EmptyValue_ThrowsInvalidOperationException
                   - FileAssertRule_Create_WhiteSpaceValue_ReturnsContainsRule
+
+              - id: FileAssert-FileAssertRule-RegexTimeout
+                title: |
+                  The FileAssertRule classes shall report a regular expression rule whose evaluation exceeds
+                  its time limit as a failure of that rule for that file, naming the file and the pattern,
+                  and shall let the remaining rules and files be checked.
+                justification: |
+                  A regular expression can backtrack without end on a file written to provoke it. Bounding
+                  the evaluation protects the run from a hang, and reporting the timeout as a failure keeps it
+                  visible: a rule that could not be evaluated cannot be reported as satisfied. The failure
+                  must not stop the other rules, so one pathological pattern or file cannot hide the rest.
+                tests:
+                  - FileAssertRule_Apply_MatchesRegexTimesOut_ReportsFailure
+                  - FileAssertRule_Apply_DoesNotMatchRegexTimesOut_ReportsFailure
+                  - FileAssertRule_Create_NoTimeout_UsesDefaultAndStillMatches

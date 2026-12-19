@@ -111,11 +111,41 @@ The following sequence describes the normal execution path:
    `context.ExitCode` reflects whether any errors occurred.
 10. When `--validate` is used with `--results`, `Validation.Run` writes TRX or JUnit XML
     results to the file specified by `context.ResultsFile`.
-11. `Program.Main` returns `context.ExitCode`. An expected failure that escapes to `Program.Main` (an argument,
-    operation, file-system, bad-data, YAML, or PDF parser exception; see `Program.IsExpectedError`; a failure while a
-    PDF is being checked does not escape, because `FileAssertPdfAssert` reports it as a failure of that file) is written
-    to stderr as `Error: {message}` and causes exit code 1; any other exception is written as
-    `Unexpected error: {message}` and re-thrown.
+11. `Program.Main` (through `Program.Execute`) returns `context.ExitCode`. An expected failure that escapes to
+    `Program.Execute` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception; see
+    `Program.IsExpectedError`) is written to stderr as `Error: {message}` and causes exit code 1; any other
+    exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit code 1. Neither is
+    re-thrown, so the process never ends with a runtime stack trace. A failure while one file is being checked does
+    not escape at all (see *Failure Containment*).
+
+## Failure Containment
+
+A failure while checking one file fails only the test that checks it. The run continues with the next file and
+the next test and still writes the results file, so one damaged or hostile file can never hide the outcome of
+everything else. Containment has three tiers, from the most to the least specific:
+
+1. **Specific handlers in each file-type assert unit.** Each unit catches the exceptions that its parser or reader
+   is documented to raise (for example `InvalidDataException` for corrupt archive data, `XmlException`,
+   `YamlException`, the `InvalidOperationException` that the YAML parser raises for a document nested beyond its
+   depth limit, a regular expression timeout) and writes a precise message that names the file and, for a new
+   cause, the reason.
+2. **A safety net per file in `FileAssertFile`.** Listing the matches, the size check, and every file-type assert
+   run inside a guard. A read failure of the expected kind (I/O, access, invalid data) is written as
+   `could not be completed` or `could not list files`; anything else is written as
+   `... failed unexpectedly: {Type}: {Message}`. The constant `FileAssertFile.UnexpectedFailureMarker` holds that
+   text. It marks a defect of the tool rather than a problem with the data, and the fuzz harness treats a message
+   that carries it as a crash, so the net can never hide a defect from the fuzzer.
+3. **A guard per file entry in `FileAssertTest`.** Anything that escapes tier 2 is written as
+   `Test '{name}' pattern '{pattern}' failed unexpectedly: ...`, which fails the test, and the next file entry
+   still runs.
+
+`Program.Execute` is the last line of defense. A configuration problem (a bad argument, an unknown key, a
+configuration nested too deeply) genuinely prevents a run, so it stays `Error: {message}` with exit code 1 and
+nothing runs. Any other exception that reaches it is written as `Error: Unexpected error: {Type}: {Message}` with
+exit code 1, without a stack trace and without re-throwing.
+
+The generic `catch (Exception)` clauses of tiers 2 and 3, of `Program.Execute`, and around the HTML parser (which
+throws a plain `System.Exception` for some documents) are deliberate and are listed in `.github/codeql-config.yml`.
 
 ## Architecture
 
@@ -209,6 +239,12 @@ N/A — FileAssert is a development and CI tool. It carries no safety-critical f
 and has no requirement for hardware or software item segregation for risk control
 purposes. The tool runs with standard user-level operating-system permissions and
 imposes no memory or process isolation boundaries beyond standard .NET process containment.
+
+The files that the tool reads may be damaged or deliberately constructed, so the tool treats them as untrusted
+data. The measures are: failure containment per file (see *Failure Containment*), a timeout on every regular
+expression (10 seconds), parsing XML with its document type declaration ignored and no resolver so that no entity
+is expanded and no external resource is fetched, the parsers' own depth limits for JSON (64 levels) and YAML, and a
+bound on the length of an unknown configuration key that is compared for a suggestion (64 characters).
 
 ## Data Flow
 

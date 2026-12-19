@@ -216,3 +216,21 @@ error messages.
 
 **Expected**: An error is written to the context; exit code is non-zero; the error message in the
 log file contains both the zip filename and the entry name as breadcrumbs.
+
+#### Modeling_FileFailure_CorruptZipEntry_FailsThatFileOnly_OthersStillChecked
+
+**Scenario**: A `FileAssertTest` holds two file assertions: the first checks an archive whose only entry has a
+damaged local file header, the second checks a healthy file with a rule it does not satisfy.
+
+**Expected**: `Run` does not throw; exactly two errors are written: the damaged entry could not be read as text
+(with the reason), then the healthy file's own rule failure, proving the later file was still checked; no message
+carries the unexpected-failure marker.
+
+#### Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly
+
+**Scenario**: A `FileAssertTest` holds five file assertions over an entity-expansion XML document, an XML document
+queried with `count(//a)`, a YAML file of 100,000 nested sequences, JSON with an escaped lone surrogate in a property
+name, and an HTML page queried with `count(//p)`.
+
+**Expected**: `Run` does not throw; exactly one error is written for each file, in order, each naming the file or
+query and its cause; none carries the unexpected-failure marker.

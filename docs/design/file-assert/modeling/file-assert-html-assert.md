@@ -141,7 +141,8 @@ Each `HtmlQuery` (private nested record) holds:
 | :--- | :--- |
 | `IOException` while loading the file | Error written via `context.WriteError`; `Run` returns immediately. |
 | `UnauthorizedAccessException` loading the file | Error written via `context.WriteError`; `Run` returns immediately. |
-| Invalid XPath query (`XPathException`) | Error written via `context.WriteError`; subsequent queries continue. |
+| Parser or stream throws any other exception | Error with the reason written via `context.WriteError`; `Run` returns. |
+| Invalid XPath query (`XPathException`) | `... selects nodes` error via `context.WriteError`; queries continue. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |

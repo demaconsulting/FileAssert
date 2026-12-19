@@ -88,7 +88,10 @@ archives ([[zip]]).
 Regular expressions use the .NET syntax and can match anywhere in the
 file. `^` and `$` are the start and the end of the whole file, unless the
 expression starts with `(?m)`, which makes them match at every line. Write
-expressions in single quotes in YAML, so that `\d` stays as it is.
+expressions in single quotes in YAML, so that `\d` stays as it is. An
+expression that takes longer than 10 seconds on a file, such as one with
+nested repeats on text built to defeat it, fails that rule with `could not be
+evaluated`; the other rules and files are still checked.
 
 ## One key per rule
 

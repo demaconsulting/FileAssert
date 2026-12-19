@@ -634,7 +634,7 @@ public sealed class FileAssertXmlAssertTests
         // Act
         var errors = RunQuery(bomb, query);
 
-        // Assert - the file fails as unparseable (the entity is undeclared once the DTD is ignored)
+        // Assert - the file fails to parse (the entity is undeclared once the DTD is ignored)
         var error = Assert.Single(errors);
         Assert.Contains("could not be parsed as an XML document", error, StringComparison.Ordinal);
     }
@@ -675,7 +675,7 @@ public sealed class FileAssertXmlAssertTests
 
     /// <summary>
     ///     Verifies that a reference to an entity that no DTD of the document is read to declare fails the file
-    ///     as unparseable.
+    ///     as a file that cannot be parsed.
     /// </summary>
     [Fact]
     public void FileAssertXmlAssert_Run_UndeclaredEntityReference_FailsFile()

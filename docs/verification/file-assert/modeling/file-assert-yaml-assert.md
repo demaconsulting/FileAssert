@@ -202,3 +202,23 @@ query follows the same implicit minimum as the other query kinds.
 **Expected**: An `InvalidOperationException` with the message `YAML assertion must specify at least one query`.
 
 **Boundary / error path**: A YAML block with no query would check nothing.
+
+##### FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
+
+**Scenario**: A file of 100,000 nested flow sequences is checked.
+
+**Expected**: One error, `could not be parsed as a YAML document: ` followed by the parser's reason (`maximum depth`);
+the `InvalidOperationException` of the parser is not thrown. The test also pins the parser's inherited depth limit.
+
+##### FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly
+
+**Scenario**: The five-character document `: [` newline `e`, reduced from an input found by fuzzing that made the
+YAML scanner throw an `InvalidOperationException`, is checked.
+
+**Expected**: One error, `could not be parsed as a YAML document`.
+
+##### FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read.
+
+**Expected**: One error, `File 'data' could not be parsed as a YAML document: A local file header is corrupt.`

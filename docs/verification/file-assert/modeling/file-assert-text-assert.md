@@ -77,3 +77,18 @@ meets the project minimum threshold.
 **Expected**: An `InvalidOperationException` with the message `Text assertion must specify at least one rule`.
 
 **Boundary / error path**: A text block with no rule would check nothing.
+
+##### FileAssertTextAssert_Run_RegexRuleTimesOut_OtherRulesStillRun
+
+**Scenario**: A file that defeats the first rule's regular expression (timeout 50 milliseconds) is checked with that
+rule followed by a `contains` rule that the file does not satisfy.
+
+**Expected**: Two errors: the timeout of the first rule, then the failure of the second, so the timeout did not stop
+the remaining rules.
+
+##### FileAssertTextAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read.
+
+**Expected**: One error, `File 'data' could not be read as text: A local file header is corrupt.`; nothing is
+thrown.
