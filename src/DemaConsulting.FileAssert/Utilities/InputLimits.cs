@@ -46,14 +46,14 @@ namespace DemaConsulting.FileAssert.Utilities;
 internal sealed record InputLimits
 {
     /// <summary>
-    ///     The number of bytes in one mebibyte.
+    ///     The number of bytes in one MiB.
     /// </summary>
-    private const long Mebibyte = 1024 * 1024;
+    private const long MiB = 1024 * 1024;
 
     /// <summary>
-    ///     The number of bytes in one gibibyte.
+    ///     The number of bytes in one GiB.
     /// </summary>
-    private const long Gibibyte = 1024 * Mebibyte;
+    private const long GiB = 1024 * MiB;
 
     /// <summary>
     ///     Gets the largest number of bytes read for the content of a <c>text:</c> or <c>json:</c> check (64 MiB by
@@ -63,7 +63,7 @@ internal sealed record InputLimits
     ///     Text becomes one string and JSON a compact document (about twice the input), and no configuration, log, or
     ///     report that is asserted in practice comes near this size.
     /// </remarks>
-    public long MaxContentBytes { get; init; } = 64 * Mebibyte;
+    public long MaxContentBytes { get; init; } = 64 * MiB;
 
     /// <summary>
     ///     Gets the largest number of bytes read for the content of an <c>xml:</c>, <c>html:</c>, or <c>yaml:</c>
@@ -73,7 +73,7 @@ internal sealed record InputLimits
     ///     These parsers build object trees that are ten to a hundred times larger than the input, so the limit is
     ///     lower than <see cref="MaxContentBytes"/>.
     /// </remarks>
-    public long MaxDocumentBytes { get; init; } = 16 * Mebibyte;
+    public long MaxDocumentBytes { get; init; } = 16 * MiB;
 
     /// <summary>
     ///     Gets the largest number of bytes buffered in memory for a zip archive stored inside another archive (256
@@ -83,7 +83,7 @@ internal sealed record InputLimits
     ///     Applies only when the entry stream of the enclosing archive cannot seek, so the nested archive must be
     ///     copied into memory to be read; only the nested archive's own (compressed) bytes are buffered.
     /// </remarks>
-    public long MaxNestedArchiveBytes { get; init; } = 256 * Mebibyte;
+    public long MaxNestedArchiveBytes { get; init; } = 256 * MiB;
 
     /// <summary>
     ///     Gets the largest total number of bytes that may be read from the entries of one zip archive (8 GiB by
@@ -93,7 +93,7 @@ internal sealed record InputLimits
     ///     This is the zip-bomb budget. It is charged by the bytes read through the entry streams, never by the sizes
     ///     that the archive headers claim.
     /// </remarks>
-    public long MaxArchiveExpandedBytes { get; init; } = 8 * Gibibyte;
+    public long MaxArchiveExpandedBytes { get; init; } = 8 * GiB;
 
     /// <summary>
     ///     Gets the largest number of entries a zip archive may hold (500,000 by default).
@@ -144,10 +144,10 @@ internal sealed record InputLimits
     /// </remarks>
     public static InputLimits Fuzz { get; } = new()
     {
-        MaxContentBytes = Mebibyte,
-        MaxDocumentBytes = Mebibyte,
-        MaxNestedArchiveBytes = Mebibyte,
-        MaxArchiveExpandedBytes = 16 * Mebibyte,
+        MaxContentBytes = MiB,
+        MaxDocumentBytes = MiB,
+        MaxNestedArchiveBytes = MiB,
+        MaxArchiveExpandedBytes = 16 * MiB,
         MaxArchiveEntries = 10_000
     };
 

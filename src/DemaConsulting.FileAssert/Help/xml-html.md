@@ -78,6 +78,13 @@ and max replaces that default. To say that nothing may match, write
 valid XPath fails the file with `is not a valid XPath expression`. An `xml`
 or `html` block needs at least one query.
 
+## Limits
+
+An XML or HTML file is read up to a fixed limit of 16 MiB, and its elements may nest at most 1,000 levels deep.
+No setting changes the limits. A file over a limit fails with `could not be parsed as an XML document` (or
+`HTML document`) and a reason that names the limit, such as `is nested deeper than the fixed limit of 1,000 levels`;
+the other files and tests are still checked.
+
 ## XML
 
 XML files, which include SVG and other XML formats, must be well formed, or

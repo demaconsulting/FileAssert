@@ -93,6 +93,9 @@ expression that takes longer than 10 seconds on a file, such as one with
 nested repeats on text built to defeat it, fails that rule with `could not be
 evaluated`; the other rules and files are still checked.
 
+A file is read in full up to a fixed limit of 64 MiB, which no setting changes. A larger file fails with `could not be
+read as text: The text content exceeds the fixed limit of 67,108,864 bytes`; no rule is applied to part of a file.
+
 ## One key per rule
 
 Give every rule its own list item. An item with more than one of contains,

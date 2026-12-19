@@ -112,3 +112,48 @@ sections:
                 tests:
                   - ZipFileContainer_GetEntrySize_ReturnsUncompressedLength
                   - ZipFileContainer_BackslashEntryPath_OpensAndSizesAfterNormalization
+
+              - id: FileAssert-ZipFileContainer-EntryCountLimit
+                title: |
+                  The ZipFileContainer class shall reject an archive that holds more entries than the fixed
+                  entry limit as soon as the archive opens, with an exception that names the limit.
+                justification: |
+                  The archive reader parses the whole central directory when it opens, so an archive with an
+                  enormous number of entries costs memory and time before any entry is read. Checking the
+                  count immediately after opening, against a fixed limit, turns that into a clean failure of
+                  the archive.
+                tests:
+                  - ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_EntriesAtLimit_Opens
+                  - ZipFileContainer_Constructor_NoLimits_UsesDefaults
+
+              - id: FileAssert-ZipFileContainer-ExpandedSizeLimit
+                title: |
+                  The ZipFileContainer class shall count the bytes actually read from all the entries of the
+                  archive and shall fail the read that passes the fixed expanded-bytes limit, with an exception
+                  that names the limit, whatever size the entry headers claim.
+                justification: |
+                  A zip bomb stores a few kilobytes that expand to many gigabytes, and a crafted archive can
+                  make an entry header claim any size. Charging every byte that is actually read to one budget
+                  for the archive bounds the work and the memory of reading it, and makes the limit
+                  independent of the runtime's reaction to a header that lies.
+                tests:
+                  - ZipFileContainer_OpenEntry_ExpandedBudgetExceeded_ThrowsDuringRead
+                  - ZipFileContainer_OpenEntry_BudgetSharedAcrossEntries_ThrowsOnTotal
+                  - ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted
+                  - ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted
+
+              - id: FileAssert-ZipFileContainer-NestedArchiveLimit
+                title: |
+                  The ZipFileContainer class shall buffer an archive that is read from a stream that cannot seek
+                  only up to the fixed nested-archive limit, with an exception that names the limit, and shall
+                  read an archive on a seekable stream in place.
+                justification: |
+                  An archive inside another archive is read from a compressed entry stream that cannot seek, so
+                  the archive reader copies it into memory. Bounding that copy keeps a nested archive from
+                  exhausting memory, while a stream that can seek needs no copy and is not subject to the
+                  buffer limit.
+                tests:
+                  - ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws
+                  - ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens
+                  - ZipFileContainer_SeekableStream_NotSubjectToNestedLimit

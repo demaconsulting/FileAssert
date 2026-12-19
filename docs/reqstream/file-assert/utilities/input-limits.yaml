@@ -1,0 +1,55 @@
+---
+# Software Unit Requirements for the InputLimits Class
+#
+# InputLimits holds the fixed resource limits (content size, archive entries, expanded bytes, nested archive
+# size, and element nesting) and the bounded-read helpers that enforce them on the bytes actually read. The
+# limits are constants of the tool, not configuration.
+
+sections:
+  - title: FileAssert Requirements
+    sections:
+      - title: Utilities Subsystem Requirements
+        sections:
+          - title: InputLimits Unit Requirements
+            requirements:
+              - id: FileAssert-InputLimits-FixedLimits
+                title: |
+                  The InputLimits class shall define the fixed resource limits of a run: 64 MiB of text or JSON
+                  content, 16 MiB of XML, HTML, or YAML content, 256 MiB for a nested archive held in memory,
+                  8 GiB of expanded bytes and 500,000 entries per archive, and 1,000 levels of XML or HTML
+                  nesting, and shall offer smaller profiles for tests and for the fuzz harness.
+                justification: |
+                  A file under test can be far larger, deeper, or more expanded than any real file, and a
+                  parser turns a small input into a very large structure. A single documented set of values,
+                  held in one place and not changeable by a configuration, makes the protection predictable,
+                  reviewable, and impossible to disable by accident. The smaller profiles let tests and the
+                  harness exceed a limit without a multi-gigabyte input.
+                tests:
+                  - InputLimits_Default_HasDocumentedValues
+                  - InputLimits_SmallAndFuzzProfiles_AreBelowDefaults
+
+              - id: FileAssert-InputLimits-BoundedRead
+                title: |
+                  The InputLimits class shall read a stream only up to a limit counted on the bytes actually
+                  read, shall throw an exception that names the limit and its value as soon as the stream
+                  holds more, and shall never truncate silently.
+                justification: |
+                  A size that a file header, an archive header, or a stream reports can be wrong or hostile, so
+                  a limit that trusts it can be bypassed. Counting the bytes actually read makes the limit
+                  hold for any source, and stopping one byte beyond it keeps the cost of detecting an
+                  over-long source small. A limit that silently truncated would let a check pass on part of a
+                  file, so exceeding it must be a loud failure of that file.
+                tests:
+                  - InputLimits_ReadAllBytes_ExactlyAtLimit_Succeeds
+                  - InputLimits_ReadAllBytes_OneOverLimit_ThrowsInputLimitException
+                  - InputLimits_ReadAllBytes_UnknownLengthStream_CountsActualBytes
+                  - InputLimits_ReadAllBytes_LyingLength_IsIgnored
+                  - InputLimits_OpenReader_OverLimit_ThrowsDuringRead
+                  - InputLimits_OpenReader_AtLimitWithByteOrderMark_ReturnsText
+                  - InputLimits_OpenReader_Disposed_LeavesSourceStreamOpen
+                  - InputLimits_OpenBounded_ForwardsSeeking
+                  - InputLimits_BoundedReadStream_Dispose_FollowsLeaveOpen
+                  - InputLimits_ReadBudget_SharedBetweenStreams_CountsTotal
+                  - InputLimits_ReadBudget_LargeLimit_MessageUsesInvariantSeparators
+                  - InputLimits_NestingExceeded_MessageNamesLimit
+                  - InputLimits_Helpers_NullArguments_ThrowArgumentNullException

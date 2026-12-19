@@ -15,12 +15,25 @@ zip-in-zip scenarios where the outer archive's entry stream is directly wrapped 
 ##### Constructor
 
 ```csharp
-internal ZipFileContainer(Stream stream, string displayName)
+internal ZipFileContainer(Stream stream, string displayName, InputLimits? limits = null)
 ```
 
 Opens a `ZipArchive` from `stream` with `ZipArchiveMode.Read` and `leaveOpen: false`. The
-`displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. The
-constructor also lists the file entries (directory markers excluded) under their forward-slash name and
+`displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. `limits` are the fixed
+limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Three of them apply here:
+
+1. **Nested archive buffer.** A stream that cannot seek (the entry stream of a compressed entry of an outer
+   archive) is copied into memory by the archive reader, so it is read through a `BoundedReadStream` of
+   `MaxNestedArchiveBytes`; a larger archive throws `InputLimitException` while it is read. A stream that can seek is
+   read in place, is not wrapped, and so is not subject to the buffer limit (wrapping it would force the copy).
+2. **Entry count.** Immediately after the archive opens (the reader has parsed the whole central directory by then)
+   the number of entries is compared with `MaxArchiveEntries`; an archive over the limit is disposed and
+   `InputLimitException` is thrown before any entry is listed or indexed. The directory itself is bounded only by the
+   size of the archive, which is a documented residual risk (a nested archive is already bounded by the buffer limit).
+3. **Expanded bytes.** The container creates one `ReadBudget` of `MaxArchiveExpandedBytes` that every stream
+   returned by `OpenEntry` is charged to (see `OpenEntry`).
+
+The constructor also lists the file entries (directory markers excluded) under their forward-slash name and
 gives each an identity (a *key*) that is unique in the archive. No entry is ever dropped: when two entries
 report the same name (the same name stored twice, or `a/b.txt` and `a\b.txt`), both are kept. The key of an
 entry with a unique name is the name itself; the key of an entry whose name is shared is the name, a NUL
@@ -36,6 +49,7 @@ closes the underlying `stream` automatically.
 | :--------------------- | :----------------------------------------------- |
 | `ArgumentNullException` | `stream` or `displayName` is null. |
 | `InvalidDataException` | Stream does not contain a valid zip archive. |
+| `InputLimitException` | More entries than `MaxArchiveEntries`, or a nested archive over `MaxNestedArchiveBytes`. |
 
 ##### GetEntries Method
 
@@ -91,6 +105,14 @@ callers using either separator can locate entries, and so that an entry stored w
 first (which finds exactly one entry), then the plain name (which finds the first entry that carries it, the
 only one for a name that is not shared). Throws `IOException` with a descriptive message when neither is found.
 
+The stream that `entry.Open()` returns is wrapped in a `BoundedReadStream` charged to the container's expanded-bytes
+budget (`MaxArchiveExpandedBytes`). The budget counts the bytes **actually read**, across every entry stream of the
+archive, and the read that passes the limit throws `InputLimitException`; the size that an entry header claims is never
+used. This is deliberate: a crafted archive can make a header claim any size. On .NET 10 the runtime clamps a read to
+the size in the header (so a header that under-reports cannot be used to expand more than it claims), but another
+runtime version might not, so the budget does not depend on that behavior and a test pins the property on every
+supported runtime (`ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted`).
+
 **Why `IOException` rather than `FileNotFoundException`:** `FileNotFoundException` implies a
 file-system file. Inside a zip archive the abstraction is a "stream entry", so the more general
 `IOException` (which `FileNotFoundException` is a subclass of) is appropriate and consistent
@@ -104,7 +126,8 @@ public long GetEntrySize(string entryPath)
 
 Returns `entry.Length` (the uncompressed size) for the named entry. The supplied `entryPath`
 is normalized by replacing any `\` with `/` before the index lookup, mirroring `OpenEntry` and
-`GetEntries`. Throws `IOException` when the entry is not found.
+`GetEntries`. Throws `IOException` when the entry is not found. The size is the one the entry header **claims**; it is
+used only to evaluate the size constraints of a file entry (`min-size`, `max-size`), and no resource limit relies on it.
 
 ##### GetDisplayPath Method
 
@@ -159,6 +182,14 @@ it also closes and disposes the underlying stream.
   opaque string, so the asserters are unchanged.
 - **Display name as breadcrumb prefix**: Embedding the archive name in `GetDisplayPath` makes
   error messages self-explanatory without requiring the asserter to format the path itself.
+- **Limits counted on bytes read (fail loudly)**: A zip bomb stores kilobytes that expand to gigabytes, and a header
+  can lie about sizes. The entry count is checked after the archive opens, the expanded bytes are charged as they
+  are read, and a nested archive on a stream that cannot seek is buffered through a bound. Each limit throws an
+  `InputLimitException` that names the limit and its value; nothing is truncated silently. The limits are fixed
+  (see *InputLimits Design*).
+- **A seekable stream is not wrapped**: Wrapping it in a non-seekable wrapper would make the archive reader copy
+  it into memory, so a stored nested archive would be buffered for nothing; the buffer bound applies only to a
+  stream that cannot seek.
 
 #### Data Model
 
@@ -170,15 +201,16 @@ it also closes and disposes the underlying stream.
 | `_firstByName` | `Dictionary<string, ZipFileItem>` | The first entry with each name (plain-name lookup). |
 | `DuplicateNames` | `IReadOnlyDictionary<string, int>` | The shared names with the number of entries for each. |
 | `_displayName` | `string` | The archive's display name for breadcrumb path building. |
+| `_expandedBudget` | `InputLimits.ReadBudget` | The bytes read from all entry streams, against the limit. |
 
 #### Key Methods
 
 | Method | Description |
 | :---------------------------------------- | :------------------------------------------------------------------- |
-| `ZipFileContainer(Stream, string)` | Constructor: opens `ZipArchive` from stream. |
+| `ZipFileContainer(Stream, string, InputLimits?)` | Constructor: opens `ZipArchive` from stream, with limits. |
 | `GetEntries() → IReadOnlyList<string>` | Name of every file entry (no directory markers) with `/` paths. |
 | `GetFileEntries() → IReadOnlyList<(Name, Key)>` | Name and unique identity of every file entry. |
-| `OpenEntry(string) → Stream` | Open a named entry; throws `IOException` when not found. |
+| `OpenEntry(string) → Stream` | Open a named entry, within the byte budget; `IOException` if missing. |
 | `GetEntrySize(string) → long` | Return the uncompressed size of a named entry. |
 | `GetDisplayPath(string) → string` | Return `"{displayName} > {entryPath}"` for error messages. |
 | `Dispose()` | Dispose the `ZipArchive` (also closes the underlying stream). |
@@ -188,6 +220,8 @@ it also closes and disposes the underlying stream.
 | Scenario | Handling |
 | :------------------------------- | :------------------------------------------------------------------ |
 | Stream is not a valid zip file | `InvalidDataException` thrown by `ZipArchive` constructor. |
+| Over the entry or nested-archive limit | `InputLimitException` from the constructor (archive disposed). |
+| Reads pass the expanded-bytes budget | `InputLimitException` from that read; every later read fails too. |
 | Entry not found on `OpenEntry` | `IOException` thrown with `"Zip entry '{name}' not found"` message. |
 | Null `stream` or `displayName` | `ArgumentNullException` thrown in constructor. |
 | Null `entryPath` | `ArgumentNullException` thrown before archive lookup. |
@@ -195,6 +229,7 @@ it also closes and disposes the underlying stream.
 #### Dependencies
 
 - `System.IO.Compression.ZipArchive`, `ZipArchiveEntry`
+- `InputLimits` (the limits, the read budget, and the bounded stream)
 
 #### Callers
 

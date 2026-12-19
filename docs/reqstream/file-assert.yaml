@@ -867,6 +867,26 @@ sections:
         tests:
           - IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
 
+      - id: FileAssert-System-ResourceLimits
+        title: |
+          The FileAssert tool shall enforce fixed, non-configurable limits on the size of the content it
+          reads, the nesting depth of XML and HTML, and the entries, expanded bytes, and nested size of zip
+          archives, reporting a file beyond a limit as a failure of its test that names the limit and its
+          value, without crashing, hanging, or exhausting memory.
+        justification: |
+          The tool is run over build outputs and downloaded packages that can hold files far larger, deeper,
+          or more expanded than any real file (a zip bomb, an endless file, a document nested a hundred
+          thousand levels). Without fixed limits such a file exhausts memory or runs for minutes. Fixed
+          limits, which no configuration can raise or remove, keep the protection predictable and the exit
+          code a reliable signal for CI.
+        tags: [system]
+        children:
+          - FileAssert-Utilities-ResourceLimits
+          - FileAssert-Modeling-ContentLimits
+        tests:
+          - IntegrationTest_OversizeContent_FailsWithLimitMessage
+          - IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
+
       - id: FileAssert-System-DefaultBehavior
         title: |
           The FileAssert tool shall load and execute the `.fileassert.yaml` configuration file

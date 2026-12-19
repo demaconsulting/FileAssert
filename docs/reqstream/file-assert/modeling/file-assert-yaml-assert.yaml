@@ -143,3 +143,14 @@ sections:
                   - FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
                   - FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly
                   - FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+              - id: FileAssert-FileAssertYamlAssert-DocumentLimit
+                title: |
+                  The FileAssertYamlAssert class shall read at most the fixed document limit of a file and shall
+                  report a larger file as a failure of that file that names the limit and its value.
+                justification: |
+                  A YAML parser builds a node tree many times larger than the input, so an enormous file would
+                  exhaust memory. A fixed limit turns that into a clear failure of that file.
+                tests:
+                  - FileAssertYamlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+                  - FileAssertYamlAssert_Run_WithinDocumentLimit_IsChecked

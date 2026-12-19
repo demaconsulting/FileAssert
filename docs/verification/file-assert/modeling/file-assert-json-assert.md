@@ -216,3 +216,20 @@ reduced from an input found by fuzzing) is queried with `name`.
 
 **Expected**: One error that names the query, says it could not be evaluated, and carries the reader's reason; the
 `InvalidOperationException` of System.Text.Json is not thrown to the caller.
+
+##### FileAssertJsonAssert_Run_OverContentLimit_FailsFileNamingLimit
+
+**Scenario**: A valid JSON document of more than 1,024 bytes is checked with the small limits (1 KiB of content).
+
+**Expected**: One error, `File '<file>' could not be read as JSON: The JSON content exceeds the fixed limit of 1,024
+bytes`; no query is evaluated.
+
+**Requirement coverage**: `FileAssert-FileAssertJsonAssert-ContentLimit`.
+
+##### FileAssertJsonAssert_Run_WithinContentLimit_IsChecked
+
+**Scenario**: A small valid JSON document is checked with the small limits.
+
+**Expected**: No error; the query is evaluated.
+
+**Requirement coverage**: `FileAssert-FileAssertJsonAssert-ContentLimit`.

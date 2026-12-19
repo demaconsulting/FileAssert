@@ -92,3 +92,21 @@ the remaining rules.
 
 **Expected**: One error, `File 'data' could not be read as text: A local file header is corrupt.`; nothing is
 thrown.
+
+##### FileAssertTextAssert_Run_OverContentLimit_FailsFileNamingLimit
+
+**Scenario**: A file of 1,025 bytes of `a` is checked with the small limits (1,024 bytes of content) and a rule that
+the file would satisfy if it were truncated.
+
+**Expected**: One error, `File '<file>' could not be read as text: The text content exceeds the fixed limit of 1,024
+bytes`; no rule is applied to a truncated text.
+
+**Requirement coverage**: `FileAssert-FileAssertTextAssert-ContentLimit`.
+
+##### FileAssertTextAssert_Run_AtContentLimit_IsChecked
+
+**Scenario**: A file of exactly 1,024 bytes is checked with the small limits.
+
+**Expected**: No error; the rule is applied (the boundary is inclusive).
+
+**Requirement coverage**: `FileAssert-FileAssertTextAssert-ContentLimit`.

@@ -21,3 +21,9 @@ The HTML asserter loads the document under test through HtmlAgilityPack, evaluat
 XPath queries, and applies count and text rules to the matched nodes. Because parsing is lenient,
 only IO failures (not parse failures) are reported as errors; IO exceptions are caught at the
 asserter boundary and reported through the context.
+
+The cost of building the tree grows quadratically with the nesting and the library applies no limit by default, so
+the HTML asserter sets `HtmlDocument.OptionMaxNestedChildNodes` to the fixed nesting limit (1,000 levels) **before**
+loading, and reads the stream through `InputLimits.OpenBounded` (at most 16 MiB). The parser reports a document
+beyond the nesting limit by throwing a plain `System.Exception`; the asserter's justified generic catch around `Load`
+turns it into a failure of that file with the parser's message, which names the limit.

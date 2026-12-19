@@ -738,7 +738,30 @@ file of 100,000 nested sequences, JSON with an escaped lone surrogate in a prope
 `Unexpected error`, or `failed unexpectedly`; each hostile file is named with its own failure message (the entry
 could not be read, the XML could not be parsed, the query must select elements, the YAML could not be parsed, the
 query could not be evaluated); the results file records the five hostile tests as `Failed` and the healthy test as
-`Passed`. The deeply nested XML and HTML cases belong to the fixed-limits work and are not part of this scenario.
+`Passed`. The deeply nested XML and HTML cases and the oversize content belong to the fixed-limits scenarios below and
+are not part of this scenario.
+
+### IntegrationTest_OversizeContent_FailsWithLimitMessage
+
+**Scenario**: A configuration holds three tests: a `text:` check of a 65 MiB file of zero bytes (written as a sparse
+file), a `zip:` block with a `text:` check of an archive entry that expands to 65 MiB (a zip bomb in miniature, about 65
+KiB on disk), and a healthy text file.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; both oversize
+files are named with `could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes`; the
+results file records the two oversize tests as `Failed` and the healthy test as `Passed`.
+
+### IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
+
+**Scenario**: A configuration holds three tests: an `xml:` check of a document of 100,000 unclosed nested elements, an
+`html:` check of a page of 100,000 unclosed nested `div` elements, and a healthy text file. Without the fixed nesting
+limit each of the two documents takes the parser from half a minute to minutes.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; the XML file
+fails with `The XML document is nested deeper than the fixed limit of 1,000 levels`; the HTML file fails with the
+parser's message naming the limit of 1000 nested tags; the results file records the two tests as `Failed` and the
+healthy test as `Passed`. The test asserts no time budget: the nesting limit makes it fast, and a regression would make
+it very slow.
 
 ### IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
 

@@ -548,6 +548,21 @@ reviews:
       - "src/**/Utilities/ZipFileContainer.cs"                                 # implementation
       - "test/**/Utilities/IFileContainerTests.cs"                             # unit tests
 
+  # FileAssert-Utilities-InputLimits Review (one per unit)
+  - id: FileAssert-Utilities-InputLimits
+    title: Review that FileAssert Utilities InputLimits Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/utilities.md"
+      - "docs/reqstream/file-assert/utilities.yaml"
+    paths:
+      - "docs/reqstream/file-assert/utilities/input-limits.yaml"               # requirements
+      - "docs/design/file-assert/utilities/input-limits.md"                    # design
+      - "docs/verification/file-assert/utilities/input-limits.md"              # verification
+      - "src/**/Utilities/InputLimits.cs"                                      # implementation
+      - "test/**/Utilities/InputLimitsTests.cs"                                # unit tests
+
   # OTS-BuildMark Review (one per OTS item)
   - id: OTS-BuildMark
     title: Review that BuildMark Provides Required Functionality

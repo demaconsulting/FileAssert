@@ -222,3 +222,20 @@ YAML scanner throw an `InvalidOperationException`, is checked.
 **Scenario**: The entry stream throws an `InvalidDataException` on its first read.
 
 **Expected**: One error, `File 'data' could not be parsed as a YAML document: A local file header is corrupt.`
+
+##### FileAssertYamlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+
+**Scenario**: A valid YAML document of more than 1,024 bytes is checked with the small limits (1 KiB of content).
+
+**Expected**: One error, `File '<file>' could not be parsed as a YAML document: The YAML document exceeds the fixed
+limit of 1,024 bytes`; no query is evaluated.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DocumentLimit`.
+
+##### FileAssertYamlAssert_Run_WithinDocumentLimit_IsChecked
+
+**Scenario**: A small valid YAML document is checked with the small limits.
+
+**Expected**: No error; the query is evaluated.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DocumentLimit`.

@@ -223,3 +223,46 @@ made the XML reader throw an `ArgumentOutOfRangeException`.
 **Scenario**: The entry stream throws an `InvalidDataException` on its first read.
 
 **Expected**: One error, `File 'data' could not be parsed as an XML document: A local file header is corrupt.`
+
+##### FileAssertXmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+
+**Scenario**: A well-formed XML document of more than 1,024 bytes is checked with the small limits (1 KiB of content).
+
+**Expected**: One error, `File '<file>' could not be parsed as an XML document: The XML document exceeds the fixed
+limit of 1,024 bytes`.
+
+**Requirement coverage**: `FileAssert-FileAssertXmlAssert-DocumentLimits`.
+
+##### FileAssertXmlAssert_Run_NestingOverLimit_FailsFile
+
+**Scenario**: A well-formed document of six nested elements is checked with the small limits (five levels).
+
+**Expected**: One error, `... could not be parsed as an XML document: The XML document is nested deeper than the fixed
+limit of 5 levels`.
+
+**Requirement coverage**: `FileAssert-FileAssertXmlAssert-DocumentLimits`.
+
+##### FileAssertXmlAssert_Run_NestingAtLimit_IsChecked
+
+**Scenario**: A document of five nested elements is checked with the small limits.
+
+**Expected**: No error; the boundary is inclusive and the query is evaluated.
+
+**Requirement coverage**: `FileAssert-FileAssertXmlAssert-DocumentLimits`.
+
+##### FileAssertXmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit
+
+**Scenario**: A document of 100,000 unclosed nested elements (the regression for a document that takes half a minute to
+parse without the guard) is checked with the default limits.
+
+**Expected**: One error naming the limit of 1,000 levels; the scan stops at the limit, so the test is fast.
+
+**Requirement coverage**: `FileAssert-FileAssertXmlAssert-DocumentLimits`.
+
+##### FileAssertXmlAssert_Run_DepthAtDefaultLimit_IsChecked
+
+**Scenario**: A well-formed document of exactly 1,000 nested elements is checked with the default limits.
+
+**Expected**: No error: the default limit accepts its own boundary.
+
+**Requirement coverage**: `FileAssert-FileAssertXmlAssert-DocumentLimits`.

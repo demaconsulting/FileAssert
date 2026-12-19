@@ -44,7 +44,7 @@ one or more units:
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
-| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate |
+| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate, InputLimits |
 | SelfTest | Subsystem | Validation |
 
 ## Execution Flow
@@ -243,8 +243,36 @@ imposes no memory or process isolation boundaries beyond standard .NET process c
 The files that the tool reads may be damaged or deliberately constructed, so the tool treats them as untrusted
 data. The measures are: failure containment per file (see *Failure Containment*), a timeout on every regular
 expression (10 seconds), parsing XML with its document type declaration ignored and no resolver so that no entity
-is expanded and no external resource is fetched, the parsers' own depth limits for JSON (64 levels) and YAML, and a
-bound on the length of an unknown configuration key that is compared for a suggestion (64 characters).
+is expanded and no external resource is fetched, the parsers' own depth limits for JSON (64 levels) and YAML, a
+bound on the length of an unknown configuration key that is compared for a suggestion (64 characters), and the
+fixed resource limits of `InputLimits` (see *Fixed Resource Limits*).
+
+## Fixed Resource Limits
+
+A file can be far larger, deeper, or more expanded than any real file, and a parser turns a small input into a very
+large structure. The `InputLimits` unit holds fixed limits, enforced on the bytes actually read and never on a size
+that a header claims, so that such a file fails its own test with a message that names the limit instead of
+exhausting the machine. No configuration key or option changes them.
+
+| Limit | Value | Applies to |
+| :---- | :---- | :--------- |
+| Text and JSON content | 64 MiB | Bytes read for a `text:` or `json:` check. |
+| XML, HTML, YAML content | 16 MiB | Bytes read for an `xml:`, `html:`, or `yaml:` check. |
+| Nested archive | 256 MiB | Bytes buffered for a zip inside a zip (no seeking). |
+| Expanded bytes per archive | 8 GiB | Bytes read from all entries of one archive. |
+| Entries per archive | 500,000 | Checked right after the archive opens. |
+| XML and HTML nesting | 1,000 levels | Scan for XML; the parser's option for HTML. |
+| JSON nesting | 64 levels | The limit of `System.Text.Json` (existing). |
+| YAML nesting | YamlDotNet's limit | A deeper document fails the file (existing). |
+
+The XML, HTML, and YAML limit is lower because those parsers build trees 10 to 100 times the size of the input.
+
+A limit that is exceeded fails only the file (or archive) that exceeds it, is reported as an
+`InputLimitException` whose message names the limit and its value, and never truncates content silently. The
+residual risks are stated in the user guide: the parsers' memory use for a document near its limit is not
+separately capped, the central directory of an archive is parsed in full before the entry count can be checked (it is
+bounded by the size of the archive), and a failure inside a third-party parser that cannot be caught (a stack
+overflow, an out-of-memory kill) is found by the fuzz campaign, not prevented here.
 
 ## Data Flow
 
@@ -322,9 +350,11 @@ Outputs:
   *FileAssertFile* design (*Known Limitation and Deferred Decision*).
 - **Performance**: selecting files costs a directory listing plus one in-memory comparison per name, measured at
   the cost of the previous engine for a 5,000-file tree (see the *FileAssertFile* design, *Performance*).
-- **Memory**: no explicit memory limit is defined. PDF, XML, HTML, YAML, and JSON files are parsed
-  in-process; very large files may exhaust available heap, which is an accepted limitation of the
-  current design.
+- **Memory**: the content read for each file is bounded by the fixed limits (see *Fixed Resource Limits*): 64 MiB
+  of text or JSON and 16 MiB of XML, HTML, or YAML, with the nesting of XML and HTML bounded at 1,000 levels and
+  every archive bounded in entries and expanded bytes. The limits are fixed and not configurable. The memory
+  that a parser uses for a document near its limit is not separately capped, and PDF files are read in full by
+  PdfKit within its own input limits; both are accepted limitations, to be measured in the fuzz campaign.
 - **Exit code contract**: `0` when all assertions pass or `--help`/`--version` is used; `1` when at
   least one assertion violation or self-validation failure is recorded, or when a run checked
   nothing (see Nothing-checked policy below). The `help` command has its

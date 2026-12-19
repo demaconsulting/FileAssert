@@ -133,3 +133,89 @@ name. The test lists the names and the (name, key) pairs, then reads, sizes, and
 **Expected**: Each key equals its name and `DuplicateNames` is empty.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
+
+**Scenario**: An archive of nine entries is opened with the small limits (eight entries).
+
+**Expected**: `InputLimitException` with the message `The zip archive holds 9 entries, more than the fixed limit of 8
+entries`; the stream was released with the archive.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_EntriesAtLimit_Opens
+
+**Scenario**: An archive of exactly eight entries is opened with the small limits.
+
+**Expected**: The archive opens and lists eight entries (the boundary is inclusive).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_NoLimits_UsesDefaults
+
+**Scenario**: An archive of 20 entries is opened without limits.
+
+**Expected**: The archive opens: the defaults apply and allow it.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_OpenEntry_ExpandedBudgetExceeded_ThrowsDuringRead
+
+**Scenario**: An entry of 100 KiB that compresses to a few hundred bytes is read with a 16 KiB budget.
+
+**Expected**: The read that passes the budget throws `InputLimitException` (`The expanded content of one zip archive
+exceeds the fixed limit of 16,384 bytes`); no more than 16 KiB was handed out.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_OpenEntry_BudgetSharedAcrossEntries_ThrowsOnTotal
+
+**Scenario**: Two entries of 10 KiB each are read in turn with a 16 KiB budget.
+
+**Expected**: The first reads completely; reading the second throws `InputLimitException`: the budget is shared.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted
+
+**Scenario**: An entry of 200 KiB whose local and central headers both claim 1 KiB is read with a 16 KiB budget.
+
+**Expected**: `GetEntrySize` reports the claim (1,024); no more than the budget is ever handed out, whether the runtime
+clamps the read to the claim or fails it. The assertion holds on every runtime, which is why it does not require one
+behavior: the limit counts the bytes actually read.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted
+
+**Scenario**: An entry of 100 bytes whose headers claim 5 KiB is sized and read.
+
+**Expected**: `GetEntrySize` reports the claim; the read yields no more than the 100 bytes that exist (or fails as a
+corrupt entry).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws
+
+**Scenario**: An archive of about 8 KiB behind a stream that cannot seek is opened with a 4 KiB nested limit.
+
+**Expected**: `InputLimitException`: `A nested zip archive exceeds the fixed limit of 4,096 bytes`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedArchiveLimit`.
+
+##### ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens
+
+**Scenario**: A small archive behind a stream that cannot seek is opened with the small limits.
+
+**Expected**: The archive opens and its entry reads correctly.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedArchiveLimit`.
+
+##### ZipFileContainer_SeekableStream_NotSubjectToNestedLimit
+
+**Scenario**: An archive larger than the nested limit on a seekable stream is opened.
+
+**Expected**: The archive opens: a seekable stream is read in place and is not buffered, so the buffer limit does not
+apply.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedArchiveLimit`.

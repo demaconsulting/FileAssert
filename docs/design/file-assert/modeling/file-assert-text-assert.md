@@ -21,7 +21,8 @@ pattern consistent with all other file-type assert units.
 ##### Factory Method
 
 ```csharp
-internal static FileAssertTextAssert Create(IEnumerable<FileAssertRuleData> data)
+internal static FileAssertTextAssert Create(
+    IEnumerable<FileAssertRuleData> data, TimeSpan? regexTimeout = null, InputLimits? limits = null)
 ```
 
 Creates a `FileAssertRule` for each entry in the data list via `FileAssertRule.Create`.
@@ -29,6 +30,11 @@ Creates a `FileAssertRule` for each entry in the data list via `FileAssertRule.C
 | Parameter | Type | Description |
 | :-------- | :--------------------------------- | :--------------------------------------------------- |
 | `data` | `IEnumerable<FileAssertRuleData>` | List of rule data objects from YAML configuration. |
+| `regexTimeout` | `TimeSpan?` | Regular expression timeout; null is the default. |
+| `limits` | `InputLimits?` | Fixed limits for the content read; null is the default. |
+
+`regexTimeout` and `limits` exist so that tests and the fuzz harness can use a short timeout and small limits;
+production code never passes them (see *InputLimits Design*).
 
 | Return / Exception | Description |
 | :--- | :--- |
@@ -48,8 +54,10 @@ Reads the entire file content as a UTF-8 string and applies each rule via
 
 Execution proceeds in the following steps:
 
-1. Reads the entire file as UTF-8 text.
-2. If an `IOException` or `UnauthorizedAccessException` is thrown, writes the error below
+1. Reads the file as UTF-8 text through `InputLimits.OpenReader` with `MaxContentBytes` (64 MiB by default). A file
+   with more bytes fails the read with an `InputLimitException`; no rule is ever applied to a truncated text.
+2. If an `InputLimitException` is thrown, writes `could not be read as text: {limit message}` and returns
+   immediately. If an `IOException` or `UnauthorizedAccessException` is thrown, writes the error below
    and returns immediately.
 3. Applies each configured rule to the file content.
 
@@ -109,8 +117,8 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(IEnumerable<FileAssertRuleData> data)` | Static factory: creates a `FileAssertRule` for each DTO entry. |
-| `Run(IContext, IFileContainer, string)` | Reads the file as UTF-8 text and applies each rule to the content. |
+| `Create(data, regexTimeout, limits)` | Static factory: creates a `FileAssertRule` for each DTO entry. |
+| `Run(IContext, IFileContainer, string)` | Reads the file as UTF-8 text (within the limit) and applies the rules. |
 
 #### Error Handling
 
@@ -120,6 +128,7 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 | Empty rule list passed to `Create` | `InvalidOperationException` thrown before any file access. |
 | Null `context`, `container`, or `entryPath` passed to `Run` | `ArgumentNullException` thrown. |
 | `IOException` or `UnauthorizedAccessException` on read | Error via `context.WriteError`; `Run` returns. |
+| More than `MaxContentBytes` bytes | `could not be read as text: {limit message}` error; `Run` returns. |
 | `InvalidDataException` on read (corrupt archive data) | `could not be read as text: {reason}` error; `Run` returns. |
 | A regular expression rule times out | Handled by the rule (see *FileAssertRule Design*); other rules run. |
 | Individual rule check fails | Error via `context` in `Rule.Apply`; rules continue. |
@@ -128,6 +137,7 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 
 - **Delegates to**: `FileAssertRule.Apply` for each content rule.
 - **Configuration dependency**: `FileAssertRuleData` DTOs from the Configuration subsystem.
+- **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
 
 #### Callers
 

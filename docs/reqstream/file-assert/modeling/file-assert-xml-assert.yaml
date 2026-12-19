@@ -121,3 +121,20 @@ sections:
                 tests:
                   - FileAssertXmlAssert_Run_NonElementQuery_FailsWithClearMessage
                   - FileAssertXmlAssert_Run_MalformedXPath_ReportsInvalidExpression
+
+              - id: FileAssert-FileAssertXmlAssert-DocumentLimits
+                title: |
+                  The FileAssertXmlAssert class shall read at most the fixed document limit of a file and shall
+                  reject a document whose elements nest deeper than the fixed nesting limit before any tree is
+                  built, reporting either as a failure of that file that names the limit and its value.
+                justification: |
+                  An XML tree is many times larger than the input, and building and querying it grows
+                  quadratically with the nesting, so an enormous or very deeply nested file would exhaust
+                  memory or take minutes. Scanning the nesting first, with a cost bounded by the limit, turns
+                  both into a clear failure of that file within moments.
+                tests:
+                  - FileAssertXmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+                  - FileAssertXmlAssert_Run_NestingOverLimit_FailsFile
+                  - FileAssertXmlAssert_Run_NestingAtLimit_IsChecked
+                  - FileAssertXmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit
+                  - FileAssertXmlAssert_Run_DepthAtDefaultLimit_IsChecked

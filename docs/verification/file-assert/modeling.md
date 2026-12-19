@@ -234,3 +234,15 @@ name, and an HTML page queried with `count(//p)`.
 
 **Expected**: `Run` does not throw; exactly one error is written for each file, in order, each naming the file or
 query and its cause; none carries the unexpected-failure marker.
+
+#### Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly
+
+**Scenario**: A `FileAssertTest` is created with small limits (1 KiB of document, 32 KiB of content, five levels of
+nesting, eight entries, 16 KiB expanded) and holds six file assertions: a 40,000-byte text file, a 2 KiB XML document,
+an XML document nested 20 levels deep, an archive of nine entries, an archive of three 10 KiB text entries, and a
+healthy file that does not satisfy its rule.
+
+**Expected**: `Run` does not throw; seven errors are written in order, each naming its limit and its value: the text
+content, the XML document size, the XML nesting, the entry count, the second and third entry of the bomb archive (the
+expanded-bytes budget is spent after the first), and the rule failure of the healthy file, proving the file after the
+limits was still checked; none carries the unexpected-failure marker.

@@ -5,10 +5,11 @@ package FileAssert_UtilitiesSubsystem {
     public import FileAssert_PathHelpers::*;
     public import FileAssert_TemporaryDirectory::*;
     public import FileAssert_EnvironmentTemplate::*;
+    public import FileAssert_InputLimits::*;
     private import SoftwareItemMetadata::*;
 
     part def UtilitiesSubsystem {
-        doc /* File-access abstraction and small supporting helpers. */
+        doc /* File-access abstraction, fixed resource limits, and small supporting helpers. */
 
         metadata info : SoftwareInfo {
             testFiles = ("test/DemaConsulting.FileAssert.Tests/Utilities/UtilitiesTests.cs");
@@ -23,5 +24,6 @@ package FileAssert_UtilitiesSubsystem {
         part pathHelpers : PathHelpers;
         part temporaryDirectory : TemporaryDirectory;
         part environmentTemplate : EnvironmentTemplate;
+        part inputLimits : InputLimits;
     }
 }

@@ -18,4 +18,7 @@ package FileAssert_FileAssertFile {
 
     // Compiles the glob pattern of each file entry and matches it, in memory, against the names of the candidate files
     dependency FileAssertFile to OtsDependencies::FileScope;
+
+    // Passes the fixed limits to the content, zip, and nested assert units it creates
+    dependency FileAssertFile to FileAssert_InputLimits::InputLimits;
 }

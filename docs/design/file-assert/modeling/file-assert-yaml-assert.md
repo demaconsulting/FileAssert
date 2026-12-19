@@ -33,8 +33,11 @@ Each `YamlQuery` private nested record holds:
 ###### FileAssertYamlAssert Factory
 
 ```csharp
-internal static FileAssertYamlAssert Create(IEnumerable<FileAssertQueryData> data)
+internal static FileAssertYamlAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
 ```
+
+`limits` are the fixed limits that bound the content read (null means `InputLimits.Default`; tests and the fuzz
+harness pass small ones).
 
 ###### FileAssertYamlAssert Run
 
@@ -44,8 +47,12 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Parses the file using YamlDotNet's `YamlStream.Load`.
-2. If a `YamlException`, `IOException`, or `UnauthorizedAccessException` is thrown,
+1. Parses the file using YamlDotNet's `YamlStream.Load` over a reader from `InputLimits.OpenReader` with
+   `MaxDocumentBytes` (16 MiB by default). A file with more bytes fails the read with an `InputLimitException`.
+   The nesting depth is bounded by YamlDotNet's own limit, which fails the file as one that cannot be parsed (a test
+   pins this against a library upgrade); FileAssert adds no depth scan of its own.
+2. If an `InputLimitException` is thrown, writes `could not be parsed as a YAML document: {limit message}` and
+   returns. If a `YamlException`, `IOException`, or `UnauthorizedAccessException` is thrown,
    writes the error below and returns immediately.
 3. If the parsed stream contains no documents (empty file), evaluates all queries
    with a count of 0 and applies constraints, then returns.
@@ -133,7 +140,7 @@ Each `YamlQuery` (private nested record) holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(IEnumerable<FileAssertQueryData> data)` | Converts query DTOs to `YamlQuery` instances. |
+| `Create(data, limits)` | Converts query DTOs to `YamlQuery` instances. |
 | `Run(IContext, IFileContainer, string)` | Parses the YAML file and evaluates each dot-notation path query. |
 
 #### Error Handling
@@ -143,6 +150,7 @@ Each `YamlQuery` (private nested record) holds:
 | `YamlException` or `IOException` | Error written via `context.WriteError`; `Run` returns immediately. |
 | `UnauthorizedAccessException` | Error written via `context.WriteError`; `Run` returns immediately. |
 | `InvalidOperationException` or `InvalidDataException` | `could not be parsed ...: {message}` error; `Run` returns. |
+| More than `MaxDocumentBytes` bytes | `could not be parsed ...: {limit message}` error; `Run` returns. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |
@@ -152,6 +160,7 @@ Each `YamlQuery` (private nested record) holds:
 
 - **OTS dependency**: `YamlDotNet.RepresentationModel.YamlStream` for parsing and traversal.
 - **Configuration dependency**: `FileAssertQueryData` DTOs from the Configuration subsystem.
+- **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
 
 #### Callers
 

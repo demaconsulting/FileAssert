@@ -21,14 +21,17 @@ filtering.
 
 ```csharp
 internal static FileAssertConfig ReadFromFile(string path)
-internal static FileAssertConfig Parse(string text, string path)
+internal static FileAssertConfig Parse(string text, string path, InputLimits? limits = null)
 ```
 
 `ReadFromFile` validates that `path` is not null, throws `FileNotFoundException` if the file does not exist (allowing
 the caller to distinguish between a missing default configuration and a missing explicitly specified file), reads the
 file, and calls `Parse` with its text and path. `Parse` is the load path after the file is read; it touches no file, so
 a configuration text is accepted or rejected in exactly the same way from memory as from a file, and the fuzz harness
-drives the real load path with in-memory text. `Parse`:
+drives the real load path with in-memory text. The optional `limits` are the fixed resource limits given to every test
+(null means `InputLimits.Default`; `ReadFromFile` never passes a value, so a run always uses the defaults and no
+configuration can change them). The configuration text itself is not subject to the content limits: it is written by
+the user, not read from the files under test. `Parse`:
 
 1. Validates that `text` and `path` are not null.
 2. Calls `FileAssertConfigSchema.Validate` on the text, which throws an
@@ -48,7 +51,7 @@ drives the real load path with in-memory text. `Parse`:
    misspelled `teests` reports the unknown key and not the missing list. An empty `tests` or `files` list is
    not reported by step 2; it keeps the message of step 4 or of `FileAssertTest.Create`.
 5. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
-   `FileAssertTest.Create`.
+   `FileAssertTest.Create(data, limits)`.
 6. Stores the config file path internally so the base directory can be resolved
    at run time.
 
@@ -180,7 +183,7 @@ serialization.
 | Method | Purpose |
 | :--- | :--- |
 | `ReadFromFile(string path)` | Reads YAML; validates path; returns new `FileAssertConfig`. |
-| `Parse(string text, string path)` | Loads a YAML text the same way as `ReadFromFile`, without reading any file. |
+| `Parse(string text, string path, InputLimits? limits)` | Loads YAML text like `ReadFromFile`, without a file. |
 | `Run(Context context, IEnumerable<string> filters)` | Iterates matching tests, executes each, writes results file. |
 | `WriteResultsFile(Context, TestResults)` *(private)* | Serializes results to TRX or JUnit XML by file extension. |
 

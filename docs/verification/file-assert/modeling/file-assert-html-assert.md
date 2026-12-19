@@ -194,3 +194,39 @@ type outside the I/O family.
 **Scenario**: The query `count(//p)`, which evaluates to a number, is run against an HTML page.
 
 **Expected**: One error that names the query and says it `is not a valid XPath expression that selects nodes`.
+
+##### FileAssertHtmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+
+**Scenario**: An HTML document of more than 1,024 bytes is checked with the small limits (1 KiB of content).
+
+**Expected**: One error, `File '<file>' could not be parsed as an HTML document: The HTML document exceeds the fixed
+limit of 1,024 bytes`.
+
+**Requirement coverage**: `FileAssert-FileAssertHtmlAssert-DocumentLimits`.
+
+##### FileAssertHtmlAssert_Run_NestingOverLimit_FailsFile
+
+**Scenario**: A document of ten unclosed nested elements is checked with the small limits (five levels).
+
+**Expected**: One error, `... could not be parsed as an HTML document: ` followed by the parser's message, which names
+the nesting limit of five; the parser's plain exception is not thrown to the caller.
+
+**Requirement coverage**: `FileAssert-FileAssertHtmlAssert-DocumentLimits`.
+
+##### FileAssertHtmlAssert_Run_NestingWithinLimit_IsChecked
+
+**Scenario**: A document of three nested elements is checked with the small limits.
+
+**Expected**: No error; the query is evaluated.
+
+**Requirement coverage**: `FileAssert-FileAssertHtmlAssert-DocumentLimits`.
+
+##### FileAssertHtmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit
+
+**Scenario**: A document of 100,000 unclosed nested elements (the regression for a document that takes the parser
+minutes without the option) is checked with the default limits.
+
+**Expected**: One error whose parser message names the limit of 1,000 nested tags; the parser stops at the limit, so
+the test is fast.
+
+**Requirement coverage**: `FileAssert-FileAssertHtmlAssert-DocumentLimits`.

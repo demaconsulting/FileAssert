@@ -212,7 +212,7 @@ public sealed class InputLimitsTests
     ///     stream stays non-seekable, so a consumer that needs to seek is not forced to copy.
     /// </summary>
     [Fact]
-    public void InputLimits_OpenBounded_ForwardsSeekability()
+    public void InputLimits_OpenBounded_ForwardsSeeking()
     {
         // Arrange
         using var seekable = new MemoryStream(new byte[4]);

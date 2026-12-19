@@ -40,6 +40,11 @@ therefore in the harness and the code under test is in the instrumented librarie
   design: `InvalidOperationException` for an invalid pattern.
 
 For the content and PDF targets, a failed assertion is written to the context and is handled by design.
+
+The text, xml, html, json, yaml, and zip targets use the small `InputLimits.Fuzz` profile (1 MiB of content, documents,
+and nested archive; 16 MiB expanded and 10,000 entries per archive; 1,000 levels of nesting), so that an execution
+stays cheap and its memory low. A limit that an input exceeds is the documented outcome (a failed file that names the
+limit); a corpus of oversize inputs only shows that the limits work. The production limits are larger and fixed.
 The XML target does not yet contain the queries that select no elements (`count(//a)`, `//@id`, `//text()`), which
 make the XPath evaluator throw `InvalidOperationException`; they are added together with the per-file failure
 containment that handles them.

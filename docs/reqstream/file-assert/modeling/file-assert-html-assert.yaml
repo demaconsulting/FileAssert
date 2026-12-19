@@ -93,3 +93,18 @@ sections:
                   - FileAssertHtmlAssert_Run_ParserThrowsUnexpectedException_FailsFileWithReason
                   - FileAssertHtmlAssert_Run_CorruptEntryStream_FailsFileWithReason
                   - FileAssertHtmlAssert_Run_NonNodeQuery_FailsWithClearMessage
+
+              - id: FileAssert-FileAssertHtmlAssert-DocumentLimits
+                title: |
+                  The FileAssertHtmlAssert class shall read at most the fixed document limit of a file and shall
+                  make the parser refuse elements nested deeper than the fixed nesting limit, reporting either
+                  as a failure of that file that names the limit and its value.
+                justification: |
+                  The cost of building an HTML tree grows quadratically with the nesting, so a very deeply
+                  nested file would take minutes, and an enormous file would exhaust memory. Setting the
+                  parser's nesting option and bounding the read turn both into a clear failure of that file.
+                tests:
+                  - FileAssertHtmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+                  - FileAssertHtmlAssert_Run_NestingOverLimit_FailsFile
+                  - FileAssertHtmlAssert_Run_NestingWithinLimit_IsChecked
+                  - FileAssertHtmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit

@@ -83,6 +83,13 @@ fails with `could not be read as a zip archive`. An entry whose data is
 damaged fails with the reason, such as `could not be read as text`, and the
 other entries and tests are still checked.
 
+## Limits
+
+Every archive is read within fixed limits that no setting changes: at most 500,000 entries, at most 8 GiB read from
+all its entries together (counted on the bytes read, not on the sizes the archive claims), and, for an archive inside
+an archive, at most 256 MiB held in memory. A zip bomb, or an archive over a limit, fails with `could not be read as a
+zip archive` or `exceeds the fixed limit of N bytes`, naming the limit; the run goes on.
+
 ## Messages
 
 Messages about an entry name the archive and the entry, separated by `>`.

@@ -180,6 +180,13 @@ Domain objects are constructed and executed in the following layers:
   document type declaration ignored and no resolver, so entities are never expanded and nothing external is
   fetched; a query that does not select elements fails that query with a message that says so; JSON and YAML
   depth is bounded by the parsers' own limits and exceeded limits fail the file.
+- **Fixed resource limits**: Every file-type assert that reads content reads through `InputLimits`, which counts the
+  bytes actually read (64 MiB of text or JSON, 16 MiB of XML, HTML, or YAML), the XML assert scans the element
+  nesting before it builds a tree (1,000 levels), the HTML assert sets the parser's nesting option to the same limit,
+  and `FileAssertZipAssert` passes the limits to every archive it opens and to every nested entry. A file beyond a
+  limit fails only that file with a message that names the limit and its value; nothing is truncated (see
+  *InputLimits Design*). The limits are passed down from `FileAssertConfig.Parse` through `FileAssertTest.Create` and
+  `FileAssertFile.Create` as an optional parameter that only tests and the fuzz harness use.
 - **Secrets never reach a message**: The password of a `pdf:` block is a secret. It is resolved at
   run time from the environment, and no failure message, exception, or warning of the subsystem
   contains it (see *FileAssertPdfAssert Design*).

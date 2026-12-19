@@ -67,3 +67,16 @@ sections:
                 tests:
                   - FileAssertTextAssert_Run_CorruptEntryStream_FailsFileWithReason
                   - FileAssertTextAssert_Run_RegexRuleTimesOut_OtherRulesStillRun
+
+              - id: FileAssert-FileAssertTextAssert-ContentLimit
+                title: |
+                  The FileAssertTextAssert class shall read at most the fixed content limit of a file and shall
+                  report a larger file as a failure of that file that names the limit and its value, without
+                  applying any rule to a truncated text.
+                justification: |
+                  A text file is read into one string, so an enormous or endless file would exhaust memory
+                  before any rule ran. A fixed limit far above any real file turns that into a clear failure of
+                  that file, and applying no rule to part of the file keeps a passing result honest.
+                tests:
+                  - FileAssertTextAssert_Run_OverContentLimit_FailsFileNamingLimit
+                  - FileAssertTextAssert_Run_AtContentLimit_IsChecked

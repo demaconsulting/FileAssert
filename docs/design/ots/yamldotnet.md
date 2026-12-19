@@ -27,3 +27,8 @@ YamlDotNet is referenced as a NuGet package by the main `DemaConsulting.FileAsse
 Configuration subsystem constructs a deserializer to map YAML onto DTO types, and the YAML asserter
 loads documents under test through the same library. Parse exceptions are caught at the asserter
 boundary and reported through the context rather than propagating to the caller.
+
+The YAML asserter reads each document through `InputLimits.OpenReader` (at most 16 MiB), so the parser never sees
+more than the fixed limit. YamlDotNet bounds the nesting of a document itself and raises an
+`InvalidOperationException` (not a `YamlException`) when it is exceeded; the asserter catches it and fails the file. A
+regression test of a 100,000-level document pins this behavior against a library upgrade.

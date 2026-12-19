@@ -492,3 +492,23 @@ sections:
               - FileAssert-FileAssertYamlAssert-SafeParsing
             tests:
               - Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly
+
+          - id: FileAssert-Modeling-ContentLimits
+            title: |
+              The Modeling subsystem shall apply the fixed limits on content size, nesting depth, and
+              archive size to the files it checks, failing only the file that exceeds a limit with a message
+              that names the limit, and still checking the files that follow it.
+            justification: |
+              The files that a tool checks can be far larger, deeper, or more expanded than any real file. A
+              file beyond a limit must be reported as a problem with that file, within bounded memory and
+              time, so the tool can be pointed at untrusted build outputs and a hostile file cannot hide the
+              results of the others.
+            children:
+              - FileAssert-FileAssertTextAssert-ContentLimit
+              - FileAssert-FileAssertJsonAssert-ContentLimit
+              - FileAssert-FileAssertYamlAssert-DocumentLimit
+              - FileAssert-FileAssertXmlAssert-DocumentLimits
+              - FileAssert-FileAssertHtmlAssert-DocumentLimits
+              - FileAssert-FileAssertZipAssert-ArchiveLimits
+            tests:
+              - Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly

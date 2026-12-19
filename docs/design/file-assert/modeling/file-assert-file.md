@@ -32,7 +32,7 @@ file-type-specific assert units.
 ##### Factory Method
 
 ```csharp
-internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
+internal static FileAssertFile Create(FileAssertFileData data, string? testName = null, InputLimits? limits = null)
 ```
 
 The factory validates that `Pattern` is not null or whitespace before constructing
@@ -43,7 +43,10 @@ file-type assert is created from the corresponding data block when
 that block is present. `testName` is stored in `TestName` and forwarded to the nested
 `FileAssertZipAssert.Create`; it is passed at creation, not at run time, so that the
 `Run` signature stays unchanged. A `null` `testName` (a unit created directly, as in
-unit tests) omits the test name from messages.
+unit tests) omits the test name from messages. `limits` are the fixed limits (see *InputLimits Design*); they are
+passed to the text, JSON, YAML, XML, HTML, and zip asserts so that they bound what each reads, and a `null` value
+means `InputLimits.Default`. Production code never passes a value; tests and the fuzz harness pass small limits so
+that no input has to be large.
 
 ##### Execution Method
 
@@ -306,7 +309,7 @@ delegates per-file content validation to file-type-specific assert units.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(data, testName = null)` | Factory: validates and compiles the pattern, builds assert units. |
+| `Create(data, testName = null, limits = null)` | Factory: compiles the pattern, builds assert units. |
 | `NormalizePattern(pattern)` | Rewrites a pattern to the compiled form; drops one leading `/` (base-anchored). |
 | `IsAbsoluteOrUnc(pattern)` | Tells whether a pattern is absolute, UNC, or drive-qualified (`Create` rejects it). |
 | `Run(context, container)` | Discovers entries, checks count/size, runs assert units. |

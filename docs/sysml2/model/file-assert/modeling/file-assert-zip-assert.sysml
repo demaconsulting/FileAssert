@@ -12,4 +12,7 @@ package FileAssert_FileAssertZipAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-zip-assert.yaml");
         }
     }
+
+    // Applies the fixed archive limits to every archive it opens and passes them to nested entries
+    dependency FileAssertZipAssert to FileAssert_InputLimits::InputLimits;
 }
