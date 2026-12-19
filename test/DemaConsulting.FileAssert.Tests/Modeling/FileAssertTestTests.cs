@@ -375,6 +375,68 @@ public class FileAssertTestTests
     }
 
     /// <summary>
+    ///     Verifies that an exception that escapes the checks of one file entry fails the test with the
+    ///     unexpected-failure marker and that the next file entry still runs.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_FileEntryThrows_FailsAndRunsNextEntry()
+    {
+        // Arrange - two entries that match nothing, so each writes a "matched no files" error; the context
+        // fails the first such write, which no inner handler of the entry expects
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Files =
+            [
+                new FileAssertFileData { Pattern = "a-*.none" },
+                new FileAssertFileData { Pattern = "b-*.none" }
+            ]
+        });
+        var context = new FailingOnceContext();
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the first entry failed with the marker and the cause, and the second entry still ran
+        Assert.Equal(2, context.Errors.Count);
+        Assert.Equal(
+            "Test 'Docs' pattern 'a-*.none' failed unexpectedly: InvalidOperationException: context broke",
+            context.Errors[0]);
+        Assert.Contains("pattern 'b-*.none' in test 'Docs' matched no files", context.Errors[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     A context whose first error write throws, to simulate an unexpected failure inside a file entry; later
+    ///     writes are recorded.
+    /// </summary>
+    private sealed class FailingOnceContext : IContext
+    {
+        private bool _failed;
+
+        /// <summary>Gets the error messages recorded after the first, failing write.</summary>
+        public List<string> Errors { get; } = [];
+
+        /// <inheritdoc/>
+        public void WriteLine(string message) { }
+
+        /// <inheritdoc/>
+        public void WriteError(string message)
+        {
+            if (!_failed)
+            {
+                _failed = true;
+                throw new InvalidOperationException("context broke");
+            }
+
+            Errors.Add(message);
+        }
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message) { }
+    }
+
+    /// <summary>
     ///     Creates a files list with one entry that passes when nothing matches, for tests that need a
     ///     valid test but are not about its files.
     /// </summary>

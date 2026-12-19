@@ -3232,6 +3232,164 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Writes a zip archive whose first entry has a damaged local file header (its central directory is intact,
+    ///     so the archive opens and the entry then fails to read).
+    /// </summary>
+    /// <param name="path">The path of the archive to write.</param>
+    /// <param name="entryName">The name of the entry whose data is damaged.</param>
+    private static void WriteArchiveWithCorruptEntry(string path, string entryName)
+    {
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry(entryName);
+            using var stream = entry.Open();
+            using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
+            writer.Write("good");
+        }
+
+        // The signature of the first local file header is the first four bytes of the file
+        var bytes = File.ReadAllBytes(path);
+        bytes[0] = 0x00;
+        File.WriteAllBytes(path, bytes);
+    }
+
+    /// <summary>
+    ///     Reads the outcome of every test from a TRX results file.
+    /// </summary>
+    /// <param name="trxFile">The path of the TRX file.</param>
+    /// <returns>The outcome (<c>Passed</c> or <c>Failed</c>) of each test, by test name.</returns>
+    private static Dictionary<string, string> ReadTrxOutcomes(string trxFile) =>
+        System.Xml.Linq.XDocument.Load(trxFile)
+            .Descendants()
+            .Where(e => e.Name.LocalName == "UnitTestResult")
+            .ToDictionary(e => (string)e.Attribute("testName")!, e => (string)e.Attribute("outcome")!);
+
+    /// <summary>
+    ///     Test that a damaged entry in an archive fails only the test that checks it, that the next test still
+    ///     runs, and that the results file records both outcomes.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues()
+    {
+        // Arrange - an archive with a damaged entry, and a healthy file checked by a second test
+        using var tempDir = new TemporaryDirectory();
+        WriteArchiveWithCorruptEntry(tempDir.GetFilePath("archive.zip"), "inner.txt");
+        File.WriteAllText(tempDir.GetFilePath("plain.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: Archive
+                files:
+                  - pattern: "archive.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "good"
+              - name: Plain
+                files:
+                  - pattern: "plain.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run ends with the failing exit code and no crash, names the damaged entry, and both tests ran
+        Assert.Equal(1, exitCode);
+        Assert.Contains("archive.zip > inner.txt' could not be read as text", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["Archive"]);
+        Assert.Equal("Passed", outcomes["Plain"]);
+    }
+
+    /// <summary>
+    ///     Test that a set of hostile and damaged files (a corrupt archive, an entity-expansion bomb, a query that
+    ///     selects no elements, a YAML document nested far too deeply, and JSON with an escaped lone surrogate) each
+    ///     fail their own test with a message, never crash the run, and leave the healthy test passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash()
+    {
+        // Arrange - one file per hazard, and one healthy file
+        using var tempDir = new TemporaryDirectory();
+        WriteArchiveWithCorruptEntry(tempDir.GetFilePath("corrupt.zip"), "inner.txt");
+        var entities = string.Concat(Enumerable.Range(1, 9).Select(i =>
+            $"<!ENTITY e{i} \"{string.Concat(Enumerable.Repeat($"&e{i - 1};", 10))}\">"));
+        File.WriteAllText(
+            tempDir.GetFilePath("bomb.xml"),
+            $"<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY e0 \"ha\">{entities}]><root>&e9;</root>");
+        File.WriteAllText(tempDir.GetFilePath("count.xml"), "<root><a/><a/></root>");
+        File.WriteAllText(tempDir.GetFilePath("deep.yaml"), new string('[', 100_000));
+        File.WriteAllText(tempDir.GetFilePath("surrogate.json"), "{\"\\ud83d\":1}");
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: CorruptZip
+                files:
+                  - pattern: "corrupt.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "good"
+              - name: EntityBomb
+                files:
+                  - pattern: "bomb.xml"
+                    xml:
+                      - query: "//root"
+              - name: CountQuery
+                files:
+                  - pattern: "count.xml"
+                    xml:
+                      - query: "count(//a)"
+              - name: DeepYaml
+                files:
+                  - pattern: "deep.yaml"
+                    yaml:
+                      - query: "name"
+              - name: LoneSurrogate
+                files:
+                  - pattern: "surrogate.json"
+                    json:
+                      - query: "name"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and every bad file is named
+        Assert.Equal(1, exitCode);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        Assert.Contains("corrupt.zip > inner.txt' could not be read as text", output, StringComparison.Ordinal);
+        Assert.Contains("bomb.xml' could not be parsed as an XML document", output, StringComparison.Ordinal);
+        Assert.Contains("query 'count(//a)' must select elements", output, StringComparison.Ordinal);
+        Assert.Contains("deep.yaml' could not be parsed as a YAML document", output, StringComparison.Ordinal);
+        Assert.Contains("surrogate.json' query 'name' could not be evaluated", output, StringComparison.Ordinal);
+
+        // Assert - each hostile file failed its own test, and the healthy test still passed
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal(6, outcomes.Count);
+        Assert.All(
+            new[] { "CorruptZip", "EntityBomb", "CountQuery", "DeepYaml", "LoneSurrogate" },
+            name => Assert.Equal("Failed", outcomes[name]));
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
     ///     Test that the help verb lists the help topics.
     /// </summary>
     [Fact]

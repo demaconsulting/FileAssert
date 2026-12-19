@@ -26,11 +26,10 @@ namespace DemaConsulting.FileAssert.Fuzz.Targets;
 ///     Fuzz target for the <c>xml:</c> assertions: parses the input as an XML document and evaluates XPath queries.
 /// </summary>
 /// <remarks>
-///     The queries select elements, using functions, predicates, and axes, so the query evaluation is exercised as
-///     well as the parser. Every query selects elements: an XPath expression that evaluates to a number, a string,
-///     an attribute, or a text node (such as <c>count(//a)</c>, <c>//@id</c>, or <c>//text()</c>) throws an
-///     <see cref="InvalidOperationException"/> from the XPath evaluator, so such queries are added to this list
-///     together with the per-file failure containment that handles them.
+///     The queries use functions, predicates, and axes, so the query evaluation is exercised as well as the parser.
+///     They include expressions that do not select elements (<c>count(//*)</c>, <c>//@id</c>, and <c>//text()</c>):
+///     the XPath evaluator throws an <see cref="InvalidOperationException"/> for them, which the XML assert unit
+///     must turn into a failure of that query, so the target proves that it does.
 /// </remarks>
 internal static class XmlTarget
 {
@@ -53,6 +52,12 @@ internal static class XmlTarget
                   - query: "//*[local-name()='b']"
                     min: 0
                   - query: "/descendant::*[position()<5]"
+                    min: 0
+                  - query: "count(//*)"
+                    min: 0
+                  - query: "//@id"
+                    min: 0
+                  - query: "//text()"
                     min: 0
         """;
 

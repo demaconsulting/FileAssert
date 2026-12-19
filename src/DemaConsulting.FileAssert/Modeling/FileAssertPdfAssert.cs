@@ -411,7 +411,7 @@ internal sealed class FileAssertPdfAssert
         }
 
         var text = (data.Text ?? [])
-            .Select(FileAssertRule.Create)
+            .Select(rule => FileAssertRule.Create(rule, timeout))
             .ToList();
 
         // Parse the password template when one is declared; a syntax error is reported by kind only,

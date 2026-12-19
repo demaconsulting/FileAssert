@@ -124,13 +124,31 @@ internal sealed class FileAssertJsonAssert
             context.WriteError($"File '{displayPath}' could not be read");
             return;
         }
+        catch (InvalidDataException ex)
+        {
+            // Corrupt archive data (and any fixed limit) is a failure of this file, with the reason
+            context.WriteError($"File '{displayPath}' could not be read as JSON: {ex.Message}");
+            return;
+        }
 
         // Evaluate each query against the document root and apply count constraints
         using (document)
         {
             foreach (var q in _queries)
             {
-                var n = CountJsonNodes(document.RootElement, q.Query);
+                // System.Text.Json reports a property name it cannot decode (an escaped lone surrogate)
+                // as an InvalidOperationException when the name is compared; that fails this query only
+                int n;
+                try
+                {
+                    n = CountJsonNodes(document.RootElement, q.Query);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    context.WriteError($"File '{displayPath}' query '{q.Query}' could not be evaluated: {ex.Message}");
+                    continue;
+                }
+
                 ApplyConstraints(context, displayPath, q.Query, q.Count, q.Min, q.Max, n);
             }
         }

@@ -154,6 +154,10 @@ internal sealed class FileAssertTest
     ///     The base directory is wrapped in a <see cref="DirectoryFileContainer"/> to provide
     ///     a uniform file-access abstraction. This allows all file assertions to work identically
     ///     whether they are applied to a directory or (when called recursively) to a zip archive.
+    ///     Each file assertion runs inside a guard, the outermost tier of the failure containment: an exception
+    ///     that escapes it is written as <c>Test '{name}' pattern '{pattern}' failed unexpectedly: {Type}: {Message}</c>
+    ///     (see <see cref="FileAssertFile.UnexpectedFailureMarker"/>), which fails this test, and the next file
+    ///     assertion still runs, so a defect while checking one file can never end the run.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="basePath">The base directory path against which file patterns are evaluated.</param>
@@ -171,7 +175,19 @@ internal sealed class FileAssertTest
         // Execute each file assertion in sequence
         foreach (var file in Files)
         {
-            file.Run(context, container);
+            try
+            {
+                file.Run(context, container);
+            }
+            // Generic catch is justified here: this is the last safety net of the failure containment. An
+            // exception that escaped every narrower handler is reported with the unexpected-failure marker, so
+            // it is visible as a defect, and fails only this test; the remaining file assertions still run.
+            catch (Exception ex)
+            {
+                context.WriteError(
+                    $"Test '{Name}' pattern '{file.Pattern}' {FileAssertFile.UnexpectedFailureMarker}: " +
+                    FileAssertFile.Describe(ex));
+            }
         }
     }
 }

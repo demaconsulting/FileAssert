@@ -28,7 +28,8 @@ namespace DemaConsulting.FileAssert.Fuzz.Targets;
 /// <remarks>
 ///     The assert unit is called directly, not through the failure containment of the file loop, so a defect in the
 ///     unit surfaces as an exception. The regular expressions are fixed and each starts with a literal, so the
-///     fixed rules cannot themselves be the cause of a slow input.
+///     fixed rules cannot themselves be the cause of a slow input; a short regular expression timeout still keeps a
+///     pathological input from looking like a hang, and a timeout is a rule failure, not a crash.
 /// </remarks>
 internal static class TextTarget
 {
@@ -50,7 +51,8 @@ internal static class TextTarget
         """;
 
     /// <summary>The text assert unit built once from <see cref="Config"/>.</summary>
-    private static readonly FileAssertTextAssert Checks = FileAssertTextAssert.Create(TargetSupport.LoadFileData(Config).Text!);
+    private static readonly FileAssertTextAssert Checks = FileAssertTextAssert.Create(
+        TargetSupport.LoadFileData(Config).Text!, TimeSpan.FromMilliseconds(100));
 
     /// <summary>
     ///     Runs the target.

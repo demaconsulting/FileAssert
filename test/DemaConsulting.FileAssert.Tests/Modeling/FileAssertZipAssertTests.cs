@@ -1531,4 +1531,78 @@ public sealed class FileAssertZipAssertTests
             File.Delete(tempFile);
         }
     }
+
+    /// <summary>
+    ///     Verifies that a file that is not a zip archive fails that file with the reason, and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason()
+    {
+        // Arrange - a file that holds text, not an archive
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, "this is not a zip archive");
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*.txt", Count = 0 }]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - one failure that names the file and carries the reason
+            var error = Assert.Single(context.Errors);
+            Assert.Contains("could not be read as a zip archive: ", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that an archive entry whose data is corrupt fails only that entry, with the reason, and that
+    ///     the next entry of the archive is still checked (regression found by fuzzing).
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly()
+    {
+        // Arrange - two entries; the first local file header is damaged while the central directory stays valid
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, [("a.txt", "good"), ("b.txt", "bad")]);
+            var bytes = File.ReadAllBytes(tempFile);
+            bytes[0] = 0x00;
+            File.WriteAllBytes(tempFile, bytes);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files =
+                [
+                    new FileAssertFileData
+                    {
+                        Pattern = "*.txt",
+                        Text = [new FileAssertRuleData { Contains = "good" }]
+                    }
+                ]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - a.txt fails as unreadable with the reason, and b.txt was still read and checked
+            Assert.Equal(2, context.Errors.Count);
+            Assert.Contains("a.txt' could not be read as text: ", context.Errors[0], StringComparison.Ordinal);
+            Assert.Contains("b.txt' does not contain expected text 'good'", context.Errors[1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
 }

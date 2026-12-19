@@ -104,8 +104,8 @@ internal sealed class FileAssertHtmlAssert
         // Compute the display path once for use in error messages
         var displayPath = container.GetDisplayPath(entryPath);
 
-        // Load the HTML document using HtmlAgilityPack; HAP is lenient by design so only
-        // I/O failures are treated as parse errors
+        // Load the HTML document using HtmlAgilityPack; HAP is lenient by design, so a read failure is the
+        // usual cause of a parse error, and anything the parser itself throws fails this file only
         var doc = new HtmlDocument();
         try
         {
@@ -115,6 +115,15 @@ internal sealed class FileAssertHtmlAssert
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be parsed as an HTML document");
+            return;
+        }
+        // Generic catch is justified here: HtmlAgilityPack throws a plain System.Exception for some documents
+        // (for example when its nesting limit is exceeded), so the parse failure has no narrower type to catch.
+        // The exception comes from the parser or the entry stream, and the message names the reason; the file
+        // fails, and the run continues.
+        catch (Exception ex)
+        {
+            context.WriteError($"File '{displayPath}' could not be parsed as an HTML document: {ex.Message}");
             return;
         }
 
@@ -128,7 +137,8 @@ internal sealed class FileAssertHtmlAssert
             }
             catch (XPathException)
             {
-                context.WriteError($"File '{displayPath}' query '{q.Query}' is not a valid XPath expression");
+                context.WriteError(
+                    $"File '{displayPath}' query '{q.Query}' is not a valid XPath expression that selects nodes");
                 continue;
             }
 

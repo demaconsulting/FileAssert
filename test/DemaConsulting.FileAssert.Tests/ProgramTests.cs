@@ -454,4 +454,59 @@ public class ProgramTests
         // Assert
         Assert.False(string.IsNullOrWhiteSpace(version));
     }
+
+    /// <summary>
+    ///     Test that an exception of no expected kind, thrown by the program logic, is reported as an error with
+    ///     its type and message and exit code 1, and is not re-thrown.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_UnexpectedFailure_ReportsErrorAndReturnsOneWithoutRethrow()
+    {
+        // Arrange: capture stderr and inject program logic that throws an exception nothing expects
+        var originalError = Console.Error;
+        try
+        {
+            using var errorWriter = new StringWriter();
+            Console.SetError(errorWriter);
+
+            // Act: the call itself must not throw
+            var result = Program.Execute(["--silent"], _ => throw new NotSupportedException("boom"));
+
+            // Assert: one error line with the type and the message, and the failing exit code
+            Assert.Equal(1, result);
+            Assert.Equal(
+                $"Error: Unexpected error: NotSupportedException: boom{Environment.NewLine}",
+                errorWriter.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an expected failure thrown by the program logic keeps the one-line <c>Error:</c> report.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_ExpectedFailure_ReportsErrorAndReturnsOne()
+    {
+        // Arrange: capture stderr and inject program logic that throws an expected failure
+        var originalError = Console.Error;
+        try
+        {
+            using var errorWriter = new StringWriter();
+            Console.SetError(errorWriter);
+
+            // Act
+            var result = Program.Execute(["--silent"], _ => throw new InvalidDataException("bad data"));
+
+            // Assert: the plain Error: line without the unexpected-error wording
+            Assert.Equal(1, result);
+            Assert.Equal($"Error: bad data{Environment.NewLine}", errorWriter.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
 }

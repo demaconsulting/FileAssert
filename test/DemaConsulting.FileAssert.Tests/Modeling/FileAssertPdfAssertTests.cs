@@ -1849,6 +1849,44 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
+    ///     Verifies that the regular expression timeout given to the PDF unit also applies to the body text
+    ///     rules: a text rule that times out fails that rule, the next text rule still runs, and nothing is thrown.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_TextMatchesRule_RegexTimesOut_WritesErrorAndContinues()
+    {
+        // Arrange - a pattern that backtracks catastrophically on the page text, then a second rule that fails
+        var pageText = new string('a', 40) + "b";
+        var data = new FileAssertPdfData
+        {
+            Text =
+            [
+                new FileAssertRuleData { Matches = "^(a+)+$" },
+                new FileAssertRuleData { Contains = "missing" }
+            ]
+        };
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), BuildPdf([pageText]));
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(data, null, TimeSpan.FromMilliseconds(50));
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.Run(context, container, "input.pdf");
+            exitCode = context.ExitCode;
+        }
+
+        // Assert - the timeout is a failure of its rule, and the second rule was still evaluated
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains("rule '^(a+)+$' could not be evaluated", log, StringComparison.Ordinal);
+        Assert.Contains("does not contain expected text 'missing'", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that an error while the assertions read an opened document fails that file only: the
     ///     error is reported without throwing, and the next file is checked normally.
     /// </summary>

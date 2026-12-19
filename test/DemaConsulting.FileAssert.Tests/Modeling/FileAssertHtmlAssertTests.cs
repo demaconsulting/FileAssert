@@ -590,6 +590,66 @@ public sealed class FileAssertHtmlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a parser failure of a type the HTML unit does not know (HtmlAgilityPack throws a plain
+    ///     exception for some documents) fails that file with the reason instead of escaping.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_ParserThrowsUnexpectedException_FailsFileWithReason()
+    {
+        // Arrange - an entry whose stream fails with an exception type outside the I/O family
+        var assertion = FileAssertHtmlAssert.Create([new FileAssertQueryData { Query = "//p" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new NotSupportedException("parser gave up"));
+
+        // Act
+        assertion.Run(context, container, "page.html");
+
+        // Assert - one failure naming the file and the reason
+        var error = Assert.Single(context.Errors);
+        Assert.Equal("File 'page.html' could not be parsed as an HTML document: parser gave up", error);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry stream that fails with <see cref="InvalidDataException"/> (the exception that
+    ///     corrupt archive data raises) fails that file with the reason and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_CorruptEntryStream_FailsFileWithReason()
+    {
+        // Arrange - an entry whose stream reports corrupt data on the first read
+        var assertion = FileAssertHtmlAssert.Create([new FileAssertQueryData { Query = "//p" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("A local file header is corrupt."));
+
+        // Act
+        assertion.Run(context, container, "page.html");
+
+        // Assert - one failure naming the file and the reason
+        var error = Assert.Single(context.Errors);
+        Assert.Equal(
+            "File 'page.html' could not be parsed as an HTML document: A local file header is corrupt.", error);
+    }
+
+    /// <summary>
+    ///     Verifies that a query that does not select nodes (a number such as <c>count(//p)</c>) fails with a
+    ///     message that says what a query must be, and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_NonNodeQuery_FailsWithClearMessage()
+    {
+        // Arrange - count() evaluates to a number, not a node set
+        var query = new FileAssertQueryData { Query = "count(//p)", Min = 0 };
+
+        // Act
+        var errors = RunQuery("<html><body><p>x</p></body></html>", query);
+
+        // Assert - the message names the query and says that it must select nodes
+        var error = Assert.Single(errors);
+        Assert.Contains("query 'count(//p)'", error, StringComparison.Ordinal);
+        Assert.Contains("is not a valid XPath expression that selects nodes", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Captures error messages written via <see cref="WriteError"/> for assertion in tests.
     /// </summary>
     private sealed class CapturingContext : IContext
@@ -626,5 +686,69 @@ public sealed class FileAssertHtmlAssertTests
 
         /// <inheritdoc/>
         public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A file container whose entry opens normally but whose stream fails with the given exception on the
+    ///     first read, to simulate corrupt archive data or a parser failure.
+    /// </summary>
+    /// <param name="fault">The exception that every read of the entry stream throws.</param>
+    private sealed class FaultingFileContainer(Exception fault) : IFileContainer
+    {
+        /// <inheritdoc/>
+        public IReadOnlyList<string> GetEntries() => ["page.html"];
+
+        /// <inheritdoc/>
+        public Stream OpenEntry(string entryPath) => new FaultingStream(fault);
+
+        /// <inheritdoc/>
+        public long GetEntrySize(string entryPath) => 0;
+
+        /// <inheritdoc/>
+        public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A readable stream whose reads always fail with the given exception.
+    /// </summary>
+    /// <param name="fault">The exception that every read throws.</param>
+    private sealed class FaultingStream(Exception fault) : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw fault;
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

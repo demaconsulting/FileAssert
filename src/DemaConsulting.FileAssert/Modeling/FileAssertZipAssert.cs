@@ -136,9 +136,15 @@ internal sealed class FileAssertZipAssert
                 throw;
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be read as a zip archive");
+            return;
+        }
+        catch (InvalidDataException ex)
+        {
+            // Not a zip archive, or corrupt archive data: the file fails, and the message carries the reason
+            context.WriteError($"File '{displayPath}' could not be read as a zip archive: {ex.Message}");
             return;
         }
 

@@ -536,6 +536,46 @@ public sealed class FileAssertJsonAssertTests
     }
 
     /// <summary>
+    ///     Verifies that an entry stream that fails with <see cref="InvalidDataException"/> (the exception that
+    ///     corrupt archive data raises) fails that file with the reason and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertJsonAssert_Run_CorruptEntryStream_FailsFileWithReason()
+    {
+        // Arrange - an entry whose stream reports corrupt data on the first read
+        var assertion = FileAssertJsonAssert.Create([new FileAssertQueryData { Query = "name" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("A local file header is corrupt."));
+
+        // Act
+        assertion.Run(context, container, "data");
+
+        // Assert - one failure naming the file and the reason
+        var error = Assert.Single(context.Errors);
+        Assert.Equal("File 'data' could not be read as JSON: A local file header is corrupt.", error);
+    }
+
+    /// <summary>
+    ///     Verifies that a property name holding an escaped lone surrogate, which System.Text.Json refuses to
+    ///     compare with an <see cref="InvalidOperationException"/>, fails that query only (regression found by
+    ///     fuzzing).
+    /// </summary>
+    [Fact]
+    public void FileAssertJsonAssert_Run_EscapedLoneSurrogateInPropertyName_FailsQueryCleanly()
+    {
+        // Arrange - the smallest document that made the property lookup throw: a high surrogate with no low one
+        var query = new FileAssertQueryData { Query = "name" };
+
+        // Act
+        var errors = RunQuery("{\"\\ud83d\":1}", query);
+
+        // Assert - the failure names the query and carries the parser's reason
+        var error = Assert.Single(errors);
+        Assert.Contains("query 'name' could not be evaluated", error, StringComparison.Ordinal);
+        Assert.Contains("surrogate", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Captures error messages written via <see cref="WriteError"/> for assertion in tests.
     /// </summary>
     private sealed class CapturingContext : IContext
@@ -572,5 +612,69 @@ public sealed class FileAssertJsonAssertTests
 
         /// <inheritdoc/>
         public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A file container whose entry opens normally but whose stream fails with the given exception on the
+    ///     first read, to simulate corrupt archive data.
+    /// </summary>
+    /// <param name="fault">The exception that every read of the entry stream throws.</param>
+    private sealed class FaultingFileContainer(Exception fault) : IFileContainer
+    {
+        /// <inheritdoc/>
+        public IReadOnlyList<string> GetEntries() => ["data"];
+
+        /// <inheritdoc/>
+        public Stream OpenEntry(string entryPath) => new FaultingStream(fault);
+
+        /// <inheritdoc/>
+        public long GetEntrySize(string entryPath) => 0;
+
+        /// <inheritdoc/>
+        public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A readable stream whose reads always fail with the given exception.
+    /// </summary>
+    /// <param name="fault">The exception that every read throws.</param>
+    private sealed class FaultingStream(Exception fault) : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw fault;
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

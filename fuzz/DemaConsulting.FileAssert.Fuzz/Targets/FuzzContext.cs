@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Cli;
+using DemaConsulting.FileAssert.Modeling;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -32,18 +33,6 @@ namespace DemaConsulting.FileAssert.Fuzz.Targets;
 /// </remarks>
 internal sealed class FuzzContext : IContext
 {
-    /// <summary>
-    ///     The text that marks a message written by FileAssert's safety net for an unexpected failure.
-    /// </summary>
-    /// <remarks>
-    ///     The safety net that contains an unexpected exception to one file (see the failure containment design)
-    ///     writes <c>... failed unexpectedly: {Type}: {Message}</c>. A fuzz target treats such a message as a
-    ///     crash, because the net must never hide a defect from the fuzzer. This constant mirrors the text of
-    ///     <c>FileAssertFile.UnexpectedFailureMarker</c>; it is a separate constant only so that the harness builds
-    ///     before that safety net exists, and the replacement is a one-line change.
-    /// </remarks>
-    internal const string UnexpectedFailureMarker = "failed unexpectedly";
-
     /// <summary>
     ///     The most error messages kept; later messages are counted but not stored.
     /// </summary>
@@ -93,7 +82,7 @@ internal sealed class FuzzContext : IContext
     internal void AssertNoUnexpectedFailure()
     {
         var unexpected = _errors.FirstOrDefault(
-            message => message.Contains(UnexpectedFailureMarker, StringComparison.Ordinal));
+            message => message.Contains(FileAssertFile.UnexpectedFailureMarker, StringComparison.Ordinal));
         if (unexpected != null)
         {
             throw new FuzzCrashException($"FileAssert contained an unexpected failure: {unexpected}");

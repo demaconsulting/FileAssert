@@ -47,15 +47,19 @@ internal sealed class FileAssertTextAssert
     ///     Creates a new <see cref="FileAssertTextAssert"/> from the provided rule data.
     /// </summary>
     /// <param name="data">The list of rule data objects from YAML configuration.</param>
+    /// <param name="regexTimeout">
+    ///     The evaluation timeout of the regular expression rules, or null for <see cref="RegexTimeout.Default"/>.
+    ///     Production code never passes a value; it exists so that tests can provoke a timeout quickly.
+    /// </param>
     /// <returns>A new <see cref="FileAssertTextAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the list holds no rule (it would check nothing) or when a rule is invalid.
     /// </exception>
-    internal static FileAssertTextAssert Create(IEnumerable<FileAssertRuleData> data)
+    internal static FileAssertTextAssert Create(IEnumerable<FileAssertRuleData> data, TimeSpan? regexTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(data);
-        var rules = data.Select(FileAssertRule.Create).ToList();
+        var rules = data.Select(rule => FileAssertRule.Create(rule, regexTimeout)).ToList();
 
         // A list with no rule would check nothing
         if (rules.Count == 0)
@@ -96,6 +100,12 @@ internal sealed class FileAssertTextAssert
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be read as text");
+            return;
+        }
+        catch (InvalidDataException ex)
+        {
+            // Corrupt archive data (and any fixed limit) is a failure of this file, with the reason
+            context.WriteError($"File '{displayPath}' could not be read as text: {ex.Message}");
             return;
         }
 

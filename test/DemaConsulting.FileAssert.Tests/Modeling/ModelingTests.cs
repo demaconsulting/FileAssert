@@ -1101,4 +1101,113 @@ public class ModelingTests
         // Assert
         Assert.Equal(0, context.ExitCode);
     }
+
+    /// <summary>
+    ///     Verifies that a damaged entry in an archive fails only that file: its failure is reported with the
+    ///     reason, and the other file assertions of the test are still checked afterwards.
+    /// </summary>
+    [Fact]
+    public void Modeling_FileFailure_CorruptZipEntry_FailsThatFileOnly_OthersStillChecked()
+    {
+        // Arrange - an archive whose only entry has a damaged local header, and a healthy file checked after it
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("a-archive.zip"), ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("inner.txt");
+            using var stream = entry.Open();
+            stream.Write("good"u8);
+        }
+
+        var archiveBytes = File.ReadAllBytes(tempDir.GetFilePath("a-archive.zip"));
+        archiveBytes[0] = 0x00;
+        File.WriteAllBytes(tempDir.GetFilePath("a-archive.zip"), archiveBytes);
+        File.WriteAllText(tempDir.GetFilePath("b-plain.txt"), "hello");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Mixed",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "a-archive.zip",
+                    Zip = new FileAssertZipData
+                    {
+                        Files =
+                        [
+                            new FileAssertFileData
+                            {
+                                Pattern = "inner.txt",
+                                Text = [new FileAssertRuleData { Contains = "good" }]
+                            }
+                        ]
+                    }
+                },
+                new FileAssertFileData
+                {
+                    Pattern = "b-plain.txt",
+                    Text = [new FileAssertRuleData { Contains = "absent-text" }]
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the damaged entry failed with a reason, and the later file was still checked
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Contains("a-archive.zip > inner.txt' could not be read as text: ", context.ErrorMessages[0], StringComparison.Ordinal);
+        Assert.Contains("b-plain.txt' does not contain expected text 'absent-text'", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.All(
+            context.ErrorMessages,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that hostile and malformed content in each parsed format (an entity-expansion bomb, a query that
+    ///     selects no elements, a YAML document nested far too deeply, JSON with an escaped lone surrogate, and
+    ///     HTML queried with a non-node expression) fails its own file with a clear message and nothing else.
+    /// </summary>
+    [Fact]
+    public void Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly()
+    {
+        // Arrange - one file per hazard
+        using var tempDir = new TemporaryDirectory();
+        var entities = string.Concat(Enumerable.Range(1, 9).Select(i =>
+            $"<!ENTITY e{i} \"{string.Concat(Enumerable.Repeat($"&e{i - 1};", 10))}\">"));
+        File.WriteAllText(
+            tempDir.GetFilePath("a-bomb.xml"),
+            $"<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY e0 \"ha\">{entities}]><root>&e9;</root>");
+        File.WriteAllText(tempDir.GetFilePath("b-count.xml"), "<root><a/></root>");
+        File.WriteAllText(tempDir.GetFilePath("c-deep.yaml"), new string('[', 100_000));
+        File.WriteAllText(tempDir.GetFilePath("d-surrogate.json"), "{\"\\ud83d\":1}");
+        File.WriteAllText(tempDir.GetFilePath("e-page.html"), "<html><body><p>x</p></body></html>");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Hostile",
+            Files =
+            [
+                new FileAssertFileData { Pattern = "a-bomb.xml", Xml = [new FileAssertQueryData { Query = "//root" }] },
+                new FileAssertFileData { Pattern = "b-count.xml", Xml = [new FileAssertQueryData { Query = "count(//a)" }] },
+                new FileAssertFileData { Pattern = "c-deep.yaml", Yaml = [new FileAssertQueryData { Query = "name" }] },
+                new FileAssertFileData { Pattern = "d-surrogate.json", Json = [new FileAssertQueryData { Query = "name" }] },
+                new FileAssertFileData { Pattern = "e-page.html", Html = [new FileAssertQueryData { Query = "count(//p)" }] }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - exactly one failure per file, in order, and none is an unexpected failure
+        Assert.Equal(5, context.ErrorMessages.Count);
+        Assert.Contains("a-bomb.xml' could not be parsed as an XML document", context.ErrorMessages[0], StringComparison.Ordinal);
+        Assert.Contains("query 'count(//a)' must select elements", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("c-deep.yaml' could not be parsed as a YAML document", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Contains("d-surrogate.json' query 'name' could not be evaluated", context.ErrorMessages[3], StringComparison.Ordinal);
+        Assert.Contains("is not a valid XPath expression that selects nodes", context.ErrorMessages[4], StringComparison.Ordinal);
+        Assert.All(
+            context.ErrorMessages,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
 }

@@ -107,11 +107,18 @@ internal sealed class FileAssertXmlAssert
         try
         {
             using var stream = container.OpenEntry(entryPath);
-            document = XDocument.Load(stream);
+            document = LoadDocument(stream);
         }
         catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be parsed as an XML document");
+            return;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException)
+        {
+            // Corrupt archive data (and any fixed limit) fails this file, and so does the argument error that
+            // the XML reader raises for some malformed byte sequences; both carry the reason
+            context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {ex.Message}");
             return;
         }
 
@@ -128,9 +135,44 @@ internal sealed class FileAssertXmlAssert
                 context.WriteError($"File '{displayPath}' query '{q.Query}' is not a valid XPath expression");
                 continue;
             }
+            catch (InvalidOperationException)
+            {
+                // The evaluator throws this when the expression does not select elements: a number, a string,
+                // a Boolean, an attribute, a text node, or the document itself (for example count(//a))
+                context.WriteError(
+                    $"File '{displayPath}' query '{q.Query}' must select elements; " +
+                    "it evaluated to something else (a number, string, Boolean, attribute, text, or the document)");
+                continue;
+            }
 
             ApplyConstraints(context, displayPath, q.Query, q.Count, q.Min, q.Max, n);
         }
+    }
+
+    /// <summary>
+    ///     Loads an XML document from a stream with a parser configured for untrusted input.
+    /// </summary>
+    /// <remarks>
+    ///     The document type declaration is ignored (<see cref="DtdProcessing.Ignore"/>): a document that carries a
+    ///     <c>DOCTYPE</c> (XHTML, a property list, many SVG files) still loads, but its DTD is skipped, so no entity
+    ///     defined there is ever expanded and an entity-expansion bomb is inert. A reference to an entity that only a
+    ///     DTD defines therefore fails the file as unparseable. No resolver is set, so no external resource is ever
+    ///     fetched. The reader is disposed before the stream is, and does not close the stream.
+    /// </remarks>
+    /// <param name="stream">The stream that holds the XML document. Must not be null.</param>
+    /// <returns>The loaded document.</returns>
+    /// <exception cref="XmlException">Thrown when the stream is not a well-formed XML document.</exception>
+    private static XDocument LoadDocument(Stream stream)
+    {
+        // Ignore the DTD and resolve nothing external, so the document cannot trigger entity expansion or I/O
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Ignore,
+            XmlResolver = null
+        };
+
+        using var reader = XmlReader.Create(stream, settings);
+        return XDocument.Load(reader);
     }
 
     /// <summary>

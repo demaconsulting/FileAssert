@@ -553,6 +553,189 @@ public sealed class FileAssertXmlAssertTests
     }
 
     /// <summary>
+    ///     Runs the XML assertion for one query against the given raw bytes and returns the errors it wrote.
+    /// </summary>
+    /// <param name="content">The bytes of the file to check.</param>
+    /// <param name="query">The query data to apply.</param>
+    /// <returns>The error messages written while the assertion ran.</returns>
+    private static List<string> RunBytes(byte[] content, FileAssertQueryData query)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(tempFile, content);
+            var assertion = FileAssertXmlAssert.Create([query]);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return [.. context.Errors];
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a query that does not select elements (a number, a string, a Boolean, an attribute, or
+    ///     text) fails that query with a clear message instead of throwing.
+    /// </summary>
+    /// <param name="xpath">The query that does not select elements.</param>
+    [Theory]
+    [InlineData("count(//item)")]
+    [InlineData("string(//item)")]
+    [InlineData("not(//item)")]
+    [InlineData("//item/@id")]
+    [InlineData("//item/text()")]
+    public void FileAssertXmlAssert_Run_NonElementQuery_FailsWithClearMessage(string xpath)
+    {
+        // Arrange - the evaluator throws InvalidOperationException for these results
+        var query = new FileAssertQueryData { Query = xpath, Min = 0 };
+
+        // Act
+        var errors = RunQuery("<root><item id=\"1\">one</item></root>", query);
+
+        // Assert - one failure that names the query and says what a query must select
+        var error = Assert.Single(errors);
+        Assert.Contains($"query '{xpath}' must select elements", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a malformed XPath expression still reports the invalid-expression message.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_MalformedXPath_ReportsInvalidExpression()
+    {
+        // Arrange - an expression with an unbalanced predicate
+        var query = new FileAssertQueryData { Query = "//item[", Min = 0 };
+
+        // Act
+        var errors = RunQuery("<root><item/></root>", query);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Contains("is not a valid XPath expression", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document that uses a DTD to define nested entities (an entity-expansion bomb) is inert:
+    ///     the DTD is ignored, no entity is expanded, and a reference to such an entity fails the file at once.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_DtdEntityBomb_IsInertAndFailsFile()
+    {
+        // Arrange - each entity is ten copies of the previous one; fully expanded the last is 10^9 characters
+        var entities = string.Concat(Enumerable.Range(1, 9).Select(i => $"<!ENTITY e{i} \"&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};&e{i - 1};\">"));
+        var bomb = $"<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY e0 \"ha\">{entities}]><root>&e9;</root>";
+        var query = new FileAssertQueryData { Query = "//root", Min = 0 };
+
+        // Act
+        var errors = RunQuery(bomb, query);
+
+        // Assert - the file fails as unparseable (the entity is undeclared once the DTD is ignored)
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as an XML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document that merely carries a document type declaration (a DOCTYPE with an internal
+    ///     subset) is still accepted and queried: the declaration is skipped, not rejected.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_DoctypeDeclaration_IsAcceptedAndIgnored()
+    {
+        // Arrange - a DOCTYPE with an internal subset that no content refers to
+        var query = new FileAssertQueryData { Query = "//item", Count = 1 };
+
+        // Act
+        var errors = RunQuery("<!DOCTYPE root [<!ENTITY x \"y\">]><root><item/></root>", query);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a document type declaration that names an external DTD is accepted and that nothing
+    ///     is fetched: no resolver is set, so the reference is never followed.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_ExternalDtdReference_IsNotFollowed()
+    {
+        // Arrange - an external DTD on a port that cannot be reached; following it would fail or hang
+        var query = new FileAssertQueryData { Query = "//item", Count = 1 };
+
+        // Act
+        var errors = RunQuery("<!DOCTYPE root SYSTEM \"http://127.0.0.1:9/never.dtd\"><root><item/></root>", query);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a reference to an entity that no DTD of the document is read to declare fails the file
+    ///     as unparseable.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_UndeclaredEntityReference_FailsFile()
+    {
+        // Arrange - a custom entity reference with no DTD in the document
+        var query = new FileAssertQueryData { Query = "//root", Min = 0 };
+
+        // Act
+        var errors = RunQuery("<root>&custom;</root>", query);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as an XML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an XML declaration that holds bytes the reader cannot decode, which made the XML reader
+    ///     throw an <see cref="ArgumentOutOfRangeException"/>, fails that file with the reason (regression found
+    ///     by fuzzing).
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_UndecodableBytesInDeclaration_FailsFileCleanly()
+    {
+        // Arrange - the smallest input found: one 0xFF byte inside the version value of the declaration
+        var content = new List<byte>();
+        content.AddRange(System.Text.Encoding.ASCII.GetBytes("<?xml version=\"1.0"));
+        content.Add(0xFF);
+        content.AddRange(System.Text.Encoding.ASCII.GetBytes("\" encoding=\"utf-8\"?><root/>"));
+        var query = new FileAssertQueryData { Query = "//root", Min = 0 };
+
+        // Act
+        var errors = RunBytes([.. content], query);
+
+        // Assert - one failure for the file, whichever way the reader reported the problem
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as an XML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry stream that fails with <see cref="InvalidDataException"/> (the exception that
+    ///     corrupt archive data raises) fails that file with the reason and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_CorruptEntryStream_FailsFileWithReason()
+    {
+        // Arrange - an entry whose stream reports corrupt data on the first read
+        var assertion = FileAssertXmlAssert.Create([new FileAssertQueryData { Query = "//item" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("A local file header is corrupt."));
+
+        // Act
+        assertion.Run(context, container, "data");
+
+        // Assert - one failure naming the file and the reason
+        var error = Assert.Single(context.Errors);
+        Assert.Equal(
+            "File 'data' could not be parsed as an XML document: A local file header is corrupt.", error);
+    }
+
+    /// <summary>
     ///     Captures error messages written via <see cref="WriteError"/> for assertion in tests.
     /// </summary>
     private sealed class CapturingContext : IContext
@@ -570,5 +753,69 @@ public sealed class FileAssertXmlAssertTests
 
         /// <inheritdoc/>
         public void WriteWarning(string message) { }
+    }
+
+    /// <summary>
+    ///     A file container whose entry opens normally but whose stream fails with the given exception on the
+    ///     first read, to simulate corrupt archive data.
+    /// </summary>
+    /// <param name="fault">The exception that every read of the entry stream throws.</param>
+    private sealed class FaultingFileContainer(Exception fault) : IFileContainer
+    {
+        /// <inheritdoc/>
+        public IReadOnlyList<string> GetEntries() => ["data"];
+
+        /// <inheritdoc/>
+        public Stream OpenEntry(string entryPath) => new FaultingStream(fault);
+
+        /// <inheritdoc/>
+        public long GetEntrySize(string entryPath) => 0;
+
+        /// <inheritdoc/>
+        public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A readable stream whose reads always fail with the given exception.
+    /// </summary>
+    /// <param name="fault">The exception that every read throws.</param>
+    private sealed class FaultingStream(Exception fault) : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw fault;
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

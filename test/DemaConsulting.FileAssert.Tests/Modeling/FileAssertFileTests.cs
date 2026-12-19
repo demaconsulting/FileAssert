@@ -551,4 +551,183 @@ public class FileAssertFileTests
         // Assert - backslash pattern must match the forward-slash normalized entry
         Assert.Equal(0, context.ExitCode);
     }
+
+    /// <summary>
+    ///     Verifies that an exception that no assert unit expected, thrown while one entry is checked, fails that
+    ///     entry with the unexpected-failure marker and that the next entry is still checked.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_AsserterThrows_FailsFileAndContinues()
+    {
+        // Arrange - the first entry cannot be opened (an exception type the text assert does not handle); the
+        // second opens, and does not hold the text the rule requires
+        var file = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Text = [new FileAssertRuleData { Contains = "absent-text" }]
+        });
+        var container = new ScriptedContainer(["a.txt", "b.txt"], openFault: new InvalidCastException("boom"), faultingName: "a.txt");
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        file.Run(context, container);
+
+        // Assert - a.txt failed with the marker and the cause, and b.txt was checked after it
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal(
+            "File 'a.txt' text checks failed unexpectedly: InvalidCastException: boom", context.ErrorMessages[0]);
+        Assert.Equal("File 'b.txt' does not contain expected text 'absent-text'", context.ErrorMessages[1]);
+    }
+
+    /// <summary>
+    ///     Verifies that an unexpected exception from the size check fails the size checks of that entry with the
+    ///     marker, and that the type checks of the entry and the other entries still run.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_SizeCheckThrows_FailsFileAndContinues()
+    {
+        // Arrange - every size query throws; each entry also has a text rule that it fails
+        var file = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            MinSize = 1,
+            Text = [new FileAssertRuleData { Contains = "absent-text" }]
+        });
+        var container = new ScriptedContainer(["a.txt", "b.txt"], sizeFault: new InvalidOperationException("no size"));
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - per entry: the size failure, then the text failure; both entries were reached
+        Assert.Equal(4, context.ErrorMessages.Count);
+        Assert.Equal(
+            "File 'a.txt' size checks failed unexpectedly: InvalidOperationException: no size",
+            context.ErrorMessages[0]);
+        Assert.Equal("File 'a.txt' does not contain expected text 'absent-text'", context.ErrorMessages[1]);
+        Assert.Contains("File 'b.txt' size checks failed unexpectedly", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Equal("File 'b.txt' does not contain expected text 'absent-text'", context.ErrorMessages[3]);
+    }
+
+    /// <summary>
+    ///     Verifies that an I/O failure while an entry is checked (the file vanished, access was denied) is reported
+    ///     as a failure to complete the checks, without the unexpected-failure marker.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_SizeCheckIoFailure_ReportsWithoutMarker()
+    {
+        // Arrange - the size query fails with an I/O error
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "*.txt", MaxSize = 10 });
+        var container = new ScriptedContainer(["a.txt"], sizeFault: new IOException("file vanished"));
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the failure is expected, so it carries no marker
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal("File 'a.txt' size checks could not be completed: file vanished", message);
+        Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a container that cannot be listed fails that pattern with the reason, without a marker,
+    ///     and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_ListingThrows_ReportsPatternFailure()
+    {
+        // Arrange - listing fails with an I/O error (an inaccessible sub-folder)
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "*.txt" }, "Docs");
+        var container = new ScriptedContainer(["a.txt"], listFault: new UnauthorizedAccessException("denied"));
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - one failure that names the pattern, the test, and the reason
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal("Pattern '*.txt' in test 'Docs' could not list files: denied", message);
+    }
+
+    /// <summary>
+    ///     Verifies that an unexpected exception from listing fails that pattern with the marker and does not
+    ///     throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_ListingThrowsUnexpected_MessageCarriesMarker()
+    {
+        // Arrange - listing fails with an exception type that nothing expects
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "*.txt" }, "Docs");
+        var container = new ScriptedContainer(["a.txt"], listFault: new NotSupportedException("odd"));
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal("Pattern '*.txt' in test 'Docs' failed unexpectedly: NotSupportedException: odd", message);
+    }
+
+    /// <summary>
+    ///     Verifies the text of the marker that the safety net writes, which the fuzz harness and the user guide
+    ///     rely on.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_UnexpectedFailure_MessageCarriesMarker()
+    {
+        // Arrange - an entry that fails with an unexpected exception type
+        var file = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Text = [new FileAssertRuleData { Contains = "x" }]
+        });
+        var container = new ScriptedContainer(["a.txt"], openFault: new ArithmeticException("odd"), faultingName: "a.txt");
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the marker constant is the documented text and appears in the message
+        Assert.Equal("failed unexpectedly", FileAssertFile.UnexpectedFailureMarker);
+        Assert.Contains(
+            FileAssertFile.UnexpectedFailureMarker, Assert.Single(context.ErrorMessages), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     A file container over a fixed list of names whose size, listing, or one entry can be made to fail with
+    ///     a chosen exception; every other entry holds the text <c>hello</c>.
+    /// </summary>
+    /// <param name="names">The names of the entries.</param>
+    /// <param name="listFault">The exception that listing throws, or null.</param>
+    /// <param name="sizeFault">The exception that the size query throws, or null.</param>
+    /// <param name="openFault">The exception that opening <paramref name="faultingName"/> throws, or null.</param>
+    /// <param name="faultingName">The name of the entry whose opening throws, or null.</param>
+    private sealed class ScriptedContainer(
+        string[] names,
+        Exception? listFault = null,
+        Exception? sizeFault = null,
+        Exception? openFault = null,
+        string? faultingName = null) : IFileContainer
+    {
+        /// <inheritdoc/>
+        public IReadOnlyList<string> GetEntries() => names;
+
+        /// <inheritdoc/>
+        public IReadOnlyList<(string Name, string Key)> GetFileEntries() =>
+            listFault != null ? throw listFault : [.. names.Select(name => (name, name))];
+
+        /// <inheritdoc/>
+        public Stream OpenEntry(string entryPath) =>
+            openFault != null && entryPath == faultingName
+                ? throw openFault
+                : new MemoryStream("hello"u8.ToArray());
+
+        /// <inheritdoc/>
+        public long GetEntrySize(string entryPath) => sizeFault != null ? throw sizeFault : 5;
+
+        /// <inheritdoc/>
+        public string GetDisplayPath(string entryPath) => entryPath;
+    }
 }
