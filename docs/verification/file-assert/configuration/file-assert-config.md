@@ -263,10 +263,98 @@ specifies 'contains' and 'matches'`, so the whole file fails to load.
 **Scenario**: `ReadFromFile` is called with a file in which `files` is a scalar (`files: foo`) and not a
 list.
 
-**Expected**: A `YamlDotNet.Core.YamlException` (or a derived type) is thrown by the deserializer; the
+**Expected**: A `SharpYaml.YamlException` (or a derived type) is thrown by the deserializer; the
 key check does not replace the error for a value of the wrong shape.
 
 **Boundary / error path**: Value of the wrong shape, as opposed to an unknown key.
+
+##### FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation
+
+**Scenario**: `Parse` is called with a `pdf:` block whose boolean key `tagged` is written `yes`, `no`, `on`, `off`,
+`Yes`, `Y`, or `n`.
+
+**Expected**: A `YamlException` that `Program.DescribeError` words as `Invalid boolean scalar '<spelling>'. (line 6,
+column 19)`: YAML 1.2 reads these as text.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted
+
+**Scenario**: `Parse` is called with `tagged` written `true`, `True`, `TRUE`, and `false`.
+
+**Expected**: The configuration loads.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal
+
+**Scenario**: `FileAssertConfig.LoadData` is called with `min: 010`.
+
+**Expected**: The value is 10, not 8.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_LoadData_EmptyDocument_ReturnsEmptyDataAndNullThrows
+
+**Scenario**: `LoadData` is called with an empty text, a comment-only text, and a null text.
+
+**Expected**: The first two return empty data (no `Tests`); the null text throws an `ArgumentNullException`.
+
+**Boundary / error path**: Empty document and null guard of the single safe load path.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation
+
+**Scenario**: `LoadData` is called with the misspelled key `teests`.
+
+**Expected**: An `InvalidOperationException` that names `Unknown key 'teests'`, so the schema check runs before the
+deserializer.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
+
+**Scenario**: `Parse` is called with `min: abc` and `min: 1.5`.
+
+**Expected**: `Invalid integer scalar '<value>'. (line 5, column 14)`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_Parse_DuplicateKey_ThrowsWithLocation
+
+**Scenario**: `Parse` is called with a test that has the key `name` twice.
+
+**Expected**: `Duplicate key name (line 3, column 5)`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`,
+`FileAssert-FileAssertConfigSchema-DuplicateKeys`.
+
+##### FileAssertConfig_Parse_MultipleDocuments_ThrowsWithLocation
+
+**Scenario**: `Parse` is called with a configuration followed by `---` and a second document.
+
+**Expected**: `The configuration holds more than one YAML document (line 8, column 1)`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`,
+`FileAssert-FileAssertConfigSchema-SingleDocument`.
+
+##### FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
+
+**Scenario**: `Parse` is called with a test name written with the tag `!custom`.
+
+**Expected**: An `InvalidOperationException` that starts with
+`Unknown tag '!custom' in tests[0].name (line 2, column 11)`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`, `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfig_ReadFromFile_InvalidUtf8InValue_LoadsWithReplacementCharacter
+
+**Scenario**: `ReadFromFile` is called with a file whose test name holds the byte `0xFF`.
+
+**Expected**: The configuration loads and the name ends with U+FFFD.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
 
 ##### FileAssertConfig_Run_WithResultsFile_WritesTrxWithPassedOutcome
 

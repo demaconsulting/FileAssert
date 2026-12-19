@@ -4,7 +4,7 @@
 
 #### Overview
 
-`FileAssertData` is the set of YAML data transfer objects (DTOs) used by YamlDotNet to
+`FileAssertData` is the set of YAML data transfer objects (DTOs) used by SharpYaml to
 deserialize the FileAssert configuration file. Each class maps directly to a YAML structure
 and is intentionally free of business logic. Domain objects are constructed from these DTOs
 by the Modeling subsystem.
@@ -179,8 +179,9 @@ The following decisions were made to keep the DTO layer simple and decoupled:
   absent YAML keys without throwing during deserialization.
 - **No validation logic in DTOs**: Validation and construction of domain objects is the
   responsibility of the factory methods in the Modeling subsystem, keeping DTOs simple.
-- **YamlMember aliases**: Explicit `[YamlMember(Alias = "...")]` attributes tie each property
-  to its YAML key, decoupling C# naming conventions from the YAML schema.
+- **JsonPropertyName names**: Explicit `[JsonPropertyName("...")]` attributes (from `System.Text.Json.Serialization`,
+  which SharpYaml reads) tie each property to its YAML key, decoupling C# naming conventions from the YAML schema.
+  No naming policy is used, so the key of a property is always visible on the property.
 
 #### Design Constraints
 
@@ -193,7 +194,7 @@ separation between deserialization and domain object construction.
 The `FileAssertData` file defines the complete set of YAML data transfer objects (DTOs) used
 by `FileAssertConfig.ReadFromFile` to deserialize the `.fileassert.yaml` configuration. Each
 class carries no business logic and serves exclusively as a container for raw values produced
-by YamlDotNet.
+by SharpYaml.
 
 #### Data Model
 
@@ -214,9 +215,9 @@ by YamlDotNet.
 | `FileAssertZipData` | `Files: List<FileAssertFileData>?` (deserialized from the YAML `files:` key) |
 
 All properties are nullable so that absent YAML keys deserialize cleanly to `null`. Every property
-carries a `[YamlMember(Alias = ...)]`: the aliases are the YAML key names and also the schema of
+carries a `[JsonPropertyName("...")]`: the names are the YAML keys and also the schema of
 the configuration file. `FileAssertConfigSchema` reads them by reflection to reject an unknown key,
-so a new key needs only a property with an alias here. The same walk reports a property written with no
+so a new key needs only a property with a name here. The same walk reports a property written with no
 value, as `[]`, or as `{}`, because the deserializer cannot tell that from an absent key, and a string written as a
 quoted empty or blank string. A string property may carry `[BlankValue(BlankValuePolicy)]` to change how a blank
 value is judged: `RejectEmptyOnly` for the text rule keys and the PDF metadata `contains` and `matches` (a
@@ -230,7 +231,7 @@ are defined.
 
 #### Error Handling
 
-N/A — DTOs contain no validation logic. Any malformed YAML causes `YamlDotNet` to throw
+N/A — DTOs contain no validation logic. Any malformed YAML, or a value of the wrong type, causes SharpYaml to throw
 a `YamlException` that propagates directly to `FileAssertConfig.ReadFromFile`. Constraint
 validation (e.g. exactly one rule type per `FileAssertRuleData`) is the responsibility of
 the Modeling subsystem factory methods. An unknown key is reported before deserialization by
@@ -242,9 +243,10 @@ the Modeling subsystem factory methods. An unknown key is reported before deseri
 
 #### Callers
 
-- **Populated by**: `YamlDotNet.Serialization.Deserializer` inside `FileAssertConfig.ReadFromFile`
-  via `DeserializerBuilder().Build()` (strict: unknown keys are errors).
-- **Read by reflection**: `FileAssertConfigSchema` reads the `[YamlMember]` aliases of these classes.
+- **Populated by**: `SharpYaml.YamlSerializer.Deserialize<FileAssertConfigData>`, reached only through
+  `FileAssertConfig.LoadData` (after the schema check), called by `FileAssertConfig.Parse` (strict: unmapped keys are
+  errors).
+- **Read by reflection**: `FileAssertConfigSchema` reads the `[JsonPropertyName]` names of these classes.
 - **Consumed by**:
   - `FileAssertTest.Create(FileAssertTestData)` in the Modeling subsystem.
   - `FileAssertFile.Create(FileAssertFileData)` in the Modeling subsystem.

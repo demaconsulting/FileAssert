@@ -1,0 +1,14 @@
+a: !!str 5
+b: !custom {x: 1}
+c: !<tag:example.com,2000:t> [1, 2]
+d: yes
+e: 010
+f: 0o17
+g: .inf
+base: &base {x: 1}
+h:
+  <<: *base
+i: 1
+i: 2
+---
+second: [document

@@ -45,7 +45,7 @@ one or more units:
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
 | | | PathHelpers, TemporaryDirectory, EnvironmentTemplate, InputLimits, |
-| | | SafeYamlLoader |
+| | | YamlLoader |
 | SelfTest | Subsystem | Validation |
 
 ## Execution Flow
@@ -96,7 +96,7 @@ The following sequence describes the normal execution path:
       an immediate error if parsing fails, otherwise applies XPath node count assertions.
    e. If an `html:` block is defined, attempts to parse the file using HtmlAgilityPack; reports
       an immediate error if parsing fails, otherwise applies XPath node count assertions.
-   f. If a `yaml:` block is defined, attempts to parse the file using YamlDotNet; reports an
+   f. If a `yaml:` block is defined, attempts to parse the file using SharpYaml (through `YamlLoader`); reports an
       immediate error if parsing fails, otherwise applies dot-notation path count assertions.
    g. If a `json:` block is defined, attempts to parse the file using `System.Text.Json`; reports
       an immediate error if parsing fails, otherwise applies dot-notation path count assertions.
@@ -224,7 +224,8 @@ results file, which reports test outcomes.
 
 Runtime library dependencies used by the FileAssert system:
 
-- **YamlDotNet**: YAML configuration file deserialization and YAML-document content assertions.
+- **SharpYaml**: YAML configuration file deserialization and YAML-document content assertions, always through
+  `YamlLoader` (see *SharpYaml*, the OTS integration design).
 - **PdfKit.Core**: PDF document parsing (with an optional password) for metadata, page count, version,
   language, tagging, XMP conformance identification, encryption, attachments, bookmarks, form fields, and
   repair status, and PDF creation for the self-test.
@@ -255,7 +256,8 @@ imposes no memory or process isolation boundaries beyond standard .NET process c
 The files that the tool reads may be damaged or deliberately constructed, so the tool treats them as untrusted
 data. The measures are: failure containment per file (see *Failure Containment*), a timeout on every regular
 expression (10 seconds), parsing XML with its document type declaration ignored and no resolver so that no entity
-is expanded and no external resource is fetched, the parsers' own depth limits for JSON (64 levels) and YAML, a
+is expanded and no external resource is fetched, the parsers' own depth limits for JSON (64 levels), the fixed YAML
+nesting (64 levels) and alias expansion (100,000 nodes) limits of `YamlLoader`, a
 bound on the length of an unknown configuration key that is compared for a suggestion (64 characters), and the
 fixed resource limits of `InputLimits` (see *Fixed Resource Limits*).
 
@@ -276,9 +278,11 @@ exhausting the machine. No configuration key or option changes them.
 | Central directory per archive | 128 MiB | Checked on the announced size before the directory is read. |
 | XML and HTML nesting | 1,000 levels | Scan for XML; the parser's option for HTML. |
 | JSON nesting | 64 levels | The limit of `System.Text.Json` (existing). |
-| YAML nesting | YamlDotNet's limit | A deeper document fails the file (existing). |
+| YAML nesting | 64 levels | A deeper document fails the file (`YamlLoader`). |
+| YAML alias expansion | 100,000 nodes | Aliases that expand further fail the file (`YamlLoader`). |
 
-The XML, HTML, and YAML limit is lower because those parsers build trees 10 to 100 times the size of the input.
+The XML, HTML, and YAML limit is lower because those parsers build trees 10 to 100 times the size of the input. The YAML
+limits are the same for the configuration, which can therefore nest about 19 `zip` blocks (each costs 3 levels).
 
 A limit that is exceeded fails only the file (or archive) that exceeds it, is reported as an
 `InputLimitException` whose message names the limit and its value, and never truncates content silently. The
@@ -398,8 +402,9 @@ Outputs:
   are handled entirely by the BCL and the .NET runtime.
 - **Single-assembly tool**: All logic is compiled into one assembly and published as a .NET
   global tool, simplifying installation and avoiding DLL management.
-- **YAML configuration**: YAML is human-readable, widely supported, and natively handled by
-  YamlDotNet. Unknown keys are errors, not ignored: a misspelled key would otherwise drop the check
+- **YAML configuration**: YAML is human-readable, widely supported, and handled by SharpYaml as YAML 1.2 (Core
+  schema): `yes` and `no` are text, a tag that the schema does not know is refused, and a configuration is exactly one
+  document. Unknown keys are errors, not ignored: a misspelled key would otherwise drop the check
   that it names (see *FileAssertConfigSchema Design*).
 - **Internal visibility**: All classes except test-facing members are `internal`, limiting the
   public API surface to what is strictly necessary.
@@ -416,7 +421,8 @@ Outputs:
   document properties, and reading-order text with a managed .NET API. `System.Xml.Linq` and `System.Xml.XPath` are
   used for XML because they are part of the .NET BCL and require no additional dependencies.
   HtmlAgilityPack is chosen for HTML because it is the de-facto standard for lenient HTML parsing
-  in .NET. YamlDotNet is already a project dependency and is reused for YAML parsing.
+  in .NET. SharpYaml is chosen for YAML because it reads YAML 1.2, bounds the nesting and alias expansion of a
+  document, and exposes the position of every node; it is used only through `YamlLoader`.
   `System.Text.Json` is part of the .NET BCL and is used for JSON parsing.
 - **Zip archive inspection**: `System.IO.Compression.ZipFile` is part of the .NET BCL and is used
   to open zip archives and enumerate their entries, requiring no additional dependencies.

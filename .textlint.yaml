@@ -82,6 +82,7 @@ words:
   - selftest
   - Sensmetry
   - sharpfuzz
+  - sharpyaml
   - shopt
   - slnx
   - snupkg
@@ -93,7 +94,6 @@ words:
   - venv
   - xmpmeta
   - xpacket
-  - yamldotnet
   - yamlfix
 
 # Misspelled configuration keys that the documentation, the self-tests, and the tests show on purpose as

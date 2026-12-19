@@ -1212,6 +1212,50 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the YAML content rules of the Modeling subsystem hold through the whole file pipeline: tags
+    ///     are data, <c>yes</c> is a string, only the first document is queried, and a repeated key fails its own
+    ///     file with its position.
+    /// </summary>
+    [Fact]
+    public void Modeling_YamlContentSemantics_TagsDocumentsAndDuplicateKeys_BehaveAsDocumented()
+    {
+        // Arrange - one file per rule
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("a-tags.yaml"), "a: !!str 5\nb: !custom 6\n");
+        File.WriteAllText(tempDir.GetFilePath("b-dup.yaml"), "a: 1\na: 2\n");
+        File.WriteAllText(tempDir.GetFilePath("c-docs.yaml"), "a: 1\n---\nb: 2\n");
+        File.WriteAllText(tempDir.GetFilePath("d-yes.yaml"), "flag: yes\n");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "YamlContent",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "a-tags.yaml",
+                    Yaml = [new FileAssertQueryData { Query = "a" }, new FileAssertQueryData { Query = "b" }]
+                },
+                new FileAssertFileData { Pattern = "b-dup.yaml", Yaml = [new FileAssertQueryData { Query = "a" }] },
+                new FileAssertFileData
+                {
+                    Pattern = "c-docs.yaml",
+                    Yaml = [new FileAssertQueryData { Query = "a" }, new FileAssertQueryData { Query = "b", Count = 0 }]
+                },
+                new FileAssertFileData { Pattern = "d-yes.yaml", Yaml = [new FileAssertQueryData { Query = "flag" }] }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - only the file with the repeated key fails, and it names the key and its position
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Contains("b-dup.yaml' could not be parsed as a YAML document", message, StringComparison.Ordinal);
+        Assert.Contains("Duplicate key a (line 2, column 1)", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that content beyond a fixed limit (an oversize text file, an oversize XML document, an XML
     ///     document nested too deeply, an archive with too many entries, and an archive that expands past its
     ///     budget) fails only its own file with a message that names the limit, and that the files checked after

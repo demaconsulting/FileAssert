@@ -22,8 +22,9 @@ using System.Reflection;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.SelfTest;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
-using YamlDotNet.Core;
+using SharpYaml;
 
 namespace DemaConsulting.FileAssert;
 
@@ -162,13 +163,16 @@ internal static class Program
     /// </summary>
     /// <param name="ex">The expected failure (see <see cref="IsExpectedError"/>). Must not be null.</param>
     /// <returns>
-    ///     The exception message; for a <see cref="YamlException"/>, followed by the line and column where the
-    ///     problem starts (from <see cref="YamlException.Start"/>), so the user can find it in the configuration file.
+    ///     The reason of a <see cref="YamlException"/> (without the position prefix that SharpYaml puts in its
+    ///     message), followed by the one-based line and column where the problem starts (from
+    ///     <see cref="YamlException.Start"/>, which counts from zero), so the user can find it in the configuration
+    ///     file; the message of any other exception. A <see cref="YamlException"/> without a reason is described by
+    ///     its message.
     /// </returns>
     /// <remarks>Stateless and thread-safe.</remarks>
     internal static string DescribeError(Exception ex) =>
         ex is YamlException yamlException
-            ? $"{ex.Message} (line {yamlException.Start.Line}, column {yamlException.Start.Column})"
+            ? YamlLoader.Describe(yamlException)
             : ex.Message;
 
     /// <summary>

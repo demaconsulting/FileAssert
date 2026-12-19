@@ -46,8 +46,8 @@ budget of an archive is the zip-bomb budget, and a zip read from a stream that c
 | `Fuzz` | For the fuzz harness: 1 MiB, 16 MiB expanded, 10,000 entries, 4 MiB directory, the default depth. |
 
 Limits that already exist elsewhere are not repeated here: JSON nesting is bounded by `System.Text.Json` (64 levels),
-YAML nesting by YamlDotNet (its own limit, which fails the file), and regular expressions by their 10-second
-timeout.
+YAML nesting by `YamlLoader` (a fixed 64 levels, with a fixed alias expansion limit of 100,000 nodes; both fail the
+file), and regular expressions by their 10-second timeout.
 
 ##### IsResourceFatal Method
 

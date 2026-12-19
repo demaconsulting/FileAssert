@@ -91,7 +91,7 @@ FileAssertTest
 | `EnvironmentTemplate` (Utilities subsystem) | Resolves the environment variable references of a PDF password. |
 | `FileAssertData` DTOs | Input types for all `Create` factory methods. |
 | FileScope | In-memory glob pattern compilation and matching of entry names. |
-| YamlDotNet, PdfKit, HtmlAgilityPack | Format-specific parsing libraries (YAML, PDF, HTML). |
+| SharpYaml, PdfKit, HtmlAgilityPack | Format-specific parsing libraries (YAML, PDF, HTML). |
 | System.Xml.Linq, System.Text.Json, System.IO.Compression | Format-specific parsing libraries (XML, JSON, zip). |
 
 ### Design

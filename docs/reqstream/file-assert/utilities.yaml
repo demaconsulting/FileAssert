@@ -128,15 +128,23 @@ sections:
             tests:
               - Utilities_ResourceLimits_ZipBombAndOversizeContent_FailCleanly
 
-          - id: FileAssert-Utilities-SafeYamlLoading
+          - id: FileAssert-Utilities-YamlLoading
             title: |
-              The Utilities subsystem shall load a YAML document in a way that refuses, as an ordinary YAML
-              error of that document, an alias in a mapping key that makes the YAML library overflow the stack.
+              The Utilities subsystem shall load YAML text only through bounded APIs, refusing as an ordinary
+              YAML error a document nested beyond a fixed limit, a document whose aliases expand beyond a fixed
+              bound, an alias that cannot be resolved, a repeated key, and, where one document is required, a
+              second document, and shall give positions that count from one.
             justification: |
-              A stack overflow ends the process and cannot be caught, so a single hostile or damaged YAML file
-              would take down a whole run and every other test with it. Loading all YAML (the configuration
-              and the files under test) through one unit keeps the protection in one place.
+              A stack overflow ends the process and cannot be caught, and an alias bomb exhausts memory, so a
+              single hostile or damaged YAML file would take down a whole run and every other test with it.
+              Loading all YAML (the configuration and the files under test) through one unit keeps the
+              protection in one place, with limits that no configuration can raise.
             children:
-              - FileAssert-SafeYamlLoader-AliasInKey
+              - FileAssert-YamlLoader-BoundedLoad
+              - FileAssert-YamlLoader-AliasReferences
+              - FileAssert-YamlLoader-DuplicateKeys
+              - FileAssert-YamlLoader-DocumentHandling
+              - FileAssert-YamlLoader-Positions
+              - FileAssert-YamlLoader-NullArguments
             tests:
-              - Utilities_SafeYamlLoading_ForwardAliasKey_ThrowsYamlException
+              - Utilities_YamlLoading_ForwardAliasKey_ThrowsYamlException

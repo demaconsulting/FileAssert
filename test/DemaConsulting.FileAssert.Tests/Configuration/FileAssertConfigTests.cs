@@ -25,7 +25,7 @@ using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.FileScope;
 using DemaConsulting.PdfKit;
-using YamlDotNet.Core;
+using SharpYaml;
 
 namespace DemaConsulting.FileAssert.Tests.Configuration;
 
@@ -445,7 +445,7 @@ public class FileAssertConfigTests
             """);
 
         // Act & Assert
-        Assert.ThrowsAny<YamlDotNet.Core.YamlException>(() => FileAssertConfig.ReadFromFile(configPath));
+        Assert.ThrowsAny<YamlException>(() => FileAssertConfig.ReadFromFile(configPath));
     }
 
     /// <summary>
@@ -1364,5 +1364,180 @@ public class FileAssertConfigTests
 
         // Assert
         Assert.Contains("pdfa '5z' is not valid", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a boolean written as <c>yes</c> (or another YAML 1.1 spelling) is a YAML error that names the
+    ///     scalar and the line and column where it is written, because YAML 1.2 does not read it as a boolean.
+    /// </summary>
+    /// <param name="spelling">The YAML 1.1 spelling of a boolean.</param>
+    [Theory]
+    [InlineData("yes")]
+    [InlineData("no")]
+    [InlineData("on")]
+    [InlineData("off")]
+    [InlineData("Yes")]
+    [InlineData("Y")]
+    [InlineData("n")]
+    public void FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation(string spelling)
+    {
+        // Arrange - 'tagged' is a boolean key; the value is on line 6 at column 19
+        var yaml = $"tests:\n  - name: t\n    files:\n      - pattern: a.pdf\n        pdf:\n          tagged: {spelling}\n";
+
+        // Act
+        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
+
+        // Assert
+        Assert.Equal($"Invalid boolean scalar '{spelling}'. (line 6, column 19)", Program.DescribeError(exception));
+    }
+
+    /// <summary>
+    ///     Verifies that the YAML 1.2 spellings of a boolean are accepted.
+    /// </summary>
+    /// <param name="spelling">A YAML 1.2 spelling of a boolean.</param>
+    [Theory]
+    [InlineData("true")]
+    [InlineData("True")]
+    [InlineData("TRUE")]
+    [InlineData("false")]
+    public void FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted(string spelling)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: t\n    files:\n      - pattern: a.pdf\n        pdf:\n          tagged: {spelling}\n";
+
+        // Act
+        var config = FileAssertConfig.Parse(yaml, "config.yaml");
+
+        // Assert
+        Assert.Single(config.Tests);
+    }
+
+    /// <summary>
+    ///     Verifies that an integer with a leading zero is decimal, as YAML 1.2 reads it (YAML 1.1 read it as octal).
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal()
+    {
+        // Act
+        var data = FileAssertConfig.LoadData("tests:\n  - name: t\n    files:\n      - pattern: a\n        min: 010\n");
+
+        // Assert
+        Assert.Equal(10, data.Tests![0].Files![0].Min);
+    }
+
+    /// <summary>
+    ///     Verifies that loading the data of an empty or comment-only document gives empty data, and a null text is
+    ///     refused.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_EmptyDocument_ReturnsEmptyDataAndNullThrows()
+    {
+        // Act
+        var empty = FileAssertConfig.LoadData(string.Empty);
+        var comment = FileAssertConfig.LoadData("# nothing\n");
+
+        // Assert
+        Assert.Null(empty.Tests);
+        Assert.Null(comment.Tests);
+        Assert.Throws<ArgumentNullException>(() => FileAssertConfig.LoadData(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key is reported by the load of the data, before the deserializer sees it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation()
+    {
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.LoadData("teests: []\n"));
+
+        // Assert
+        Assert.Contains("Unknown key 'teests'", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a value of the wrong type for a number is a YAML error that names the scalar and carries the
+    ///     position.
+    /// </summary>
+    /// <param name="value">A value that is not an integer.</param>
+    /// <param name="reason">The reason that the error gives.</param>
+    [Theory]
+    [InlineData("abc", "Invalid integer scalar 'abc'.")]
+    [InlineData("1.5", "Invalid integer scalar '1.5'.")]
+    public void FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation(string value, string reason)
+    {
+        // Arrange - 'min' is an integer key; the value is on line 5 at column 14
+        var yaml = $"tests:\n  - name: t\n    files:\n      - pattern: a\n        min: {value}\n";
+
+        // Act
+        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
+
+        // Assert
+        Assert.Equal($"{reason} (line 5, column 14)", Program.DescribeError(exception));
+    }
+
+    /// <summary>
+    ///     Verifies that a key written twice is a YAML error with the text and position of the old parser.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_DuplicateKey_ThrowsWithLocation()
+    {
+        // Act
+        var exception = Assert.ThrowsAny<YamlException>(
+            () => FileAssertConfig.Parse("tests:\n  - name: a\n    name: b\n", "config.yaml"));
+
+        // Assert
+        Assert.Equal("Duplicate key name (line 3, column 5)", Program.DescribeError(exception));
+    }
+
+    /// <summary>
+    ///     Verifies that a configuration of more than one document is a YAML error at the start of the second.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_MultipleDocuments_ThrowsWithLocation()
+    {
+        // Arrange - the seven lines of the simple configuration, then the second document marker on line 8
+        var yaml = SimpleYaml + "\n---\ntests: []\n";
+
+        // Act
+        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
+
+        // Assert
+        Assert.Equal(
+            "The configuration holds more than one YAML document (line 8, column 1)", Program.DescribeError(exception));
+    }
+
+    /// <summary>
+    ///     Verifies that a tag that is not a tag of the YAML 1.2 Core schema is a configuration error.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfig.Parse("tests:\n  - name: !custom a\n    files:\n      - pattern: a\n", "config.yaml"));
+
+        // Assert
+        Assert.StartsWith("Unknown tag '!custom' in tests[0].name (line 2, column 11)", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a byte that is not UTF-8 in a value is replaced by U+FFFD and the configuration still loads.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_InvalidUtf8InValue_LoadsWithReplacementCharacter()
+    {
+        // Arrange - the name of the test holds the byte 0xFF
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        byte[] prefix = System.Text.Encoding.UTF8.GetBytes("tests:\n  - name: a");
+        byte[] suffix = System.Text.Encoding.UTF8.GetBytes("\n    files:\n      - pattern: x\n");
+        File.WriteAllBytes(configPath, [.. prefix, 0xFF, .. suffix]);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Equal("a" + char.ConvertFromUtf32(0xFFFD), Assert.Single(config.Tests).Name);
     }
 }

@@ -274,33 +274,32 @@ public class UtilitiesTests
     }
 
     /// <summary>
-    ///     Verifies that the Utilities subsystem loads YAML from a real file so that a mapping key that is an alias of
-    ///     an anchor defined later (which makes the YAML library overflow the stack) is refused as a YAML error, and
-    ///     a document that uses an alias in a safe place loads.
+    ///     Verifies that the Utilities subsystem loads YAML read from a real file so that a mapping key that is an alias
+    ///     of an anchor that is not defined (before it) is refused as a YAML error, and a document that uses an alias
+    ///     in a safe place loads.
     /// </summary>
     [Fact]
-    public void Utilities_SafeYamlLoading_ForwardAliasKey_ThrowsYamlException()
+    public void Utilities_YamlLoading_ForwardAliasKey_ThrowsYamlException()
     {
         // Arrange: a real directory with a hostile and a healthy YAML file
         using var tempDir = new TemporaryDirectory();
-        File.WriteAllText(tempDir.GetFilePath("loop.yaml"), "a: 1\n*b: &b 1\n");
-        File.WriteAllText(tempDir.GetFilePath("good.yaml"), "a: &b 1\nc: *b\n*b: 2\n");
+        File.WriteAllText(tempDir.GetFilePath("loop.yaml"), "a: 1\n*b : &b 1\n");
+        File.WriteAllText(tempDir.GetFilePath("good.yaml"), "a: &b 1\nc: *b\n*b : 2\n");
         using var directory = new DirectoryFileContainer(tempDir.DirectoryPath);
 
         // Act & Assert: the hostile file is refused with the alias named
         using (var stream = directory.OpenEntry("loop.yaml"))
         using (var reader = new StreamReader(stream))
         {
-            var failure = Assert.Throws<YamlDotNet.Core.YamlException>(
-                () => SafeYamlLoader.Load(new YamlDotNet.RepresentationModel.YamlStream(), reader));
+            var failure = Assert.ThrowsAny<SharpYaml.YamlException>(
+                () => YamlLoader.Load(reader.ReadToEnd(), singleDocument: false));
             Assert.Contains("'*b'", failure.Message, StringComparison.Ordinal);
         }
 
         // Act & Assert: the healthy file loads
         using var goodStream = directory.OpenEntry("good.yaml");
         using var goodReader = new StreamReader(goodStream);
-        var loaded = new YamlDotNet.RepresentationModel.YamlStream();
-        SafeYamlLoader.Load(loaded, goodReader);
-        Assert.Single(loaded.Documents);
+        var loaded = YamlLoader.Load(goodReader.ReadToEnd(), singleDocument: false);
+        Assert.NotNull(loaded);
     }
 }

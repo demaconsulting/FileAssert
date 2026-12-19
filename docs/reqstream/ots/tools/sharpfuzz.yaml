@@ -15,7 +15,7 @@ sections:
             justification: |
               Coverage-guided fuzzing finds the inputs that crash, hang, or exhaust a parser only when the fuzzer
               can see which branches an input reaches. The SharpFuzz command line tool rewrites the FileAssert
-              assemblies and the third-party parser assemblies (YamlDotNet, HtmlAgilityPack, PdfKit, FileScope)
+              assemblies and the third-party parser assemblies (SharpYaml, HtmlAgilityPack, PdfKit, FileScope)
               to report that coverage, and the SharpFuzz library connects a fuzz target to the fuzzing driver.
               The tool has no self-validation and runs only in the scheduled fuzz campaign, so the evidence that
               the build records is that every fuzz target, the code that SharpFuzz instruments, runs over its

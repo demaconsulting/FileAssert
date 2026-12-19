@@ -12,7 +12,7 @@ declares a dependency on it:
 
 | OTS Item | Role |
 | :----------------- | :---------------------------------------------------------------------------- |
-| YamlDotNet | Parses YAML configuration (`FileAssertConfig`, `FileAssertData`) and documents (`FileAssertYamlAssert`) |
+| SharpYaml | Parses YAML configuration (`FileAssertConfig`, `FileAssertData`) and documents (`FileAssertYamlAssert`) |
 | PdfKit.Core | Opens PDFs for `pdf:` assertions; creates PDF fixtures (`FileAssertPdfAssert`, `Validation`) |
 | PdfKit.Layout | Extracts the body text of PDF documents in reading order (`FileAssertPdfAssert`) |
 | PdfKit.Signing | Verifies the signatures of PDF documents (`FileAssertPdfSignatureChecks`); signs test fixtures |
@@ -61,7 +61,7 @@ ensures reproducible builds and provides an audit record of which tool version p
 ## Per-Item Design
 
 Detailed design for each OTS item is provided in the following sections of this document, runtime items first,
-then the OTS tools in alphabetical order (for example *YamlDotNet OTS Design* and *BuildMark OTS Design*).
+then the OTS tools in alphabetical order (for example *SharpYaml OTS Design* and *BuildMark OTS Design*).
 
 ## Selection Criteria
 
@@ -111,7 +111,7 @@ OTS items in this project fall into three integration categories:
   standard .NET package restore. No explicit initialization or configuration code is required beyond the
   test-project target framework declaration (the SharpFuzz reference of the harness is a single call that starts
   the LibFuzzer loop).
-- **NuGet package libraries** (YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack,
+- **NuGet package libraries** (SharpYaml, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack,
   FileScope, HelpCards, TestResults) — referenced directly by the main `DemaConsulting.FileAssert` project and invoked
   through their public API from production code to implement assertion functionality and the
   built-in help. Each library is wrapped by a thin FileAssert-owned adapter (the corresponding

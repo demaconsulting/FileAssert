@@ -11,7 +11,7 @@ OTS software items used by FileAssert are verified by one of two complementary a
 depending on the nature of the item:
 
 - **Authored integration tests**: Items whose correct behavior cannot be inferred purely from
-  pipeline success (xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack,
+  pipeline success (xUnit, SharpYaml, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack,
   FileScope, HelpCards, TestResults) are verified
   by named test scenarios that exercise the specific features required by this project. Each
   scenario identifies a test method, the expected outcome, and the requirement it covers.
@@ -39,7 +39,7 @@ individual files under `docs/verification/ots/`.
 
 The following evidence is collected and retained for each OTS item:
 
-- **xUnit, YamlDotNet, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack, FileScope,
+- **xUnit, SharpYaml, PdfKit.Core, PdfKit.Layout, PdfKit.Signing, HtmlAgilityPack, FileScope,
   HelpCards,
   TestResults**: TRX result files generated
   by `dotnet test` during CI. Each TRX file is consumed by `reqstream --enforce` to confirm that
@@ -122,9 +122,11 @@ The following OTS software items are used by FileAssert and are verified in this
 - **xUnit** — discovers and executes unit tests and writes TRX result files; verified by
   self-validation test scenarios that confirm test discovery, execution, and reporting.
 
-- **YamlDotNet** — parses and deserializes YAML configuration and documents under test for
-  `yaml:` dot-notation assertions; verified by authored test scenarios covering scalar,
-  sequence, and malformed-document handling.
+- **SharpYaml** — parses and deserializes YAML configuration and documents under test for
+  `yaml:` dot-notation assertions, always through `YamlLoader`; verified by pin tests of the behavior FileAssert relies
+  on (the node tree and its positions, the nesting and alias limits, the typed YAML 1.2 scalars, the first document,
+  the tag and duplicate-key behavior) and by the pipeline tests that cover scalar, sequence, and malformed-document
+  handling.
 
 - **PdfKit.Core** — opens PDF documents under test for `pdf:` assertions and creates PDF fixtures;
   verified by authored test scenarios covering opening, page count, metadata, invalid documents,

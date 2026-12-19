@@ -21,6 +21,7 @@
 using System.Xml.Linq;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
+using DemaConsulting.FileAssert.Fuzz.Targets;
 using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
 
@@ -790,7 +791,7 @@ public class ConfigurationTests
     }
 
     /// <summary>
-    ///     Verifies that hostile configuration text (nesting far beyond the YAML parser's limit, and an unknown
+    ///     Verifies that hostile configuration text (nesting far beyond the fixed nesting limit, and an unknown
     ///     key of enormous length) is reported as a configuration error, promptly and with a short message.
     /// </summary>
     [Fact]
@@ -801,12 +802,119 @@ public class ConfigurationTests
         var hugeKey = $"? {new string('k', 1_000_000)}\n: 1\n";
 
         // Act
-        var deepError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
+        var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
         var keyError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
 
-        // Assert - both are configuration errors; the second message does not echo the whole key
-        Assert.Contains("YAML parser", deepError.Message, StringComparison.Ordinal);
+        // Assert - both are configuration errors; the first names the limit, the second does not echo the whole key
+        Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
         Assert.StartsWith("Unknown key '", keyError.Message, StringComparison.Ordinal);
         Assert.True(keyError.Message.Length < 200, keyError.Message.Length.ToString());
+    }
+
+    /// <summary>
+    ///     Verifies that the YAML 1.2 rules of the configuration (a boolean spelled <c>yes</c>, an unknown tag, a
+    ///     repeated key, a second document, and nesting beyond the fixed limit) are each reported as an error with
+    ///     a reason and a position, by the full load pipeline.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_Yaml12Rules_ReportConfigurationErrors()
+    {
+        // Arrange
+        const string Prefix = "tests:\n  - name: t\n    files:\n      - pattern: a\n";
+        var boolean = Prefix + "        pdf:\n          tagged: yes\n";
+        var tag = Prefix + "        min-size: !custom 5\n";
+        var duplicate = Prefix + "        pattern: b\n";
+        var documents = Prefix + "---\ntests: []\n";
+        var deep = new string('[', 100);
+
+        // Act
+        var booleanError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(boolean, "c.yaml"));
+        var tagError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
+        var duplicateError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(duplicate, "c.yaml"));
+        var documentsError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(documents, "c.yaml"));
+        var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "c.yaml"));
+
+        // Assert - each error names its cause and gives a position
+        Assert.Equal("Invalid boolean scalar 'yes'. (line 6, column 19)", Program.DescribeError(booleanError));
+        Assert.Contains("Unknown tag '!custom'", tagError.Message, StringComparison.Ordinal);
+        Assert.Contains("(line 5, column 19)", tagError.Message, StringComparison.Ordinal);
+        Assert.Equal("Duplicate key pattern (line 5, column 9)", Program.DescribeError(duplicateError));
+        Assert.Equal("The configuration holds more than one YAML document (line 5, column 1)", Program.DescribeError(documentsError));
+        Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a repeated key, a second document, and a defect in a later document are refused by every
+    ///     way of loading a configuration, with the reason that a user reads, so that no entry point can skip the
+    ///     safeguards of the YAML loader.
+    /// </summary>
+    /// <param name="suffix">The text appended to a valid configuration.</param>
+    /// <param name="reason">The reason that every entry point gives.</param>
+    [Theory]
+    [InlineData("        pattern: b\n", "Duplicate key pattern")]
+    [InlineData("---\ntests: []\n", "The configuration holds more than one YAML document")]
+    [InlineData("---\nb: [unclosed\n", "The configuration holds more than one YAML document")]
+    [InlineData("---\nb: *missing\n", "The configuration holds more than one YAML document")]
+    public void Configuration_EveryEntryPoint_UnsafeYaml_IsRefused(string suffix, string reason)
+    {
+        // Arrange - a valid configuration followed by the unsafe text, and every way to load a configuration
+        var yaml = "tests:\n  - name: t\n    files:\n      - pattern: a\n" + suffix;
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, yaml);
+        var entryPoints = new (string Name, Action Load)[]
+        {
+            ("ReadFromFile", () => FileAssertConfig.ReadFromFile(configPath)),
+            ("Parse", () => FileAssertConfig.Parse(yaml, "c.yaml")),
+            ("LoadData", () => FileAssertConfig.LoadData(yaml)),
+            ("Validate", () => FileAssertConfigSchema.Validate(yaml)),
+            ("Fuzz LoadFileData", () => TargetSupport.LoadFileData(yaml))
+        };
+
+        // Act & Assert - each one throws the YAML error with the reason and a position
+        Assert.All(entryPoints, entry =>
+        {
+            var failure = Assert.ThrowsAny<SharpYaml.YamlException>(entry.Load);
+            Assert.True(
+                Program.DescribeError(failure).StartsWith(reason, StringComparison.Ordinal),
+                $"{entry.Name}: {Program.DescribeError(failure)}");
+        });
+    }
+
+    /// <summary>
+    ///     Verifies that the fuzz configuration target sees the errors that a user sees: the failure of the real
+    ///     load is a documented configuration error, and the target handles it without reporting a crash.
+    /// </summary>
+    /// <param name="text">The text of a configuration that is refused.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n        pattern: b\n")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n---\ntests: []\n")]
+    [InlineData("tests:\n  - name: t\n    files:\n      - pattern: a\n---\nb: [unclosed\n")]
+    public void Configuration_FuzzConfigTarget_UnsafeYaml_IsTheSameConfigurationError(string text)
+    {
+        // Act
+        var failure = Assert.ThrowsAny<Exception>(() => FileAssertConfig.Parse(text, "fuzz.yaml"));
+        var targetException = Record.Exception(() => ConfigTarget.Run(System.Text.Encoding.UTF8.GetBytes(text)));
+
+        // Assert - a documented configuration error to the user, and no crash for the fuzzer
+        Assert.True(Program.IsExpectedError(failure), failure.GetType().Name);
+        Assert.Null(targetException);
+    }
+
+    /// <summary>
+    ///     Verifies that the fuzz harness reads its fixed configuration through the safe load path: a valid one
+    ///     gives its first file entry, and one with a repeated key is refused.
+    /// </summary>
+    [Fact]
+    public void Configuration_FuzzLoadFileData_FixedConfiguration_UsesTheSafeLoadPath()
+    {
+        // Act
+        var file = TargetSupport.LoadFileData("tests:\n  - name: t\n    files:\n      - pattern: a.txt\n");
+        var failure = Assert.ThrowsAny<SharpYaml.YamlException>(() => TargetSupport.LoadFileData(
+            "tests:\n  - name: t\n    files:\n      - pattern: a.txt\n        pattern: b.txt\n"));
+
+        // Assert
+        Assert.Equal("a.txt", file.Pattern);
+        Assert.StartsWith("Duplicate key pattern", Program.DescribeError(failure), StringComparison.Ordinal);
     }
 }

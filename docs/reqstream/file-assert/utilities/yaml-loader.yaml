@@ -1,0 +1,130 @@
+---
+# Software Unit Requirements for the YamlLoader Class
+#
+# YamlLoader loads YAML text into the SharpYaml node tree through the bounded deserializer only: a fixed
+# nesting limit, a fixed alias expansion limit, one check of the aliases of every document, a refusal of a
+# repeated key, and one place that turns a SharpYaml position into the position of a message. The unbounded
+# model loader of the library is never used.
+
+sections:
+  - title: FileAssert Requirements
+    sections:
+      - title: Utilities Subsystem Requirements
+        sections:
+          - title: YamlLoader Unit Requirements
+            requirements:
+              - id: FileAssert-YamlLoader-BoundedLoad
+                title: |
+                  The YamlLoader class shall load YAML text through the bounded deserializer with a fixed
+                  nesting limit of 64 levels and a fixed alias expansion limit of 100,000 nodes, shall throw a
+                  YamlException for a document beyond either limit and for text that is not valid YAML
+                  (including a control character), and shall return the node tree of an ordinary document
+                  unchanged.
+                justification: |
+                  A document nested a few thousand levels deep overflows the stack of the process, which ends
+                  the process and cannot be caught, and the unbounded model loader of the library has no limit
+                  on the nodes that aliases expand to. A single hostile or damaged file would take down a whole
+                  run and every other test with it. Loading all YAML (the configuration and the files under
+                  test) through one unit with the limits stated as constants keeps the protection in one place,
+                  and it survives a change of the defaults of the library. The limits are not configurable.
+                children:
+                  - FileAssert-OTS-SharpYaml-Limits
+                tests:
+                  - YamlLoader_CreateOptions_FixedLimits_AreSixtyFourAndOneHundredThousand
+                  - YamlLoader_Load_OrdinaryDocument_ReturnsNodeTree
+                  - YamlLoader_Load_NestingAtLimit_Loads
+                  - YamlLoader_Load_NestingBeyondLimit_ThrowsYamlException
+                  - YamlLoader_Load_AliasExpansionBomb_ThrowsYamlException
+                  - YamlLoader_Load_AliasExpansionBelowBound_Loads
+                  - YamlLoader_Load_ControlCharacters_ThrowsYamlException
+                  - FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_NulAndControlCharacters_FailFileCleanly
+                  - FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError
+                  - FileAssertConfigSchema_Validate_AliasExpansionBomb_ThrowsYamlException
+
+              - id: FileAssert-YamlLoader-AliasReferences
+                title: |
+                  The YamlLoader class shall throw a YamlException for an alias that names no anchor, an anchor
+                  that its document defines later, an anchor of another document, or a collection that contains
+                  the alias, in every document of the text, and shall load a document whose aliases are values,
+                  sequence items, or keys that refer to an anchor defined earlier in the same document.
+                justification: |
+                  An alias that cannot be resolved makes a document ambiguous, and a collection that contains
+                  itself cannot be walked. The check is made for every document, because the deserializer
+                  checks only the first, so a defect in a later document still fails the load as it always
+                  has. No query can use a collection that is reached as a key, so refusing nothing else keeps
+                  every working document loadable.
+                children:
+                  - FileAssert-OTS-SharpYaml-Limits
+                tests:
+                  - YamlLoader_Load_UnknownAndForwardAlias_ThrowsYamlException
+                  - YamlLoader_Load_SelfReferencingAlias_ThrowsYamlException
+                  - YamlLoader_Load_UndefinedAliasInLaterDocument_ThrowsYamlException
+                  - YamlLoader_Load_AliasNameEndingInColon_IsSyntaxError
+                  - YamlLoader_Load_CollectionAliasKey_Loads
+                  - FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_CollectionAliasKeyThatLoads_IsQueriedWithoutCrash
+                  - FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException
+
+              - id: FileAssert-YamlLoader-DuplicateKeys
+                title: |
+                  The YamlLoader class shall throw a YamlException at the second occurrence of a scalar key
+                  that a mapping repeats, comparing plain and quoted keys by their text, and shall not report
+                  keys that only look alike, such as 1 and 01.
+                justification: |
+                  The node tree of the library loads a mapping with a repeated key and then throws for every
+                  keyed lookup of it, and a repeated key in a configuration silently loses one of its values.
+                  Refusing it with its position keeps the first problem findable and lets every caller read
+                  mappings by enumeration. The key text in the message is cut to a fixed length so that a key
+                  of a million characters cannot flood a message.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
+                tests:
+                  - YamlLoader_Load_DuplicateKey_ThrowsYamlExceptionAtSecondKey
+                  - YamlLoader_Load_DistinctKeys_AreNotDuplicates
+                  - YamlLoader_Load_LongDuplicateKey_MessageIsTruncated
+
+              - id: FileAssert-YamlLoader-DocumentHandling
+                title: |
+                  The YamlLoader class shall return the first document of the text, return nothing for an empty
+                  or comment-only text, return an empty scalar for a text that holds only a document marker,
+                  throw a YamlException for a syntax error in any later document, and, when asked to, throw at
+                  the start of a second document.
+                justification: |
+                  A YAML file under test is queried through its first document and a damaged later document
+                  must still fail the file, while a configuration must be exactly one document so that nothing
+                  after the first is silently ignored. The library reads only the first document, so the whole
+                  text is parsed to events first.
+                children:
+                  - FileAssert-OTS-SharpYaml-FirstDocument
+                tests:
+                  - YamlLoader_Load_MultipleDocuments_ReturnsFirst
+                  - YamlLoader_Load_SingleDocumentRequired_ThrowsAtSecondDocumentStart
+                  - YamlLoader_Load_MalformedLaterDocument_ThrowsYamlException
+                  - YamlLoader_Load_EmptyAndCommentOnly_ReturnNull
+                  - YamlLoader_Load_DocumentMarkerOnly_ReturnsEmptyScalar
+
+              - id: FileAssert-YamlLoader-Positions
+                title: |
+                  The YamlLoader class shall give the position of a node and of a YamlException as a line and a
+                  column that count from one, and shall describe a YamlException as its reason followed by that
+                  position.
+                justification: |
+                  The library counts lines and columns from zero and prefixes its own messages with that
+                  position, while every message of FileAssert counts from one. Converting in one place keeps
+                  every position the user sees consistent and makes an off-by-one a single defect.
+                tests:
+                  - YamlLoader_PositionOf_ScalarMappingSequence_IsOneBased
+                  - YamlLoader_Describe_ReasonAndPosition_FormatsLineAndColumn
+                  - Program_DescribeError_YamlException_UsesReasonAndOneBasedPosition
+
+              - id: FileAssert-YamlLoader-NullArguments
+                title: The YamlLoader class shall throw an ArgumentNullException for a null text or a null node.
+                justification: |
+                  A null argument is a defect of the caller, which is reported at the call rather than as a
+                  failure deep inside the parser.
+                tests:
+                  - YamlLoader_Load_NullText_ThrowsArgumentNullException
+                  - YamlLoader_PositionOf_NullNode_ThrowsArgumentNullException

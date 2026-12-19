@@ -371,7 +371,7 @@ public sealed class FileAssertYamlAssertTests
     [Fact]
     public void FileAssertYamlAssert_Run_EmptyDocument_ReportsZeroCount()
     {
-        // Arrange - write an empty file; YamlStream.Load produces no documents
+        // Arrange - write an empty file; an empty stream has no document
         var tempFile = Path.GetTempFileName();
         try
         {
@@ -439,12 +439,32 @@ public sealed class FileAssertYamlAssertTests
     /// <param name="content">The content of the file to check.</param>
     /// <param name="query">The query data to apply.</param>
     /// <returns>The error messages written while the assertion ran.</returns>
-    private static List<string> RunQuery(string content, FileAssertQueryData query)
+    private static List<string> RunQuery(string content, FileAssertQueryData query) =>
+        RunQueryWith(File.WriteAllText, content, query);
+
+    /// <summary>
+    ///     Runs the YAML assertion for one query against the given bytes and returns the errors it wrote.
+    /// </summary>
+    /// <param name="content">The bytes of the file to check.</param>
+    /// <param name="query">The query data to apply.</param>
+    /// <returns>The error messages written while the assertion ran.</returns>
+    private static List<string> RunQuery(byte[] content, FileAssertQueryData query) =>
+        RunQueryWith(File.WriteAllBytes, content, query);
+
+    /// <summary>
+    ///     Writes the content to a temporary file with the given writer, runs the assertion on it, and removes the file.
+    /// </summary>
+    /// <typeparam name="T">The type of the content.</typeparam>
+    /// <param name="write">The writer of the content to a path.</param>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="query">The query data to apply.</param>
+    /// <returns>The error messages written while the assertion ran.</returns>
+    private static List<string> RunQueryWith<T>(Action<string, T> write, T content, FileAssertQueryData query)
     {
         var tempFile = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(tempFile, content);
+            write(tempFile, content);
             var assertion = FileAssertYamlAssert.Create([query]);
             var context = new CapturingContext();
             using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
@@ -577,9 +597,8 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
-    ///     Verifies that a document nested far beyond the YAML parser's depth limit fails that file with the
-    ///     reason instead of escaping as an <see cref="InvalidOperationException"/>. The parser's limit is an
-    ///     inherited property, so this test also pins it against a library upgrade.
+    ///     Verifies that a document nested far beyond the fixed nesting limit (64 levels) fails that file with the
+    ///     reason instead of escaping as an exception.
     /// </summary>
     [Fact]
     public void FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly()
@@ -590,15 +609,14 @@ public sealed class FileAssertYamlAssertTests
         // Act
         var errors = RunQuery(new string('[', 100_000), query);
 
-        // Assert - one failure that names the file kind and carries the parser's reason
+        // Assert - one failure that names the file kind and carries the reason, which names the limit
         var error = Assert.Single(errors);
         Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
-        Assert.Contains("maximum depth", error, StringComparison.Ordinal);
+        Assert.Contains("maximum nesting depth of 64", error, StringComparison.Ordinal);
     }
 
     /// <summary>
-    ///     Verifies that a malformed plain scalar that makes the YAML scanner throw an
-    ///     <see cref="InvalidOperationException"/> fails that file cleanly (regression found by fuzzing).
+    ///     Verifies that a malformed plain scalar (regression found by fuzzing) fails that file cleanly.
     /// </summary>
     [Fact]
     public void FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly()
@@ -615,8 +633,8 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
-    ///     Verifies that a document that makes the YAML parser throw <see cref="ArgumentException"/> (an alias after a
-    ///     NUL character in a plain scalar, found by fuzzing) fails that file cleanly and does not throw.
+    ///     Verifies that a document with an alias after a NUL character in a plain scalar (found by fuzzing) fails
+    ///     that file cleanly and does not throw.
     /// </summary>
     [Fact]
     public void FileAssertYamlAssert_Run_AliasAfterNulInScalar_FailsFileCleanly()
@@ -627,23 +645,28 @@ public sealed class FileAssertYamlAssertTests
         // Act
         var errors = RunQuery(": a\0*b", query);
 
-        // Assert - one parse failure for the file
+        // Assert - one parse failure for the file, with a reason
         var error = Assert.Single(errors);
-        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+        Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
     }
 
     /// <summary>
-    ///     Verifies that a mapping key that is an alias of an anchor defined later (which makes YamlDotNet overflow
-    ///     the stack, found by fuzzing) fails that file cleanly instead of ending the process.
+    ///     Verifies that a mapping key that is an alias of an anchor that is not defined before it (found by fuzzing)
+    ///     fails that file cleanly instead of ending the process.
     /// </summary>
-    [Fact]
-    public void FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly()
+    /// <param name="content">A document with an alias key of an anchor defined later or never.</param>
+    [Theory]
+    [InlineData("a: 1\n*b: &b 1\n")]
+    [InlineData("a: 1\n*b : &b 1\n")]
+    [InlineData("{a: 1, *b : &b 1}")]
+    [InlineData("a: 1\n? *b\n: &b 1\n")]
+    public void FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly(string content)
     {
-        // Arrange - the smallest document found that made the node loader recurse without end
+        // Arrange
         var query = new FileAssertQueryData { Query = "a" };
 
         // Act
-        var errors = RunQuery("a: 1\n*b: &b 1\n", query);
+        var errors = RunQuery(content, query);
 
         // Assert - one parse failure for the file
         var error = Assert.Single(errors);
@@ -651,8 +674,8 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
-    ///     Verifies that a document whose mapping key is an alias of a collection that contains itself (the hash code of
-    ///     the key then recurses without end, found by fuzzing) fails that file cleanly instead of ending the process.
+    ///     Verifies that a document whose mapping key is an alias of a collection that contains itself (found by
+    ///     fuzzing) fails that file cleanly instead of ending the process.
     /// </summary>
     [Fact]
     public void FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly()
@@ -666,6 +689,239 @@ public sealed class FileAssertYamlAssertTests
         // Assert - one parse failure for the file
         var error = Assert.Single(errors);
         Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a mapping key that is a collection reached through an alias (which the old loader refused)
+    ///     loads, and the queries of the document are still answered.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_CollectionAliasKeyThatLoads_IsQueriedWithoutCrash()
+    {
+        // Arrange - the key is an alias of a sequence; no query can name it
+        var query = new FileAssertQueryData { Query = "x", Count = 1 };
+
+        // Act
+        var errors = RunQuery("x: &a [1]\n*a : 1\n", query);
+
+        // Assert - the sequence 'x' has one item, and nothing failed
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a document whose aliases expand beyond the fixed bound fails that file cleanly, with the
+    ///     reason, instead of expanding without end.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly()
+    {
+        // Arrange - six levels of flow sequences of nine aliases of the level below
+        var text = new System.Text.StringBuilder("l0: &l0 [x]\n");
+        for (var level = 1; level <= 6; level++)
+        {
+            var items = string.Join(", ", Enumerable.Repeat($"*l{level - 1}", 9));
+            text.Append($"l{level}: &l{level} [{items}]\n");
+        }
+
+        // Act
+        var errors = RunQuery(text.ToString(), new FileAssertQueryData { Query = "l0" });
+
+        // Assert - one failure that names the bound
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
+        Assert.Contains("100000", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a byte that is not UTF-8 is replaced by U+FFFD and does not fail the file, so the document
+    ///     is still queried.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_InvalidUtf8Bytes_LoadsWithReplacementCharacters()
+    {
+        // Arrange - "a: " followed by the byte 0xFF, which is not UTF-8
+        byte[] content = [0x61, 0x3A, 0x20, 0xFF, 0x0A];
+
+        // Act
+        var errors = RunQuery(content, new FileAssertQueryData { Query = "a", Count = 1 });
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a UTF-16 document with a byte order mark is decoded and queried.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_Utf16Bom_IsDecoded()
+    {
+        // Arrange - the bytes of "a: 1" in UTF-16 with a byte order mark
+        var content = System.Text.Encoding.Unicode.GetPreamble()
+            .Concat(System.Text.Encoding.Unicode.GetBytes("a: 1\n"))
+            .ToArray();
+
+        // Act
+        var errors = RunQuery(content, new FileAssertQueryData { Query = "a", Count = 1 });
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a key written twice fails the file, with the reason and the position of the second key.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_DuplicateKey_FailsFileCleanly()
+    {
+        // Act
+        var errors = RunQuery("a: 1\nb: 2\na: 3\n", new FileAssertQueryData { Query = "a" });
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.EndsWith(
+            "could not be parsed as a YAML document: Duplicate key a (line 3, column 1)",
+            error,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that numeric and null keys are queried by their text.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_NumericAndNullKeys_AreQueriedByText()
+    {
+        // Arrange - a numeric key, a key of 'null', and a nested numeric key
+        const string Content = "1: a\nnull: b\nx:\n  2: c\n";
+
+        // Act - each query matches the one key by its written text
+        var errors = new List<string>();
+        foreach (var query in new[] { "1", "null", "x.2" })
+        {
+            errors.AddRange(RunQuery(Content, new FileAssertQueryData { Query = query, Count = 1 }));
+        }
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that only the first document of a stream is queried.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly()
+    {
+        // Arrange
+        const string Content = "a: 1\n---\nb: 2\n";
+
+        // Act
+        var first = RunQuery(Content, new FileAssertQueryData { Query = "a", Count = 1 });
+        var second = RunQuery(Content, new FileAssertQueryData { Query = "b", Count = 0 });
+
+        // Assert - 'a' is found and 'b' (second document) is not
+        Assert.Empty(first);
+        Assert.Empty(second);
+    }
+
+    /// <summary>
+    ///     Verifies that a syntax error in a later document fails the file, as it does when the document is the first.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile()
+    {
+        // Act
+        var errors = RunQuery("a: 1\n---\nb: [unclosed\n", new FileAssertQueryData { Query = "a" });
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that tags are data: a tagged node counts like an untagged one.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_TagsAreData_CountAsToday()
+    {
+        // Arrange - a tagged scalar, a custom-tagged mapping, a tagged sequence, and a tagged empty mapping
+        const string Content = "s: !!str 5\nm: !custom {x: 1}\nq: !!seq [1, 2]\ne: !!map {}\n";
+
+        // Act
+        var errors = new List<string>();
+        errors.AddRange(RunQuery(Content, new FileAssertQueryData { Query = "s", Count = 1 }));
+        errors.AddRange(RunQuery(Content, new FileAssertQueryData { Query = "m", Count = 1 }));
+        errors.AddRange(RunQuery(Content, new FileAssertQueryData { Query = "m.x", Count = 1 }));
+        errors.AddRange(RunQuery(Content, new FileAssertQueryData { Query = "q", Count = 2 }));
+        errors.AddRange(RunQuery(Content, new FileAssertQueryData { Query = "e", Count = 1 }));
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a malformed tag (a tag with no name) fails the file cleanly.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MalformedTag_FailsFileCleanly()
+    {
+        // Act
+        var errors = RunQuery("a: !! x\n", new FileAssertQueryData { Query = "a" });
+
+        // Assert - one clean parse failure for the file, with a reason
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that <c>yes</c>, <c>no</c>, <c>on</c>, and <c>off</c> are strings (YAML 1.2), so a query for the
+    ///     key still counts them as one scalar.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_YesNoOnOff_AreStrings()
+    {
+        // Act
+        var errors = new List<string>();
+        foreach (var query in new[] { "a", "b", "c", "d" })
+        {
+            errors.AddRange(RunQuery("a: yes\nb: no\nc: on\nd: off\n", new FileAssertQueryData { Query = query, Count = 1 }));
+        }
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a merge key is an ordinary key and is not expanded.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MergeKey_IsNotExpanded()
+    {
+        // Arrange - 'd' merges the anchor 'base' with a merge key
+        const string Content = "base: &b {x: 1}\nd:\n  <<: *b\n";
+
+        // Act
+        var merged = RunQuery(Content, new FileAssertQueryData { Query = "d.<<", Count = 1 });
+        var expanded = RunQuery(Content, new FileAssertQueryData { Query = "d.x", Count = 0 });
+
+        // Assert
+        Assert.Empty(merged);
+        Assert.Empty(expanded);
+    }
+
+    /// <summary>
+    ///     Verifies that NUL and other control characters fail the file cleanly.
+    /// </summary>
+    /// <param name="content">A document with a control character.</param>
+    [Theory]
+    [InlineData("a: b\0c\n")]
+    [InlineData("a: b\u0001c\n")]
+    public void FileAssertYamlAssert_Run_NulAndControlCharacters_FailFileCleanly(string content)
+    {
+        // Act
+        var errors = RunQuery(content, new FileAssertQueryData { Query = "a" });
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
     }
 
     /// <summary>

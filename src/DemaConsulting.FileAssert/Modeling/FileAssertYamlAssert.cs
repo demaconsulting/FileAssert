@@ -21,8 +21,8 @@
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Utilities;
-using YamlDotNet.Core;
-using YamlDotNet.RepresentationModel;
+using SharpYaml;
+using SharpYaml.Model;
 
 namespace DemaConsulting.FileAssert.Modeling;
 
@@ -112,8 +112,11 @@ internal sealed class FileAssertYamlAssert
     /// </summary>
     /// <remarks>
     ///     At most <see cref="InputLimits.MaxDocumentBytes"/> bytes are read; a larger entry fails the file with a
-    ///     message that names the limit. The nesting depth is bounded by the parser's own limit, which fails the
-    ///     file as one that cannot be parsed.
+    ///     message that names the limit. The bytes are decoded as text first (an invalid byte becomes U+FFFD), then
+    ///     loaded by <see cref="YamlLoader"/>, whose fixed limits (nesting depth, alias expansion) and refusals (a
+    ///     repeated key, a syntax error in any document) fail the file as one that cannot be parsed, with the reason
+    ///     and the position. Only the first document is queried. Tags are data: a tagged node counts like an
+    ///     untagged one.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container from which the entry is opened.</param>
@@ -127,13 +130,13 @@ internal sealed class FileAssertYamlAssert
         // Compute the display path once for use in error messages
         var displayPath = container.GetDisplayPath(entryPath);
 
-        // Attempt to parse the entry as a YAML document
-        var yaml = new YamlStream();
+        // Attempt to load the entry as a YAML document
+        YamlElement? root;
         try
         {
             using var stream = container.OpenEntry(entryPath);
             using var reader = InputLimits.OpenReader(stream, _limits.MaxDocumentBytes, "The YAML document");
-            SafeYamlLoader.Load(yaml, reader);
+            root = YamlLoader.Load(reader.ReadToEnd(), singleDocument: false);
         }
         catch (InputLimitException ex)
         {
@@ -141,35 +144,27 @@ internal sealed class FileAssertYamlAssert
             context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
             return;
         }
-        catch (Exception ex) when (ex is YamlException or IOException or UnauthorizedAccessException)
+        catch (YamlException ex)
+        {
+            // The text is not valid YAML, or it is beyond a fixed limit, or it repeats a key: fail this file, with the reason
+            context.WriteError(
+                $"File '{displayPath}' could not be parsed as a YAML document: {YamlLoader.Describe(ex)}");
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be parsed as a YAML document");
             return;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or ArgumentException)
+        catch (InvalidDataException ex)
         {
-            // The YAML parser reports a document nested beyond its depth limit, and some malformed scalars, as an
-            // InvalidOperationException rather than a YamlException, and a node it cannot construct (for example an
-            // alias after an undecodable character) as an ArgumentException; corrupt archive data is an
-            // InvalidDataException. Each one fails this file, with the reason.
+            // Corrupt archive data fails this file, with the reason
             context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
             return;
         }
 
-        // Report zero matches for all queries when the document is empty
-        if (yaml.Documents.Count == 0)
-        {
-            foreach (var q in _queries)
-            {
-                ApplyConstraints(context, displayPath, q.Query, q.Count, q.Min, q.Max, 0);
-            }
-
-            return;
-        }
-
-        // Evaluate each query against the root of the first YAML document
-        var root = yaml.Documents[0].RootNode;
-
+        // Evaluate each query against the root of the first YAML document; an empty stream has no root, so
+        // every query counts zero matches
         foreach (var q in _queries)
         {
             var n = CountYamlNodes(root, q.Query);
@@ -180,53 +175,57 @@ internal sealed class FileAssertYamlAssert
     /// <summary>
     ///     Traverses the YAML document using dot-notation and returns the count of matching nodes.
     /// </summary>
-    /// <param name="root">The root YAML node.</param>
+    /// <remarks>
+    ///     A mapping is searched by enumeration, never by a keyed lookup: a keyed lookup of SharpYaml throws for a
+    ///     mapping that holds a key twice, and a key is matched by its text, so <c>1</c> and <c>'1'</c> are both
+    ///     found by the segment <c>1</c>.
+    /// </remarks>
+    /// <param name="root">The root YAML node, or null for an empty document.</param>
     /// <param name="query">The dot-notation path to evaluate.</param>
     /// <returns>
     ///     The count of matching nodes: the sequence length for sequence nodes, or 1 for
     ///     scalar and mapping nodes, or 0 when the path does not exist.
     /// </returns>
-    private static int CountYamlNodes(YamlNode root, string query)
+    private static int CountYamlNodes(YamlElement? root, string query)
     {
         var segments = query.Split('.', StringSplitOptions.RemoveEmptyEntries);
 
-        if (segments.Length == 0)
+        if (root == null || segments.Length == 0)
         {
             return 0;
         }
 
-        YamlNode? current = root;
-
-        for (var i = 0; i < segments.Length - 1; i++)
+        // Follow the segments down; each one must name a key of the mapping reached so far
+        var current = root;
+        foreach (var segment in segments)
         {
-            if (current is not YamlMappingNode mapping)
-            {
-                return 0;
-            }
-
-            if (!mapping.Children.TryGetValue(new YamlScalarNode(segments[i]), out current))
+            if (current is not YamlMapping mapping || !TryFindChild(mapping, segment, out current))
             {
                 return 0;
             }
         }
 
-        if (current is not YamlMappingNode finalMapping)
+        return current switch
         {
-            return 0;
-        }
-
-        if (!finalMapping.Children.TryGetValue(new YamlScalarNode(segments[^1]), out var leaf))
-        {
-            return 0;
-        }
-
-        return leaf switch
-        {
-            YamlSequenceNode seq => seq.Children.Count,
-            YamlScalarNode => 1,
-            YamlMappingNode => 1,
-            _ => 0
+            YamlSequence seq => seq.Count,
+            _ => 1
         };
+    }
+
+    /// <summary>
+    ///     Finds the value of the key with the given text in a mapping, by enumeration.
+    /// </summary>
+    /// <param name="mapping">The mapping to search.</param>
+    /// <param name="key">The text of the key.</param>
+    /// <param name="value">The value of the key; null for a key written with no node at all.</param>
+    /// <returns>True when the mapping holds the key.</returns>
+    private static bool TryFindChild(YamlMapping mapping, string key, out YamlElement? value)
+    {
+        var found = mapping.Where(pair => pair.Key is YamlValue { Value: { } text } && text == key)
+            .Select(pair => (Present: true, pair.Value))
+            .FirstOrDefault();
+        value = found.Value;
+        return found.Present;
     }
 
     /// <summary>

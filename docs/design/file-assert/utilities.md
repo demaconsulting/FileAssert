@@ -19,7 +19,7 @@ domain subsystem.
 | `DirectoryFileContainer` | `DirectoryFileContainer.cs` | IFileContainer implementation backed by a local directory. |
 | `ZipFileContainer` | `ZipFileContainer.cs` | IFileContainer implementation backed by a ZipArchive stream. |
 | `InputLimits` | `InputLimits.cs` | Fixed resource limits and the bounded-read helpers that enforce them. |
-| `SafeYamlLoader` | `SafeYamlLoader.cs` | Loads YAML and refuses the alias keys that overflow the YamlDotNet stack. |
+| `YamlLoader` | `YamlLoader.cs` | Loads YAML through bounded APIs only (limits, aliases, repeated keys). |
 
 ### Subsystem Responsibilities
 
@@ -40,9 +40,10 @@ domain subsystem.
 - Hold the fixed resource limits (content size, archive entries, expanded bytes, nested archive size, element
   nesting) in `InputLimits` and enforce them on the bytes actually read, so that an oversize or hostile file fails
   with a message that names the limit instead of exhausting the machine.
-- Load YAML through `SafeYamlLoader`, which refuses as an ordinary YAML error the constructs that make YamlDotNet
-  overflow the stack (an alias inside a mapping key that does not refer to an earlier scalar), because a stack
-  overflow ends the process.
+- Load YAML through `YamlLoader`, which uses only the bounded SharpYaml APIs and refuses, as an ordinary YAML error with
+  a position, a document nested beyond 64 levels, a document whose aliases expand beyond 100,000 nodes, an alias that
+  cannot be resolved, a repeated key, and (where one document is required) a second document, because a stack overflow
+  ends the process and an alias bomb exhausts memory.
 
 ### Interfaces
 
@@ -69,7 +70,10 @@ domain subsystem.
 | `InputLimits.ReadAllBytes(stream, max, what)` | Reads a stream into memory; `InputLimitException` beyond `max`. |
 | `InputLimits.OpenReader(stream, max, what)` | Text reader over a stream that fails beyond `max` bytes. |
 | `InputLimits.OpenBounded(stream, max, what)` | Stream wrapper that fails beyond `max` bytes. |
-| `SafeYamlLoader.Load(stream, reader)` | Loads YAML into a `YamlStream`; `YamlException` for a risky alias key. |
+| `YamlLoader.Load(text, singleDocument)` | Loads the first YAML document as a node tree; `YamlException` if risky. |
+| `YamlLoader.CreateOptions(unmapped)` | The fixed options (Core schema, nesting 64, alias expansion 100,000). |
+| `YamlLoader.Describe(exception)` | The reason of a `YamlException` and its position, counted from one. |
+| `YamlLoader.PositionOf(node)` | The line and column of a node, counted from one. |
 
 #### Consumed
 
@@ -77,7 +81,7 @@ domain subsystem.
 | :--------------------------------------- | :------------------------------------------------------------------------ |
 | .NET BCL (`Path`, `Directory`, `File`) | All path manipulation and file-system operations. |
 | `System.IO.Compression.ZipArchive` | Zip archive access in `ZipFileContainer`. |
-| YamlDotNet (OTS) | The parser and `YamlStream` that `SafeYamlLoader` guards. |
+| SharpYaml (OTS) | The parser, the bounded deserializer, and the node tree that `YamlLoader` loads through. |
 | FileScope (OTS) | Atomic writing of the results file and replace-at-open log stream in `PathHelpers`. |
 
 ### Design
@@ -132,6 +136,7 @@ file-system and compression APIs.
 ### Dependencies
 
 - FileScope (OTS), used only by `PathHelpers` for output files; see *FileScope*, the OTS integration design.
+- SharpYaml (OTS), used only by `YamlLoader`; see *SharpYaml*, the OTS integration design.
 
 ### Callers
 
@@ -144,9 +149,9 @@ file-system and compression APIs.
 | Modeling | Uses `IFileContainer`, `DirectoryFileContainer`, and `ZipFileContainer` to abstract file |
 | | access across asserters, enabling the full assertion suite for both on-disk and zip files. |
 | | The text, JSON, YAML, XML, HTML, and zip asserters read through `InputLimits` and take its limits. |
-| | `FileAssertYamlAssert` loads through `SafeYamlLoader`. |
+| | `FileAssertYamlAssert` loads through `YamlLoader`. |
 | | `FileAssertPdfAssert` uses `EnvironmentTemplate` to resolve the `password` of a `pdf:` block. |
-| Configuration | `FileAssertConfigSchema` loads the configuration through `SafeYamlLoader`. |
+| Configuration | `FileAssertConfigSchema` and `FileAssertConfig` load the configuration through `YamlLoader`. |
 | Tests | Uses `TemporaryDirectory` for isolated file-system fixtures in all test projects. |
 
 ### Design Decisions
@@ -172,5 +177,7 @@ file-system and compression APIs.
   file, so they live in one unit with the bounded-read helpers; they are constants (never configuration) so a
   configuration cannot disable the protection, and are passed down as an optional trailing parameter (the precedent
   of the regular expression timeout) so that tests and the fuzz harness use small values without a large input.
-- **`SafeYamlLoader` in Utilities**: The configuration check and the YAML asserter both load YAML into a `YamlStream`,
-  and both would end the process on the same YamlDotNet defect, so the guard lives in one unit that both call.
+- **`YamlLoader` in Utilities**: The configuration check, the typed configuration load, and the YAML asserter all read
+  YAML, and an unbounded load would end the process (stack overflow) or exhaust memory (alias bomb) for a hostile file,
+  so the bounded options, the alias and duplicate-key checks, and the position conversion live in one unit that all of
+  them call. The limits are constants and no configuration can raise them.

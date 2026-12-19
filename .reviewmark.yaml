@@ -563,20 +563,20 @@ reviews:
       - "src/**/Utilities/InputLimits.cs"                                      # implementation
       - "test/**/Utilities/InputLimitsTests.cs"                                # unit tests
 
-  # FileAssert-Utilities-SafeYamlLoader Review (one per unit)
-  - id: FileAssert-Utilities-SafeYamlLoader
-    title: Review that FileAssert Utilities SafeYamlLoader Implementation is Correct
+  # FileAssert-Utilities-YamlLoader Review (one per unit)
+  - id: FileAssert-Utilities-YamlLoader
+    title: Review that FileAssert Utilities YamlLoader Implementation is Correct
     context:
       - "docs/design/file-assert.md"
       - "docs/reqstream/file-assert.yaml"
       - "docs/design/file-assert/utilities.md"
       - "docs/reqstream/file-assert/utilities.yaml"
     paths:
-      - "docs/reqstream/file-assert/utilities/safe-yaml-loader.yaml"           # requirements
-      - "docs/design/file-assert/utilities/safe-yaml-loader.md"                # design
-      - "docs/verification/file-assert/utilities/safe-yaml-loader.md"          # verification
-      - "src/**/Utilities/SafeYamlLoader.cs"                                   # implementation
-      - "test/**/Utilities/SafeYamlLoaderTests.cs"                             # unit tests
+      - "docs/reqstream/file-assert/utilities/yaml-loader.yaml"                # requirements
+      - "docs/design/file-assert/utilities/yaml-loader.md"                     # design
+      - "docs/verification/file-assert/utilities/yaml-loader.md"               # verification
+      - "src/**/Utilities/YamlLoader.cs"                                       # implementation
+      - "test/**/Utilities/YamlLoaderTests.cs"                                 # unit tests
 
   # OTS-BuildMark Review (one per OTS item)
   - id: OTS-BuildMark
@@ -674,13 +674,14 @@ reviews:
       - "docs/design/ots/tools/xunit.md"                                   # OTS design
       - "docs/verification/ots/tools/xunit.md"                             # OTS verification
 
-  # OTS-YamlDotNet Review (one per OTS item)
-  - id: OTS-YamlDotNet
-    title: Review that YamlDotNet Provides Required Functionality
+  # OTS-SharpYaml Review (one per OTS item)
+  - id: OTS-SharpYaml
+    title: Review that SharpYaml Provides Required Functionality
     paths:
-      - "docs/reqstream/ots/yamldotnet.yaml"                         # OTS requirements
-      - "docs/design/ots/yamldotnet.md"                              # OTS design
-      - "docs/verification/ots/yamldotnet.md"                        # OTS verification
+      - "docs/reqstream/ots/sharpyaml.yaml"                          # OTS requirements
+      - "docs/design/ots/sharpyaml.md"                               # OTS design
+      - "docs/verification/ots/sharpyaml.md"                         # OTS verification
+      - "test/**/Ots/SharpYamlTests.cs"                              # OTS verification tests
 
   # OTS-PdfKitCore Review (one per OTS item)
   - id: OTS-PdfKitCore

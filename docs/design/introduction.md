@@ -28,8 +28,8 @@ Runtime OTS items:
 - **PdfKit.Core**: integration and usage design.
 - **PdfKit.Layout**: integration and usage design.
 - **PdfKit.Signing**: integration and usage design.
+- **SharpYaml**: integration and usage design.
 - **TestResults**: integration and usage design.
-- **YamlDotNet**: integration and usage design.
 
 OTS tools:
 
@@ -125,7 +125,7 @@ FileAssert integrates the third-party library; their artifacts sit parallel to s
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
 - Tests: FileAssert's own tests, plus pin tests in `test/{SystemName}.Tests/Ots/{OtsName}Tests.cs` for behavior
-  the pipeline tests cannot show (for example `FileScopeTests.cs`)
+  the pipeline tests cannot show (for example `FileScopeTests.cs` and `SharpYamlTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
 
 The fuzz harness is not a software item of its own. Its targets and corpora (`fuzz/`) are the test evidence of

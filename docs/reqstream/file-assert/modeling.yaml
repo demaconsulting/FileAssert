@@ -481,10 +481,10 @@ sections:
               without expanding entities, fetching resources, or ending the run, reporting each such file
               or query as a failure with a clear message.
             justification: |
-              The files that a tool checks are not always trustworthy: an entity-expansion document, a
-              document nested far too deeply, or an expression that does not select elements must be
-              reported as a problem with that file, within bounded time, so the tool can be pointed at
-              untrusted build outputs.
+              The files that a tool checks are not always trustworthy: an entity-expansion document, a YAML
+              alias bomb, a document nested far too deeply, or an expression that does not select elements
+              must be reported as a problem with that file, within bounded time, so the tool can be pointed
+              at untrusted build outputs.
             children:
               - FileAssert-FileAssertXmlAssert-SafeParsing
               - FileAssert-FileAssertXmlAssert-NodeQueryRequired
@@ -492,6 +492,26 @@ sections:
               - FileAssert-FileAssertYamlAssert-SafeParsing
             tests:
               - Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly
+
+          - id: FileAssert-Modeling-YamlContentSemantics
+            title: |
+              The Modeling subsystem shall read a YAML file under test as YAML 1.2 data: a tag is data and
+              does not change the count of a path, yes and no are text, only the first document is queried,
+              a syntax error in any document or a key that a mapping repeats fails that file with its
+              reason, and an undecodable byte is replaced instead of failing the file.
+            justification: |
+              A `yaml:` assertion counts the nodes that a path selects in files that the tool does not
+              control, so the counting rules must be fixed and documented: a document with several
+              documents or tags must not change what a path means, and a file that cannot be read
+              unambiguously (a repeated key, a malformed later document) must fail its own test rather than
+              pass on a guess.
+            children:
+              - FileAssert-FileAssertYamlAssert-TextDecoding
+              - FileAssert-FileAssertYamlAssert-FirstDocument
+              - FileAssert-FileAssertYamlAssert-DuplicateKeys
+              - FileAssert-FileAssertYamlAssert-TagsAreData
+            tests:
+              - Modeling_YamlContentSemantics_TagsDocumentsAndDuplicateKeys_BehaveAsDocumented
 
           - id: FileAssert-Modeling-ContentLimits
             title: |

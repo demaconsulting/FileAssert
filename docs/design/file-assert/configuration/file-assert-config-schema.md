@@ -5,9 +5,10 @@
 #### Overview
 
 The `FileAssertConfigSchema` class checks a YAML configuration document against the configuration
-schema before the document is deserialized. It makes two kinds of mistake an error, each with the path
+schema before the document is deserialized. It makes three kinds of mistake an error, each with the path
 and position of the offending node: a key that the tool does not know (with a suggestion), so that a
-misspelled optional key cannot silently drop a check, and a section, key, or list item that is written
+misspelled optional key cannot silently drop a check, a tag that the YAML 1.2 Core schema does not know, so that a
+value is never read as something other than what was written, and a section, key, or list item that is written
 with nothing in it, so that a check that is present in the file but empty cannot silently pass.
 
 #### Class Structure
@@ -18,16 +19,18 @@ with nothing in it, so that a check that is present in the file but empty cannot
 
 | Method | Description |
 | :----- | :---------- |
-| `Validate(string yamlText)` | Parses the text and throws for the first unknown key or empty section, key, or item. |
+| `Validate(string yamlText)` | Loads the text; throws for the first unknown tag, key, or empty section. |
 | `Suggest(string key, IReadOnlyList<string> known)` | Returns the closest known key, or `null`. |
 | `EditDistance(string first, string second)` | Optimal string alignment distance of two strings. |
 
 ##### Message Format
 
-`Validate` throws an `InvalidOperationException`, an expected error that `Program.Main` prints as
-`Error: <message>` with exit code 1. `InvalidOperationException` is used rather than `YamlException`
+`Validate` throws an `InvalidOperationException` for a problem of the schema, an expected error that `Program.Main`
+prints as `Error: <message>` with exit code 1. `InvalidOperationException` is used rather than `YamlException`
 because `Program.DescribeError` appends a line and column to a `YamlException`, and the message
-already carries them.
+already carries them. A problem of the YAML itself (a syntax error, a repeated key, a second document, nesting or alias
+expansion beyond the fixed limits) is a `YamlException` from `YamlLoader`, which `Program.DescribeError` words as
+`<reason> (line L, column C)`.
 
 The message has one of these forms:
 
@@ -36,6 +39,7 @@ Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-s
 Unknown key 'mincount' in tests[0].files[0] (line 7, column 9)
 Unknown key 'teests' at the top level (line 10, column 1) - did you mean 'tests'?
 Unknown key '<non-scalar key>' in tests[0] (line 4, column 5)
+Unknown tag '!custom' in tests[0].files[0] (line 6, column 19) - remove the tag
 Empty section 'text' in tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it
 Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it
 Empty item in tests[0].files[0].text[1] (line 7, column 12) - add a check or remove it
@@ -43,41 +47,54 @@ Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - gi
 ```
 
 The first form has a close match, the second has none, the third is a top-level key, and the fourth is a
-key that is not a plain scalar (which never gets a suggestion). The fifth is a section (a schema class, or
-a list of schema classes) written with no value, as `[]`, or as `{}`; the sixth is a scalar key written with
-no value; the seventh is a list item that is null or `{}` (or, in a list of strings, a null or blank tag, with the
-advice `give it a value or remove it`); the eighth is a string key written as a quoted empty or blank string. For the
+key that is not a plain scalar (which never gets a suggestion). The fifth is a node that carries a tag other
+than the seven of the YAML 1.2 Core schema (the tag is shown cut to 64 characters, and its position is that of the
+tag). The sixth is a section (a schema class, or
+a list of schema classes) written with no value, as `[]`, or as `{}`; the seventh is a scalar key written with
+no value; the eighth is a list item that is null or `{}` (or, in a list of strings, a null or blank tag, with the
+advice `give it a value or remove it`); the ninth is a string key written as a quoted empty or blank string. For the
 empty-section, no-value, and empty-value forms the
 position is that of the key, and for the empty item it is that of the item node. `at the top level`
 replaces `in <path>` for a key of the document root, in the empty-section, no-value, and empty-value forms as well.
 
 The path is the full path from the top of the document: `.` joins mapping keys and `[n]` is the
 zero-based index of a list item, so a user can find the key even in a long file. Line and column are
-one-based and are those of the key.
+one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) and are those of the key.
 
 #### Algorithm
 
 `Validate` works in these steps:
 
-1. Loads the text into a `YamlDotNet.RepresentationModel.YamlStream` through `SafeYamlLoader`, inside a `using` for
-   the `StringReader`.
-   Invalid YAML, and a key that repeats within one mapping, throw a `YamlException` here, which is
-   propagated unchanged.
-2. Returns when the stream has no document (empty or comment-only text). A root that is not a mapping is
+1. Loads the text through `YamlLoader.Load(text, singleDocument: true)`, which reads the whole text as events, refuses a
+   second document, builds the node tree of the first with the fixed nesting and alias limits, and refuses a key that
+   repeats within one mapping. Invalid YAML and each of those refusals throw a `YamlException`, propagated unchanged.
+2. Returns when the loader returns `null` (empty or comment-only text). A root that is not a mapping is
    not walked either. The deserializer that runs afterwards decides what such a file means.
-3. Walks the first document depth-first with `(node, schema type, path)`:
+3. Checks the tag of the root, then walks the first document depth-first with `(node, schema type, path)`. Every node
+   the walk visits (a key node, a value node, a list item) is checked for a tag before anything else is said about it,
+   because the tag is written before the value:
    - A sequence node for a `List<T>` property: each item is walked as `T` with the path `{path}[{index}]`.
      Before an item is walked, a null scalar item of any list (a list of schema classes or of plain strings
      such as `tags`), and an empty mapping item of a list of schema classes, is thrown as an empty item.
-   - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties
-     of the class that carry a `[YamlMember(Alias = ...)]`, in declaration order. Each key is checked in
-     document order. A key that is not a scalar, or whose text is not an alias, is unknown. For a known key
-     the value is tested for emptiness (see *Empty Values*) and, when it is empty, thrown; otherwise the
-     value is walked with the type of the property and the path `{path}.{alias}`.
+   - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties of the class
+     that carry a `[JsonPropertyName("...")]`, in declaration order. The pairs are enumerated, never looked up, in
+     document order. A key that is not a scalar, or whose text is not a property name, is unknown. For a known key the
+     value is tested for emptiness (see *Empty Values*) and, when it is empty, thrown; otherwise the value is walked
+     with the type of the property and the path `{path}.{name}`.
    - Anything else (a scalar where a mapping is expected, `files: foo`, a scalar where a list is expected)
      ends the descent without an error. The deserializer reports the type error.
-4. The first problem in document order, an unknown key or an empty value, is thrown. Nesting such as
-   `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document.
+4. The first problem in document order, an unknown tag, an unknown key, or an empty value, is thrown. Nesting such as
+   `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document. The
+   recursion is as deep as the document, which the loader has already limited to 64 levels.
+
+##### Tags
+
+A node (a key, a value, a list item, a mapping, a sequence) may carry a tag only when `Tag` is empty or one of the seven
+tags of the YAML 1.2 Core schema: `tag:yaml.org,2002:` followed by `null`, `bool`, `int`, `float`, `str`, `seq`, or
+`map` (written `!!null`, `!!bool`, and so on). SharpYaml accepts every other tag silently and the typed deserializer
+ignores it, so a file written with `!custom`, a verbatim tag, `!!binary`, or `!!timestamp` would be read as something
+other than what its author wrote. `CheckTag` throws the unknown-tag message at the position of the tag. `!!null` stays
+valid because it marks an empty value (see *Empty Values*).
 
 ##### Empty Values
 
@@ -115,15 +132,15 @@ strings, so `tags: [null]` never deserializes a null tag. `IsEmptyItem` makes th
 recognizes the YAML null forms: a plain scalar whose text is empty (the bare `key:`), `~`, `null`, `Null`, or `NULL`
 (`NullSpellings`), and a scalar explicitly tagged `!!null`. The test is made on the scalar style as well as the text:
 the quoted `""`, `''`, `"null"`, and `'~'` are strings, not nulls, so they are values; a blank one is then judged by its
-blank policy (above). YamlDotNet represents the bare `key:`, `key: ~`, and `key: null`
-as plain scalars with the text `""`, `~`, and `null`, and `key: ""` and `key: ''` as double and single quoted scalars
-with the text `""`; the tests cover each form.
+blank policy (above). SharpYaml represents the bare `key:`, `key: ~`, and `key: null` as plain scalars (`YamlValue`)
+with the text `""`, `~`, and `null`, and `key: ""` and `key: ''` as double and single quoted scalars with the text `""`;
+the tests cover each form. A value that is absent as a node (a null element) is a null too.
 
 ##### Schema Source
 
-A schema class is a class in the namespace of `FileAssertConfigData` other than `string`. The aliases
-come from `FileAssertData.cs`, so the data transfer objects remain the single source of truth: a new key
-is accepted as soon as its property declares an alias, and nothing in this class changes.
+A schema class is a class in the namespace of `FileAssertConfigData` other than `string`. The key names
+come from the `[JsonPropertyName]` attributes in `FileAssertData.cs`, so the data transfer objects remain the single
+source of truth: a new key is accepted as soon as its property declares a name, and nothing in this class changes.
 
 ##### Suggestions
 
@@ -169,9 +186,10 @@ The class has no instance data.
 | Scenario | Handling |
 | :------- | :------- |
 | Null argument | `ArgumentNullException` propagated to the caller. |
-| Invalid YAML or a repeated key | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
-| An alias in a mapping key is not an earlier scalar | `YamlException` from `SafeYamlLoader`, with its position. |
-| The YAML parser gives up (nesting beyond its limit) | `InvalidOperationException` naming the parser. |
+| Invalid YAML, a repeated key, a second document | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
+| Nesting beyond 64 levels, alias expansion beyond 100,000 nodes | `YamlException` with the reason and position. |
+| An alias with no anchor, or a collection that contains itself | `YamlException` from `YamlLoader`, with position. |
+| A tag other than the seven Core schema tags | `InvalidOperationException`: `Unknown tag '<tag>' in <path> ...`. |
 | Unknown key longer than `MaxSuggestKeyLength` | No suggestion; the message shows the first 64 characters and `...`. |
 | Unknown key | `InvalidOperationException` with the message above (`Error:`, exit 1). |
 | Empty section, key with no value, empty value, or item | `InvalidOperationException` as above (`Error:`, exit 1). |
@@ -180,19 +198,18 @@ The class has no instance data.
 
 #### Design Decisions
 
-- **The YAML parser's depth limit is the guard**: The parser reports a document nested beyond its limit (and some
-  malformed scalars) as an `InvalidOperationException` from `YamlStream.Load`. `Validate` re-throws it as an
-  `InvalidOperationException` that says the configuration could not be read by the YAML parser and carries the
-  reason, so the `Error:` line makes sense on its own. The schema walk recurses only as deep as the parser lets the
-  node graph go. An unknown key of any length is handled in constant space because `Suggest` skips keys longer
-  than `MaxSuggestKeyLength`.
-- **Node walk instead of a strict deserializer alone**: YamlDotNet's strict deserializer throws only for
-  the first problem, names a C# type instead of a path (`Property 'files' not found on type
-  'FileAssertFileData'`), gives no suggestion, and its message would have to be parsed to find the key.
-  The node graph keeps the position of each key. `FileAssertConfig` still deserializes strictly
-  afterwards, as a second layer that fails closed.
-- **Reflection over the DTO aliases**: The schema is not written a second time, so it cannot drift from
-  the classes that the deserializer fills. A unit test checks that every property has an alias.
+- **The fixed nesting limit is the guard**: `YamlLoader` refuses a document nested beyond 64 levels, or whose aliases
+  expand beyond 100,000 nodes, as a `YamlException` with a reason and a position, so the `Error:` line makes sense on
+  its own and the schema walk recurses at most 64 levels deep. An unknown key of any length is handled in constant space
+  because `Suggest` skips keys longer than `MaxSuggestKeyLength`.
+- **Node walk instead of a strict deserializer alone**: SharpYaml's strict deserializer throws only for
+  the first problem, names a C# type instead of a path, gives a suggestion of its own with a different rule and
+  message, and does not know about empty sections or blank values. The node tree keeps the position of each key.
+  `FileAssertConfig` still deserializes strictly afterwards, as a second layer that fails closed.
+- **Reflection over the DTO property names**: The schema is not written a second time, so it cannot drift from
+  the classes that the deserializer fills. A unit test checks that every property has a name.
+- **Unknown tags are refused here**: The library accepts any tag, so the schema walk is the only place that can tell the
+  author that a tag is not understood; the seven Core tags stay valid so that `!!null` keeps marking an empty value.
 - **Full path in the message**: The path starts at the document root, so the message locates the key
   without the reader counting indentation.
 - **Only the first problem**: One precise message is easier to act on than a list, and the next run
@@ -215,9 +232,9 @@ The class has no instance data.
 
 #### Dependencies
 
-- **Uses**: `YamlDotNet.RepresentationModel` (`YamlStream`, `YamlMappingNode`, `YamlSequenceNode`,
-  `YamlScalarNode`) to parse the document and read key positions; `YamlMemberAttribute` from
-  `YamlDotNet.Serialization` to read the aliases.
+- **Uses**: `YamlLoader` to load the text; the SharpYaml node tree (`YamlElement`, `YamlValue`, `YamlMapping`,
+  `YamlSequence`) to read key positions, tags, and styles; `JsonPropertyNameAttribute` from
+  `System.Text.Json.Serialization` to read the key names.
 - **Reads**: the classes of `FileAssertData.cs` (`FileAssertConfigData` and the classes below it) by reflection.
 
 #### Callers

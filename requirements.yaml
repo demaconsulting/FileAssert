@@ -34,7 +34,7 @@ includes:
   - docs/reqstream/file-assert/utilities/directory-file-container.yaml
   - docs/reqstream/file-assert/utilities/zip-file-container.yaml
   - docs/reqstream/file-assert/utilities/input-limits.yaml
-  - docs/reqstream/file-assert/utilities/safe-yaml-loader.yaml
+  - docs/reqstream/file-assert/utilities/yaml-loader.yaml
   - docs/reqstream/file-assert/selftest.yaml
   - docs/reqstream/file-assert/selftest/validation.yaml
   - docs/reqstream/file-assert/platform-requirements.yaml
@@ -55,8 +55,8 @@ includes:
   - docs/reqstream/ots/tools/sbommark.yaml
   - docs/reqstream/ots/tools/sharpfuzz.yaml
   - docs/reqstream/ots/tools/libfuzzer.yaml
-  # cspell:ignore yamldotnet pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filescope
-  - docs/reqstream/ots/yamldotnet.yaml
+  # cspell:ignore sharpyaml pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filescope
+  - docs/reqstream/ots/sharpyaml.yaml
   - docs/reqstream/ots/pdfkitcore.yaml
   - docs/reqstream/ots/pdfkitlayout.yaml
   - docs/reqstream/ots/pdfkitsigning.yaml

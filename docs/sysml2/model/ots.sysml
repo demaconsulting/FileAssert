@@ -3,13 +3,14 @@ package OtsDependencies {
 
     doc /* Off-the-shelf (OTS) runtime dependencies used by FileAssert; each one ships with the tool. */
 
-    part def YamlDotNet {
-        doc /* OTS: YamlDotNet. */
+    part def SharpYaml {
+        doc /* OTS: SharpYaml. */
 
         metadata info : SoftwareInfo {
-            designFiles = ("docs/design/ots/yamldotnet.md");
-            verificationFiles = ("docs/verification/ots/yamldotnet.md");
-            requirementFiles = ("docs/reqstream/ots/yamldotnet.yaml");
+            testFiles = ("test/DemaConsulting.FileAssert.Tests/Ots/SharpYamlTests.cs");
+            designFiles = ("docs/design/ots/sharpyaml.md");
+            verificationFiles = ("docs/verification/ots/sharpyaml.md");
+            requirementFiles = ("docs/reqstream/ots/sharpyaml.yaml");
         }
     }
 

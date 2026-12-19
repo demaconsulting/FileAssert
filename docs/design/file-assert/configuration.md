@@ -19,9 +19,9 @@ and runs the tests.
 
 ### Subsystem Responsibilities
 
-- Read and deserialize a YAML configuration file using YamlDotNet.
+- Read and deserialize a YAML configuration file using SharpYaml (through `YamlLoader`), as YAML 1.2.
 - Reject unknown YAML keys at any depth, with their path, position, and a suggestion, instead of
-  ignoring them.
+  ignoring them, and reject a tag that the YAML 1.2 Core schema does not know.
 - Reject a section, key, or list item that is written with no value, as `[]`, or as `{}`, with its path
   and position, because it would check nothing; an empty `tests` or `files` list keeps its own message.
 - Construct the full `FileAssertTest → FileAssertFile → FileAssertRule` hierarchy from the
@@ -37,6 +37,7 @@ and runs the tests.
 | Member / Class | Description |
 | :--------------------------------------- | :------------------------------------------------------------------------ |
 | `FileAssertConfig.ReadFromFile(path)` | Reads the file, rejects unknown keys, deserializes it; returns the config. |
+| `FileAssertConfig.LoadData(text)` | The one safe path from text to DTOs (schema check, then strict deserialization). |
 | `FileAssertConfig.Run(context, filters)` | Executes filtered tests; writes results if `context.ResultsFile` is set. |
 | `FileAssertConfigSchema.Validate(yamlText)` | Throws for the first unknown key or empty section, with position. |
 | `FileAssertData` DTO classes | Intermediate data holders produced during deserialization; consumed by Modeling. |
@@ -48,7 +49,8 @@ and runs the tests.
 | `Context` (Cli subsystem) | Receives error and progress output; provides filter list and config path. |
 | `FileAssertTest.Create` (Modeling) | Converts each `FileAssertTestData` DTO into a domain object. |
 | `FileAssertTest.Run` (Modeling) | Executes each selected test. |
-| YamlDotNet | Deserializes the YAML file into DTOs; its node graph gives the schema check each key's position. |
+| SharpYaml | Deserializes the YAML file into DTOs; its node tree gives the schema check each key's position. |
+| `YamlLoader` (Utilities) | Loads the text with the fixed limits, refuses a repeated key and a second document. |
 | `DemaConsulting.TestResults` | Serializes test outcomes to TRX or JUnit XML when results are requested. |
 | `PathHelpers` (Utilities) | Writes the results file in one step, creating its missing folders. |
 
@@ -57,7 +59,7 @@ and runs the tests.
 `FileAssertConfig.ReadFromFile` and `FileAssertConfig.Run` collaborate as follows:
 
 1. `ReadFromFile` reads the YAML text, checks it for unknown keys with
-   `FileAssertConfigSchema.Validate`, deserializes it strictly via YamlDotNet into
+   `FileAssertConfigSchema.Validate`, deserializes it strictly via SharpYaml into
    `FileAssertConfigData` (the top-level DTO), rejects a file with no test, then calls
    `FileAssertTest.Create` for each `FileAssertTestData` entry to produce the domain-object list
    (a test with no `files` entry is rejected there).

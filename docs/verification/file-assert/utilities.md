@@ -93,16 +93,16 @@ throws `InputLimitException` during the read, naming the byte budget; opening th
 archive's entry stream throws `InputLimitException` naming the nested-archive limit; the bounded read throws
 `InputLimitException` naming the 50-byte limit. No scenario crashes or returns truncated content.
 
-#### Utilities_SafeYamlLoading_ForwardAliasKey_ThrowsYamlException
+#### Utilities_YamlLoading_ForwardAliasKey_ThrowsYamlException
 
 **Scenario**: Two YAML files are written to a real temporary directory and loaded through `DirectoryFileContainer` and
-`SafeYamlLoader`: a document whose mapping key is an alias of an anchor defined later, and a document that uses an
+`YamlLoader`: a document whose mapping key is an alias of an anchor defined later, and a document that uses an
 alias of an earlier anchor as a value and as a key.
 
-**Expected**: The first load throws `YamlException` that names the alias `'*b'` (and the process survives: YamlDotNet
-alone overflows the stack on it); the second loads as one document.
+**Expected**: The first load throws `YamlException` that names the alias `'*b'` (as an ordinary YAML error, and the
+process survives); the second loads as one document.
 
-**Requirement coverage**: `FileAssert-Utilities-SafeYamlLoading`.
+**Requirement coverage**: `FileAssert-Utilities-YamlLoading`.
 
 ### TemporaryDirectory Verification
 
@@ -170,10 +170,11 @@ shared byte budgets, forwarding of seeking, and ownership of the wrapped stream.
 `ZipFileContainer` (entry count, expanded bytes, nested archive buffer, and a header that lies about sizes) are
 verified in `IFileContainerTests.cs`. See the unit verification documents of both.
 
-### SafeYamlLoader Verification
+### YamlLoader Verification
 
-The `SafeYamlLoader` unit is verified by the unit tests defined in `SafeYamlLoaderTests.cs`, which cover an alias inside
-a mapping key that refers to an anchor defined later or to a collection (refused), the alias forms that must keep
-loading (a key that refers to an earlier scalar, a value, a sequence item), an anchor that is defined again on a
-collection, the reset of the anchors between documents, a syntax error, and null arguments. See the unit verification
-document.
+The `YamlLoader` unit is verified by the unit tests defined in `YamlLoaderTests.cs`, which cover the fixed nesting and
+alias expansion limits (at the limit, one beyond, and a hundred thousand levels; an alias bomb and a document just
+below the bound), an alias that cannot be resolved (undefined, forward, self-referencing, in a later document, and
+the `*a:` form), a key that repeats (with its position and a truncated message), the handling of several documents,
+an empty text, and a document marker alone, control characters, the one-based positions, and null arguments. See the
+unit verification document.

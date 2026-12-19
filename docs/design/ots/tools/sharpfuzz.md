@@ -14,7 +14,7 @@ steer toward inputs that crash, hang, or exhaust the memory of a parser.
 
 - **Assembly instrumentation** (`dotnet sharpfuzz <assembly>`): rewrites an assembly in place so that it reports
   the branches it executes. It is applied to the FileAssert assembly and to the third-party parser assemblies
-  (YamlDotNet, HtmlAgilityPack, PdfKit, FileScope, TestResults, HelpCards).
+  (SharpYaml, HtmlAgilityPack, PdfKit, FileScope, TestResults, HelpCards).
 - **LibFuzzer entry point** (`SharpFuzz.Fuzzer.LibFuzzer.Run`): called once by the fuzz harness; it reads each
   generated input from the driver and passes it to the fuzz target as a span of bytes. An exception that escapes the
   target ends the process, which is how the driver recognizes a crash.

@@ -3517,15 +3517,120 @@ public partial class IntegrationTests
     }
 
     /// <summary>
-    ///     Test that a YAML document that makes the YAML library recurse without end fails its file and not the process.
+    ///     Test that a boolean key given <c>yes</c> is reported with the scalar and its location (YAML 1.2).
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ConfigBooleanSpelledYes_ReportsErrorWithLocation()
+    {
+        // Arrange: 'tagged' is a boolean; YAML 1.2 does not read yes as one
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a.pdf\n        pdf:\n          tagged: yes\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Invalid boolean scalar 'yes'. (line 6, column 19)", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a tag that is not a tag of the YAML 1.2 Core schema is reported with its path and location.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: !custom t\n    files:\n      - pattern: a.txt\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag",
+            output,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a configuration of more than one YAML document is reported with the location of the second.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ConfigMultipleDocuments_ReportsErrorWithLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a.txt\n---\ntests: []\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: The configuration holds more than one YAML document (line 5, column 1)",
+            output,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a key written twice in the configuration is reported with its text and location.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ConfigDuplicateKey_ReportsErrorWithLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: a\n    name: b\n    files:\n      - pattern: a.txt\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Duplicate key name (line 3, column 5)", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a configuration nested beyond the fixed limit is reported with the limit and the location.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation()
+    {
+        // Arrange - 100,000 nested flow sequences
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, new string('[', 100_000));
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: The maximum nesting depth of 64 has been exceeded. (line 1, column 65)",
+            output,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a YAML document with an alias key that is not defined before it fails its file and not the process.
     /// </summary>
     [Fact]
     public void IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash()
     {
-        // Arrange - a YAML file whose mapping key is an alias of an anchor defined later (the library overflows the
-        // stack on it), a healthy file, and a configuration that checks both
+        // Arrange - a YAML file whose mapping key is an alias of an anchor defined later (found by fuzzing, and a
+        // document that the node loader of another YAML library could not resolve), a healthy file, and a
+        // configuration that checks both
         using var tempDir = new TemporaryDirectory();
-        File.WriteAllText(tempDir.GetFilePath("loop.yaml"), "a: 1\n*b: &b 1\n");
+        File.WriteAllText(tempDir.GetFilePath("loop.yaml"), "a: 1\n*b : &b 1\n");
         File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
         var resultsFile = tempDir.GetFilePath("results.trx");
         var configPath = tempDir.GetFilePath(".fileassert.yaml");

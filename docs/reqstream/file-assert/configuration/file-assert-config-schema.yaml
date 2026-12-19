@@ -22,7 +22,7 @@ sections:
                   the first unknown key is reported so that the message stays short and the order of the
                   file decides which mistake is fixed first.
                 children:
-                  - FileAssert-OTS-YamlDotNet
+                  - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_UnknownKey_ThrowsWithPathLineAndColumn
                   - FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion
@@ -31,6 +31,7 @@ sections:
                   - FileAssertConfigSchema_Validate_UnknownKeyInTest_ReportsTestPath
                   - FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported
                   - FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
+                  - FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey
                   - FileAssertConfigSchema_Validate_ShapeMismatch_DoesNotThrow
                   - FileAssertConfigSchema_Validate_InvalidYaml_ThrowsYamlException
                   - FileAssertConfigSchema_Validate_NullText_ThrowsArgumentNullException
@@ -59,8 +60,8 @@ sections:
                   block that declares it.
                 justification: |
                   A check for unknown keys is only safe when it never rejects a key that the format defines.
-                  The schema is read from the aliases of the data transfer objects, so a new key is accepted
-                  as soon as it is declared there.
+                  The schema is read from the YAML property names of the data transfer objects, so a new key is
+                  accepted as soon as it is declared there.
                 tests:
                   - FileAssertConfigSchema_Validate_AllKnownKeys_NoError
                   - FileAssertConfigSchema_Validate_EveryDtoPropertyHasAlias
@@ -80,7 +81,7 @@ sections:
                   list. The null forms of YAML (a bare key, a tilde, and the null spellings) are all
                   recognized, so that none of them slips through as a missing check.
                 children:
-                  - FileAssert-OTS-YamlDotNet
+                  - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn
                   - FileAssertConfigSchema_Validate_EmptyKey_ThrowsNoValue
@@ -121,14 +122,88 @@ sections:
 
               - id: FileAssert-FileAssertConfigSchema-ExcessiveNesting
                 title: |
-                  The FileAssertConfigSchema class shall report a configuration nested beyond the YAML parser's
-                  depth limit as a configuration error that names the parser and gives its reason.
+                  The FileAssertConfigSchema class shall report a configuration nested beyond the fixed nesting
+                  limit of 64 levels as a YamlException that gives the reason and the position where the limit
+                  was passed, and shall accept a configuration of up to 19 nested zip blocks, which is the
+                  deepest that fits.
                 justification: |
-                  A configuration nested hundreds of levels deep cannot be read. The author is told that the
-                  configuration is the problem, in one line, rather than receiving a bare parser message that
-                  does not say what it refers to.
+                  A configuration nested hundreds of levels deep cannot be read, and a deeper document would
+                  overflow the stack. The author is told that the configuration is the problem, in one line
+                  with the position, rather than receiving a bare parser message. Each nested zip block costs
+                  3 levels of the document, so the limit that the user guide states for nested archives
+                  (19 levels) is pinned by tests at the boundary.
                 tests:
                   - FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError
+                  - FileAssertConfigSchema_Validate_ZipNestedNineteenLevels_Loads
+                  - FileAssertConfigSchema_Validate_ZipNestedTwentyLevels_ThrowsYamlException
+                  - IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
+
+              - id: FileAssert-FileAssertConfigSchema-AliasExpansionBound
+                title: |
+                  The FileAssertConfigSchema class shall report a configuration whose aliases expand to more
+                  than 100,000 nodes, or that uses an alias that cannot be resolved, as a YamlException that
+                  gives the reason and the position.
+                justification: |
+                  An alias bomb of a few kilobytes expands to billions of nodes, and a configuration is
+                  allowed to use anchors and aliases only within a bounded expansion. The check is made by the
+                  bounded loader before the schema walk, so the walk never sees an expansion beyond the bound.
+                tests:
+                  - FileAssertConfigSchema_Validate_AliasExpansionBomb_ThrowsYamlException
+                  - FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException
+
+              - id: FileAssert-FileAssertConfigSchema-UnknownTags
+                title: |
+                  The FileAssertConfigSchema class shall report the first node of a configuration document that
+                  carries a tag other than the seven YAML 1.2 Core schema tags (null, bool, int, float, str,
+                  seq, and map), on a key, a value, a list item, a mapping, or a sequence, with the tag, its
+                  path, and its line and column, in document order, showing no more than the first 64
+                  characters of the tag, and shall accept the Core tags and an untagged node.
+                justification: |
+                  SharpYaml accepts any tag silently, so a tag such as !custom or !!binary would be ignored and
+                  the value it decorates read as plain text, which is not what the author wrote. Rejecting every
+                  tag the schema does not know reports the mistake where it is written. The Core tags stay valid
+                  because a value written with !!null is an empty value that the schema check must still
+                  recognize.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
+                tests:
+                  - FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn
+                  - FileAssertConfigSchema_Validate_CoreTags_AreAccepted
+                  - FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
+                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder
+                  - FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
+                  - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
+
+              - id: FileAssert-FileAssertConfigSchema-DuplicateKeys
+                title: |
+                  The FileAssertConfigSchema class shall report a key that a mapping of the configuration
+                  repeats as 'Duplicate key <key>' with the line and column of the second occurrence.
+                justification: |
+                  A repeated key silently drops one of its values, so a check that the author wrote would never
+                  run. Reporting the second occurrence with its position, in the same form as every other
+                  configuration error, makes the mistake quick to fix.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
+                tests:
+                  - FileAssertConfigSchema_Validate_DuplicateKey_ThrowsWithPosition
+                  - FileAssertConfig_Parse_DuplicateKey_ThrowsWithLocation
+                  - IntegrationTest_ConfigDuplicateKey_ReportsErrorWithLocation
+
+              - id: FileAssert-FileAssertConfigSchema-SingleDocument
+                title: |
+                  The FileAssertConfigSchema class shall report a configuration that holds more than one YAML
+                  document as 'The configuration holds more than one YAML document' with the line and column
+                  where the second document starts.
+                justification: |
+                  Everything after the first document would be ignored silently, so a test that the author
+                  appended below a document marker would never run. Refusing the second document reports the
+                  mistake before any test runs.
+                children:
+                  - FileAssert-OTS-SharpYaml-FirstDocument
+                tests:
+                  - FileAssertConfigSchema_Validate_MultipleDocuments_ThrowsAtSecondDocument
+                  - FileAssertConfig_Parse_MultipleDocuments_ThrowsWithLocation
+                  - IntegrationTest_ConfigMultipleDocuments_ReportsErrorWithLocation
 
               - id: FileAssert-FileAssertConfigSchema-LongKeySuggestion
                 title: |

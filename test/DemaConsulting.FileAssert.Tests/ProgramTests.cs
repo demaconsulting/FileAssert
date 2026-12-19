@@ -394,6 +394,34 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Test that the description of a YAML failure gives its reason without SharpYaml's own zero-based position and
+    ///     the one-based line and column of its start.
+    /// </summary>
+    [Fact]
+    public void Program_DescribeError_YamlException_UsesReasonAndOneBasedPosition()
+    {
+        // Arrange: a failure whose zero-based start is line 2, column 4, and whose message carries that position
+        var failure = new SharpYaml.YamlException(
+            new SharpYaml.Mark(20, 2, 4), new SharpYaml.Mark(21, 2, 5), "Something is wrong");
+
+        // Act
+        var description = Program.DescribeError(failure);
+
+        // Assert: the reason and the position counted from one; the message prefix is not repeated
+        Assert.Equal("Something is wrong (line 3, column 5)", description);
+    }
+
+    /// <summary>
+    ///     Test that the description of a failure that is not a YAML failure is its message alone.
+    /// </summary>
+    [Fact]
+    public void Program_DescribeError_OtherFailure_UsesMessage()
+    {
+        // Act & Assert
+        Assert.Equal("message", Program.DescribeError(new InvalidOperationException("message")));
+    }
+
+    /// <summary>
     ///     Test that the classification used by Main's expected-error catch includes every argument, file,
     ///     data, and parser failure type.
     /// </summary>
@@ -416,7 +444,7 @@ public class ProgramTests
             new UnauthorizedAccessException("message"),
             new FormatException("message"),
             new InvalidDataException("message"),
-            new YamlDotNet.Core.YamlException("message"),
+            new SharpYaml.YamlException("message"),
             new DemaConsulting.PdfKit.PdfFormatException("message"),
             new DemaConsulting.PdfKit.PdfPasswordException("message"),
             new DemaConsulting.PdfKit.PdfUnsupportedFeatureException("message")

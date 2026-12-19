@@ -18,7 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using YamlDotNet.Serialization;
+using System.Text.Json.Serialization;
 
 namespace DemaConsulting.FileAssert.Configuration;
 
@@ -78,35 +78,37 @@ internal sealed class BlankValueAttribute : Attribute
 ///     A rule states exactly one of its four keys, and the value must not be an empty string (an empty
 ///     <c>contains</c> or <c>matches</c> is always true and an empty <c>does-not-contain</c> or
 ///     <c>does-not-contain-regex</c> is always false). A whitespace-only value is a legitimate text to look
-///     for, so only the empty string is rejected.
+///     for, so only the empty string is rejected. The YAML key of each property of the data transfer objects is
+///     the name given by its <see cref="JsonPropertyNameAttribute"/>, which SharpYaml reads to map the key and
+///     which the schema walk reads to know the keys.
 /// </remarks>
 internal sealed class FileAssertRuleData
 {
     /// <summary>
     ///     Gets or sets the substring that the file content must contain.
     /// </summary>
-    [YamlMember(Alias = "contains")]
+    [JsonPropertyName("contains")]
     [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Contains { get; set; }
 
     /// <summary>
     ///     Gets or sets the substring that the file content must NOT contain.
     /// </summary>
-    [YamlMember(Alias = "does-not-contain")]
+    [JsonPropertyName("does-not-contain")]
     [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? DoesNotContain { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern that the file content must match.
     /// </summary>
-    [YamlMember(Alias = "matches")]
+    [JsonPropertyName("matches")]
     [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Matches { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern that the file content must NOT match.
     /// </summary>
-    [YamlMember(Alias = "does-not-contain-regex")]
+    [JsonPropertyName("does-not-contain-regex")]
     [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? DoesNotContainRegex { get; set; }
 }
@@ -119,79 +121,79 @@ internal sealed class FileAssertFileData
     /// <summary>
     ///     Gets or sets the glob pattern used to match files.
     /// </summary>
-    [YamlMember(Alias = "pattern")]
+    [JsonPropertyName("pattern")]
     public string? Pattern { get; set; }
 
     /// <summary>
     ///     Gets or sets the minimum number of files that must match the pattern.
     /// </summary>
-    [YamlMember(Alias = "min")]
+    [JsonPropertyName("min")]
     public int? Min { get; set; }
 
     /// <summary>
     ///     Gets or sets the maximum number of files that may match the pattern.
     /// </summary>
-    [YamlMember(Alias = "max")]
+    [JsonPropertyName("max")]
     public int? Max { get; set; }
 
     /// <summary>
     ///     Gets or sets the exact number of files that must match the pattern.
     /// </summary>
-    [YamlMember(Alias = "count")]
+    [JsonPropertyName("count")]
     public int? Count { get; set; }
 
     /// <summary>
     ///     Gets or sets the minimum file size in bytes.
     /// </summary>
-    [YamlMember(Alias = "min-size")]
+    [JsonPropertyName("min-size")]
     public long? MinSize { get; set; }
 
     /// <summary>
     ///     Gets or sets the maximum file size in bytes.
     /// </summary>
-    [YamlMember(Alias = "max-size")]
+    [JsonPropertyName("max-size")]
     public long? MaxSize { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of text-content assertion rules to apply to each matching file.
     /// </summary>
-    [YamlMember(Alias = "text")]
+    [JsonPropertyName("text")]
     public List<FileAssertRuleData>? Text { get; set; }
 
     /// <summary>
     ///     Gets or sets the PDF assertion block for this file pattern.
     /// </summary>
-    [YamlMember(Alias = "pdf")]
+    [JsonPropertyName("pdf")]
     public FileAssertPdfData? Pdf { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of XML XPath query assertions for this file pattern.
     /// </summary>
-    [YamlMember(Alias = "xml")]
+    [JsonPropertyName("xml")]
     public List<FileAssertQueryData>? Xml { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of HTML XPath query assertions for this file pattern.
     /// </summary>
-    [YamlMember(Alias = "html")]
+    [JsonPropertyName("html")]
     public List<FileAssertQueryData>? Html { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of YAML dot-notation path assertions for this file pattern.
     /// </summary>
-    [YamlMember(Alias = "yaml")]
+    [JsonPropertyName("yaml")]
     public List<FileAssertQueryData>? Yaml { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of JSON dot-notation path assertions for this file pattern.
     /// </summary>
-    [YamlMember(Alias = "json")]
+    [JsonPropertyName("json")]
     public List<FileAssertQueryData>? Json { get; set; }
 
     /// <summary>
     ///     Gets or sets the zip archive entry assertion block for this file pattern.
     /// </summary>
-    [YamlMember(Alias = "zip")]
+    [JsonPropertyName("zip")]
     public FileAssertZipData? Zip { get; set; }
 }
 
@@ -203,20 +205,20 @@ internal sealed class FileAssertPdfMetadataRuleData
     /// <summary>
     ///     Gets or sets the metadata field name to check (e.g. "Title", "Author").
     /// </summary>
-    [YamlMember(Alias = "field")]
+    [JsonPropertyName("field")]
     public string? Field { get; set; }
 
     /// <summary>
     ///     Gets or sets the substring that the field value must contain.
     /// </summary>
-    [YamlMember(Alias = "contains")]
+    [JsonPropertyName("contains")]
     [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Contains { get; set; }
 
     /// <summary>
     ///     Gets or sets the regular expression pattern the field value must match.
     /// </summary>
-    [YamlMember(Alias = "matches")]
+    [JsonPropertyName("matches")]
     [BlankValue(BlankValuePolicy.RejectEmptyOnly)]
     public string? Matches { get; set; }
 }
@@ -233,13 +235,13 @@ internal sealed class FileAssertPdfPagesData
     /// <summary>
     ///     Gets or sets the minimum number of pages required.
     /// </summary>
-    [YamlMember(Alias = "min")]
+    [JsonPropertyName("min")]
     public int? Min { get; set; }
 
     /// <summary>
     ///     Gets or sets the maximum number of pages allowed.
     /// </summary>
-    [YamlMember(Alias = "max")]
+    [JsonPropertyName("max")]
     public int? Max { get; set; }
 }
 
@@ -256,13 +258,13 @@ internal sealed class FileAssertPdfVersionData
     /// <summary>
     ///     Gets or sets the lowest PDF version allowed, as <c>major.minor</c>.
     /// </summary>
-    [YamlMember(Alias = "min")]
+    [JsonPropertyName("min")]
     public string? Min { get; set; }
 
     /// <summary>
     ///     Gets or sets the highest PDF version allowed, as <c>major.minor</c>.
     /// </summary>
-    [YamlMember(Alias = "max")]
+    [JsonPropertyName("max")]
     public string? Max { get; set; }
 }
 
@@ -275,13 +277,13 @@ internal sealed class FileAssertPdfConformanceData
     ///     Gets or sets the PDF/A claim the document must make: a part (1 to 4) optionally followed by a
     ///     conformance level letter, for example <c>3b</c> or <c>3</c>.
     /// </summary>
-    [YamlMember(Alias = "pdfa")]
+    [JsonPropertyName("pdfa")]
     public string? Pdfa { get; set; }
 
     /// <summary>
     ///     Gets or sets the PDF/UA part (1 or 2) the document must claim.
     /// </summary>
-    [YamlMember(Alias = "pdfua")]
+    [JsonPropertyName("pdfua")]
     public int? Pdfua { get; set; }
 }
 
@@ -293,13 +295,13 @@ internal sealed class FileAssertPdfCountData
     /// <summary>
     ///     Gets or sets the minimum count required.
     /// </summary>
-    [YamlMember(Alias = "min")]
+    [JsonPropertyName("min")]
     public int? Min { get; set; }
 
     /// <summary>
     ///     Gets or sets the maximum count allowed.
     /// </summary>
-    [YamlMember(Alias = "max")]
+    [JsonPropertyName("max")]
     public int? Max { get; set; }
 }
 
@@ -312,14 +314,14 @@ internal sealed class FileAssertPdfSignaturesData
     ///     Gets or sets the bounds of the number of signatures (signature fields with a value, including
     ///     document timestamps).
     /// </summary>
-    [YamlMember(Alias = "count")]
+    [JsonPropertyName("count")]
     public FileAssertPdfCountData? Count { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the document must have at least one signature and every signature must be
     ///     intact; only true is accepted, and null leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "valid")]
+    [JsonPropertyName("valid")]
     public bool? Valid { get; set; }
 
     /// <summary>
@@ -327,14 +329,14 @@ internal sealed class FileAssertPdfSignaturesData
     ///     intact with a signer certificate chain to a trusted root; only true is accepted, and null
     ///     leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "trusted")]
+    [JsonPropertyName("trusted")]
     public bool? Trusted { get; set; }
 
     /// <summary>
     ///     Gets or sets whether a signature must cover the whole file, so that nothing follows the last
     ///     signature; only true is accepted, and null leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "covers-whole-file")]
+    [JsonPropertyName("covers-whole-file")]
     public bool? CoversWholeFile { get; set; }
 }
 
@@ -350,19 +352,19 @@ internal sealed class FileAssertPdfData
     /// <summary>
     ///     Gets or sets the list of metadata field assertions.
     /// </summary>
-    [YamlMember(Alias = "metadata")]
+    [JsonPropertyName("metadata")]
     public List<FileAssertPdfMetadataRuleData>? Metadata { get; set; }
 
     /// <summary>
     ///     Gets or sets the page count constraints.
     /// </summary>
-    [YamlMember(Alias = "pages")]
+    [JsonPropertyName("pages")]
     public FileAssertPdfPagesData? Pages { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of text content rules applied to extracted PDF text.
     /// </summary>
-    [YamlMember(Alias = "text")]
+    [JsonPropertyName("text")]
     public List<FileAssertRuleData>? Text { get; set; }
 
     /// <summary>
@@ -376,28 +378,28 @@ internal sealed class FileAssertPdfData
     ///     it is not a mistake, and a reference to an environment variable that is set to nothing resolves
     ///     to it as well.
     /// </remarks>
-    [YamlMember(Alias = "password")]
+    [JsonPropertyName("password")]
     [BlankValue(BlankValuePolicy.Allow)]
     public string? Password { get; set; }
 
     /// <summary>
     ///     Gets or sets the PDF version constraints.
     /// </summary>
-    [YamlMember(Alias = "version")]
+    [JsonPropertyName("version")]
     public FileAssertPdfVersionData? Version { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the document must be a tagged PDF (true) or must not be (false);
     ///     null leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "tagged")]
+    [JsonPropertyName("tagged")]
     public bool? Tagged { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the document must be encrypted (true) or must not be (false);
     ///     null leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "encrypted")]
+    [JsonPropertyName("encrypted")]
     public bool? Encrypted { get; set; }
 
     /// <summary>
@@ -405,66 +407,66 @@ internal sealed class FileAssertPdfData
     ///     read from the document's XMP metadata and are not validated; use <c>pdfa-clean</c> and
     ///     <c>pdfua-clean</c> for the problem checks.
     /// </summary>
-    [YamlMember(Alias = "conformance")]
+    [JsonPropertyName("conformance")]
     public FileAssertPdfConformanceData? Conformance { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the PDF/A-3 problem check must find no problem (true) or at least one
     ///     (false); null leaves it unchecked. It is a checker, not a validator.
     /// </summary>
-    [YamlMember(Alias = "pdfa-clean")]
+    [JsonPropertyName("pdfa-clean")]
     public bool? PdfaClean { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the PDF/UA problem check must find no error (true) or at least one
     ///     (false); null leaves it unchecked. It is a checker, not a validator.
     /// </summary>
-    [YamlMember(Alias = "pdfua-clean")]
+    [JsonPropertyName("pdfua-clean")]
     public bool? PdfuaClean { get; set; }
 
     /// <summary>
     ///     Gets or sets the digital signature checks (count, valid, trusted, covers-whole-file).
     /// </summary>
-    [YamlMember(Alias = "signatures")]
+    [JsonPropertyName("signatures")]
     public FileAssertPdfSignaturesData? Signatures { get; set; }
 
     /// <summary>
     ///     Gets or sets the embedded file (attachment) count constraints.
     /// </summary>
-    [YamlMember(Alias = "attachments")]
+    [JsonPropertyName("attachments")]
     public FileAssertPdfCountData? Attachments { get; set; }
 
     /// <summary>
     ///     Gets or sets the bookmark (outline item, at every level) count constraints.
     /// </summary>
-    [YamlMember(Alias = "bookmarks")]
+    [JsonPropertyName("bookmarks")]
     public FileAssertPdfCountData? Bookmarks { get; set; }
 
     /// <summary>
     ///     Gets or sets the form field (terminal, value-holding field) count constraints.
     /// </summary>
-    [YamlMember(Alias = "form-fields")]
+    [JsonPropertyName("form-fields")]
     public FileAssertPdfCountData? FormFields { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the document must be well formed; only true is accepted, and null leaves
     ///     it unchecked.
     /// </summary>
-    [YamlMember(Alias = "well-formed")]
+    [JsonPropertyName("well-formed")]
     public bool? WellFormed { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the text of every page must be completely readable; only true is
     ///     accepted, and null leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "text-complete")]
+    [JsonPropertyName("text-complete")]
     public bool? TextComplete { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the document must contain hidden text (true) or must not (false);
     ///     null leaves it unchecked.
     /// </summary>
-    [YamlMember(Alias = "hidden-text")]
+    [JsonPropertyName("hidden-text")]
     public bool? HiddenText { get; set; }
 }
 
@@ -478,7 +480,7 @@ internal sealed class FileAssertZipData
     ///     Each file uses the same <see cref="FileAssertFileData"/> schema as top-level file assertions,
     ///     enabling the full assertion suite (text, xml, html, yaml, json, pdf, nested zip) inside archives.
     /// </summary>
-    [YamlMember(Alias = "files")]
+    [JsonPropertyName("files")]
     public List<FileAssertFileData>? Files { get; set; }
 }
 
@@ -494,28 +496,28 @@ internal sealed class FileAssertQueryData
     /// <summary>
     ///     Gets or sets the query string (XPath or dot-notation path).
     /// </summary>
-    [YamlMember(Alias = "query")]
+    [JsonPropertyName("query")]
     public string? Query { get; set; }
 
     /// <summary>
     ///     Gets or sets the exact count of matching nodes expected. Declaring it replaces the implicit
     ///     minimum of one match.
     /// </summary>
-    [YamlMember(Alias = "count")]
+    [JsonPropertyName("count")]
     public int? Count { get; set; }
 
     /// <summary>
     ///     Gets or sets the minimum number of matching nodes required. Declaring it replaces the implicit
     ///     minimum of one match, so <c>min: 0</c> accepts a query that matches nothing.
     /// </summary>
-    [YamlMember(Alias = "min")]
+    [JsonPropertyName("min")]
     public int? Min { get; set; }
 
     /// <summary>
     ///     Gets or sets the maximum number of matching nodes allowed. Declaring it replaces the implicit
     ///     minimum of one match.
     /// </summary>
-    [YamlMember(Alias = "max")]
+    [JsonPropertyName("max")]
     public int? Max { get; set; }
 }
 
@@ -527,19 +529,19 @@ internal sealed class FileAssertTestData
     /// <summary>
     ///     Gets or sets the name of this test.
     /// </summary>
-    [YamlMember(Alias = "name")]
+    [JsonPropertyName("name")]
     public string? Name { get; set; }
 
     /// <summary>
     ///     Gets or sets the optional list of tags used for test filtering.
     /// </summary>
-    [YamlMember(Alias = "tags")]
+    [JsonPropertyName("tags")]
     public List<string>? Tags { get; set; }
 
     /// <summary>
     ///     Gets or sets the list of file assertions to perform in this test.
     /// </summary>
-    [YamlMember(Alias = "files")]
+    [JsonPropertyName("files")]
     public List<FileAssertFileData>? Files { get; set; }
 }
 
@@ -551,6 +553,6 @@ internal sealed class FileAssertConfigData
     /// <summary>
     ///     Gets or sets the list of tests defined in this configuration.
     /// </summary>
-    [YamlMember(Alias = "tests")]
+    [JsonPropertyName("tests")]
     public List<FileAssertTestData>? Tests { get; set; }
 }
