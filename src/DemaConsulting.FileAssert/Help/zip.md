@@ -85,10 +85,11 @@ other entries and tests are still checked.
 
 ## Limits
 
-Every archive is read within fixed limits that no setting changes: at most 500,000 entries, at most 8 GiB read from
-all its entries together (counted on the bytes read, not on the sizes the archive claims), and, for an archive inside
-an archive, at most 256 MiB held in memory. A zip bomb, or an archive over a limit, fails with `could not be read as a
-zip archive` or `exceeds the fixed limit of N bytes`, naming the limit; the run goes on.
+Every archive is read within fixed limits that no setting changes: at most 500,000 entries and a central directory
+of at most 128 MiB (both checked against what the archive announces, before its directory is read), at most 8 GiB
+read from all its entries together (counted on the bytes read, not on the sizes the archive claims), and, for an
+archive inside an archive, at most 256 MiB held in memory. A zip bomb, or an archive over a limit, fails with `could
+not be read as a zip archive` or `exceeds the fixed limit of N bytes`, naming the limit; the run goes on.
 
 ## Messages
 
