@@ -56,6 +56,16 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     private const int WideRecordSize = 56;
 
     /// <summary>
+    ///     The signature of a central directory file header (0x02014b50), as the first four bytes of a directory.
+    /// </summary>
+    private const uint DirectoryHeaderSignature = 0x02014b50;
+
+    /// <summary>
+    ///     The size of a signature in bytes.
+    /// </summary>
+    private const int DirectoryHeaderSignatureSize = 4;
+
+    /// <summary>
     ///     The signature of the ZIP64 end-of-central-directory locator (0x07064b50).
     /// </summary>
     private const uint LocatorSignature = 0x07064b50;
@@ -301,9 +311,13 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             // Every position of the signature is a candidate. One whose comment reaches the end is an end record. The
             // last signature is the one the archive reader will use, so it must be the one and only record. The
             // preflight proceeds only when no signature exists (the reader rejects the stream), or when the last one
-            // is a whole record that is either the only accepted record or, with none accepted, checked as it stands
+            // is a whole record that is either the only accepted record or, with none accepted, checked as it stands.
+            // Besides, every candidate is tested for being self-consistent (see IsSelfConsistent), because a record
+            // that describes a real directory is the one that counts, wherever the comment lengths point
             var lastSignature = -1;
             var accepted = 0;
+            var consistent = 0;
+            var lastConsistent = false;
             for (var end = tail.Length - EndRecordSignature.Length; end >= 0; end--)
             {
                 if (!tail.AsSpan(end, EndRecordSignature.Length).SequenceEqual(EndRecordSignature))
@@ -311,11 +325,20 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
                     continue;
                 }
 
-                lastSignature = lastSignature < 0 ? end : lastSignature;
-                if (FitsEndRecord(tail, end))
+                var isLast = lastSignature < 0;
+                lastSignature = isLast ? end : lastSignature;
+                var record = tail.AsSpan(end, EndRecordSize);
+                var recordStart = length - tail.Length + end;
+                var fits = FitsEndRecord(tail, end);
+                var selfConsistent = IsSelfConsistent(stream, record, recordStart, length);
+                accepted += fits ? 1 : 0;
+                consistent += selfConsistent ? 1 : 0;
+                lastConsistent |= isLast && selfConsistent;
+
+                // A record that fits the end, or that describes a real directory, is one the limits are checked on
+                if (fits || selfConsistent)
                 {
-                    accepted++;
-                    CheckEndRecord(stream, tail.AsSpan(end, EndRecordSize), length - tail.Length + end, length, limits);
+                    CheckEndRecord(stream, record, recordStart, length, limits);
                 }
             }
 
@@ -339,11 +362,87 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
                 // No record was accepted, so the reader uses this last (whole) signature as it stands; check what it says
                 CheckEndRecord(stream, tail.AsSpan(lastSignature, EndRecordSize), length - tail.Length + lastSignature, length, limits);
             }
+
+            // The structural rule: the record the reader uses (the last) has to describe a real directory, and no other
+            // record may do so. A fake record appended after the real one, or a real one in front of a fake, fails here
+            if (lastSignature >= 0)
+            {
+                if (consistent > 1 || (consistent == 1 && !lastConsistent))
+                {
+                    throw new InvalidDataException(
+                        "The zip archive is ambiguous: more than one end-of-central-directory record describes a central directory, or the last one does not");
+                }
+
+                if (consistent == 0)
+                {
+                    throw new InvalidDataException(
+                        "The zip archive's end-of-central-directory record does not describe a central directory that ends before it");
+                }
+            }
         }
         finally
         {
             stream.Position = position;
         }
+    }
+
+    /// <summary>
+    ///     Determines whether an end record describes a central directory that really is where the record says: the
+    ///     structural test that tells a real end record from a fake one.
+    /// </summary>
+    /// <remarks>
+    ///     The numbers are those the archive reader will use (see <see cref="ResolveEndRecord"/>), in the coordinates
+    ///     of the whole stream. A record is self-consistent when its directory lies within the stream and before the
+    ///     record (or before the ZIP64 end record when one is used), and, when the directory is not empty, the bytes at
+    ///     the directory offset are the signature of a central directory header (0x02014b50). A directory that is empty
+    ///     (no entries and no bytes) is consistent only when it sits exactly at the record, so a zero-entry record
+    ///     that is appended after other data is not, while the record of a genuinely empty archive is. An archive that
+    ///     is stored inside an entry of the outer archive has an end record whose offsets are relative to the inner
+    ///     archive, so the bytes they point at in the outer stream are not a directory header and it is not
+    ///     self-consistent. A size of all ones that no ZIP64 record replaces is unknown and is taken as the extent.
+    /// </remarks>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="record">The bytes of the end record.</param>
+    /// <param name="recordStart">The position of the end record in the stream.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <returns>True when the record describes a directory that is where it says.</returns>
+    private static bool IsSelfConsistent(Stream stream, ReadOnlySpan<byte> record, long recordStart, long length)
+    {
+        long entries;
+        long size;
+        long offset;
+        long end;
+        try
+        {
+            (entries, size, offset, end) = ResolveEndRecord(stream, record, recordStart, length);
+        }
+        catch (InvalidDataException)
+        {
+            // A locator that does not lead to a ZIP64 record is the reader's error, and not a record that describes
+            // a directory
+            return false;
+        }
+
+        if (offset > end || end > length)
+        {
+            return false;
+        }
+
+        var extent = size == uint.MaxValue ? end - offset : size;
+        if (entries == 0 || extent == 0)
+        {
+            return entries == 0 && extent == 0 && offset == end;
+        }
+
+        if (extent > end - offset || offset > length - DirectoryHeaderSignatureSize)
+        {
+            return false;
+        }
+
+        Span<byte> header = stackalloc byte[DirectoryHeaderSignatureSize];
+        stream.Position = offset;
+        stream.ReadExactly(header);
+        return BinaryPrimitives.ReadUInt32LittleEndian(header) == DirectoryHeaderSignature;
     }
 
     /// <summary>
@@ -391,6 +490,29 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <param name="limits">The fixed limits.</param>
     private static void CheckEndRecord(Stream stream, ReadOnlySpan<byte> record, long recordStart, long length, InputLimits limits)
     {
+        var (entries, size, offset, directoryEnd) = ResolveEndRecord(stream, record, recordStart, length);
+
+        // A size that is all ones and was not replaced is unknown: it is bounded by the extent alone
+        ApplyDirectoryLimits(entries, size == uint.MaxValue ? 0 : size, offset, directoryEnd, length, limits);
+    }
+
+    /// <summary>
+    ///     Resolves the numbers that <see cref="ZipArchive"/> will use for one end record: the entry count, the
+    ///     directory size, the directory offset, and where the directory has to end.
+    /// </summary>
+    /// <remarks>
+    ///     See <see cref="CheckEndRecord"/> for the rule that decides when the ZIP64 records replace the fields of the
+    ///     end record.
+    /// </remarks>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="record">The bytes of the end record.</param>
+    /// <param name="recordStart">The position of the end record in the stream.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <returns>The entry count, directory size, directory offset, and the position where the directory must end.</returns>
+    /// <exception cref="InvalidDataException">Thrown when a ZIP64 locator does not lead to a ZIP64 record.</exception>
+    private static (long Entries, long Size, long Offset, long DirectoryEnd) ResolveEndRecord(
+        Stream stream, ReadOnlySpan<byte> record, long recordStart, long length)
+    {
         var disk = BinaryPrimitives.ReadUInt16LittleEndian(record[4..]);
         var entries = (long)BinaryPrimitives.ReadUInt16LittleEndian(record[10..]);
         var size = (long)BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
@@ -407,8 +529,7 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             }
         }
 
-        // A size that is all ones and was not replaced is unknown: it is bounded by the extent alone
-        ApplyDirectoryLimits(entries, size == uint.MaxValue ? 0 : size, offset, directoryEnd, length, limits);
+        return (entries, size, offset, directoryEnd);
     }
 
     /// <summary>

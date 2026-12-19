@@ -779,10 +779,20 @@ public class FileAssertFileTests
         // Assert - each is one unexpected failure that names the exception, never a parse error
         foreach (var context in new[] { htmlContext, pdfContext })
         {
-            var message = Assert.Single(context.Unexpected);
-            Assert.Contains("failed unexpectedly: OutOfMemoryException: no memory", message, StringComparison.Ordinal);
-            Assert.DoesNotContain("could not be parsed", message, StringComparison.Ordinal);
+            AssertSingleUnexpectedOutOfMemory(context);
         }
+    }
+
+    /// <summary>
+    ///     Asserts that a context recorded exactly one unexpected failure, caused by an out-of-memory exception, and no
+    ///     parse error.
+    /// </summary>
+    /// <param name="context">The context that recorded the errors.</param>
+    private static void AssertSingleUnexpectedOutOfMemory(TypedContext context)
+    {
+        var message = Assert.Single(context.Unexpected);
+        Assert.Contains("failed unexpectedly: OutOfMemoryException: no memory", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be parsed", message, StringComparison.Ordinal);
     }
 
     /// <summary>

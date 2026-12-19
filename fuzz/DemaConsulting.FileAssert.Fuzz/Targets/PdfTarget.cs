@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
@@ -156,8 +157,9 @@ internal static class PdfTarget
             using var stream = new MemoryStream(data.ToArray(), writable: false);
             using var document = PdfDocument.Open(stream, OpenSecret);
         }
-        // Generic catch is justified: the purpose of this report is to record whatever the third-party reader throws
-        catch (Exception ex)
+        // Generic catch is justified: the purpose of this report is to record whatever the third-party reader throws.
+        // Resource exhaustion is not recorded as a third-party finding: it escapes to libFuzzer as the crash it is
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             var firstLine = ex.Message.Split('\n')[0].Trim();
             var key = $"{ex.GetType().FullName}: {firstLine}";

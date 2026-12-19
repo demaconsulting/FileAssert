@@ -20,6 +20,7 @@
 
 using DemaConsulting.FileAssert.Fuzz.Seeds;
 using DemaConsulting.FileAssert.Fuzz.Targets;
+using DemaConsulting.FileAssert.Utilities;
 using SharpFuzz;
 
 namespace DemaConsulting.FileAssert.Fuzz;
@@ -167,8 +168,9 @@ internal static class Program
             return true;
         }
         // Generic catch is justified: every exception that escapes a target is a finding, and the replay must
-        // report it for each input instead of stopping at the first.
-        catch (Exception ex)
+        // report it for each input instead of stopping at the first. Resource exhaustion ends the replay instead:
+        // continuing under memory pressure would hide it
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             Console.Error.WriteLine($"FAIL {path}: {ex}");
             return false;

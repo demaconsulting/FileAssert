@@ -106,6 +106,7 @@ sections:
                 tests:
                   - FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly
                   - FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass
+                  - FileAssertZipAssert_Run_AppendedZeroEntryEndRecord_RefusedAndZeroCountDoesNotPass
 
               - id: FileAssert-FileAssertZipAssert-ArchiveLimits
                 title: |

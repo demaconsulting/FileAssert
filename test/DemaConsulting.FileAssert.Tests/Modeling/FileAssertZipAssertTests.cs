@@ -687,6 +687,44 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a whole zero-entry end record appended after a real archive is refused as ambiguous, so that
+    ///     <c>count: 0</c> does not pass on an archive that really has entries.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_AppendedZeroEntryEndRecord_RefusedAndZeroCountDoesNotPass()
+    {
+        // Arrange - a two-entry archive with a whole zero-entry end record appended
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, [("a.txt", "one"), ("b.txt", "two")]);
+            var fake = new byte[22];
+            fake[0] = 0x50;
+            fake[1] = 0x4B;
+            fake[2] = 0x05;
+            fake[3] = 0x06;
+            File.WriteAllBytes(tempFile, [.. File.ReadAllBytes(tempFile), .. fake]);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*", Count = 0 }]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - one failure that names the ambiguity; the archive does not pass as an empty one
+            var error = Assert.Single(context.Errors);
+            Assert.Contains("could not be read as a zip archive: The zip archive is ambiguous", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that Run writes an error when the file is not a valid zip archive.
     /// </summary>
     [Fact]

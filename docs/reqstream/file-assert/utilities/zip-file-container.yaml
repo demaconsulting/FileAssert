@@ -156,6 +156,10 @@ sections:
                   - ZipFileContainer_Constructor_OrdinaryComment_Opens
                   - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
                   - ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_AppendedZeroEntryFakeRecord_IsRefused
+                  - ZipFileContainer_Constructor_AppendedSelfDescribingEmptyRecord_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens
+                  - ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused
                   - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens

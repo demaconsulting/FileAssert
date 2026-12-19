@@ -52,9 +52,8 @@ internal static class SeedGenerator
         // Replace the generated seeds of every target, so a renamed or removed seed does not linger. Seeds that
         // were added by hand are kept: regressions (regression-*.seed) and the inputs that the fuzz campaign found
         // interesting (found-*.seed).
-        foreach (var target in seeds.Select(seed => seed.Target).Distinct())
+        foreach (var targetFolder in seeds.Select(seed => Path.Combine(folder, seed.Target)).Distinct())
         {
-            var targetFolder = Path.Combine(folder, target);
             Directory.CreateDirectory(targetFolder);
             Directory.EnumerateFiles(targetFolder, "*.seed")
                 .Where(path => !IsKeptSeed(Path.GetFileName(path)))

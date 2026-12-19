@@ -322,6 +322,42 @@ refused before anything else is decided.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 
+##### ZipFileContainer_Constructor_AppendedZeroEntryFakeRecord_IsRefused
+
+**Scenario**: A real archive (two entries, and in a second case nine entries against a limit of eight) followed by a
+whole zero-entry end record.
+
+**Expected**: The two-entry archive is refused as ambiguous (the real record no longer reaches the end and the reader
+would show an empty archive); the nine-entry archive fails on its entry limit, because its real record describes a real
+directory and is checked.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AppendedSelfDescribingEmptyRecord_IsRefusedAsAmbiguous
+
+**Scenario**: A real archive followed by a fake record with no entries whose directory offset is its own position.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous: two records are self-consistent.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens
+
+**Scenario**: An archive with no entries, whose whole stream is the one end record.
+
+**Expected**: The archive opens with no entries: its empty directory sits exactly at the record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused
+
+**Scenario**: A normal archive whose directory offset is moved to the start of the first entry data.
+
+**Expected**: `InvalidDataException`, `... does not describe a central directory that ends before it`: the bytes at the
+offset are not a directory header.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
 ##### ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
 
 **Scenario**: A two-entry archive whose whole comment is a fake end record that announces no entries.

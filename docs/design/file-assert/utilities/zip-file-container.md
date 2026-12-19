@@ -40,7 +40,18 @@ limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Th
    earlier signature that is not the last and does not count. The refusal is made because the reader and the structure
    of the archive can disagree about where the directory is and
    reading it would silently show the wrong entries (for example none). When no record is accepted (an archive with
-   trailing bytes) the last signature is checked as it stands, because the reader would use it. For each checked
+   trailing bytes) the last signature is checked as it stands, because the reader would use it. Whatever the comment
+   lengths say, every candidate is also tested structurally: a record is *self-consistent* when the directory it
+   describes (resolved as `ZipArchive` will, in the coordinates of the whole stream) lies within the stream and before
+   the record (or before its ZIP64 end record), and, when the directory is not empty, the bytes at its offset are a
+   central directory header signature (0x02014b50); an empty directory is consistent only when it sits exactly at the
+   record, so a genuinely empty archive is, and a zero-entry record appended after other data is not. The record
+   `ZipArchive` uses (the last) has to be self-consistent, and no other candidate may be: an archive with a second
+   self-consistent record, or whose only self-consistent record is not the last, is refused as ambiguous (a fake
+   appended after a real archive, which would make the reader show an empty archive), and one whose last record
+   describes no directory is refused as inconsistent. A stored inner archive has an end record with offsets relative
+   to the inner archive, which do not point at a directory header in the outer stream, so it is not self-consistent
+   and does not count. Every accepted or self-consistent record is limit-checked. For each checked
    record the constructor reads the announced entry count and the size and offset of the directory. It uses the
    numbers `ZipArchive` will use, by the same rule as .NET's `ZipArchive.TryReadZip64EndOfCentralDirectory` (ZIP file
    format specification, sections 4.4.1.4 and 4.3.14 to 4.3.16: a field too small for its value holds all ones and the

@@ -791,6 +791,93 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that a complete zero-entry fake end record appended after a real archive is refused: the real record no
+    ///     longer reaches the end, and the archive reader would use the fake and show an empty archive. A real archive
+    ///     that is over a limit fails on its limit first.
+    /// </summary>
+    /// <param name="entries">The number of entries of the real archive.</param>
+    /// <param name="expectLimit">True when the real archive is over the small limits.</param>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(9, true)]
+    public void ZipFileContainer_Constructor_AppendedZeroEntryFakeRecord_IsRefused(int entries, bool expectLimit)
+    {
+        // Arrange - a real archive followed by a whole zero-entry end record
+        var real = CreateZipBytes(Enumerable.Range(1, entries).Select(i => ($"f{i}.txt", "x")));
+        using var stream = new MemoryStream([.. real, .. FakeEndRecord(0)]);
+
+        // Act
+        var failure = Record.Exception(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - an over-limit real record fails on its limit; a normal one is refused as ambiguous
+        if (expectLimit)
+        {
+            Assert.IsType<InputLimitException>(failure);
+        }
+        else
+        {
+            var invalid = Assert.IsType<InvalidDataException>(failure);
+            Assert.Contains("is ambiguous", invalid.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a fake end record that describes an empty directory at its own position, appended after a
+    ///     real archive, is refused as ambiguous because two records are self-consistent.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_AppendedSelfDescribingEmptyRecord_IsRefusedAsAmbiguous()
+    {
+        // Arrange - a fake record with no entries whose directory offset is its own position
+        var real = CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]);
+        var fake = FakeEndRecord(0);
+        BinaryPrimitives.WriteUInt32LittleEndian(fake.AsSpan(16), (uint)real.Length);
+        using var stream = new MemoryStream([.. real, .. fake]);
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("is ambiguous", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the end record of a genuinely empty archive (the whole stream is that one record) is
+    ///     self-consistent, so an empty archive opens.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens()
+    {
+        // Arrange
+        using var stream = new MemoryStream(CreateZipBytes([]));
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Empty(container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that an end record that describes no directory in the stream (its offset and size point at bytes that
+    ///     are not a directory header) is refused, not read.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused()
+    {
+        // Arrange - a normal archive whose directory offset is moved to the start of the first entry's data
+        var bytes = CreateZipBytes([("a.txt", "one")]);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 16), 0);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("does not describe a central directory", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that an end record followed by extra bytes (so its comment does not reach the end) is still checked,
     ///     because the archive reader would use it.
     /// </summary>
