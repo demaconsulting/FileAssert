@@ -1235,10 +1235,11 @@ public class ModelingTests
 
         using (var zip = ZipFile.Open(tempDir.GetFilePath("e-bomb.zip"), ZipArchiveMode.Create))
         {
-            foreach (var name in new[] { "x1.txt", "x2.txt", "x3.txt" })
+            var payload = Enumerable.Repeat((byte)'a', 10 * 1024).ToArray();
+            foreach (var entry in new[] { "x1.txt", "x2.txt", "x3.txt" }.Select(name => zip.CreateEntry(name)))
             {
-                using var stream = zip.CreateEntry(name).Open();
-                stream.Write(Enumerable.Repeat((byte)'a', 10 * 1024).ToArray());
+                using var stream = entry.Open();
+                stream.Write(payload);
             }
         }
 

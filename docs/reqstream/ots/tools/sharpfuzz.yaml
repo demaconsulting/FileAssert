@@ -37,3 +37,5 @@ sections:
               - FuzzCorpus_Replay_Glob_EveryInputIsHandled
               - FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
               - FuzzCorpus_Registry_EveryTarget_IsRegistered
+              - FuzzCorpus_Context_MarkerAfterMessageCap_IsStillDetected
+              - FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash

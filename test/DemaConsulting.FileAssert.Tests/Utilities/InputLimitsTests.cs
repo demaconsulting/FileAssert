@@ -197,13 +197,12 @@ public sealed class InputLimitsTests
     {
         // Arrange
         using var stream = new MemoryStream("abc"u8.ToArray());
-        var reader = InputLimits.OpenReader(stream, 10, "The text content");
-        _ = reader.ReadToEnd();
+        using (var reader = InputLimits.OpenReader(stream, 10, "The text content"))
+        {
+            _ = reader.ReadToEnd();
+        }
 
-        // Act
-        reader.Dispose();
-
-        // Assert - the caller still owns and can use the stream
+        // Assert - disposing the reader left the stream with its owner, who can still use it
         Assert.True(stream.CanRead);
     }
 

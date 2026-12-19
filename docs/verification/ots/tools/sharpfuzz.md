@@ -128,9 +128,27 @@ names.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
+#### FuzzCorpus_Context_MarkerAfterMessageCap_IsStillDetected
+
+**Scenario**: The harness context receives more ordinary error messages than it stores, then one message that carries
+the unexpected-failure marker.
+
+**Expected**: The target check reports a crash that names the marker message, although the message was not stored, so
+the message cap never hides a defect from the fuzzer.
+
+**Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash
+
+**Scenario**: The harness context receives an ordinary assertion failure message.
+
+**Expected**: The target check reports no crash, so an expected failure of a fuzzed file is not a finding.
+
+**Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
+
 ### Acceptance Criteria
 
-- The twelve scenarios above pass on every supported platform and runtime, and the requirement
+- The fourteen scenarios above pass on every supported platform and runtime, and the requirement
   `FileAssert-OTS-SharpFuzz-Instrumentation` is linked to them in the ReqStream trace matrix.
 - `pwsh ./fuzz/run-fuzz.ps1 -Mode Build` publishes and instruments the harness without error, and a campaign run of
   every target shows coverage features that grow (the supplementary evidence above).

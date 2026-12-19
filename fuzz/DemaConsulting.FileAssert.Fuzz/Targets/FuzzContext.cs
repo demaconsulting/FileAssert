@@ -44,6 +44,11 @@ internal sealed class FuzzContext : IContext
     private readonly List<string> _errors = [];
 
     /// <summary>
+    ///     The first error message that carries the unexpected-failure marker, kept even past the message cap.
+    /// </summary>
+    private string? _firstUnexpectedFailure;
+
+    /// <summary>
     ///     Gets the error messages written so far, in order (at most <see cref="MaxMessages"/>).
     /// </summary>
     internal IReadOnlyList<string> Errors => _errors;
@@ -63,6 +68,14 @@ internal sealed class FuzzContext : IContext
     public void WriteError(string message)
     {
         ErrorCount++;
+
+        // The marker is tracked apart from the stored messages, so the message cap can never hide it
+        if (_firstUnexpectedFailure == null
+            && message.Contains(FileAssertFile.UnexpectedFailureMarker, StringComparison.Ordinal))
+        {
+            _firstUnexpectedFailure = message;
+        }
+
         if (_errors.Count < MaxMessages)
         {
             _errors.Add(message);
@@ -76,16 +89,14 @@ internal sealed class FuzzContext : IContext
     }
 
     /// <summary>
-    ///     Throws when any recorded error was written by FileAssert's safety net for an unexpected failure.
+    ///     Throws when any error written, stored or not, came from FileAssert's safety net for an unexpected failure.
     /// </summary>
     /// <exception cref="FuzzCrashException">Thrown when an error message carries the unexpected-failure marker.</exception>
     internal void AssertNoUnexpectedFailure()
     {
-        var unexpected = _errors.FirstOrDefault(
-            message => message.Contains(FileAssertFile.UnexpectedFailureMarker, StringComparison.Ordinal));
-        if (unexpected != null)
+        if (_firstUnexpectedFailure != null)
         {
-            throw new FuzzCrashException($"FileAssert contained an unexpected failure: {unexpected}");
+            throw new FuzzCrashException($"FileAssert contained an unexpected failure: {_firstUnexpectedFailure}");
         }
     }
 }

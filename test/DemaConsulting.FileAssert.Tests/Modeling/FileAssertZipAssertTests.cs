@@ -106,11 +106,10 @@ public sealed class FileAssertZipAssertTests
         foreach (var (name, content) in entries)
         {
             var archiveEntry = archive.CreateEntry(name);
-            var entryStream = archiveEntry.Open();
 
             // StreamWriter takes ownership of the stream and closes it on disposal;
             // UTF-8 without BOM ensures the uncompressed size equals the exact character count
-            using var writer = new StreamWriter(entryStream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            using var writer = new StreamWriter(archiveEntry.Open(), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             writer.Write(content);
         }
     }
@@ -135,10 +134,9 @@ public sealed class FileAssertZipAssertTests
             foreach (var (name, content) in innerEntries)
             {
                 var innerEntry = innerArchive.CreateEntry(name);
-                var innerStream = innerEntry.Open();
 
                 // StreamWriter takes ownership of the stream (leaveOpen: false default)
-                using var writer = new StreamWriter(innerStream, new System.Text.UTF8Encoding(false));
+                using var writer = new StreamWriter(innerEntry.Open(), new System.Text.UTF8Encoding(false));
                 writer.Write(content);
             }
         }

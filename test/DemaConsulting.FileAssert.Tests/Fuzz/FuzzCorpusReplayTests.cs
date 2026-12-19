@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Fuzz.Targets;
+using DemaConsulting.FileAssert.Modeling;
 
 namespace DemaConsulting.FileAssert.Tests.Fuzz;
 
@@ -133,6 +134,45 @@ public class FuzzCorpusReplayTests
         // Assert - the registry and the corpus folders name the same targets, and the registry is not empty
         Assert.NotEmpty(FuzzTargets.Names);
         Assert.Equal(FuzzTargets.Names, folders);
+    }
+
+    /// <summary>
+    ///     Verifies that the harness context still reports an unexpected-failure marker written after it stopped
+    ///     storing ordinary messages, so the message cap cannot hide a crash from a target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Context_MarkerAfterMessageCap_IsStillDetected()
+    {
+        // Arrange - far more ordinary errors than the context stores, then one safety-net failure
+        var context = new FuzzContext();
+        for (var i = 0; i < 1500; i++)
+        {
+            context.WriteError($"ordinary error {i}");
+        }
+
+        context.WriteError($"file.txt: check {FileAssertFile.UnexpectedFailureMarker}: boom");
+
+        // Act
+        var crash = Assert.Throws<FuzzCrashException>(context.AssertNoUnexpectedFailure);
+
+        // Assert - the marker was not stored, yet it is reported
+        Assert.Equal(1501, context.ErrorCount);
+        Assert.True(context.Errors.Count < context.ErrorCount);
+        Assert.Contains("boom", crash.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the harness context accepts ordinary errors without reporting a crash.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash()
+    {
+        // Arrange
+        var context = new FuzzContext();
+        context.WriteError("file.txt: does not contain 'x'");
+
+        // Act and Assert - no exception
+        context.AssertNoUnexpectedFailure();
     }
 
     /// <summary>
