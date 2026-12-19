@@ -574,3 +574,18 @@ and message.
 **Scenario**: An entry fails with an `ArithmeticException`, a type no assert unit handles.
 
 **Expected**: `FileAssertFile.UnexpectedFailureMarker` equals `failed unexpectedly` and the single error contains it.
+
+##### FileAssertFile_Run_UnexpectedAndExpectedFailures_UseTypedSignalOnlyForUnexpected
+
+**Scenario**: One entry fails with an `ArithmeticException`, and another file's size query fails with an
+`IOException`, each run against a context that records `WriteUnexpectedError` calls apart from `WriteError` calls.
+
+**Expected**: The surprise is reported through `WriteUnexpectedError` (and is an error); the I/O failure is an ordinary
+error with no unexpected call.
+
+##### FileAssertFile_Run_FileNamedLikeMarker_IsOrdinaryError
+
+**Scenario**: An entry named `failed unexpectedly.txt` fails a `contains` rule.
+
+**Expected**: The error message holds the marker text, yet no unexpected failure is signaled: the text of a message
+is never the signal.

@@ -27,20 +27,26 @@ limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Th
    checked before the archive reader runs; a larger archive throws `InputLimitException` while it is read. A stream
    that can seek is read in place, is not copied, and so is not subject to the buffer limit.
 2. **Directory preflight and entry count.** The archive reader materializes every entry of the central directory when
-   it opens, so before it runs the constructor reads the end record: it scans backwards over at most the last
-   65,557 bytes for the end-of-central-directory signature (as the reader does), reads the announced entry count and
-   the size and offset of the directory, and, where the 16/32-bit fields hold their "see ZIP64" placeholder (or a
-   ZIP64 locator and record are present), takes the 64-bit values from the ZIP64 end record. Only that tail and the
-   ZIP64 records are read, so nothing proportional to the claim is allocated. An archive that announces more than
-   `MaxArchiveEntries` entries or a directory larger than `MaxArchiveDirectoryBytes` throws `InputLimitException`;
-   a directory that does not fit in the stream throws `InvalidDataException`; the stream position is restored. A
-   stream that cannot seek is first read into memory through `ReadAllBytes` bounded by `MaxNestedArchiveBytes` (item
-   1 above), so nested archives and top-level files take the same path. When no end record is found nothing is
-   decided and the reader rejects the stream as invalid data. After the archive opens, its entry count is compared
-   with `MaxArchiveEntries` again as a backstop (an end record can announce fewer entries than the directory holds);
-   an archive over the limit is disposed and `InputLimitException` is thrown before any entry is listed or indexed.
-   The directory bytes are bounded by `MaxArchiveDirectoryBytes`, so the memory the reader can use for a lying end
-   record is bounded too (about 46 bytes of directory per entry).
+   it opens, so before it runs the constructor reads at most the last 65,557 bytes of the stream and looks at every
+   position that holds the end-of-central-directory signature, from the end backwards, because the signature can also
+   occur inside the archive comment. A position is accepted as the end record only when its comment length reaches
+   exactly the end of the stream. The last signature is the one the archive reader uses, so it is checked even when it
+   is not accepted (an archive with trailing bytes), and an archive whose last signature is not an accepted record
+   while another position is accepted is refused with `InvalidDataException` as ambiguous (the reader would show the
+   wrong entries, for example none). For each checked record the constructor reads the announced entry count and the
+   size and offset of the directory, and, where the 16/32-bit fields hold their "see ZIP64" placeholder (or a ZIP64
+   locator directly before the record leads to a ZIP64 record with the right signature inside the stream), takes the
+   64-bit values from the ZIP64 end record. Only that tail and the ZIP64 records are read, so nothing proportional to
+   the claim is allocated. An archive that announces more than `MaxArchiveEntries` entries or a directory larger
+   than `MaxArchiveDirectoryBytes` throws `InputLimitException`; a directory that does not fit in the stream throws
+   `InvalidDataException`; when several records are checked the most demanding one decides; the stream position is
+   restored. A stream that cannot seek is first read into memory (item 1 above), so nested archives and top-level
+   files take the same path. When no signature is found nothing is decided and the reader rejects the stream as
+   invalid data. After the archive opens, its entry count is compared with `MaxArchiveEntries` again as a backstop
+   (an end record can announce fewer entries than the directory holds); an archive over the limit is disposed and
+   `InputLimitException` is thrown before any entry is listed or indexed. The directory bytes are bounded by
+   `MaxArchiveDirectoryBytes`, so the memory the reader can use for a lying end record is bounded too (about 46
+   bytes of directory per entry).
 3. **Expanded bytes.** The container creates one `ReadBudget` of `MaxArchiveExpandedBytes` that every stream
    returned by `OpenEntry` is charged to (see `OpenEntry`).
 
@@ -59,7 +65,7 @@ closes the underlying `stream` automatically.
 | Exception | Condition |
 | :--------------------- | :----------------------------------------------- |
 | `ArgumentNullException` | `stream` or `displayName` is null. |
-| `InvalidDataException` | Stream does not contain a valid zip archive. |
+| `InvalidDataException` | Stream is not a valid zip archive, or its end record is ambiguous or inconsistent. |
 | `InputLimitException` | A fixed limit is exceeded: entries, central directory size, or nested archive size. |
 
 ##### GetEntries Method

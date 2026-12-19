@@ -118,14 +118,18 @@ sections:
                   The ZipFileContainer class shall reject an archive whose end-of-central-directory record
                   (including its ZIP64 form) announces more entries than the fixed entry limit, or a central
                   directory larger than the fixed directory-size limit or than the archive itself, before the
-                  archive reader parses the directory, and shall check the entry count of the opened archive
-                  again, with an exception that names the limit.
+                  archive reader parses the directory, shall refuse an archive whose last end-record signature
+                  (the one the archive reader uses) is not its real end record, and shall check the entry
+                  count of the opened archive again, with an exception that names the limit.
                 justification: |
                   The archive reader materializes every entry of the central directory when it opens, so an
                   archive with an enormous number of entries costs memory and time before any entry is read.
                   Reading only the end record first, and comparing what it announces with fixed limits and with
                   the archive length, turns that into a clean failure of the archive without the directory being
-                  allocated. The count of the opened archive is kept as a backstop for a lying end record.
+                  allocated. The end record is located by its comment length reaching the end of the archive,
+                  because the signature can also occur inside the comment, where the archive reader would read
+                  it as the record and show the wrong (for example zero) entries; such an archive is refused
+                  rather than read silently wrong. The count of the opened archive is kept as a backstop.
                 tests:
                   - ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
                   - ZipFileContainer_Constructor_EntriesAtLimit_Opens
@@ -138,6 +142,12 @@ sections:
                   - ZipFileContainer_Constructor_Zip64WithinLimits_Opens
                   - ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws
                   - ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked
+                  - ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected
+                  - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed
+                  - ZipFileContainer_Constructor_OrdinaryComment_Opens
+                  - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
 
               - id: FileAssert-ZipFileContainer-ExpandedSizeLimit
                 title: |

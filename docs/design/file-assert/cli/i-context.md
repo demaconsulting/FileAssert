@@ -24,6 +24,7 @@ internal interface IContext
     void WriteLine(string message);
     void WriteError(string message);
     void WriteWarning(string message);
+    void WriteUnexpectedError(string message) => WriteError(message);
 }
 ```
 
@@ -32,6 +33,11 @@ internal interface IContext
 | `WriteLine(string message)` | Writes an informational output line. Does not affect the error state. |
 | `WriteError(string message)` | Writes an error message and marks the context as having errors. |
 | `WriteWarning(string message)` | Writes a warning message. Does not affect the error state or the exit code. |
+| `WriteUnexpectedError(string)` | Writes an error for a contained surprise; defaults to `WriteError`. |
+
+`WriteUnexpectedError` is a typed signal that the safety net of the failure containment uses. Its default
+implementation makes the output, the exit code, and the results identical to those of `WriteError`, so `Context` and
+the test doubles need no code; the fuzz harness overrides it to record that a defect was contained.
 
 #### Design Rationale
 

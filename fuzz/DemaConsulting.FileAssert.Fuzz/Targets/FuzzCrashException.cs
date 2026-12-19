@@ -18,7 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Cli;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -26,10 +26,10 @@ namespace DemaConsulting.FileAssert.Fuzz.Targets;
 ///     Reports that a fuzz input exposed a defect in FileAssert even though no exception escaped the code under test.
 /// </summary>
 /// <remarks>
-///     The safety net that contains an unexpected failure to one file writes a message that carries the
-///     <see cref="FileAssertFile.UnexpectedFailureMarker"/>. That containment is right for a user and wrong for the
-///     fuzzer, which must treat every contained surprise as a bug, so the targets turn the message back into this
-///     exception.
+///     The safety net that contains an unexpected failure to one file reports it through
+///     <see cref="IContext.WriteUnexpectedError"/>, a typed call that looks like an ordinary error to a user. That
+///     containment is right for a user and wrong for the fuzzer, which must treat every contained surprise as a bug,
+///     so the targets turn the call back into this exception.
 /// </remarks>
 public sealed class FuzzCrashException : Exception
 {

@@ -696,6 +696,96 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that the safety net reports an unexpected failure through the typed
+    ///     <see cref="IContext.WriteUnexpectedError"/> call, and that an expected failure (an I/O error) is an
+    ///     ordinary error, so the fuzz harness need not search the text of messages.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_UnexpectedAndExpectedFailures_UseTypedSignalOnlyForUnexpected()
+    {
+        // Arrange - one file whose open fails unexpectedly, and one whose size query fails with an I/O error
+        var unexpectedFile = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Text = [new FileAssertRuleData { Contains = "x" }]
+        });
+        var unexpectedContainer = new ScriptedContainer(["a.txt"], openFault: new ArithmeticException("odd"), faultingName: "a.txt");
+        var expectedFile = FileAssertFile.Create(new FileAssertFileData { Pattern = "*.txt", MaxSize = 10 });
+        var expectedContainer = new ScriptedContainer(["a.txt"], sizeFault: new IOException("file vanished"));
+        var unexpectedContext = new TypedContext();
+        var expectedContext = new TypedContext();
+
+        // Act
+        unexpectedFile.Run(unexpectedContext, unexpectedContainer);
+        expectedFile.Run(expectedContext, expectedContainer);
+
+        // Assert - the surprise is signaled, the expected failure is not, and both are errors
+        Assert.Single(unexpectedContext.Unexpected);
+        Assert.Equal(unexpectedContext.Errors, unexpectedContext.Unexpected);
+        Assert.Single(expectedContext.Errors);
+        Assert.Empty(expectedContext.Unexpected);
+    }
+
+    /// <summary>
+    ///     Verifies that a failure whose message only happens to contain the marker text (a file named so) is an
+    ///     ordinary error and not an unexpected one.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_FileNamedLikeMarker_IsOrdinaryError()
+    {
+        // Arrange - an entry named with the marker text whose content fails a rule
+        var file = FileAssertFile.Create(new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Text = [new FileAssertRuleData { Contains = "absent-text" }]
+        });
+        var container = new ScriptedContainer([$"{FileAssertFile.UnexpectedFailureMarker}.txt"]);
+        var context = new TypedContext();
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the message holds the marker text, yet it is an ordinary error
+        var error = Assert.Single(context.Errors);
+        Assert.Contains(FileAssertFile.UnexpectedFailureMarker, error, StringComparison.Ordinal);
+        Assert.Empty(context.Unexpected);
+    }
+
+    /// <summary>
+    ///     An <see cref="IContext"/> that records ordinary and unexpected errors apart.
+    /// </summary>
+    private sealed class TypedContext : IContext
+    {
+        /// <summary>Gets every error written, including the unexpected ones.</summary>
+        public List<string> Errors { get; } = [];
+
+        /// <summary>Gets the errors written through <see cref="WriteUnexpectedError"/>.</summary>
+        public List<string> Unexpected { get; } = [];
+
+        /// <inheritdoc />
+        public void WriteLine(string message)
+        {
+            // Not recorded
+        }
+
+        /// <inheritdoc />
+        public void WriteError(string message) => Errors.Add(message);
+
+        /// <inheritdoc />
+        public void WriteUnexpectedError(string message)
+        {
+            Unexpected.Add(message);
+            WriteError(message);
+        }
+
+        /// <inheritdoc />
+        public void WriteWarning(string message)
+        {
+            // Not recorded
+        }
+    }
+
+    /// <summary>
     ///     A file container over a fixed list of names whose size, listing, or one entry can be made to fail with
     ///     a chosen exception; every other entry holds the text <c>hello</c>.
     /// </summary>

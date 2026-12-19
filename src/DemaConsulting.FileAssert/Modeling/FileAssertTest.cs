@@ -184,11 +184,12 @@ internal sealed class FileAssertTest
                 file.Run(context, container);
             }
             // Generic catch is justified here: this is the last safety net of the failure containment. An
-            // exception that escaped every narrower handler is reported with the unexpected-failure marker, so
-            // it is visible as a defect, and fails only this test; the remaining file assertions still run.
+            // exception that escaped every narrower handler is reported through WriteUnexpectedError (the same output
+            // as an ordinary error), so it is visible as a defect, and fails only this test; the remaining file
+            // assertions still run.
             catch (Exception ex)
             {
-                context.WriteError(
+                context.WriteUnexpectedError(
                     $"Test '{Name}' pattern '{file.Pattern}' {FileAssertFile.UnexpectedFailureMarker}: " +
                     FileAssertFile.Describe(ex));
             }

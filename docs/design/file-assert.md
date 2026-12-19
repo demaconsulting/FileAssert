@@ -133,9 +133,12 @@ everything else. Containment has three tiers, from the most to the least specifi
 2. **A safety net per file in `FileAssertFile`.** Listing the matches, the size check, and every file-type assert
    run inside a guard. A read failure of the expected kind (I/O, access, invalid data) is written as
    `could not be completed` or `could not list files`; anything else is written as
-   `... failed unexpectedly: {Type}: {Message}`. The constant `FileAssertFile.UnexpectedFailureMarker` holds that
-   text. It marks a defect of the tool rather than a problem with the data, and the fuzz harness treats a message
-   that carries it as a crash, so the net can never hide a defect from the fuzzer.
+   `... failed unexpectedly: {Type}: {Message}`, through `IContext.WriteUnexpectedError`. The constant
+   `FileAssertFile.UnexpectedFailureMarker` holds that text. It marks a defect of the tool rather than a problem with
+   the data. `WriteUnexpectedError` has a default implementation that behaves exactly like `WriteError`, so users
+   see an ordinary failure; the fuzz harness overrides it and treats the call as a crash, so the net can never hide
+   a defect from the fuzzer. The harness does not search the text for the marker, because the text can contain names
+   taken from the file under test.
 3. **A guard per file entry in `FileAssertTest`.** Anything that escapes tier 2 is written as
    `Test '{name}' pattern '{pattern}' failed unexpectedly: ...`, which fails the test, and the next file entry
    still runs.

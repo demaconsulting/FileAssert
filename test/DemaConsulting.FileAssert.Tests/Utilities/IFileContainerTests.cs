@@ -653,6 +653,148 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that a fake end record inside the archive comment does not hide what the real end record announces:
+    ///     the fake says zero entries and fits no comment length, and the real record announces too many entries.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked()
+    {
+        // Arrange - a real record that announces 65,535 entries, and a comment that holds a zero-entry fake followed by
+        // text, so the fake does not reach the end of the stream
+        var bytes = CreateZipBytes([("a.txt", "1"), ("b.txt", "2")]);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 10), 65_535);
+        using var stream = new MemoryStream(WithComment(bytes, [.. FakeEndRecord(0), .. "trailing text"u8.ToArray()]));
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - the message comes from the real record, which only the preflight reads
+        Assert.Equal("The zip archive holds 65,535 entries, more than the fixed limit of 8 entries", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive whose comment holds a fake end record after the real one is refused as ambiguous
+    ///     instead of being read through the fake (the archive reader would show no entries, a silent wrong result).
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous()
+    {
+        // Arrange - a normal two-entry archive whose comment holds the signature, followed by text
+        var bytes = CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]);
+        using var stream = new MemoryStream(WithComment(bytes, [.. FakeEndRecord(0), .. "trailing text"u8.ToArray()]));
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("is ambiguous", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive with an ordinary comment opens, so the check of the comment length does not reject
+    ///     a legitimate archive.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_OrdinaryComment_Opens()
+    {
+        // Arrange - a two-entry archive with a comment of some length
+        var bytes = CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]);
+        using var stream = new MemoryStream(WithComment(bytes, "A harmless archive comment."u8.ToArray()));
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Equal(["a.txt", "b.txt"], container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that an end record followed by extra bytes (so its comment does not reach the end) is still checked,
+    ///     because the archive reader would use it.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked()
+    {
+        // Arrange - a record that announces 65,535 entries, followed by one byte that no comment covers
+        var bytes = CreateZipBytes([("a.txt", "1")]);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 10), 65_535);
+        using var stream = new MemoryStream([.. bytes, 0x00]);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Equal("The zip archive holds 65,535 entries, more than the fixed limit of 8 entries", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that when a fake end record inside the comment is itself built to reach the end of the stream, the
+    ///     most demanding record decides, so an over-limit fake is rejected.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected()
+    {
+        // Arrange - a normal archive whose comment is exactly a fake record that announces 65,535 entries
+        var bytes = CreateZipBytes([("a.txt", "one")]);
+        using var stream = new MemoryStream(WithComment(bytes, FakeEndRecord(65_535)));
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Equal("The zip archive holds 65,535 entries, more than the fixed limit of 8 entries", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a ZIP64 locator that points outside the archive is not followed: the 64-bit record it should
+    ///     lead to is not trusted, and the placeholders of the ordinary record are what is checked.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed()
+    {
+        // Arrange - a ZIP64 conversion that announces 2^40 entries, with its locator changed to point past the end
+        var bytes = ToZip64(CreateZipBytes([("a.txt", "one")]), 1UL << 40, null);
+        var locator = FindEndRecord(bytes) - 20;
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(locator + 8), (ulong)bytes.Length * 4);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Default));
+
+        // Assert - the failure names the placeholder of the ordinary record (4 GiB), not the 2^40 entries it never read
+        Assert.Contains("a central directory of 4,294,967,295 bytes", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Appends a comment to an archive that has none and updates the comment length of its end record.
+    /// </summary>
+    /// <param name="zip">The archive bytes; its end record has no comment.</param>
+    /// <param name="comment">The comment bytes.</param>
+    /// <returns>The archive bytes with the comment.</returns>
+    private static byte[] WithComment(byte[] zip, byte[] comment)
+    {
+        var result = new byte[zip.Length + comment.Length];
+        zip.CopyTo(result, 0);
+        comment.CopyTo(result, zip.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(FindEndRecord(zip) + 20), (ushort)comment.Length);
+        return result;
+    }
+
+    /// <summary>
+    ///     Builds an end-of-central-directory record with no comment that announces the given entry count.
+    /// </summary>
+    /// <param name="entries">The entry count to announce.</param>
+    /// <returns>The 22 bytes of the record.</returns>
+    private static byte[] FakeEndRecord(ushort entries)
+    {
+        var record = new byte[22];
+        BinaryPrimitives.WriteUInt32LittleEndian(record, 0x06054b50);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(8), entries);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(10), entries);
+        return record;
+    }
+
+    /// <summary>
     ///     Finds the end-of-central-directory record of an archive.
     /// </summary>
     /// <param name="zip">The archive bytes.</param>

@@ -128,27 +128,37 @@ names.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
-#### FuzzCorpus_Context_MarkerAfterMessageCap_IsStillDetected
+#### FuzzCorpus_Context_UnexpectedErrorAfterMessageCap_IsStillDetected
 
-**Scenario**: The harness context receives more ordinary error messages than it stores, then one message that carries
-the unexpected-failure marker.
+**Scenario**: The harness context receives more ordinary error messages than it stores, then one failure reported
+through `WriteUnexpectedError`.
 
-**Expected**: The target check reports a crash that names the marker message, although the message was not stored, so
-the message cap never hides a defect from the fuzzer.
+**Expected**: The target check reports a crash that names the message, although the message was not stored, so the
+message cap never hides a defect from the fuzzer.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
 #### FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash
 
-**Scenario**: The harness context receives an ordinary assertion failure message.
+**Scenario**: The harness context receives ordinary assertion failure messages, one of which contains the text
+`failed unexpectedly` as a name taken from a fuzzed file.
 
-**Expected**: The target check reports no crash, so an expected failure of a fuzzed file is not a finding.
+**Expected**: The target check reports no crash: only the typed `WriteUnexpectedError` call is a finding, never text in
+a message.
+
+**Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_Replay_ZipEntryNamedLikeMarker_IsNotACrash
+
+**Scenario**: An archive with one entry named `failed unexpectedly.txt` is replayed through the zip target.
+
+**Expected**: The target handles the input without a crash: a file name that holds the marker text is not a defect.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
 ### Acceptance Criteria
 
-- The fourteen scenarios above pass on every supported platform and runtime, and the requirement
+- The fifteen scenarios above pass on every supported platform and runtime, and the requirement
   `FileAssert-OTS-SharpFuzz-Instrumentation` is linked to them in the ReqStream trace matrix.
 - `pwsh ./fuzz/run-fuzz.ps1 -Mode Build` publishes and instruments the harness without error, and a campaign run of
   every target shows coverage features that grow (the supplementary evidence above).

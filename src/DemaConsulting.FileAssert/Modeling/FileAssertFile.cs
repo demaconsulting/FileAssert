@@ -484,11 +484,12 @@ internal sealed class FileAssertFile
             context.WriteError($"Pattern '{Pattern}'{inTest} could not list files: {ex.Message}");
         }
         // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one
-        // pattern from ending the run. The failure is reported with the unexpected-failure marker so that it is
-        // visible as a defect (the fuzz harness treats the marker as a crash) and is never swallowed silently.
+        // pattern from ending the run. The failure is reported through WriteUnexpectedError (the same output as an
+        // ordinary error) so that it is visible as a defect (the fuzz harness treats it as a crash) and is never
+        // swallowed silently.
         catch (Exception ex)
         {
-            context.WriteError($"Pattern '{Pattern}'{inTest} {UnexpectedFailureMarker}: {Describe(ex)}");
+            context.WriteUnexpectedError($"Pattern '{Pattern}'{inTest} {UnexpectedFailureMarker}: {Describe(ex)}");
         }
 
         return null;
@@ -547,11 +548,12 @@ internal sealed class FileAssertFile
                 $"File '{container.GetDisplayPath(entryPath)}' {kind} checks could not be completed: {ex.Message}");
         }
         // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one file
-        // from ending the run. The failure is reported with the unexpected-failure marker so that it is visible as
-        // a defect (the fuzz harness treats the marker as a crash) and is never swallowed silently.
+        // from ending the run. The failure is reported through WriteUnexpectedError (the same output as an ordinary
+        // error) so that it is visible as a defect (the fuzz harness treats it as a crash) and is never swallowed
+        // silently.
         catch (Exception ex)
         {
-            context.WriteError(
+            context.WriteUnexpectedError(
                 $"File '{container.GetDisplayPath(entryPath)}' {kind} checks {UnexpectedFailureMarker}: {Describe(ex)}");
         }
     }

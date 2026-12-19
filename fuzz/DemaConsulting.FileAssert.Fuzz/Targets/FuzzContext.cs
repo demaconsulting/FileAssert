@@ -19,7 +19,6 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Cli;
-using DemaConsulting.FileAssert.Modeling;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -44,7 +43,8 @@ internal sealed class FuzzContext : IContext
     private readonly List<string> _errors = [];
 
     /// <summary>
-    ///     The first error message that carries the unexpected-failure marker, kept even past the message cap.
+    ///     The first error message that FileAssert reported through <see cref="IContext.WriteUnexpectedError"/>, kept
+    ///     even past the message cap.
     /// </summary>
     private string? _firstUnexpectedFailure;
 
@@ -68,18 +68,19 @@ internal sealed class FuzzContext : IContext
     public void WriteError(string message)
     {
         ErrorCount++;
-
-        // The marker is tracked apart from the stored messages, so the message cap can never hide it
-        if (_firstUnexpectedFailure == null
-            && message.Contains(FileAssertFile.UnexpectedFailureMarker, StringComparison.Ordinal))
-        {
-            _firstUnexpectedFailure = message;
-        }
-
         if (_errors.Count < MaxMessages)
         {
             _errors.Add(message);
         }
+    }
+
+    /// <inheritdoc />
+    public void WriteUnexpectedError(string message)
+    {
+        // The failure is recorded by the typed call, never by looking for text in the message (the message can
+        // hold names taken from the fuzzed file), and apart from the stored messages so the cap cannot hide it
+        _firstUnexpectedFailure ??= message;
+        WriteError(message);
     }
 
     /// <inheritdoc />
@@ -89,9 +90,10 @@ internal sealed class FuzzContext : IContext
     }
 
     /// <summary>
-    ///     Throws when any error written, stored or not, came from FileAssert's safety net for an unexpected failure.
+    ///     Throws when FileAssert reported an unexpected failure through <see cref="IContext.WriteUnexpectedError"/>,
+    ///     whether or not its message was stored.
     /// </summary>
-    /// <exception cref="FuzzCrashException">Thrown when an error message carries the unexpected-failure marker.</exception>
+    /// <exception cref="FuzzCrashException">Thrown when an unexpected failure was reported.</exception>
     internal void AssertNoUnexpectedFailure()
     {
         if (_firstUnexpectedFailure != null)

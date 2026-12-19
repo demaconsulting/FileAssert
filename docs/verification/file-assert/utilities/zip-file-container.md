@@ -203,6 +203,60 @@ another announces `ulong.MaxValue`.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 
+##### ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked
+
+**Scenario**: A two-entry archive whose real end record announces 65,535 entries and whose comment holds a fake record
+announcing zero entries followed by text.
+
+**Expected**: `InputLimitException` naming 65,535 entries: the fake, which the comment length does not let reach the
+end, does not hide the real record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
+
+**Scenario**: A normal two-entry archive whose comment holds a fake end record and text.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous (the archive reader would read the fake and
+show no entries, so reading it would be a silent wrong result).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected
+
+**Scenario**: A normal archive whose whole comment is a fake record that announces 65,535 entries.
+
+**Expected**: `InputLimitException` naming 65,535 entries: a fake that does reach the end is checked too.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed
+
+**Scenario**: A ZIP64 archive that announces 2^40 entries, whose locator points past the end of the archive.
+
+**Expected**: The record is not followed: the failure names the 4 GiB directory placeholder of the ordinary record, not
+the 2^40 entries.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_OrdinaryComment_Opens
+
+**Scenario**: A two-entry archive with an ordinary text comment is opened.
+
+**Expected**: The archive opens and lists both entries.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+
+**Scenario**: An end record that announces 65,535 entries is followed by one extra byte, so its comment length does not
+reach the end of the stream.
+
+**Expected**: `InputLimitException` naming 65,535 entries: the last signature is the one the archive reader uses, so it
+is checked even when it is not accepted as the end record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
 ##### ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
 
 **Scenario**: 300 zero bytes (no end record) are opened as an archive.

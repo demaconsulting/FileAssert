@@ -18,6 +18,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.IO.Compression;
+using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Fuzz.Targets;
 using DemaConsulting.FileAssert.Modeling;
 
@@ -137,42 +139,65 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
-    ///     Verifies that the harness context still reports an unexpected-failure marker written after it stopped
+    ///     Verifies that the harness context still reports an unexpected failure that was reported after it stopped
     ///     storing ordinary messages, so the message cap cannot hide a crash from a target.
     /// </summary>
     [Fact]
-    public void FuzzCorpus_Context_MarkerAfterMessageCap_IsStillDetected()
+    public void FuzzCorpus_Context_UnexpectedErrorAfterMessageCap_IsStillDetected()
     {
         // Arrange - far more ordinary errors than the context stores, then one safety-net failure
-        var context = new FuzzContext();
+        IContext context = new FuzzContext();
         for (var i = 0; i < 1500; i++)
         {
             context.WriteError($"ordinary error {i}");
         }
 
-        context.WriteError($"file.txt: check {FileAssertFile.UnexpectedFailureMarker}: boom");
+        context.WriteUnexpectedError("file.txt: check could not be run: boom");
 
         // Act
-        var crash = Assert.Throws<FuzzCrashException>(context.AssertNoUnexpectedFailure);
+        var fuzzContext = (FuzzContext)context;
+        var crash = Assert.Throws<FuzzCrashException>(fuzzContext.AssertNoUnexpectedFailure);
 
-        // Assert - the marker was not stored, yet it is reported
-        Assert.Equal(1501, context.ErrorCount);
-        Assert.True(context.Errors.Count < context.ErrorCount);
+        // Assert - the message was not stored, yet it is reported
+        Assert.Equal(1501, fuzzContext.ErrorCount);
+        Assert.True(fuzzContext.Errors.Count < fuzzContext.ErrorCount);
         Assert.Contains("boom", crash.Message);
     }
 
     /// <summary>
-    ///     Verifies that the harness context accepts ordinary errors without reporting a crash.
+    ///     Verifies that the harness context accepts ordinary errors without reporting a crash, even when a message
+    ///     contains the text of the unexpected-failure marker (as the name of a fuzzed file can).
     /// </summary>
     [Fact]
     public void FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash()
     {
-        // Arrange
+        // Arrange - an ordinary failure whose message holds the marker text, for example a zip entry named so
         var context = new FuzzContext();
         context.WriteError("file.txt: does not contain 'x'");
+        context.WriteError($"File 'archive.zip > {FileAssertFile.UnexpectedFailureMarker}.txt' does not contain 'x'");
 
-        // Act and Assert - no exception
+        // Act and Assert - no exception: only the typed call is a defect
         context.AssertNoUnexpectedFailure();
+        Assert.Equal(2, context.ErrorCount);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive whose entry is named with the marker text is not a crash when it is replayed
+    ///     through the zip target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_ZipEntryNamedLikeMarker_IsNotACrash()
+    {
+        // Arrange - an archive with one entry named like the marker, which the zip configuration does not match
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var writer = new StreamWriter(archive.CreateEntry($"{FileAssertFile.UnexpectedFailureMarker}.txt").Open());
+            writer.Write("a text");
+        }
+
+        // Act and Assert - the target handles the input without a crash
+        FuzzTargets.Get("zip")(stream.ToArray());
     }
 
     /// <summary>

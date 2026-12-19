@@ -187,12 +187,14 @@ sections:
                   The FileAssertFile class shall report a failure that occurs while listing or checking a
                   matched file as a failure of that pattern or file only, naming the file and the cause, and
                   shall continue with the remaining files. A failure of a kind that no file-type assertion
-                  expects shall be reported with the text `failed unexpectedly`.
+                  expects shall be reported with the text `failed unexpectedly`, through the distinct
+                  `WriteUnexpectedError` signal of the context, which is an ordinary error to the user.
                 justification: |
                   A damaged file, a vanished file, or a defect in a parser must not end the run: the tests
                   after it would never be checked and no results file would be written. Containing the
-                  failure to the file that raised it keeps every other result valid. The distinct
-                  `failed unexpectedly` text lets a failure that is really a defect of the tool be told
+                  failure to the file that raised it keeps every other result valid. The typed
+                  `WriteUnexpectedError` signal (never a search for text, because a message can hold names
+                  taken from the file) lets a failure that is really a defect of the tool be told
                   from a problem with the data, and lets the fuzz harness treat it as a crash, so the
                   containment never hides a defect.
                 tests:
@@ -202,3 +204,5 @@ sections:
                   - FileAssertFile_Run_ListingThrows_ReportsPatternFailure
                   - FileAssertFile_Run_ListingThrowsUnexpected_MessageCarriesMarker
                   - FileAssertFile_Run_UnexpectedFailure_MessageCarriesMarker
+                  - FileAssertFile_Run_UnexpectedAndExpectedFailures_UseTypedSignalOnlyForUnexpected
+                  - FileAssertFile_Run_FileNamedLikeMarker_IsOrdinaryError

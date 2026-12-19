@@ -93,9 +93,10 @@ Execution proceeds in six phases:
 
    The size check and every assert call (a to h) run through a private guard, the safety net of the failure
    containment. The listing in phase 1 is guarded the same way. A failure that no assert unit handled fails only
-   that check of that file and the remaining checks and files still run; see *Error Handling*. The constant
-   `FileAssertFile.UnexpectedFailureMarker` (`failed unexpectedly`) is the text that marks a failure the unit
-   did not expect. The fuzz harness and the user guide rely on it, so it must not change without changing both.
+   that check of that file and the remaining checks and files still run; see *Error Handling*. Such a failure is
+   reported through `IContext.WriteUnexpectedError`, whose text carries `FileAssertFile.UnexpectedFailureMarker`
+   (`failed unexpectedly`). The user guide relies on the text, so it must not change without changing both; the
+   fuzz harness relies on the typed call, never on the text.
 
 ##### Count Constraint Error Messages
 
