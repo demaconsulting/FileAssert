@@ -653,7 +653,67 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
-    ///     Verifies that a fake end record inside the archive comment does not hide what the real end record announces:
+    ///     Verifies that an archive with two valid end records (the real one, then a fake that announces no entries as
+    ///     the whole comment) is refused as ambiguous: the archive reader would use the fake and show an empty archive.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous()
+    {
+        // Arrange - a two-entry archive whose comment is exactly a zero-entry fake record
+        var bytes = CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]);
+        using var stream = new MemoryStream(WithComment(bytes, FakeEndRecord(0)));
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Equal("The zip archive is ambiguous: it holds more than one end-of-central-directory record", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a partial end record signature at the very end of the archive is refused as ambiguous.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous()
+    {
+        // Arrange - a comment that ends with the four signature bytes, where no whole record can fit
+        var bytes = CreateZipBytes([("a.txt", "one")]);
+        using var stream = new MemoryStream(WithComment(bytes, [.. "text"u8.ToArray(), 0x50, 0x4B, 0x05, 0x06]));
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("is ambiguous", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive that stores another archive in an entry opens: the end record of the inner archive
+    ///     is not the last signature and does not count.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens()
+    {
+        // Arrange - an archive that stores another archive (with its own end record) as an entry
+        var inner = CreateZipBytes([("x.txt", "inner")]);
+        using var outerStream = new MemoryStream();
+        using (var outer = new ZipArchive(outerStream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var entry = outer.CreateEntry("inner.zip", CompressionLevel.NoCompression).Open();
+            entry.Write(inner);
+        }
+
+        outerStream.Position = 0;
+
+        // Act
+        using var container = new ZipFileContainer(outerStream, "outer.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Equal(["inner.zip"], container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that a fake end record inside the comment does not hide what the real end record announces:
     ///     the fake says zero entries and fits no comment length, and the real record announces too many entries.
     /// </summary>
     [Fact]

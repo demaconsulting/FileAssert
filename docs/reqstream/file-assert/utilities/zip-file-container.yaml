@@ -118,8 +118,9 @@ sections:
                   The ZipFileContainer class shall reject an archive whose end-of-central-directory record
                   (including its ZIP64 form) announces more entries than the fixed entry limit, or a central
                   directory larger than the fixed directory-size limit or than the archive itself, before the
-                  archive reader parses the directory, shall refuse an archive whose last end-record signature
-                  (the one the archive reader uses) is not its real end record, and shall check the entry
+                  archive reader parses the directory, shall refuse an archive that holds more than one valid
+                  end record or whose last end-record signature (the one the archive reader uses) is not its
+                  real end record, and shall check the entry
                   count of the opened archive again, with an exception that names the limit.
                 justification: |
                   The archive reader materializes every entry of the central directory when it opens, so an
@@ -148,6 +149,9 @@ sections:
                   - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed
                   - ZipFileContainer_Constructor_OrdinaryComment_Opens
                   - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+                  - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens
 
               - id: FileAssert-ZipFileContainer-ExpandedSizeLimit
                 title: |

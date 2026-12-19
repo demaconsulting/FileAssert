@@ -251,15 +251,18 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///         can also occur inside the archive comment. A position is accepted as an end record only when its
     ///         comment length reaches exactly the end of the stream, which a signature inside a comment does not
     ///         (unless that fake is itself built to fit, and then it is checked too). The last signature is the one
-    ///         the archive reader uses, so it is checked even when no position is accepted (an archive with trailing
-    ///         bytes), and an archive whose last signature is not an accepted record while another position is
-    ///         accepted is refused as ambiguous: the reader and the structure of the archive disagree about where
-    ///         the directory is, and reading it would silently show the wrong entries. For each checked record it
+    ///         the archive reader uses, so it has to be the one and only accepted record: an archive with more than one
+    ///         accepted record, or whose last signature is not the accepted record (a signature inside the comment,
+    ///         even a partial one at the very end), is refused as ambiguous, because the reader and the structure of the
+    ///         archive can disagree about where the directory is, and reading it would silently show the wrong entries
+    ///         (for example none). When no record is accepted (an archive with trailing bytes) the last signature is
+    ///         checked as it stands, because the reader would use it. For each checked record it
     ///         reads the entry count and the size and offset of the directory, takes the 64-bit values of the ZIP64
     ///         records where the 16/32-bit fields hold their "see ZIP64" placeholder, and rejects an archive that
     ///         announces more entries than <see cref="InputLimits.MaxArchiveEntries"/> or a directory larger than
     ///         <see cref="InputLimits.MaxArchiveDirectoryBytes"/>, or a directory that does not fit in the stream.
-    ///         Every checked record counts, so when more than one is accepted the most demanding one decides.
+    ///         Every checked record counts for the limits, so the most demanding one decides before ambiguity is
+    ///         reported.
     ///         Only the tail and the ZIP64 records are read, so the check allocates at most a little over 64 KiB
     ///         whatever the archive claims.
     ///     </para>
@@ -286,34 +289,46 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             stream.ReadExactly(tail);
 
             // Every position of the signature is a candidate. One whose comment reaches the end is an end record. The
-            // last signature is the one the archive reader will use, so it is always checked, and it must be a record
+            // last signature is the one the archive reader will use, so it must be the one and only record
             var lastSignature = -1;
-            var accepted = false;
-            for (var end = tail.Length - EndRecordSize; end >= 0; end--)
+            var accepted = 0;
+            for (var end = tail.Length - EndRecordSignature.Length; end >= 0; end--)
             {
-                if (!tail.AsSpan(end, 4).SequenceEqual(EndRecordSignature))
+                if (!tail.AsSpan(end, EndRecordSignature.Length).SequenceEqual(EndRecordSignature))
                 {
                     continue;
                 }
 
                 lastSignature = lastSignature < 0 ? end : lastSignature;
-                if (IsEndRecord(tail, end))
+                if (FitsEndRecord(tail, end))
                 {
-                    accepted = true;
+                    accepted++;
                     CheckEndRecord(stream, tail.AsSpan(end, EndRecordSize), length - tail.Length + end, length, limits);
                 }
             }
 
-            if (lastSignature >= 0 && !IsEndRecord(tail, lastSignature))
+            // More than one record, or a last signature that is not the record, means the reader and the structure
+            // of the archive can disagree about where the directory is, and reading would silently show the wrong
+            // entries (for example none): the archive is refused instead of being read through either of them
+            if (accepted > 1)
             {
-                // The archive reader would use this signature, which is not where the record of the archive ends
-                if (accepted)
+                throw new InvalidDataException(
+                    "The zip archive is ambiguous: it holds more than one end-of-central-directory record");
+            }
+
+            if (lastSignature >= 0 && !(FitsEndRecord(tail, lastSignature) && accepted == 1))
+            {
+                if (accepted == 1)
                 {
                     throw new InvalidDataException(
                         "The zip archive is ambiguous: a signature of an end-of-central-directory record follows its real end record inside the comment");
                 }
 
-                CheckEndRecord(stream, tail.AsSpan(lastSignature, EndRecordSize), length - tail.Length + lastSignature, length, limits);
+                // No record was accepted, so the reader uses this last signature as it stands; check what it says
+                if (lastSignature <= tail.Length - EndRecordSize)
+                {
+                    CheckEndRecord(stream, tail.AsSpan(lastSignature, EndRecordSize), length - tail.Length + lastSignature, length, limits);
+                }
             }
         }
         finally
@@ -323,16 +338,21 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     }
 
     /// <summary>
-    ///     Determines whether the tail holds an end-of-central-directory record at a position: its signature is there
-    ///     and its comment length reaches exactly the end of the stream.
+    ///     Determines whether the tail holds an end-of-central-directory record at a position: a whole record fits
+    ///     there, its signature is there, and its comment length reaches exactly the end of the stream.
     /// </summary>
     /// <param name="tail">The last bytes of the stream.</param>
-    /// <param name="end">The position in <paramref name="tail"/> to test; at least a record fits there.</param>
+    /// <param name="end">The position in <paramref name="tail"/> to test.</param>
     /// <returns>True when a record of the right shape starts at the position.</returns>
-    private static bool IsEndRecord(byte[] tail, int end)
+    private static bool FitsEndRecord(byte[] tail, int end)
     {
+        if (end > tail.Length - EndRecordSize)
+        {
+            return false;
+        }
+
         var record = tail.AsSpan(end, EndRecordSize);
-        return record[..4].SequenceEqual(EndRecordSignature)
+        return record[..EndRecordSignature.Length].SequenceEqual(EndRecordSignature)
             && end + EndRecordSize + BinaryPrimitives.ReadUInt16LittleEndian(record[20..]) == tail.Length;
     }
 

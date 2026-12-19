@@ -337,6 +337,14 @@ intact), checked with a `text:` rule over `*.txt` (an input class found by fuzzi
 **Expected**: Two errors: the first entry could not be read as text (with the reason), and the second entry's own
 rule failure, proving the rest of the archive was still checked.
 
+##### FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass
+
+**Scenario**: A two-entry archive whose comment is exactly a fake end record that announces no entries is checked with
+a `count: 0` pattern over `*`.
+
+**Expected**: One error, `could not be read as a zip archive: The zip archive is ambiguous`, so the archive does not
+pass as an empty one.
+
 ##### FileAssertZipAssert_Run_TooManyEntries_FailsArchiveNamingLimit
 
 **Scenario**: An archive of nine entries is checked with the small limits (eight entries).

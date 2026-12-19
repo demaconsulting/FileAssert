@@ -645,6 +645,48 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that an archive that holds two valid end records (a fake that announces no entries at the end of
+    ///     the comment, after the real one) is refused as ambiguous, so that <c>count: 0</c> over its entries does not
+    ///     pass on an archive that really has entries.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass()
+    {
+        // Arrange - a two-entry archive whose comment is exactly a fake, zero-entry end record
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, [("a.txt", "one"), ("b.txt", "two")]);
+            var bytes = File.ReadAllBytes(tempFile);
+            var end = bytes.AsSpan().LastIndexOf<byte>([0x50, 0x4B, 0x05, 0x06]);
+            var fake = new byte[22];
+            fake[0] = 0x50;
+            fake[1] = 0x4B;
+            fake[2] = 0x05;
+            fake[3] = 0x06;
+            bytes[end + 20] = (byte)fake.Length;
+            File.WriteAllBytes(tempFile, [.. bytes, .. fake]);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*", Count = 0 }]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - one failure that names the ambiguity; the zero count was never evaluated against no entries
+            var error = Assert.Single(context.Errors);
+            Assert.Contains("could not be read as a zip archive: The zip archive is ambiguous", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that Run writes an error when the file is not a valid zip archive.
     /// </summary>
     [Fact]

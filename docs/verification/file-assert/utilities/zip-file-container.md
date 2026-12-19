@@ -257,6 +257,32 @@ is checked even when it is not accepted as the end record.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 
+##### ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
+
+**Scenario**: A two-entry archive whose whole comment is a fake end record that announces no entries.
+
+**Expected**: `InvalidDataException`, `The zip archive is ambiguous: it holds more than one end-of-central-directory
+record`: the archive reader would use the fake and show an empty archive.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
+
+**Scenario**: A comment that ends with the four signature bytes, where no whole record fits.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens
+
+**Scenario**: An archive stores another archive, with its own end record, as an uncompressed entry.
+
+**Expected**: The outer archive opens and lists the inner entry: a record inside entry data is not the last signature
+and does not count.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
 ##### ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
 
 **Scenario**: 300 zero bytes (no end record) are opened as an archive.

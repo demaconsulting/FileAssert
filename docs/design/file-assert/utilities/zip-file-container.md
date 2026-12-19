@@ -30,10 +30,13 @@ limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Th
    it opens, so before it runs the constructor reads at most the last 65,557 bytes of the stream and looks at every
    position that holds the end-of-central-directory signature, from the end backwards, because the signature can also
    occur inside the archive comment. A position is accepted as the end record only when its comment length reaches
-   exactly the end of the stream. The last signature is the one the archive reader uses, so it is checked even when it
-   is not accepted (an archive with trailing bytes), and an archive whose last signature is not an accepted record
-   while another position is accepted is refused with `InvalidDataException` as ambiguous (the reader would show the
-   wrong entries, for example none). For each checked record the constructor reads the announced entry count and the
+   exactly the end of the stream. The last signature is the one the archive reader uses, so it has to be the one and
+   only accepted record: an archive with more than one accepted record, or whose last signature is not the accepted
+   record (a signature inside the comment, even a partial one at the very end), is refused with `InvalidDataException`
+   as ambiguous, because the reader and the structure of the archive can disagree about where the directory is and
+   reading it would silently show the wrong entries (for example none). When no record is accepted (an archive with
+   trailing bytes) the last signature is checked as it stands, because the reader would use it. For each checked
+   record the constructor reads the announced entry count and the
    size and offset of the directory, and, where the 16/32-bit fields hold their "see ZIP64" placeholder (or a ZIP64
    locator directly before the record leads to a ZIP64 record with the right signature inside the stream), takes the
    64-bit values from the ZIP64 end record. Only that tail and the ZIP64 records are read, so nothing proportional to
