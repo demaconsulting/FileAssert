@@ -25,21 +25,24 @@ using YamlDotNet.RepresentationModel;
 namespace DemaConsulting.FileAssert.Utilities;
 
 /// <summary>
-///     Loads a YAML document into a <see cref="YamlStream"/> and refuses, as an ordinary parse error, the one
-///     construct that makes YamlDotNet overflow the stack.
+///     Loads a YAML document into a <see cref="YamlStream"/> and refuses, as an ordinary parse error, the
+///     constructs that make YamlDotNet overflow the stack.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         A mapping key that is an alias of an anchor that is defined later in the document, in a mapping with
-///         more than one entry, sends the node loader of YamlDotNet into endless recursion
-///         (<c>YamlAliasNode.Equals</c> calls itself) while the aliases are resolved. A stack overflow ends the
-///         process and cannot be caught, so the document is checked as the parser produces it, before the node
-///         loader sees it.
+///         The node loader of YamlDotNet recurses without end for an alias that is part of a mapping key, in two
+///         ways. A key that is an alias of an anchor defined <em>later</em> makes <c>YamlAliasNode.Equals</c> call
+///         itself while the aliases are resolved, and a key that is (or contains) an alias of a collection makes
+///         the hash code of the key visit the collection again and again when the collection contains itself.
+///         A stack overflow ends the process and cannot be caught, so the document is checked as the parser
+///         produces it, before the node loader sees it.
 ///     </para>
 ///     <para>
-///         The YAML specification already requires an alias to refer to an anchor that precedes it, so a
-///         document that is refused here is not valid YAML. An alias that is a value or a sequence item, or a key
-///         whose anchor is defined earlier, is unaffected.
+///         The rule is that an alias inside a mapping key (as the key, or anywhere in a key that is itself a
+///         collection) must refer to an anchor that was defined earlier on a scalar. The YAML specification
+///         already requires an anchor to precede its alias; the second part (a scalar) only rules out a key that
+///         is a collection reached through an alias, which no query of FileAssert can use. An alias that is a
+///         value or a sequence item is unaffected.
 ///     </para>
 /// </remarks>
 internal static class SafeYamlLoader
@@ -53,8 +56,8 @@ internal static class SafeYamlLoader
     ///     Thrown when <paramref name="stream"/> or <paramref name="reader"/> is null.
     /// </exception>
     /// <exception cref="YamlException">
-    ///     Thrown when the text is not valid YAML, or when a mapping key is an alias of an anchor that is defined
-    ///     later; the exception carries the position of the problem.
+    ///     Thrown when the text is not valid YAML, or when an alias inside a mapping key does not refer to an
+    ///     earlier scalar; the exception carries the position of the problem.
     /// </exception>
     internal static void Load(YamlStream stream, TextReader reader)
     {
@@ -65,19 +68,16 @@ internal static class SafeYamlLoader
     }
 
     /// <summary>
-    ///     A parser that passes every event through and watches the aliases that are mapping keys.
+    ///     A parser that passes every event through and watches the aliases that are inside mapping keys.
     /// </summary>
     /// <param name="inner">The parser that produces the events.</param>
     private sealed class AliasKeyGuardParser(IParser inner) : IParser
     {
-        /// <summary>The anchors defined so far in the current document.</summary>
-        private readonly HashSet<AnchorName> _defined = [];
+        /// <summary>The anchors of scalars defined so far in the current document.</summary>
+        private readonly HashSet<AnchorName> _scalarAnchors = [];
 
-        /// <summary>
-        ///     The open collections of the current document, innermost first: for a mapping the number of nodes
-        ///     read so far (an even number means that the next node is a key), for a sequence -1.
-        /// </summary>
-        private readonly Stack<int> _open = new();
+        /// <summary>The open collections of the current document, innermost on top.</summary>
+        private readonly Stack<OpenCollection> _open = new();
 
         /// <inheritdoc />
         public ParsingEvent? Current => inner.Current;
@@ -95,7 +95,7 @@ internal static class SafeYamlLoader
         }
 
         /// <summary>
-        ///     Updates the state for one event and refuses a forward alias that is a mapping key.
+        ///     Updates the state for one event and refuses an alias in a mapping key that is not an earlier scalar.
         /// </summary>
         /// <param name="parsingEvent">The event the parser has just produced.</param>
         private void Observe(ParsingEvent parsingEvent)
@@ -103,7 +103,7 @@ internal static class SafeYamlLoader
             switch (parsingEvent)
             {
                 case DocumentStart:
-                    _defined.Clear();
+                    _scalarAnchors.Clear();
                     _open.Clear();
                     break;
 
@@ -112,51 +112,94 @@ internal static class SafeYamlLoader
                     break;
 
                 case AnchorAlias alias:
-                    var isKey = ConsumeNode();
-                    if (isKey && !_defined.Contains(alias.Value))
+                    if (ConsumeNode() && !_scalarAnchors.Contains(alias.Value))
                     {
                         throw new YamlException(
                             alias.Start,
                             alias.End,
-                            $"The alias '*{alias.Value}' is a mapping key and refers to an anchor that is defined later in the document");
+                            $"The alias '*{alias.Value}' is inside a mapping key and does not refer to a scalar that is defined earlier in the document");
                     }
 
                     break;
 
-                case NodeEvent node:
+                case MappingStart mapping:
+                    StartCollection(mapping, true);
+                    break;
+
+                case SequenceStart sequence:
+                    StartCollection(sequence, false);
+                    break;
+
+                case Scalar scalar:
                     _ = ConsumeNode();
-                    if (!node.Anchor.IsEmpty)
-                    {
-                        _defined.Add(node.Anchor);
-                    }
-
-                    if (node is MappingStart)
-                    {
-                        _open.Push(0);
-                    }
-                    else if (node is SequenceStart)
-                    {
-                        _open.Push(-1);
-                    }
-
+                    RecordAnchor(scalar, true);
                     break;
+            }
+        }
+
+        /// <summary>
+        ///     Counts a collection that has started as a node and opens it.
+        /// </summary>
+        /// <param name="node">The start event of the collection.</param>
+        /// <param name="isMapping">True for a mapping, false for a sequence.</param>
+        private void StartCollection(NodeEvent node, bool isMapping)
+        {
+            var inKey = ConsumeNode();
+            RecordAnchor(node, false);
+            _open.Push(new OpenCollection(isMapping, inKey));
+        }
+
+        /// <summary>
+        ///     Remembers whether the anchor of a node, when it has one, names a scalar.
+        /// </summary>
+        /// <param name="node">The node that has just started.</param>
+        /// <param name="isScalar">True when the node is a scalar.</param>
+        private void RecordAnchor(NodeEvent node, bool isScalar)
+        {
+            if (node.Anchor.IsEmpty)
+            {
+                return;
+            }
+
+            if (isScalar)
+            {
+                _ = _scalarAnchors.Add(node.Anchor);
+            }
+            else
+            {
+                _ = _scalarAnchors.Remove(node.Anchor);
             }
         }
 
         /// <summary>
         ///     Counts one node in the innermost open collection.
         /// </summary>
-        /// <returns>True when the node is a key of an open mapping.</returns>
+        /// <returns>True when the node is inside a mapping key: it is a key, or it is inside a collection that is.</returns>
         private bool ConsumeNode()
         {
-            if (!_open.TryPeek(out var count) || count < 0)
-            {
-                return false;
-            }
+            return _open.TryPeek(out var collection) && collection.Consume();
+        }
+    }
 
-            _ = _open.Pop();
-            _open.Push(count + 1);
-            return count % 2 == 0;
+    /// <summary>
+    ///     A collection that has started and not yet ended.
+    /// </summary>
+    /// <param name="isMapping">True for a mapping, false for a sequence.</param>
+    /// <param name="inKey">True when the collection is a mapping key or is inside one.</param>
+    private sealed class OpenCollection(bool isMapping, bool inKey)
+    {
+        /// <summary>The number of child nodes read so far.</summary>
+        private int _count;
+
+        /// <summary>
+        ///     Counts one child node.
+        /// </summary>
+        /// <returns>True when the child is inside a mapping key.</returns>
+        internal bool Consume()
+        {
+            var isKey = isMapping && _count % 2 == 0;
+            _count++;
+            return inKey || isKey;
         }
     }
 }

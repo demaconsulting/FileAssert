@@ -651,6 +651,24 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a document whose mapping key is an alias of a collection that contains itself (the hash code of
+    ///     the key then recurses without end, found by fuzzing) fails that file cleanly instead of ending the process.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly()
+    {
+        // Arrange - the smallest document found that made the node loader hash a collection that contains itself
+        var query = new FileAssertQueryData { Query = "a" };
+
+        // Act
+        var errors = RunQuery("&base\n  : *x *base\n  : *base\n  :", query);
+
+        // Assert - one parse failure for the file
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that an entry stream that fails with <see cref="InvalidDataException"/> (the exception that
     ///     corrupt archive data raises) fails that file with the reason and does not throw.
     /// </summary>

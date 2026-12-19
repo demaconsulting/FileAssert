@@ -3517,6 +3517,46 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a YAML document that makes the YAML library recurse without end fails its file and not the process.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash()
+    {
+        // Arrange - a YAML file whose mapping key is an alias of an anchor defined later (the library overflows the
+        // stack on it), a healthy file, and a configuration that checks both
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("loop.yaml"), "a: 1\n*b: &b 1\n");
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: Loop
+                files:
+                  - pattern: "loop.yaml"
+                    yaml:
+                      - query: "a"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash
+        Assert.Equal(1, exitCode);
+        Assert.Contains("loop.yaml' could not be parsed as a YAML document", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Stack overflow", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["Loop"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
     ///     Test that the help verb lists the help topics.
     /// </summary>
     [Fact]
