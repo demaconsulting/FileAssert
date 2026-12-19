@@ -115,17 +115,29 @@ sections:
 
               - id: FileAssert-ZipFileContainer-EntryCountLimit
                 title: |
-                  The ZipFileContainer class shall reject an archive that holds more entries than the fixed
-                  entry limit as soon as the archive opens, with an exception that names the limit.
+                  The ZipFileContainer class shall reject an archive whose end-of-central-directory record
+                  (including its ZIP64 form) announces more entries than the fixed entry limit, or a central
+                  directory larger than the fixed directory-size limit or than the archive itself, before the
+                  archive reader parses the directory, and shall check the entry count of the opened archive
+                  again, with an exception that names the limit.
                 justification: |
-                  The archive reader parses the whole central directory when it opens, so an archive with an
-                  enormous number of entries costs memory and time before any entry is read. Checking the
-                  count immediately after opening, against a fixed limit, turns that into a clean failure of
-                  the archive.
+                  The archive reader materializes every entry of the central directory when it opens, so an
+                  archive with an enormous number of entries costs memory and time before any entry is read.
+                  Reading only the end record first, and comparing what it announces with fixed limits and with
+                  the archive length, turns that into a clean failure of the archive without the directory being
+                  allocated. The count of the opened archive is kept as a backstop for a lying end record.
                 tests:
                   - ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
                   - ZipFileContainer_Constructor_EntriesAtLimit_Opens
                   - ZipFileContainer_Constructor_NoLimits_UsesDefaults
+                  - ZipFileContainer_Constructor_AnnouncedEntriesOverLimit_ThrowsBeforeReadingDirectory
+                  - ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_Zip64EntriesOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_Zip64WithinLimits_Opens
+                  - ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws
+                  - ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
 
               - id: FileAssert-ZipFileContainer-ExpandedSizeLimit
                 title: |

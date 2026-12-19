@@ -23,13 +23,24 @@ Opens a `ZipArchive` from `stream` with `ZipArchiveMode.Read` and `leaveOpen: fa
 limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Three of them apply here:
 
 1. **Nested archive buffer.** A stream that cannot seek (the entry stream of a compressed entry of an outer
-   archive) is copied into memory by the archive reader, so it is read through a `BoundedReadStream` of
-   `MaxNestedArchiveBytes`; a larger archive throws `InputLimitException` while it is read. A stream that can seek is
-   read in place, is not wrapped, and so is not subject to the buffer limit (wrapping it would force the copy).
-2. **Entry count.** Immediately after the archive opens (the reader has parsed the whole central directory by then)
-   the number of entries is compared with `MaxArchiveEntries`; an archive over the limit is disposed and
-   `InputLimitException` is thrown before any entry is listed or indexed. The directory itself is bounded only by the
-   size of the archive, which is a documented residual risk (a nested archive is already bounded by the buffer limit).
+   archive) is read into memory through `ReadAllBytes` bounded by `MaxNestedArchiveBytes`, so its directory can be
+   checked before the archive reader runs; a larger archive throws `InputLimitException` while it is read. A stream
+   that can seek is read in place, is not copied, and so is not subject to the buffer limit.
+2. **Directory preflight and entry count.** The archive reader materializes every entry of the central directory when
+   it opens, so before it runs the constructor reads the end record: it scans backwards over at most the last
+   65,557 bytes for the end-of-central-directory signature (as the reader does), reads the announced entry count and
+   the size and offset of the directory, and, where the 16/32-bit fields hold their "see ZIP64" placeholder (or a
+   ZIP64 locator and record are present), takes the 64-bit values from the ZIP64 end record. Only that tail and the
+   ZIP64 records are read, so nothing proportional to the claim is allocated. An archive that announces more than
+   `MaxArchiveEntries` entries or a directory larger than `MaxArchiveDirectoryBytes` throws `InputLimitException`;
+   a directory that does not fit in the stream throws `InvalidDataException`; the stream position is restored. A
+   stream that cannot seek is first read into memory through `ReadAllBytes` bounded by `MaxNestedArchiveBytes` (item
+   1 above), so nested archives and top-level files take the same path. When no end record is found nothing is
+   decided and the reader rejects the stream as invalid data. After the archive opens, its entry count is compared
+   with `MaxArchiveEntries` again as a backstop (an end record can announce fewer entries than the directory holds);
+   an archive over the limit is disposed and `InputLimitException` is thrown before any entry is listed or indexed.
+   The directory bytes are bounded by `MaxArchiveDirectoryBytes`, so the memory the reader can use for a lying end
+   record is bounded too (about 46 bytes of directory per entry).
 3. **Expanded bytes.** The container creates one `ReadBudget` of `MaxArchiveExpandedBytes` that every stream
    returned by `OpenEntry` is charged to (see `OpenEntry`).
 
@@ -49,7 +60,7 @@ closes the underlying `stream` automatically.
 | :--------------------- | :----------------------------------------------- |
 | `ArgumentNullException` | `stream` or `displayName` is null. |
 | `InvalidDataException` | Stream does not contain a valid zip archive. |
-| `InputLimitException` | More entries than `MaxArchiveEntries`, or a nested archive over `MaxNestedArchiveBytes`. |
+| `InputLimitException` | A fixed limit is exceeded: entries, central directory size, or nested archive size. |
 
 ##### GetEntries Method
 

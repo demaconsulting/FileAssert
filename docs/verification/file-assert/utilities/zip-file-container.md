@@ -139,7 +139,75 @@ name. The test lists the names and the (name, key) pairs, then reads, sizes, and
 **Scenario**: An archive of nine entries is opened with the small limits (eight entries).
 
 **Expected**: `InputLimitException` with the message `The zip archive holds 9 entries, more than the fixed limit of 8
-entries`; the stream was released with the archive.
+entries`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AnnouncedEntriesOverLimit_ThrowsBeforeReadingDirectory
+
+**Scenario**: A valid two-entry archive whose end record is changed to announce 65,535 entries is opened with the small
+limits.
+
+**Expected**: `InputLimitException` naming 65,535 entries and the limit of 8; the stream position is restored. The
+directory (two entries) was never parsed.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException
+
+**Scenario**: A valid archive whose end record announces a 1 MiB central directory is opened with the small limits
+(2 KiB).
+
+**Expected**: `InputLimitException` naming 1,048,576 bytes and the limit of 2,048 bytes.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException
+
+**Scenario**: A valid archive whose end record announces a 1,500-byte directory that starts at the end of the stream.
+
+**Expected**: `InvalidDataException` saying the directory does not fit in the archive.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64EntriesOverLimit_ThrowsInputLimitException
+
+**Scenario**: A valid archive converted to ZIP64 (placeholders in the ordinary end record) announces 2^40 entries, and
+another announces `ulong.MaxValue`.
+
+**Expected**: `InputLimitException` naming 1,099,511,627,776 entries, and 9,223,372,036,854,775,807 entries (saturated).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException
+
+**Scenario**: A valid archive converted to ZIP64 announces a 1 TiB central directory.
+
+**Expected**: `InputLimitException` naming the 1,099,511,627,776 byte directory.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64WithinLimits_Opens
+
+**Scenario**: A valid two-entry archive converted to ZIP64 that announces its true values is opened.
+
+**Expected**: The archive opens, lists both entries, and reads the second: ZIP64 archives are unaffected.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws
+
+**Scenario**: An archive whose end record announces nine entries is offered through a stream that cannot seek.
+
+**Expected**: `InputLimitException` for nine entries: the stream is buffered and checked like a top-level file.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
+
+**Scenario**: 300 zero bytes (no end record) are opened as an archive.
+
+**Expected**: `InvalidDataException` from the archive reader: the preflight decides nothing without an end record.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 

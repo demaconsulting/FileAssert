@@ -315,7 +315,8 @@ protection off, and they are counted on the bytes actually read, never on a size
 | Text and JSON content | 64 MiB (67,108,864 bytes) | The bytes read for a `text:` or `json:` check |
 | XML, HTML, and YAML content | 16 MiB (16,777,216 bytes) | The bytes read for an `xml:`, `html:`, or `yaml:` check |
 | XML and HTML nesting | 1,000 levels | Elements nested inside one another |
-| Entries of a zip archive | 500,000 | Checked as soon as the archive opens |
+| Entries of a zip archive | 500,000 | The count the archive announces, checked before its directory is read |
+| Central directory of a zip archive | 128 MiB (134,217,728 bytes) | The directory size the archive announces |
 | Expanded size of a zip archive | 8 GiB (8,589,934,592 bytes) | All the bytes read from the entries of one archive |
 | Nested zip archive | 256 MiB (268,435,456 bytes) | A zip inside a zip, which is held in memory |
 | JSON nesting | 64 levels | The limit of the JSON parser |
@@ -332,8 +333,10 @@ archive has expanded that far.
 
 The limits are far above any configuration, log, report, or package that is asserted in practice. The memory that a
 parser needs for a document near its limit (a tree is many times larger than the file) is not separately capped,
-and a PDF file is read in full by the PDF library within its own limits. An archive is opened by reading its whole
-list of entries, so the list is bounded by the size of the archive; a nested archive is bounded by the 256 MiB limit.
+and a PDF file is read in full by the PDF library within its own limits. Before an archive is opened, the entry count
+and central directory size that it announces are checked against the limits above (ZIP64 archives included), so an
+archive that announces more is refused without its list of entries being read; a nested archive is bounded by the
+256 MiB limit.
 
 # FileAssert YAML Format
 

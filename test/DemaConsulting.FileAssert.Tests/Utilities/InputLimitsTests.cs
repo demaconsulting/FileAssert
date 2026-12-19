@@ -43,6 +43,7 @@ public sealed class InputLimitsTests
         Assert.Equal(256L * 1024 * 1024, limits.MaxNestedArchiveBytes);
         Assert.Equal(8L * 1024 * 1024 * 1024, limits.MaxArchiveExpandedBytes);
         Assert.Equal(500_000, limits.MaxArchiveEntries);
+        Assert.Equal(128L * 1024 * 1024, limits.MaxArchiveDirectoryBytes);
         Assert.Equal(1_000, limits.MaxNestingDepth);
     }
 
@@ -72,6 +73,7 @@ public sealed class InputLimitsTests
                 Assert.True(limits.MaxNestedArchiveBytes < InputLimits.Default.MaxNestedArchiveBytes);
                 Assert.True(limits.MaxArchiveExpandedBytes < InputLimits.Default.MaxArchiveExpandedBytes);
                 Assert.True(limits.MaxArchiveEntries < InputLimits.Default.MaxArchiveEntries);
+                Assert.True(limits.MaxArchiveDirectoryBytes < InputLimits.Default.MaxArchiveDirectoryBytes);
             });
     }
 

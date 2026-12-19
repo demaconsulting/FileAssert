@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 
@@ -55,6 +56,47 @@ internal static class ArchiveSeeds
         yield return Seed("duplicate-names", Zip([Entry("same.txt", "first a"), Entry("same.txt", "second a")], CompressionLevel.Optimal));
         yield return Seed("folders", Zip([Entry("dir/", string.Empty), Entry("dir/sub/", string.Empty), Entry("dir/sub/deep.txt", "a deep file")], CompressionLevel.Optimal));
         yield return Seed("empty", Zip([], CompressionLevel.Optimal));
+        yield return Seed("zip64", ToZip64(Zip(content.Take(2), CompressionLevel.Optimal)));
+    }
+
+    /// <summary>
+    ///     Converts an archive to the ZIP64 layout: a ZIP64 end record and locator are added before the ordinary end
+    ///     record, whose counts become the "see ZIP64" placeholders, so the fuzzer starts with the ZIP64 branches of the
+    ///     end-record check reachable.
+    /// </summary>
+    /// <param name="zip">The archive bytes.</param>
+    /// <returns>The ZIP64 archive bytes.</returns>
+    private static byte[] ToZip64(byte[] zip)
+    {
+        // The ordinary end record is the last one; the archive has no comment
+        var end = zip.AsSpan().LastIndexOf<byte>([0x50, 0x4B, 0x05, 0x06]);
+        var entries = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(end + 10));
+        var size = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end + 12));
+        var offset = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end + 16));
+
+        // The ZIP64 end record (56 bytes), its locator (20 bytes), then the ordinary end record
+        var result = new byte[zip.Length + 76];
+        zip.AsSpan(0, end).CopyTo(result);
+        var wide = result.AsSpan(end, 56);
+        BinaryPrimitives.WriteUInt32LittleEndian(wide, 0x06064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[4..], 44);
+        BinaryPrimitives.WriteUInt16LittleEndian(wide[12..], 45);
+        BinaryPrimitives.WriteUInt16LittleEndian(wide[14..], 45);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[24..], entries);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[32..], entries);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[40..], size);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[48..], offset);
+        var locator = result.AsSpan(end + 56, 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(locator[8..], (ulong)end);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator[16..], 1);
+        zip.AsSpan(end).CopyTo(result.AsSpan(end + 76));
+        var newEnd = end + 76;
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(newEnd + 8), ushort.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(newEnd + 10), ushort.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(newEnd + 12), uint.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(newEnd + 16), uint.MaxValue);
+        return result;
     }
 
     /// <summary>

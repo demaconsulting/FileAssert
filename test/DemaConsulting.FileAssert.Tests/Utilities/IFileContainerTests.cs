@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Buffers.Binary;
 using System.IO.Compression;
 using DemaConsulting.FileAssert.Utilities;
 
@@ -460,9 +461,8 @@ public sealed class IFileContainerTests
         // Act
         var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
 
-        // Assert - the message names the count and the limit, and the stream was released with the archive
+        // Assert - the message names the count and the limit
         Assert.Equal("The zip archive holds 9 entries, more than the fixed limit of 8 entries", ex.Message);
-        Assert.False(stream.CanRead);
     }
 
     /// <summary>
@@ -497,6 +497,206 @@ public sealed class IFileContainerTests
 
         // Assert
         Assert.Equal(20, container.GetEntries().Count);
+    }
+
+    /// <summary>
+    ///     Verifies that an end record that announces more entries than the limit is rejected before the central
+    ///     directory is read, although the directory itself holds only two entries.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_AnnouncedEntriesOverLimit_ThrowsBeforeReadingDirectory()
+    {
+        // Arrange - a valid two-entry archive whose end record claims 65,535 entries
+        var bytes = CreateZipBytes([("a.txt", "1"), ("b.txt", "2")]);
+        var end = FindEndRecord(bytes);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(end + 10), 65_535);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - the announced count is named, and the position of the stream was restored
+        Assert.Equal("The zip archive holds 65,535 entries, more than the fixed limit of 8 entries", ex.Message);
+        Assert.Equal(0, stream.Position);
+    }
+
+    /// <summary>
+    ///     Verifies that an end record that announces a central directory larger than the limit is rejected, naming
+    ///     the limit.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException()
+    {
+        // Arrange - a valid archive whose end record claims a 1 MiB directory against a 2 KiB limit
+        var bytes = CreateZipBytes([("a.txt", "1")]);
+        var end = FindEndRecord(bytes);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(end + 12), 1024 * 1024);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("a central directory of 1,048,576 bytes", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("fixed limit of 2,048 bytes", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a directory that is within the limit but does not fit in the archive is rejected as invalid
+    ///     data.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException()
+    {
+        // Arrange - a valid archive whose end record claims a 1,500 byte directory that starts past the end
+        var bytes = CreateZipBytes([("a.txt", "1")]);
+        var end = FindEndRecord(bytes);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(end + 12), 1500);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(end + 16), (uint)bytes.Length);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("does not fit in the", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a ZIP64 end record that announces more entries than the limit is rejected when the ordinary
+    ///     end record holds only the placeholder, including a count that does not fit in a signed 64-bit number.
+    /// </summary>
+    /// <param name="announced">The entry count in the ZIP64 end record.</param>
+    /// <param name="expected">The count the message names.</param>
+    [Theory]
+    [InlineData(1UL << 40, "1,099,511,627,776")]
+    [InlineData(ulong.MaxValue, "9,223,372,036,854,775,807")]
+    public void ZipFileContainer_Constructor_Zip64EntriesOverLimit_ThrowsInputLimitException(ulong announced, string expected)
+    {
+        // Arrange - a valid archive converted to ZIP64 with an enormous announced count
+        var bytes = ToZip64(CreateZipBytes([("a.txt", "1")]), announced, null);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Equal($"The zip archive holds {expected} entries, more than the fixed limit of 8 entries", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a ZIP64 end record that announces an oversized central directory is rejected.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException()
+    {
+        // Arrange - a valid archive converted to ZIP64 with a 1 TiB announced directory
+        var bytes = ToZip64(CreateZipBytes([("a.txt", "1")]), null, 1UL << 40);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("a central directory of 1,099,511,627,776 bytes", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a ZIP64 archive that announces its true counts passes the check and opens.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_Zip64WithinLimits_Opens()
+    {
+        // Arrange - a valid archive converted to ZIP64 that announces what it really holds
+        var bytes = ToZip64(CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]), null, null);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Equal(["a.txt", "b.txt"], container.GetEntries());
+        Assert.Equal("two", ReadEntry(container, "b.txt"));
+    }
+
+    /// <summary>
+    ///     Verifies that the end record of a nested archive that cannot seek is checked too, after the archive has been
+    ///     buffered.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws()
+    {
+        // Arrange - a valid archive that claims too many entries, offered through a stream that cannot seek
+        var bytes = CreateZipBytes([("a.txt", "1")]);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 10), 9);
+        using var stream = new NonSeekableStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "outer.zip > inner.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Equal("The zip archive holds 9 entries, more than the fixed limit of 8 entries", ex.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that data without an end record is not decided by the check but rejected by the archive reader as
+    ///     invalid data.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException()
+    {
+        // Arrange - bytes that are not an archive, long enough to hold an end record
+        using var stream = new MemoryStream(new byte[300]);
+
+        // Act and Assert
+        Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+    }
+
+    /// <summary>
+    ///     Finds the end-of-central-directory record of an archive.
+    /// </summary>
+    /// <param name="zip">The archive bytes.</param>
+    /// <returns>The offset of the record.</returns>
+    private static int FindEndRecord(byte[] zip) => zip.AsSpan().LastIndexOf<byte>([0x50, 0x4B, 0x05, 0x06]);
+
+    /// <summary>
+    ///     Converts an archive to ZIP64 by adding the ZIP64 end record and locator and replacing the counts of the
+    ///     ordinary end record with their placeholders.
+    /// </summary>
+    /// <param name="zip">The archive bytes.</param>
+    /// <param name="entries">The entry count to announce, or null for the real count.</param>
+    /// <param name="size">The directory size to announce, or null for the real size.</param>
+    /// <returns>The ZIP64 archive bytes.</returns>
+    private static byte[] ToZip64(byte[] zip, ulong? entries, ulong? size)
+    {
+        var end = FindEndRecord(zip);
+        var realEntries = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(end + 10));
+        var realSize = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end + 12));
+        var realOffset = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end + 16));
+
+        // The ZIP64 end record, then its locator, then the ordinary end record with placeholders
+        var result = new byte[end + 56 + 20 + (zip.Length - end)];
+        zip.AsSpan(0, end).CopyTo(result);
+        var wide = result.AsSpan(end, 56);
+        BinaryPrimitives.WriteUInt32LittleEndian(wide, 0x06064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[4..], 44);
+        BinaryPrimitives.WriteUInt16LittleEndian(wide[12..], 45);
+        BinaryPrimitives.WriteUInt16LittleEndian(wide[14..], 45);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[24..], entries ?? realEntries);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[32..], entries ?? realEntries);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[40..], size ?? realSize);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[48..], realOffset);
+        var locator = result.AsSpan(end + 56, 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(locator[8..], (ulong)end);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator[16..], 1);
+        zip.AsSpan(end).CopyTo(result.AsSpan(end + 76));
+        var newEnd = end + 76;
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(newEnd + 8), ushort.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(newEnd + 10), ushort.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(newEnd + 12), uint.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(newEnd + 16), uint.MaxValue);
+        return result;
     }
 
     /// <summary>

@@ -1236,10 +1236,9 @@ public class ModelingTests
         using (var zip = ZipFile.Open(tempDir.GetFilePath("e-bomb.zip"), ZipArchiveMode.Create))
         {
             var payload = Enumerable.Repeat((byte)'a', 10 * 1024).ToArray();
-            foreach (var entry in new[] { "x1.txt", "x2.txt", "x3.txt" }.Select(name => zip.CreateEntry(name)))
+            foreach (var name in new[] { "x1.txt", "x2.txt", "x3.txt" })
             {
-                using var stream = entry.Open();
-                stream.Write(payload);
+                WriteEntry(zip, name, payload);
             }
         }
 
@@ -1280,5 +1279,17 @@ public class ModelingTests
         Assert.All(
             context.ErrorMessages,
             message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Writes one entry with the given content to an archive that is being created.
+    /// </summary>
+    /// <param name="zip">The archive being created.</param>
+    /// <param name="name">The name of the entry.</param>
+    /// <param name="content">The bytes of the entry.</param>
+    private static void WriteEntry(ZipArchive zip, string name, byte[] content)
+    {
+        using var stream = zip.CreateEntry(name).Open();
+        stream.Write(content);
     }
 }

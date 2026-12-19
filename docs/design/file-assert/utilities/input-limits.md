@@ -30,18 +30,20 @@ internal sealed record InputLimits
 | `MaxDocumentBytes` | 16 MiB | Bytes read for `xml:`, `html:`, and `yaml:` content. |
 | `MaxNestedArchiveBytes` | 256 MiB | Bytes buffered for a zip read from a stream that cannot seek. |
 | `MaxArchiveExpandedBytes` | 8 GiB | Bytes read from all the entries of one archive. |
-| `MaxArchiveEntries` | 500,000 | Entries of one archive, checked right after it opens. |
+| `MaxArchiveEntries` | 500,000 | Entries an archive announces, checked before its directory is parsed. |
+| `MaxArchiveDirectoryBytes` | 128 MiB | Central directory size an archive announces. |
 | `MaxNestingDepth` | 1,000 | Element nesting of an XML or HTML document. |
 
-The exact values are 67,108,864; 16,777,216; 268,435,456; and 8,589,934,592 bytes. The document limit is lower
+The exact values are 67,108,864; 16,777,216; 268,435,456; and 8,589,934,592 bytes, and 134,217,728 bytes for the
+central directory. The document limit is lower
 than the content limit because XML, HTML, and YAML parsers build trees 10 to 100 times the size of the input. The
 budget of an archive is the zip-bomb budget, and a zip read from a stream that cannot seek is a zip inside a zip.
 
 | Static property | Description |
 | :-------------- | :---------- |
 | `Default` | The fixed limits of a run. |
-| `Small` | For tests: 1 KiB content, 4 KiB nested, 16 KiB expanded, 8 entries, depth 5. |
-| `Fuzz` | For the fuzz harness: 1 MiB, 16 MiB expanded, 10,000 entries, the default depth. |
+| `Small` | For tests: 1 KiB content, 4 KiB nested, 16 KiB expanded, 8 entries, 2 KiB directory, depth 5. |
+| `Fuzz` | For the fuzz harness: 1 MiB, 16 MiB expanded, 10,000 entries, 4 MiB directory, the default depth. |
 
 Limits that already exist elsewhere are not repeated here: JSON nesting is bounded by `System.Text.Json` (64 levels),
 YAML nesting by YamlDotNet (its own limit, which fails the file), and regular expressions by their 10-second

@@ -32,8 +32,8 @@ content.
 
 **Scenario**: The default limits are read.
 
-**Expected**: 64 MiB of content, 16 MiB of document, 256 MiB nested archive, 8 GiB expanded, 500,000 entries, and
-1,000 levels of nesting: the values of the user guide.
+**Expected**: 64 MiB of content, 16 MiB of document, 256 MiB nested archive, 8 GiB expanded, 500,000 entries,
+128 MiB of central directory, and 1,000 levels of nesting: the values of the user guide.
 
 **Requirement coverage**: `FileAssert-InputLimits-FixedLimits`.
 

@@ -99,10 +99,22 @@ internal sealed record InputLimits
     ///     Gets the largest number of entries a zip archive may hold (500,000 by default).
     /// </summary>
     /// <remarks>
-    ///     The archive reader parses the whole central directory when it opens the archive, so the check runs right
-    ///     after the archive opens; the directory itself is bounded only by the size of the archive.
+    ///     The archive reader parses the whole central directory when it opens the archive, so the count that the
+    ///     end record announces is checked before the reader runs (see <see cref="MaxArchiveDirectoryBytes"/>), and
+    ///     the count of the opened archive is checked again.
     /// </remarks>
     public int MaxArchiveEntries { get; init; } = 500_000;
+
+    /// <summary>
+    ///     Gets the largest size in bytes that the end record of a zip archive may announce for its central directory
+    ///     (128 MiB by default).
+    /// </summary>
+    /// <remarks>
+    ///     A directory entry takes 46 bytes plus its name, extra data, and comment, so 500,000 entries with long
+    ///     names fit with room to spare. The cap bounds the memory the archive reader uses for a directory whose
+    ///     real entry count differs from the count the end record announces.
+    /// </remarks>
+    public long MaxArchiveDirectoryBytes { get; init; } = 128 * MiB;
 
     /// <summary>
     ///     Gets the deepest element nesting accepted in an XML or HTML document (1,000 levels by default).
@@ -132,6 +144,7 @@ internal sealed record InputLimits
         MaxNestedArchiveBytes = 4 * 1024,
         MaxArchiveExpandedBytes = 16 * 1024,
         MaxArchiveEntries = 8,
+        MaxArchiveDirectoryBytes = 2 * 1024,
         MaxNestingDepth = 5
     };
 
@@ -148,7 +161,8 @@ internal sealed record InputLimits
         MaxDocumentBytes = MiB,
         MaxNestedArchiveBytes = MiB,
         MaxArchiveExpandedBytes = 16 * MiB,
-        MaxArchiveEntries = 10_000
+        MaxArchiveEntries = 10_000,
+        MaxArchiveDirectoryBytes = 4 * MiB
     };
 
     /// <summary>

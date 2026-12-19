@@ -261,7 +261,8 @@ exhausting the machine. No configuration key or option changes them.
 | XML, HTML, YAML content | 16 MiB | Bytes read for an `xml:`, `html:`, or `yaml:` check. |
 | Nested archive | 256 MiB | Bytes buffered for a zip inside a zip (no seeking). |
 | Expanded bytes per archive | 8 GiB | Bytes read from all entries of one archive. |
-| Entries per archive | 500,000 | Checked right after the archive opens. |
+| Entries per archive | 500,000 | Checked on the announced count before the directory is read, and again after. |
+| Central directory per archive | 128 MiB | Checked on the announced size before the directory is read. |
 | XML and HTML nesting | 1,000 levels | Scan for XML; the parser's option for HTML. |
 | JSON nesting | 64 levels | The limit of `System.Text.Json` (existing). |
 | YAML nesting | YamlDotNet's limit | A deeper document fails the file (existing). |
@@ -271,8 +272,9 @@ The XML, HTML, and YAML limit is lower because those parsers build trees 10 to 1
 A limit that is exceeded fails only the file (or archive) that exceeds it, is reported as an
 `InputLimitException` whose message names the limit and its value, and never truncates content silently. The
 residual risks are stated in the user guide: the parsers' memory use for a document near its limit is not
-separately capped, the central directory of an archive is parsed in full before the entry count can be checked (it is
-bounded by the size of the archive), and a failure inside a third-party parser that cannot be caught (a stack
+separately capped, the central directory of an archive is read by the archive reader before its real entry count can
+be checked (the end record's announced count and directory size are checked first, so the directory is bounded by
+128 MiB), and a failure inside a third-party parser that cannot be caught (a stack
 overflow, an out-of-memory kill) is found by the fuzz campaign, not prevented here.
 
 ## Data Flow

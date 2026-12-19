@@ -16,7 +16,7 @@ sections:
                 title: |
                   The InputLimits class shall define the fixed resource limits of a run: 64 MiB of text or JSON
                   content, 16 MiB of XML, HTML, or YAML content, 256 MiB for a nested archive held in memory,
-                  8 GiB of expanded bytes and 500,000 entries per archive, and 1,000 levels of XML or HTML
+                  8 GiB of expanded bytes, 500,000 entries, and 128 MiB of central directory per archive, and 1,000 levels of XML or HTML
                   nesting, and shall offer smaller profiles for tests and for the fuzz harness.
                 justification: |
                   A file under test can be far larger, deeper, or more expanded than any real file, and a
