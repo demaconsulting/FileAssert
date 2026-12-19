@@ -411,7 +411,7 @@ internal sealed class FileAssertPdfAssert
         }
 
         var text = (data.Text ?? [])
-            .Select(FileAssertRule.Create)
+            .Select(rule => FileAssertRule.Create(rule, timeout))
             .ToList();
 
         // Parse the password template when one is declared; a syntax error is reported by kind only,
@@ -504,12 +504,13 @@ internal sealed class FileAssertPdfAssert
                     : $"File '{displayPath}' could not be parsed as a PDF document because it is encrypted and requires a password; set the 'password' option of the 'pdf:' block");
             return;
         }
-        catch (Exception)
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             // Fallback: malformed PDF input surfaces as PdfFormatException or
             // PdfUnsupportedFeatureException, and an unforeseen parse failure may surface as
             // another type. Treat any unrecognized parse exception as an invalid PDF so
-            // behavior degrades gracefully.
+            // behavior degrades gracefully. Resource exhaustion is excluded: it reaches the safety net of
+            // FileAssertFile and is reported as an unexpected failure.
             context.WriteError($"File '{displayPath}' could not be parsed as a PDF document");
             return;
         }
@@ -552,9 +553,10 @@ internal sealed class FileAssertPdfAssert
         {
             context.WriteError($"File '{displayPath}' PDF signatures could not be checked: PdfPasswordException ({ex.Code})");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            // A failure while checking one file must fail only this file's test, whatever its type
+            // A failure while checking one file must fail only this file's test, whatever its type; resource
+            // exhaustion is excluded so that it reaches the safety net of FileAssertFile as an unexpected failure
             context.WriteError($"File '{displayPath}' PDF signatures could not be checked: {DescribeFailure(ex)}");
         }
     }
@@ -612,9 +614,10 @@ internal sealed class FileAssertPdfAssert
         {
             ApplyAssertions(context, displayPath, document);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            // A failure while checking one file must fail only this file's test, whatever its type
+            // A failure while checking one file must fail only this file's test, whatever its type; resource
+            // exhaustion is excluded so that it reaches the safety net of FileAssertFile as an unexpected failure
             context.WriteError($"File '{displayPath}' PDF could not be fully checked: {DescribeFailure(ex)}");
         }
     }

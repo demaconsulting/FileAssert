@@ -69,11 +69,13 @@ The following OTS tools are also covered:
 - **BuildMark** — build-notes documentation tool
 - **CanvasNet** — diagram and image rendering tool
 - **LintMark** — Markdown lint and auto-fix tool
+- **LibFuzzer** — coverage-guided fuzzing driver
 - **Pandoc** — Markdown-to-HTML conversion tool
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
 - **SbomMark** — package SBOM generation and checking tool
+- **SharpFuzz** — .NET assembly instrumentation for fuzzing tool
 - **SonarMark** — SonarCloud quality report tool
 - **SonarScanner** — SonarCloud analysis submission tool
 - **SysML2Tools** — architecture model validation and diagram rendering tool
@@ -85,6 +87,21 @@ The following OTS tools are also covered:
 
 CI asserts the generated documents with the FileAssert package built by the same run, after that package passes its
 unit tests and its `--validate` self-validation; it is verified as the FileAssert system, not as a separate item.
+
+## Fuzz Testing
+
+The parsers of untrusted input (the YAML configuration, text, XML, HTML, JSON, YAML, PDF, and zip content, glob
+patterns, and environment variable templates) are also verified by coverage-guided fuzz testing. The fuzz harness
+(`fuzz/DemaConsulting.FileAssert.Fuzz`) has one target for each of these ten code paths. A target feeds one generated
+input to the real FileAssert code and treats any exception that FileAssert does not document, and any message of
+the safety net for an unexpected failure, as a defect. SharpFuzz instruments the code under test and LibFuzzer
+generates the inputs in a scheduled campaign (`fuzz/run-fuzz.ps1`, described in `fuzz/README.md`).
+
+Fuzz testing is not a test tier of the trace matrix: a campaign has no pass or fail result that a requirement can
+name, and it is not part of the pull request build. What the build records is the replay of the committed seed
+corpora, including a regression seed for every defect that a campaign found, through the same target code, by the
+tests in `Fuzz/FuzzCorpusReplayTests.cs`. These replay tests are the named evidence of the SharpFuzz and LibFuzzer
+OTS requirements and of the robustness requirements, and the campaign logs are supplementary evidence.
 
 ## Companion Artifact Structure
 
@@ -104,6 +121,10 @@ OTS items have parallel artifacts in:
 - Tests: FileAssert's own tests, plus pin tests in `test/{SystemName}.Tests/Ots/{OtsName}Tests.cs` for behavior
   the pipeline tests cannot show (for example `FileScopeTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
+
+The fuzz harness (`fuzz/`) is not a software item. Its targets are the test code of the SharpFuzz and LibFuzzer OTS
+tools, and its committed seed corpora (`fuzz/corpus/{target}/*.seed`) are replayed by
+`test/{SystemName}.Tests/Fuzz/FuzzCorpusReplayTests.cs`.
 
 Review-sets: defined in `.reviewmark.yaml`
 

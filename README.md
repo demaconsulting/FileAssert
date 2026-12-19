@@ -43,6 +43,9 @@ FileAssert provides:
   build
 - 🧐 **Strict Configuration**: An unknown or misspelled key, a text rule with several keys, or a section written with
   nothing in it is an error with its location and a suggestion, never silently ignored
+- 🛡️ **Damaged Files Fail One Test**: A corrupt archive, a malformed or hostile file, or a runaway regular expression
+  fails only the test that checks it, never the run; fixed limits on file size, nesting, and zip expansion stop a zip
+  bomb or an oversize file from exhausting the machine
 - 💡 **Built-in Help**: `fileassert help` serves help cards with examples, search, and JSON for AI agents
 - ✅ **Self-Validation**: Built-in tests show that the installed tool works
 - 🖥️ **Multi-Platform Support**: Runs on Windows, Linux, and macOS
@@ -134,7 +137,8 @@ Generated documentation includes:
 ## Contributing
 
 See [CONTRIBUTING.md][link-contributing] for guidelines on reporting bugs, suggesting features, and submitting pull
-requests.
+requests. The input parsers are also fuzz tested; see the [fuzz testing guide][link-fuzzing] for how to run the
+fuzzer and how to keep a finding as a regression test.
 
 ## Support
 
@@ -171,6 +175,7 @@ By contributing to this project, you agree that your contributions will be licen
 [link-security]: https://sonarcloud.io/dashboard?id=demaconsulting_FileAssert
 [link-nuget]: https://www.nuget.org/packages/DemaConsulting.FileAssert
 [link-contributing]: https://github.com/demaconsulting/FileAssert/blob/main/CONTRIBUTING.md
+[link-fuzzing]: https://github.com/demaconsulting/FileAssert/blob/main/fuzz/README.md
 [link-issues]: https://github.com/demaconsulting/FileAssert/issues
 [link-discussions]: https://github.com/demaconsulting/FileAssert/discussions
 [link-continuous-compliance]: https://github.com/demaconsulting/ContinuousCompliance

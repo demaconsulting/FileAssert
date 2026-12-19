@@ -216,3 +216,33 @@ error messages.
 
 **Expected**: An error is written to the context; exit code is non-zero; the error message in the
 log file contains both the zip filename and the entry name as breadcrumbs.
+
+#### Modeling_FileFailure_CorruptZipEntry_FailsThatFileOnly_OthersStillChecked
+
+**Scenario**: A `FileAssertTest` holds two file assertions: the first checks an archive whose only entry has a
+damaged local file header, the second checks a healthy file with a rule it does not satisfy.
+
+**Expected**: `Run` does not throw; exactly two errors are written: the damaged entry could not be read as text
+(with the reason), then the healthy file's own rule failure, proving the later file was still checked; no message
+carries the unexpected-failure marker.
+
+#### Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly
+
+**Scenario**: A `FileAssertTest` holds five file assertions over an entity-expansion XML document, an XML document
+queried with `count(//a)`, a YAML file of 100,000 nested sequences, JSON with an escaped lone surrogate in a property
+name, and an HTML page queried with `count(//p)`.
+
+**Expected**: `Run` does not throw; exactly one error is written for each file, in order, each naming the file or
+query and its cause; none carries the unexpected-failure marker.
+
+#### Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly
+
+**Scenario**: A `FileAssertTest` is created with small limits (1 KiB of document, 32 KiB of content, five levels of
+nesting, eight entries, 16 KiB expanded) and holds six file assertions: a 40,000-byte text file, a 2 KiB XML document,
+an XML document nested 20 levels deep, an archive of nine entries, an archive of three 10 KiB text entries, and a
+healthy file that does not satisfy its rule.
+
+**Expected**: `Run` does not throw; seven errors are written in order, each naming its limit and its value: the text
+content, the XML document size, the XML nesting, the entry count, the second and third entry of the bomb archive (the
+expanded-bytes budget is spent after the first), and the rule failure of the healthy file, proving the file after the
+limits was still checked; none carries the unexpected-failure marker.

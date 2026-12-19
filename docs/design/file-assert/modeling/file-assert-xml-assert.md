@@ -34,8 +34,11 @@ Each `XmlQuery` entry holds:
 ###### FileAssertXmlAssert Factory
 
 ```csharp
-internal static FileAssertXmlAssert Create(IEnumerable<FileAssertQueryData> data)
+internal static FileAssertXmlAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
 ```
+
+`limits` are the fixed limits that bound the content read and the element nesting (null means
+`InputLimits.Default`; tests and the fuzz harness pass small ones).
 
 ###### FileAssertXmlAssert Run
 
@@ -45,20 +48,47 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Opens the matched entry via `container.OpenEntry(entryPath)` and loads the resulting stream
-   using `XDocument.Load(stream)`.
-2. If an exception is thrown, writes the error below and returns immediately.
+1. Opens the matched entry via `container.OpenEntry(entryPath)`, reads it into memory through
+   `InputLimits.ReadAllBytes` with `MaxDocumentBytes` (16 MiB by default), scans the element nesting (see
+   *FileAssertXmlAssert Nesting Limit*), and loads the bytes through `XmlReader.Create` with safe settings (see
+   *FileAssertXmlAssert Safe Parsing*) and `XDocument.Load(XmlReader)`.
+2. If an `InputLimitException` is thrown (too large, or nested too deeply), writes the parse error below followed by
+   `: {limit message}` and returns. If an `XmlException`, `IOException`, or `UnauthorizedAccessException` is thrown,
+   writes the parse error below and
+   returns immediately. An `InvalidDataException` (corrupt archive data) or the `ArgumentOutOfRangeException` that the
+   XML reader raises for some malformed byte sequences writes the same message followed by `: {reason}` and returns.
 3. For each query entry: evaluates the XPath expression against the document using
    `System.Xml.XPath` extension methods. If the XPath expression is malformed and throws
-   an `XPathException`, writes the error below and continues to the next query. Otherwise,
-   counts the matching nodes and applies `Count`, `Min`, and `Max` constraints against the
-   match count.
+   an `XPathException`, writes the error below and continues to the next query. If the expression does not select
+   elements (it evaluates to a number, a string, a Boolean, an attribute, a text node, or the document, which the
+   evaluator reports as an `InvalidOperationException`), writes the `must select elements` error below and
+   continues to the next query. Otherwise, counts the matching nodes and applies `Count`, `Min`, and `Max`
+   constraints against the match count.
 
 ###### FileAssertXmlAssert Parse Error Message
 
 ```text
 File '<fileName>' could not be parsed as an XML document
+File '<fileName>' could not be parsed as an XML document: <reason>
 ```
+
+###### FileAssertXmlAssert Safe Parsing
+
+The document is read with `DtdProcessing.Ignore` and a null `XmlResolver`. A document that carries a document type
+declaration (XHTML, a property list, many SVG files) still loads, but the declaration is skipped: an entity defined
+there is never expanded, so an entity-expansion document is inert, and a reference to such an entity fails the file as
+not parseable (`Reference to undeclared entity`). No external DTD or entity is fetched, because no resolver exists.
+`DtdProcessing.Prohibit` was rejected because it would refuse every legitimate document that merely declares a type.
+
+###### FileAssertXmlAssert Nesting Limit
+
+Building and querying an XLinq tree grows quadratically with the element nesting: a document of 100,000 nested
+elements takes about half a minute without a guard. After the bytes are read (so the document is in memory once, within
+`MaxDocumentBytes`), a first pass reads the document node by node with the same reader settings and stops, with an
+`InputLimitException` (`The XML document is nested deeper than the fixed limit of 1,000 levels`), at the first element
+nested deeper than `MaxNestingDepth` (1,000 levels, the root being level one). The pass stops at the limit, so its
+cost is bounded by the limit and not by the document; the tree is built by a second pass only for a document within
+the limit. A document that is not well-formed fails in the first pass with the same `XmlException` as before.
 
 ###### FileAssertXmlAssert Implicit Minimum
 
@@ -72,6 +102,7 @@ follows it, including the zero count of an empty document or an empty array.
 
 ```text
 File '<fileName>' query '<query>' is not a valid XPath expression
+File '<fileName>' query '<query>' must select elements; it evaluated to something else (a number, string, Boolean, attribute, text, or the document)
 File '<fileName>' query '<query>' returned <n> result(s) which is below the minimum of <Min>
 File '<fileName>' query '<query>' returned <n> result(s) which exceeds the maximum of <Max>
 File '<fileName>' query '<query>' returned <n> result(s) but expected exactly <Count>
@@ -130,8 +161,8 @@ Each `XmlQuery` (private nested record) holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(IEnumerable<FileAssertQueryData> data)` | Converts query DTOs to `XmlQuery` instances. |
-| `Run(IContext, IFileContainer, string)` | Loads the XML file and evaluates each XPath query against it. |
+| `Create(data, limits)` | Converts query DTOs to `XmlQuery` instances. |
+| `Run(IContext, IFileContainer, string)` | Loads the XML file (within the limits) and evaluates each query. |
 
 #### Error Handling
 
@@ -139,7 +170,11 @@ Each `XmlQuery` (private nested record) holds:
 | :---------------------------------------- | :----------------------------------------------------------------------- |
 | Blank/whitespace query passed to `Create` | `InvalidOperationException` thrown before any file access. |
 | `XDocument.Load` throws on parse failure | Error written via `context.WriteError`; `Run` returns immediately. |
+| `InvalidDataException` or `ArgumentOutOfRangeException` from the reader | Parse error with the reason. |
+| Over `MaxDocumentBytes` or `MaxNestingDepth` | Parse error with the limit message; `Run` returns. |
+| Document type declaration | Ignored (`DtdProcessing.Ignore`); no entity expanded, nothing fetched. |
 | Malformed XPath (`XPathException`) | Error written via `context.WriteError`; the next query is evaluated. |
+| Query does not select elements | `must select elements` error; the next query is evaluated. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |
@@ -150,6 +185,7 @@ Each `XmlQuery` (private nested record) holds:
 
 - **OTS dependency**: `System.Xml.Linq.XDocument` and `System.Xml.XPath` extension methods (BCL).
 - **Configuration dependency**: `FileAssertQueryData` DTOs from the Configuration subsystem.
+- **Utilities dependency**: `InputLimits` for the bounded read and the nesting exception (see *InputLimits Design*).
 
 #### Callers
 

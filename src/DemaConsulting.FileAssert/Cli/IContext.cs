@@ -43,6 +43,19 @@ internal interface IContext
     void WriteError(string message);
 
     /// <summary>
+    ///     Writes an error message for a failure that FileAssert did not anticipate and contained as a failure of
+    ///     one file or test, marking the context as having errors.
+    /// </summary>
+    /// <remarks>
+    ///     The default implementation reports it exactly like <see cref="WriteError"/>, so the output, the exit code,
+    ///     and the results of a run are the same. A context that wants to tell the two apart (the fuzz harness, which
+    ///     treats an unexpected failure as a defect) overrides it. It is a distinct member, rather than a marker
+    ///     searched for in the text, because the text can contain names taken from the files under test.
+    /// </remarks>
+    /// <param name="message">The error message to write.</param>
+    void WriteUnexpectedError(string message) => WriteError(message);
+
+    /// <summary>
     ///     Writes a warning message. A warning does not mark the context as having errors.
     /// </summary>
     /// <param name="message">The warning message to write.</param>

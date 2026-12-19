@@ -1,0 +1,19 @@
+tests:
+  - name: pdf
+    files:
+      - pattern: "*.pdf"
+        pdf:
+          password: "${PDF_PASSWORD}"
+          metadata:
+            - field: Title
+              contains: "Report"
+          pages:
+            min: 1
+          version:
+            min: "1.4"
+          conformance:
+            pdfa: "3b"
+          signatures:
+            count:
+              min: 1
+            valid: true

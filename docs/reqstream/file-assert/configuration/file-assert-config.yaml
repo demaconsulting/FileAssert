@@ -18,7 +18,10 @@ sections:
                   Providing a static factory method keeps construction concerns separate from the
                   caller and allows the class to validate its inputs before returning a usable
                   instance. Failing early with a descriptive exception when the file is missing
-                  avoids silent failures that would be difficult to diagnose.
+                  avoids silent failures that would be difficult to diagnose. The load path after
+                  the file is read is the separate Parse method, so a configuration text is
+                  accepted or rejected in the same way from memory as from a file, which lets the
+                  fuzz harness drive the real load path.
                 children:
                   - FileAssert-OTS-YamlDotNet
                 tests:
@@ -26,6 +29,10 @@ sections:
                   - FileAssertConfig_ReadFromFile_FileNotFound_ThrowsFileNotFoundException
                   - FileAssertConfig_ReadFromFile_NullPath_ThrowsArgumentNullException
                   - FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
+                  - FileAssertConfig_Parse_ValidText_ReturnsConfig
+                  - FileAssertConfig_Parse_InvalidYaml_ThrowsYamlException
+                  - FileAssertConfig_Parse_EquivalentToReadFromFile_SameResultAndSameError
+                  - FileAssertConfig_Parse_NullArguments_ThrowsArgumentNullException
 
               - id: FileAssert-FileAssertConfig-Run
                 title: |

@@ -72,11 +72,25 @@ internal static class Program
     ///     <para>
     ///         Expected failures (see <see cref="IsExpectedError"/>) have their messages written to
     ///         stderr as <c>Error: {message}</c>, and exit code 1 is returned without a stack trace. Any
-    ///         other exception is written to stderr and then re-thrown so that the runtime can record it
-    ///         in event logs.
+    ///         other exception is written to stderr as <c>Error: Unexpected error: {Type}: {Message}</c> and
+    ///         also returns exit code 1: it is never re-thrown, so a defect cannot crash the process with a
+    ///         runtime stack trace and the exit code stays one a caller can test for.
     ///     </para>
     /// </remarks>
-    public static int Main(string[] args)
+    public static int Main(string[] args) => Execute(args, Run);
+
+    /// <summary>
+    ///     Runs the program with a delegate that performs the work, containing every exception it throws.
+    /// </summary>
+    /// <remarks>
+    ///     This is the seam behind <see cref="Main"/>: <see cref="Main"/> passes <see cref="Run"/>, and a unit
+    ///     test passes a delegate that throws, to prove that no exception reaches the caller. The <c>help</c>
+    ///     command is answered first and does not call <paramref name="run"/>.
+    /// </remarks>
+    /// <param name="args">Command-line arguments.</param>
+    /// <param name="run">The delegate that runs the program logic for the context created from the arguments.</param>
+    /// <returns>Exit code: 0 for success, 1 for any failure including an unexpected exception.</returns>
+    internal static int Execute(string[] args, Action<Context> run)
     {
         try
         {
@@ -90,7 +104,7 @@ internal static class Program
             using var context = Context.Create(args);
 
             // Run the program logic
-            Run(context);
+            run(context);
 
             // Return the exit code from the context
             return context.ExitCode;
@@ -101,11 +115,13 @@ internal static class Program
             Console.Error.WriteLine($"Error: {DescribeError(ex)}");
             return 1;
         }
+        // Generic catch is justified here as the last line of defense of the process: any other exception is a
+        // defect, which is reported as an error with its type and message and a failing exit code, instead of
+        // crashing the process with a stack trace. It is deliberately not re-thrown.
         catch (Exception ex)
         {
-            // Print unexpected exceptions and re-throw to generate event logs
-            Console.Error.WriteLine($"Unexpected error: {ex.Message}");
-            throw;
+            Console.Error.WriteLine($"Error: Unexpected error: {ex.GetType().Name}: {ex.Message}");
+            return 1;
         }
     }
 

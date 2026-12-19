@@ -59,7 +59,8 @@ one-based and are those of the key.
 
 `Validate` works in these steps:
 
-1. Loads the text into a `YamlDotNet.RepresentationModel.YamlStream` inside a `using` for the `StringReader`.
+1. Loads the text into a `YamlDotNet.RepresentationModel.YamlStream` through `SafeYamlLoader`, inside a `using` for
+   the `StringReader`.
    Invalid YAML, and a key that repeats within one mapping, throw a `YamlException` here, which is
    propagated unchanged.
 2. Returns when the stream has no document (empty or comment-only text). A root that is not a mapping is
@@ -126,7 +127,10 @@ is accepted as soon as its property declares an alias, and nothing in this class
 
 ##### Suggestions
 
-`Suggest` compares the keys in one normal form (lower case, `_` read as `-`) and uses two tiers:
+`Suggest` returns `null` at once for a key longer than `MaxSuggestKeyLength` (64 characters): no known key is within two
+edits of such a key, and the distance table grows with the product of the two lengths, so the cap keeps the memory of a
+suggestion bounded however long the unknown key is. Otherwise it compares the keys in one normal form (lower case, `_`
+read as `-`) and uses two tiers:
 
 1. **Whole key.** The known key with the smallest optimal string alignment distance (insertion, deletion,
    substitution, and transposition of adjacent characters each cost one) is chosen when that distance is
@@ -146,6 +150,7 @@ wrong suggestion misleads more than none does, so `mincount` gets no suggestion.
 | :----- | :--- | :---------- |
 | `ShortKeyLength` | `const int` (4) | Longest key for which a whole-key suggestion may be at most one edit away. |
 | `MinSegmentKeyLength` | `const int` (3) | Shortest key for which a hyphen-segment suggestion is attempted. |
+| `MaxSuggestKeyLength` | `const int` (64) | Longest unknown key compared or echoed in a message. |
 | `NullTag` | `const string` | The YAML tag `tag:yaml.org,2002:null` that marks a scalar as null whatever its text. |
 | `NullSpellings` | `string[]` | The plain scalar texts that mean null: empty, `~`, `null`, `Null`, `NULL`. |
 
@@ -165,6 +170,9 @@ The class has no instance data.
 | :------- | :------- |
 | Null argument | `ArgumentNullException` propagated to the caller. |
 | Invalid YAML or a repeated key | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
+| An alias in a mapping key is not an earlier scalar | `YamlException` from `SafeYamlLoader`, with its position. |
+| The YAML parser gives up (nesting beyond its limit) | `InvalidOperationException` naming the parser. |
+| Unknown key longer than `MaxSuggestKeyLength` | No suggestion; the message shows the first 64 characters and `...`. |
 | Unknown key | `InvalidOperationException` with the message above (`Error:`, exit 1). |
 | Empty section, key with no value, empty value, or item | `InvalidOperationException` as above (`Error:`, exit 1). |
 | Value of the wrong shape (for example `text: foo`) | Not reported here; the deserializer reports it. |
@@ -172,6 +180,12 @@ The class has no instance data.
 
 #### Design Decisions
 
+- **The YAML parser's depth limit is the guard**: The parser reports a document nested beyond its limit (and some
+  malformed scalars) as an `InvalidOperationException` from `YamlStream.Load`. `Validate` re-throws it as an
+  `InvalidOperationException` that says the configuration could not be read by the YAML parser and carries the
+  reason, so the `Error:` line makes sense on its own. The schema walk recurses only as deep as the parser lets the
+  node graph go. An unknown key of any length is handled in constant space because `Suggest` skips keys longer
+  than `MaxSuggestKeyLength`.
 - **Node walk instead of a strict deserializer alone**: YamlDotNet's strict deserializer throws only for
   the first problem, names a C# type instead of a path (`Property 'files' not found on type
   'FileAssertFileData'`), gives no suggestion, and its message would have to be parsed to find the key.

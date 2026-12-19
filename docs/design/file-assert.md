@@ -44,7 +44,8 @@ one or more units:
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
-| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate |
+| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate, InputLimits, |
+| | | SafeYamlLoader |
 | SelfTest | Subsystem | Validation |
 
 ## Execution Flow
@@ -111,11 +112,52 @@ The following sequence describes the normal execution path:
    `context.ExitCode` reflects whether any errors occurred.
 10. When `--validate` is used with `--results`, `Validation.Run` writes TRX or JUnit XML
     results to the file specified by `context.ResultsFile`.
-11. `Program.Main` returns `context.ExitCode`. An expected failure that escapes to `Program.Main` (an argument,
-    operation, file-system, bad-data, YAML, or PDF parser exception; see `Program.IsExpectedError`; a failure while a
-    PDF is being checked does not escape, because `FileAssertPdfAssert` reports it as a failure of that file) is written
-    to stderr as `Error: {message}` and causes exit code 1; any other exception is written as
-    `Unexpected error: {message}` and re-thrown.
+11. `Program.Main` (through `Program.Execute`) returns `context.ExitCode`. An expected failure that escapes to
+    `Program.Execute` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception; see
+    `Program.IsExpectedError`) is written to stderr as `Error: {message}` and causes exit code 1; any other
+    exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit code 1. Neither is
+    re-thrown, so the process never ends with a runtime stack trace. A failure while one file is being checked does
+    not escape at all (see *Failure Containment*).
+
+## Failure Containment
+
+A failure while checking one file fails only the test that checks it. The run continues with the next file and
+the next test and still writes the results file, so one damaged or hostile file can never hide the outcome of
+everything else. Containment has three tiers, from the most to the least specific:
+
+1. **Specific handlers in each file-type assert unit.** Each unit catches the exceptions that its parser or reader
+   is documented to raise (for example `InvalidDataException` for corrupt archive data, `XmlException`,
+   `YamlException`, the `InvalidOperationException` that the YAML parser raises for a document nested beyond its
+   depth limit, a regular expression timeout) and writes a precise message that names the file and, for a new
+   cause, the reason.
+2. **A safety net per file in `FileAssertFile`.** Listing the matches, the size check, and every file-type assert
+   run inside a guard. A read failure of the expected kind (I/O, access, invalid data) is written as
+   `could not be completed` or `could not list files`; anything else is written as
+   `... failed unexpectedly: {Type}: {Message}`, through `IContext.WriteUnexpectedError`. The constant
+   `FileAssertFile.UnexpectedFailureMarker` holds that text. It marks a defect of the tool rather than a problem with
+   the data. `WriteUnexpectedError` has a default implementation that behaves exactly like `WriteError`, so users
+   see an ordinary failure; the fuzz harness overrides it and treats the call as a crash, so the net can never hide
+   a defect from the fuzzer. The harness does not search the text for the marker, because the text can contain names
+   taken from the file under test.
+3. **A guard per file entry in `FileAssertTest`.** Anything that escapes tier 2 is written as
+   `Test '{name}' pattern '{pattern}' failed unexpectedly: ...`, which fails the test, and the next file entry
+   still runs.
+
+`Program.Execute` is the last line of defense. A configuration problem (a bad argument, an unknown key, a
+configuration nested too deeply) genuinely prevents a run, so it stays `Error: {message}` with exit code 1 and
+nothing runs. Any other exception that reaches it is written as `Error: Unexpected error: {Type}: {Message}` with
+exit code 1, without a stack trace and without re-throwing.
+
+The generic `catch (Exception)` clauses of tiers 2 and 3, of `Program.Execute`, and around the HTML parser (which
+throws a plain `System.Exception` for some documents) are deliberate and are listed in `.github/codeql-config.yml`.
+
+**Resource exhaustion is never a parse error.** Every broad catch that turns "anything the parser throws" into an
+ordinary failure of a file (the HTML parser, the PDF open and check handlers, the writing of the results and log files,
+the self-test runner) excludes `OutOfMemoryException`, `InsufficientExecutionStackException`, and the other
+resource-fatal types with `when (!InputLimits.IsResourceFatal(ex))`. Such an exception then reaches the safety net of
+tier 2 (or, outside a file check, `Program.Execute`), which still contains it to the one file but reports it through
+`WriteUnexpectedError` (or as `Unexpected error`), so it is seen as a defect and the fuzz harness treats it as a
+crash. The safety nets themselves keep catching everything: they are the place where it is reported.
 
 ## Architecture
 
@@ -210,6 +252,42 @@ and has no requirement for hardware or software item segregation for risk contro
 purposes. The tool runs with standard user-level operating-system permissions and
 imposes no memory or process isolation boundaries beyond standard .NET process containment.
 
+The files that the tool reads may be damaged or deliberately constructed, so the tool treats them as untrusted
+data. The measures are: failure containment per file (see *Failure Containment*), a timeout on every regular
+expression (10 seconds), parsing XML with its document type declaration ignored and no resolver so that no entity
+is expanded and no external resource is fetched, the parsers' own depth limits for JSON (64 levels) and YAML, a
+bound on the length of an unknown configuration key that is compared for a suggestion (64 characters), and the
+fixed resource limits of `InputLimits` (see *Fixed Resource Limits*).
+
+## Fixed Resource Limits
+
+A file can be far larger, deeper, or more expanded than any real file, and a parser turns a small input into a very
+large structure. The `InputLimits` unit holds fixed limits, enforced on the bytes actually read and never on a size
+that a header claims, so that such a file fails its own test with a message that names the limit instead of
+exhausting the machine. No configuration key or option changes them.
+
+| Limit | Value | Applies to |
+| :---- | :---- | :--------- |
+| Text and JSON content | 64 MiB | Bytes read for a `text:` or `json:` check. |
+| XML, HTML, YAML content | 16 MiB | Bytes read for an `xml:`, `html:`, or `yaml:` check. |
+| Nested archive | 256 MiB | Bytes buffered for a zip inside a zip (no seeking). |
+| Expanded bytes per archive | 8 GiB | Bytes read from all entries of one archive. |
+| Entries per archive | 500,000 | Checked on the announced count before the directory is read, and again after. |
+| Central directory per archive | 128 MiB | Checked on the announced size before the directory is read. |
+| XML and HTML nesting | 1,000 levels | Scan for XML; the parser's option for HTML. |
+| JSON nesting | 64 levels | The limit of `System.Text.Json` (existing). |
+| YAML nesting | YamlDotNet's limit | A deeper document fails the file (existing). |
+
+The XML, HTML, and YAML limit is lower because those parsers build trees 10 to 100 times the size of the input.
+
+A limit that is exceeded fails only the file (or archive) that exceeds it, is reported as an
+`InputLimitException` whose message names the limit and its value, and never truncates content silently. The
+residual risks are stated in the user guide: the parsers' memory use for a document near its limit is not
+separately capped, the central directory of an archive is read by the archive reader before its real entry count can
+be checked (the end record's announced count and directory size are checked first, so the directory is bounded by
+128 MiB), and a failure inside a third-party parser that cannot be caught (a stack
+overflow, an out-of-memory kill) is found by the fuzz campaign, not prevented here.
+
 ## Data Flow
 
 ```text
@@ -286,9 +364,11 @@ Outputs:
   *FileAssertFile* design (*Known Limitation and Deferred Decision*).
 - **Performance**: selecting files costs a directory listing plus one in-memory comparison per name, measured at
   the cost of the previous engine for a 5,000-file tree (see the *FileAssertFile* design, *Performance*).
-- **Memory**: no explicit memory limit is defined. PDF, XML, HTML, YAML, and JSON files are parsed
-  in-process; very large files may exhaust available heap, which is an accepted limitation of the
-  current design.
+- **Memory**: the content read for each file is bounded by the fixed limits (see *Fixed Resource Limits*): 64 MiB
+  of text or JSON and 16 MiB of XML, HTML, or YAML, with the nesting of XML and HTML bounded at 1,000 levels and
+  every archive bounded in entries and expanded bytes. The limits are fixed and not configurable. The memory
+  that a parser uses for a document near its limit is not separately capped, and PDF files are read in full by
+  PdfKit within its own input limits; both are accepted limitations, to be measured in the fuzz campaign.
 - **Exit code contract**: `0` when all assertions pass or `--help`/`--version` is used; `1` when at
   least one assertion violation or self-validation failure is recorded, or when a run checked
   nothing (see Nothing-checked policy below). The `help` command has its

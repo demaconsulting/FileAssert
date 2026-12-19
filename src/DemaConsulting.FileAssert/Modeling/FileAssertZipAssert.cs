@@ -46,12 +46,19 @@ internal sealed class FileAssertZipAssert
     private readonly IReadOnlyList<FileAssertFile> _files;
 
     /// <summary>
+    ///     The fixed limits applied to every archive this unit opens.
+    /// </summary>
+    private readonly InputLimits _limits;
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertZipAssert"/> class.
     /// </summary>
     /// <param name="files">The list of file assertions to apply to the zip archive.</param>
-    private FileAssertZipAssert(IReadOnlyList<FileAssertFile> files)
+    /// <param name="limits">The fixed limits applied to every archive this unit opens.</param>
+    private FileAssertZipAssert(IReadOnlyList<FileAssertFile> files, InputLimits limits)
     {
         _files = files;
+        _limits = limits;
     }
 
     /// <summary>
@@ -67,10 +74,16 @@ internal sealed class FileAssertZipAssert
     ///     The name of the owning test, forwarded to every entry so its messages can name the test;
     ///     null omits the test name from those messages.
     /// </param>
+    /// <param name="limits">
+    ///     The fixed limits applied to the archive and passed on to every nested entry, or null for
+    ///     <see cref="InputLimits.Default"/>. Production code never passes a value; it exists so that tests and
+    ///     the fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertZipAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Thrown when any entry data does not specify a pattern.</exception>
-    internal static FileAssertZipAssert Create(FileAssertZipData data, string? testName = null)
+    internal static FileAssertZipAssert Create(
+        FileAssertZipData data, string? testName = null, InputLimits? limits = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -82,12 +95,14 @@ internal sealed class FileAssertZipAssert
             throw new InvalidOperationException("Zip assertion must specify at least one entry under 'files:'");
         }
 
-        // Convert each entry DTO into a FileAssertFile domain object using the shared factory.
+        // Convert each entry DTO into a FileAssertFile domain object using the shared factory; the same limits
+        // apply to every level of nesting
+        var effective = limits ?? InputLimits.Default;
         var files = data.Files
-            .Select(f => FileAssertFile.Create(f, testName))
+            .Select(f => FileAssertFile.Create(f, testName, effective))
             .ToList();
 
-        return new FileAssertZipAssert(files.AsReadOnly());
+        return new FileAssertZipAssert(files.AsReadOnly(), effective);
     }
 
     /// <summary>
@@ -99,7 +114,11 @@ internal sealed class FileAssertZipAssert
     ///     Each file assertion is run with a scoped context that prepends the zip display path
     ///     to every error message, providing breadcrumb-style context for nested archives.
     ///     If the entry cannot be opened or parsed as a zip archive, a single error is written
-    ///     and no further assertions are evaluated. When the archive holds several entries under
+    ///     and no further assertions are evaluated. An archive that exceeds a fixed limit (see
+    ///     <see cref="InputLimits"/>: too many entries, or a nested archive too large to buffer) fails the same way,
+    ///     with the limit named in the message. The byte budget of an archive is charged as its entries are read:
+    ///     the check that passes the budget fails with the limit named, and so does every later read from that archive.
+    ///     When the archive holds several entries under
     ///     one name (the same name stored twice, or names that differ only in the separator), a warning
     ///     names the archive and the name; every such entry is still counted and checked.
     /// </remarks>
@@ -127,7 +146,7 @@ internal sealed class FileAssertZipAssert
             var stream = container.OpenEntry(entryPath);
             try
             {
-                zipContainer = new ZipFileContainer(stream, displayPath);
+                zipContainer = new ZipFileContainer(stream, displayPath, _limits);
             }
             catch
             {
@@ -136,9 +155,22 @@ internal sealed class FileAssertZipAssert
                 throw;
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (InputLimitException ex)
+        {
+            // A fixed limit (entry count, nested archive size, expanded bytes) fails the archive, and the message
+            // names the limit and its value
+            context.WriteError($"File '{displayPath}' could not be read as a zip archive: {ex.Message}");
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be read as a zip archive");
+            return;
+        }
+        catch (InvalidDataException ex)
+        {
+            // Not a zip archive, or corrupt archive data: the file fails, and the message carries the reason
+            context.WriteError($"File '{displayPath}' could not be read as a zip archive: {ex.Message}");
             return;
         }
 

@@ -147,3 +147,18 @@ unexpected-error path.
 **Scenario**: The `Program.Version` static property is read.
 
 **Expected**: The returned string is non-empty and non-null.
+
+#### Program_Execute_UnexpectedFailure_ReportsErrorAndReturnsOneWithoutRethrow
+
+**Scenario**: `Program.Execute` is called with `["--silent"]` and a delegate that throws a
+`NotSupportedException` (a type that `IsExpectedError` does not accept), with standard error captured.
+
+**Expected**: The call returns 1 without throwing, and standard error is exactly
+`Error: Unexpected error: NotSupportedException: boom`.
+
+#### Program_Execute_ExpectedFailure_ReportsErrorAndReturnsOne
+
+**Scenario**: `Program.Execute` is called with `["--silent"]` and a delegate that throws an
+`InvalidDataException`, with standard error captured.
+
+**Expected**: The call returns 1 and standard error is exactly `Error: bad data`, without the unexpected-error wording.

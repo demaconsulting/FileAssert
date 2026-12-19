@@ -78,12 +78,25 @@ and max replaces that default. To say that nothing may match, write
 valid XPath fails the file with `is not a valid XPath expression`. An `xml`
 or `html` block needs at least one query.
 
+## Limits
+
+An XML or HTML file is read up to a fixed limit of 16 MiB, and its elements may nest at most 1,000 levels deep.
+No setting changes the limits. A file over a limit fails with `could not be parsed as an XML document` (or
+`HTML document`) and a reason that names the limit, such as `is nested deeper than the fixed limit of 1,000 levels`;
+the other files and tests are still checked.
+
 ## XML
 
 XML files, which include SVG and other XML formats, must be well formed, or
 the file fails with `could not be parsed as an XML document`. A query must
-select elements: a query that selects attributes or text stops the run with
-an error.
+select elements: a query that selects attributes or text, or that evaluates to
+a number or a string such as `count(//a)`, fails that query with
+`must select elements`, and the other queries still run.
+
+An XML document that has a document type declaration (`DOCTYPE`), such as an
+XHTML page or a property list, is accepted. The declaration is ignored: the
+entities that it defines are never expanded and no external resource is ever
+fetched, so a reference to such an entity fails the file as not parseable.
 
 No namespace prefixes are defined, so in a document with a default
 namespace, such as SVG, `//rect` selects nothing; write
@@ -92,4 +105,5 @@ namespace, such as SVG, `//rect` selects nothing; write
 ## HTML
 
 HTML is read leniently, like a browser does, so broken markup is not an
-error.
+error. A query that does not select nodes, such as `count(//p)`, fails that
+query with `is not a valid XPath expression that selects nodes`.

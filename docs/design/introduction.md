@@ -36,11 +36,13 @@ OTS tools:
 - **BuildMark**: integration and usage design.
 - **CanvasNet**: integration and usage design.
 - **LintMark**: integration and usage design.
+- **LibFuzzer**: integration and usage design.
 - **Pandoc**: integration and usage design.
 - **ReqStream**: integration and usage design.
 - **ReviewMark**: integration and usage design.
 - **SarifMark**: integration and usage design.
 - **SbomMark**: integration and usage design.
+- **SharpFuzz**: integration and usage design.
 - **SonarMark**: integration and usage design.
 - **SonarScanner**: integration and usage design.
 - **SysML2Tools**: integration and usage design.
@@ -87,6 +89,14 @@ subsystem instead](architecture.svg)
     - **Modeling/** - Modeling subsystem
     - **Utilities/** - Utilities subsystem
     - **SelfTest/** - SelfTest subsystem
+- **test/** - test projects
+  - **DemaConsulting.FileAssert.Tests/** - unit, subsystem, and integration tests; `Fuzz/` replays the fuzz corpora
+- **fuzz/** - fuzz testing of the input parsers, outside the solution and the normal build
+  - **DemaConsulting.FileAssert.Fuzz/** - the fuzz harness: `Targets/` holds the ten fuzz targets (compiled into the
+    test project as well, for the corpus replay tests), `Seeds/` the seed generator
+  - **corpus/{target}/** - committed seed inputs, one folder per target (`*.seed`)
+  - **dict/** - libFuzzer dictionaries
+  - **run-fuzz.ps1** - builds, instruments, and runs the harness; `README.md` describes the approach
 
 ## Document Conventions
 
@@ -117,6 +127,10 @@ FileAssert integrates the third-party library; their artifacts sit parallel to s
 - Tests: FileAssert's own tests, plus pin tests in `test/{SystemName}.Tests/Ots/{OtsName}Tests.cs` for behavior
   the pipeline tests cannot show (for example `FileScopeTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
+
+The fuzz harness is not a software item of its own. Its targets and corpora (`fuzz/`) are the test evidence of
+the SharpFuzz and LibFuzzer OTS tools and of the robustness of the parsers; its source files are reviewed in the
+`FileAssert-FuzzHarness` review-set, and the committed seeds are replayed by `test/{SystemName}.Tests/Fuzz/`.
 
 Review-sets: defined in `.reviewmark.yaml`
 

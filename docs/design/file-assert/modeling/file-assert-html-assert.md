@@ -34,8 +34,11 @@ Each `HtmlQuery` private nested record holds:
 ###### FileAssertHtmlAssert Factory
 
 ```csharp
-internal static FileAssertHtmlAssert Create(IEnumerable<FileAssertQueryData> data)
+internal static FileAssertHtmlAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
 ```
+
+`limits` are the fixed limits that bound the content read and the element nesting (null means
+`InputLimits.Default`; tests and the fuzz harness pass small ones).
 
 ###### FileAssertHtmlAssert Run
 
@@ -45,8 +48,11 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Loads the file using `HtmlDocument.Load`.
-2. If `Load` throws an `IOException` or `UnauthorizedAccessException`, writes the
+1. Loads the file using `HtmlDocument.Load` over a stream from `InputLimits.OpenBounded` with `MaxDocumentBytes` (16 MiB
+   by default), with `HtmlDocument.OptionMaxNestedChildNodes` set to `MaxNestingDepth` (1,000) **before** the load
+   (see *FileAssertHtmlAssert Nesting Limit*).
+2. If `Load` throws an `InputLimitException`, writes the error below followed by `: {limit message}` and returns. If
+   `Load` throws an `IOException` or `UnauthorizedAccessException`, writes the
    error below and returns immediately.
 3. For each query entry: selects nodes via
    `HtmlDocument.DocumentNode.SelectNodes(xpathQuery)`, counts the result, and applies
@@ -57,6 +63,15 @@ Execution proceeds in the following steps:
 ```text
 File '<fileName>' could not be parsed as an HTML document
 ```
+
+###### FileAssertHtmlAssert Nesting Limit
+
+HtmlAgilityPack builds the tree with a cost that grows quadratically with the nesting (20,000 unclosed levels take
+about 5 seconds, 100,000 take minutes), and its default is no limit. `OptionMaxNestedChildNodes` makes the parser stop
+at the limit, but it does so by throwing a plain `System.Exception` (`Document has more than 1000 nested tags. This is
+likely due to the page not closing tags properly.`). That exception has no narrower type, so the catch around `Load`
+is a justified generic catch that writes `could not be parsed as an HTML document: {message}`; the message names the
+nesting limit. The same catch contains any other exception the parser throws, so the file fails and the run continues.
 
 ###### FileAssertHtmlAssert Implicit Minimum
 
@@ -132,8 +147,8 @@ Each `HtmlQuery` (private nested record) holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(IEnumerable<FileAssertQueryData> data)` | Converts query DTOs to `HtmlQuery` instances. |
-| `Run(IContext, IFileContainer, string)` | Parses the HTML file and evaluates each XPath query. |
+| `Create(data, limits)` | Converts query DTOs to `HtmlQuery` instances. |
+| `Run(IContext, IFileContainer, string)` | Parses the HTML file (within the limits) and evaluates each query. |
 
 #### Error Handling
 
@@ -141,7 +156,10 @@ Each `HtmlQuery` (private nested record) holds:
 | :--- | :--- |
 | `IOException` while loading the file | Error written via `context.WriteError`; `Run` returns immediately. |
 | `UnauthorizedAccessException` loading the file | Error written via `context.WriteError`; `Run` returns immediately. |
-| Invalid XPath query (`XPathException`) | Error written via `context.WriteError`; subsequent queries continue. |
+| Parser or stream throws any other exception | Error with the reason written via `context.WriteError`; `Run` returns. |
+| More than `MaxDocumentBytes` bytes | Parse error with the limit message; `Run` returns. |
+| Nesting deeper than `MaxNestingDepth` | Parse error with the parser's message (names the limit); `Run` returns. |
+| Invalid XPath query (`XPathException`) | `... selects nodes` error via `context.WriteError`; queries continue. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |
@@ -153,6 +171,7 @@ Each `HtmlQuery` (private nested record) holds:
 - **OTS dependency**: `HtmlAgilityPack.HtmlDocument` for lenient HTML parsing and
   `HtmlDocument.DocumentNode.SelectNodes` for XPath evaluation.
 - **Configuration dependency**: `FileAssertQueryData` DTOs from the Configuration subsystem.
+- **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
 
 #### Callers
 

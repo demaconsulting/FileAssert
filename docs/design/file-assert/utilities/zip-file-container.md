@@ -15,12 +15,72 @@ zip-in-zip scenarios where the outer archive's entry stream is directly wrapped 
 ##### Constructor
 
 ```csharp
-internal ZipFileContainer(Stream stream, string displayName)
+internal ZipFileContainer(Stream stream, string displayName, InputLimits? limits = null)
 ```
 
 Opens a `ZipArchive` from `stream` with `ZipArchiveMode.Read` and `leaveOpen: false`. The
-`displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. The
-constructor also lists the file entries (directory markers excluded) under their forward-slash name and
+`displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. `limits` are the fixed
+limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Three of them apply here:
+
+1. **Nested archive buffer.** A stream that cannot seek (the entry stream of a compressed entry of an outer
+   archive) is read into memory through `ReadAllBytes` bounded by `MaxNestedArchiveBytes`, so its directory can be
+   checked before the archive reader runs; a larger archive throws `InputLimitException` while it is read. A stream
+   that can seek is read in place, is not copied, and so is not subject to the buffer limit.
+2. **Directory preflight and entry count.** The archive reader materializes every entry of the central directory when
+   it opens, so before it runs the constructor reads at most the last 65,557 bytes of the stream and looks at every
+   position that holds the end-of-central-directory signature, from the end backwards, because the signature can also
+   occur inside the archive comment. A position is accepted as the end record only when its comment length reaches
+   exactly the end of the stream. The last signature is the one the archive reader uses, so it has to be the one and
+   only accepted record: an archive with more than one accepted record, or whose last signature is not the accepted
+   record (a signature inside the comment), is refused with `InvalidDataException`
+   as ambiguous, and so is an archive that ends with a partial signature (fewer than 22 bytes remain after it), which is
+   refused before anything else is decided. The preflight therefore proceeds only when no signature exists (the reader
+   rejects the stream), or when the last signature is a whole record that is either the only accepted record or, with
+   none accepted, checked as it stands (an archive with trailing bytes); an inner archive stored in an entry holds an
+   earlier signature that is not the last and does not count. The refusal is made because the reader and the structure
+   of the archive can disagree about where the directory is and
+   reading it would silently show the wrong entries (for example none). When no record is accepted (an archive with
+   trailing bytes) the last signature is checked as it stands, because the reader would use it. Whatever the comment
+   lengths say, every candidate is also tested structurally: a record is *self-consistent* when the directory it
+   describes (resolved as `ZipArchive` will, in the coordinates of the whole stream) lies within the stream and before
+   the record (or before its ZIP64 end record), and, when the directory is not empty, the bytes at its offset are a
+   central directory header signature (0x02014b50); an empty directory is consistent only when it sits exactly at the
+   record, so a genuinely empty archive is, and a zero-entry record appended after other data is not. The record
+   `ZipArchive` uses (the last) has to be self-consistent, and no other candidate may be: an archive with a second
+   self-consistent record, or whose only self-consistent record is not the last, is refused as ambiguous (a fake
+   appended after a real archive, which would make the reader show an empty archive), and one whose last record
+   describes no directory is refused as inconsistent. A stored inner archive has an end record with offsets relative
+   to the inner archive, which do not point at a directory header in the outer stream, so it is not self-consistent
+   and does not count. Every accepted or self-consistent record is limit-checked. For each checked
+   record the constructor reads the announced entry count and the size and offset of the directory. It uses the
+   numbers `ZipArchive` will use, by the same rule as .NET's `ZipArchive.TryReadZip64EndOfCentralDirectory` (ZIP file
+   format specification, sections 4.4.1.4 and 4.3.14 to 4.3.16: a field too small for its value holds all ones and the
+   ZIP64 record holds the real
+   value): the ZIP64 locator and record are consulted only when the disk number or the entry count is 0xFFFF or the
+   directory offset is 0xFFFFFFFF, so bytes before an ordinary end record that look like a ZIP64 locator are never read.
+   When they are consulted and the locator signature is exactly 20 bytes before the end record, the ZIP64 entry count
+   and offset replace those of the end record (and the ZIP64 size replaces the size); a locator that does not lead to a
+   ZIP64 record inside the stream throws `InvalidDataException`, as in `ZipArchive`. `ZipArchive` ignores the directory
+   size, so the memory a directory can take is bounded by what it can physically occupy: the larger of the announced
+   size and the extent from the directory offset to the end record (or to the ZIP64 end record when one is used) is
+   compared with `MaxArchiveDirectoryBytes`. A size of 0xFFFFFFFF that no ZIP64 record replaces is unknown and is
+   bounded by the extent alone; no limit is ever skipped because a value is unknown, and an offset that is unresolved
+   (all ones with no ZIP64 record) or lies after the end record is refused with `InvalidDataException`. Only that tail
+   and the ZIP64 records are read, so nothing proportional to
+   the claim is allocated. An archive that announces more than `MaxArchiveEntries` entries or a directory larger
+   than `MaxArchiveDirectoryBytes` throws `InputLimitException`; a directory that does not fit in the stream throws
+   `InvalidDataException`; when several records are checked the most demanding one decides; the stream position is
+   restored. A stream that cannot seek is first read into memory (item 1 above), so nested archives and top-level
+   files take the same path. When no signature is found nothing is decided and the reader rejects the stream as
+   invalid data. After the archive opens, its entry count is compared with `MaxArchiveEntries` again as a backstop
+   (an end record can announce fewer entries than the directory holds); an archive over the limit is disposed and
+   `InputLimitException` is thrown before any entry is listed or indexed. The directory bytes are bounded by
+   `MaxArchiveDirectoryBytes`, so the memory the reader can use for a lying end record is bounded too (about 46
+   bytes of directory per entry).
+3. **Expanded bytes.** The container creates one `ReadBudget` of `MaxArchiveExpandedBytes` that every stream
+   returned by `OpenEntry` is charged to (see `OpenEntry`).
+
+The constructor also lists the file entries (directory markers excluded) under their forward-slash name and
 gives each an identity (a *key*) that is unique in the archive. No entry is ever dropped: when two entries
 report the same name (the same name stored twice, or `a/b.txt` and `a\b.txt`), both are kept. The key of an
 entry with a unique name is the name itself; the key of an entry whose name is shared is the name, a NUL
@@ -35,7 +95,8 @@ closes the underlying `stream` automatically.
 | Exception | Condition |
 | :--------------------- | :----------------------------------------------- |
 | `ArgumentNullException` | `stream` or `displayName` is null. |
-| `InvalidDataException` | Stream does not contain a valid zip archive. |
+| `InvalidDataException` | Stream is not a valid zip archive, or its end record is ambiguous or inconsistent. |
+| `InputLimitException` | A fixed limit is exceeded: entries, central directory size, or nested archive size. |
 
 ##### GetEntries Method
 
@@ -91,6 +152,14 @@ callers using either separator can locate entries, and so that an entry stored w
 first (which finds exactly one entry), then the plain name (which finds the first entry that carries it, the
 only one for a name that is not shared). Throws `IOException` with a descriptive message when neither is found.
 
+The stream that `entry.Open()` returns is wrapped in a `BoundedReadStream` charged to the container's expanded-bytes
+budget (`MaxArchiveExpandedBytes`). The budget counts the bytes **actually read**, across every entry stream of the
+archive, and the read that passes the limit throws `InputLimitException`; the size that an entry header claims is never
+used. This is deliberate: a crafted archive can make a header claim any size. On .NET 10 the runtime clamps a read to
+the size in the header (so a header that under-reports cannot be used to expand more than it claims), but another
+runtime version might not, so the budget does not depend on that behavior and a test pins the property on every
+supported runtime (`ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted`).
+
 **Why `IOException` rather than `FileNotFoundException`:** `FileNotFoundException` implies a
 file-system file. Inside a zip archive the abstraction is a "stream entry", so the more general
 `IOException` (which `FileNotFoundException` is a subclass of) is appropriate and consistent
@@ -104,7 +173,8 @@ public long GetEntrySize(string entryPath)
 
 Returns `entry.Length` (the uncompressed size) for the named entry. The supplied `entryPath`
 is normalized by replacing any `\` with `/` before the index lookup, mirroring `OpenEntry` and
-`GetEntries`. Throws `IOException` when the entry is not found.
+`GetEntries`. Throws `IOException` when the entry is not found. The size is the one the entry header **claims**; it is
+used only to evaluate the size constraints of a file entry (`min-size`, `max-size`), and no resource limit relies on it.
 
 ##### GetDisplayPath Method
 
@@ -159,6 +229,14 @@ it also closes and disposes the underlying stream.
   opaque string, so the asserters are unchanged.
 - **Display name as breadcrumb prefix**: Embedding the archive name in `GetDisplayPath` makes
   error messages self-explanatory without requiring the asserter to format the path itself.
+- **Limits counted on bytes read (fail loudly)**: A zip bomb stores kilobytes that expand to gigabytes, and a header
+  can lie about sizes. The entry count is checked after the archive opens, the expanded bytes are charged as they
+  are read, and a nested archive on a stream that cannot seek is buffered through a bound. Each limit throws an
+  `InputLimitException` that names the limit and its value; nothing is truncated silently. The limits are fixed
+  (see *InputLimits Design*).
+- **A seekable stream is not wrapped**: Wrapping it in a non-seekable wrapper would make the archive reader copy
+  it into memory, so a stored nested archive would be buffered for nothing; the buffer bound applies only to a
+  stream that cannot seek.
 
 #### Data Model
 
@@ -170,15 +248,16 @@ it also closes and disposes the underlying stream.
 | `_firstByName` | `Dictionary<string, ZipFileItem>` | The first entry with each name (plain-name lookup). |
 | `DuplicateNames` | `IReadOnlyDictionary<string, int>` | The shared names with the number of entries for each. |
 | `_displayName` | `string` | The archive's display name for breadcrumb path building. |
+| `_expandedBudget` | `InputLimits.ReadBudget` | The bytes read from all entry streams, against the limit. |
 
 #### Key Methods
 
 | Method | Description |
 | :---------------------------------------- | :------------------------------------------------------------------- |
-| `ZipFileContainer(Stream, string)` | Constructor: opens `ZipArchive` from stream. |
+| `ZipFileContainer(Stream, string, InputLimits?)` | Constructor: opens `ZipArchive` from stream, with limits. |
 | `GetEntries() → IReadOnlyList<string>` | Name of every file entry (no directory markers) with `/` paths. |
 | `GetFileEntries() → IReadOnlyList<(Name, Key)>` | Name and unique identity of every file entry. |
-| `OpenEntry(string) → Stream` | Open a named entry; throws `IOException` when not found. |
+| `OpenEntry(string) → Stream` | Open a named entry, within the byte budget; `IOException` if missing. |
 | `GetEntrySize(string) → long` | Return the uncompressed size of a named entry. |
 | `GetDisplayPath(string) → string` | Return `"{displayName} > {entryPath}"` for error messages. |
 | `Dispose()` | Dispose the `ZipArchive` (also closes the underlying stream). |
@@ -188,6 +267,8 @@ it also closes and disposes the underlying stream.
 | Scenario | Handling |
 | :------------------------------- | :------------------------------------------------------------------ |
 | Stream is not a valid zip file | `InvalidDataException` thrown by `ZipArchive` constructor. |
+| Over the entry or nested-archive limit | `InputLimitException` from the constructor (archive disposed). |
+| Reads pass the expanded-bytes budget | `InputLimitException` from that read; every later read fails too. |
 | Entry not found on `OpenEntry` | `IOException` thrown with `"Zip entry '{name}' not found"` message. |
 | Null `stream` or `displayName` | `ArgumentNullException` thrown in constructor. |
 | Null `entryPath` | `ArgumentNullException` thrown before archive lookup. |
@@ -195,6 +276,7 @@ it also closes and disposes the underlying stream.
 #### Dependencies
 
 - `System.IO.Compression.ZipArchive`, `ZipArchiveEntry`
+- `InputLimits` (the limits, the read budget, and the bounded stream)
 
 #### Callers
 

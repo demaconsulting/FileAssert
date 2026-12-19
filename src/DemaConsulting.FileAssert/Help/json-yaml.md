@@ -86,9 +86,11 @@ block needs at least one query.
 ## JSON
 
 JSON files that cannot be parsed fail with
-`could not be parsed as a JSON document`.
+`could not be parsed as a JSON document`. A JSON file larger than 64 MiB fails with `exceeds the fixed limit`.
 
 ## YAML
 
 YAML queries read the first document of the file; an empty file counts 0
-for every query, so a query without count, min, or max fails on it.
+for every query, so a query without count, min, or max fails on it. A YAML
+file larger than 16 MiB, or nested too deeply for the YAML parser, fails with
+`could not be parsed as a YAML document` and the reason.

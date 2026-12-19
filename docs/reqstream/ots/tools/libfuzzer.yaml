@@ -1,0 +1,37 @@
+---
+# LibFuzzer OTS Software Requirements
+#
+# Requirements for the libFuzzer driver (libfuzzer-dotnet) that generates the inputs of the FileAssert fuzz campaign.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: LibFuzzer Requirements
+        requirements:
+          - id: FileAssert-OTS-LibFuzzer-CrashDetection
+            title: >-
+              LibFuzzer shall report any input that crashes, hangs, or exhausts the memory of a fuzz target, and
+              save it as a file that reproduces the defect.
+            justification: |
+              The libfuzzer-dotnet driver runs the instrumented fuzz target, mutates the inputs it keeps according
+              to the coverage that the instrumentation reports, and, when the target process dies, exceeds the time
+              limit, or exceeds the memory limit, writes the offending input as a crash, timeout, or out-of-memory
+              file. Such a file is replayed by the harness without the driver, which is how a finding becomes a
+              regression seed. The driver has no self-validation and runs only in the scheduled fuzz campaign, so
+              the evidence that the build records is that seeds of exactly this form, including the regression
+              seeds of earlier findings, are replayed through every fuzz target without a defect.
+            tags: [ots]
+            # Test IDs below are FileAssert's own tests (Fuzz/FuzzCorpusReplayTests.cs), which replay the committed
+            # seed corpora through the fuzz targets. Each ID matches a TestCase Name in the test TRX output
+            # (artifacts/**/*.trx in CI); ReqStream consumes the artifacts/**/*.trx glob.
+            tests:
+              - FuzzCorpus_Replay_Config_EveryInputIsHandled
+              - FuzzCorpus_Replay_Text_EveryInputIsHandled
+              - FuzzCorpus_Replay_Xml_EveryInputIsHandled
+              - FuzzCorpus_Replay_Html_EveryInputIsHandled
+              - FuzzCorpus_Replay_Json_EveryInputIsHandled
+              - FuzzCorpus_Replay_Yaml_EveryInputIsHandled
+              - FuzzCorpus_Replay_Zip_EveryInputIsHandled
+              - FuzzCorpus_Replay_Pdf_EveryInputIsHandled
+              - FuzzCorpus_Replay_EnvironmentTemplate_EveryInputIsHandled
+              - FuzzCorpus_Replay_Glob_EveryInputIsHandled

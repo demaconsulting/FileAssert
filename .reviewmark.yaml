@@ -548,6 +548,36 @@ reviews:
       - "src/**/Utilities/ZipFileContainer.cs"                                 # implementation
       - "test/**/Utilities/IFileContainerTests.cs"                             # unit tests
 
+  # FileAssert-Utilities-InputLimits Review (one per unit)
+  - id: FileAssert-Utilities-InputLimits
+    title: Review that FileAssert Utilities InputLimits Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/utilities.md"
+      - "docs/reqstream/file-assert/utilities.yaml"
+    paths:
+      - "docs/reqstream/file-assert/utilities/input-limits.yaml"               # requirements
+      - "docs/design/file-assert/utilities/input-limits.md"                    # design
+      - "docs/verification/file-assert/utilities/input-limits.md"              # verification
+      - "src/**/Utilities/InputLimits.cs"                                      # implementation
+      - "test/**/Utilities/InputLimitsTests.cs"                                # unit tests
+
+  # FileAssert-Utilities-SafeYamlLoader Review (one per unit)
+  - id: FileAssert-Utilities-SafeYamlLoader
+    title: Review that FileAssert Utilities SafeYamlLoader Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/utilities.md"
+      - "docs/reqstream/file-assert/utilities.yaml"
+    paths:
+      - "docs/reqstream/file-assert/utilities/safe-yaml-loader.yaml"           # requirements
+      - "docs/design/file-assert/utilities/safe-yaml-loader.md"                # design
+      - "docs/verification/file-assert/utilities/safe-yaml-loader.md"          # verification
+      - "src/**/Utilities/SafeYamlLoader.cs"                                   # implementation
+      - "test/**/Utilities/SafeYamlLoaderTests.cs"                             # unit tests
+
   # OTS-BuildMark Review (one per OTS item)
   - id: OTS-BuildMark
     title: Review that BuildMark Provides Required Functionality
@@ -740,3 +770,31 @@ reviews:
       - "docs/reqstream/ots/tools/sbommark.yaml"                     # OTS requirements
       - "docs/design/ots/tools/sbommark.md"                          # OTS design
       - "docs/verification/ots/tools/sbommark.md"                    # OTS verification
+
+  # OTS-SharpFuzz Review (one per OTS item)
+  - id: OTS-SharpFuzz
+    title: Review that SharpFuzz Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/tools/sharpfuzz.yaml"                    # OTS requirements
+      - "docs/design/ots/tools/sharpfuzz.md"                         # OTS design
+      - "docs/verification/ots/tools/sharpfuzz.md"                   # OTS verification
+      - "test/**/Fuzz/FuzzCorpusReplayTests.cs"                      # OTS verification tests
+
+  # OTS-LibFuzzer Review (one per OTS item)
+  - id: OTS-LibFuzzer
+    title: Review that LibFuzzer Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/tools/libfuzzer.yaml"                    # OTS requirements
+      - "docs/design/ots/tools/libfuzzer.md"                         # OTS design
+      - "docs/verification/ots/tools/libfuzzer.md"                   # OTS verification
+
+  # FileAssert-FuzzHarness Review (the fuzz harness is test code outside the solution, so it has its own review-set)
+  - id: FileAssert-FuzzHarness
+    title: Review that the Fuzz Harness Drives the Real Code Paths and Treats Escapes as Crashes
+    context:
+      - "fuzz/README.md"
+    paths:
+      - "fuzz/**/*.cs"                                               # fuzz harness: targets, seed generator, entry point
+      - "test/**/Fuzz/FuzzCorpusReplayTests.cs"                      # corpus replay tests
+      - "docs/design/ots/tools/sharpfuzz.md"                         # integration design
+      - "docs/verification/ots/tools/sharpfuzz.md"                   # verification

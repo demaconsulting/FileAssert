@@ -170,6 +170,23 @@ Domain objects are constructed and executed in the following layers:
 - **Failure isolation for PDF files**: A parse or runtime error while one PDF is checked, and a metadata regular
   expression that times out, are reported as an assertion failure of that file, so the remaining files are
   still checked and recorded (see *FileAssertPdfAssert Design*).
+- **Three-tier failure containment for every file**: The file-type assert units catch the exceptions that their
+  parsers are documented to raise; `FileAssertFile` guards the listing, the size check, and every assert unit per
+  file and writes anything unexpected with `FileAssertFile.UnexpectedFailureMarker` (`failed unexpectedly`);
+  `FileAssertTest` guards each file entry. A failure while one file is checked therefore fails only the test that
+  checks it, and the run, the results file, and the exit code are unaffected otherwise (see the system design,
+  *Failure Containment*).
+- **Hostile content**: A regular expression rule that times out is a failure of that rule; XML is parsed with the
+  document type declaration ignored and no resolver, so entities are never expanded and nothing external is
+  fetched; a query that does not select elements fails that query with a message that says so; JSON and YAML
+  depth is bounded by the parsers' own limits and exceeded limits fail the file.
+- **Fixed resource limits**: Every file-type assert that reads content reads through `InputLimits`, which counts the
+  bytes actually read (64 MiB of text or JSON, 16 MiB of XML, HTML, or YAML), the XML assert scans the element
+  nesting before it builds a tree (1,000 levels), the HTML assert sets the parser's nesting option to the same limit,
+  and `FileAssertZipAssert` passes the limits to every archive it opens and to every nested entry. A file beyond a
+  limit fails only that file with a message that names the limit and its value; nothing is truncated (see
+  *InputLimits Design*). The limits are passed down from `FileAssertConfig.Parse` through `FileAssertTest.Create` and
+  `FileAssertFile.Create` as an optional parameter that only tests and the fuzz harness use.
 - **Secrets never reach a message**: The password of a `pdf:` block is a secret. It is resolved at
   run time from the environment, and no failure message, exception, or warning of the subsystem
   contains it (see *FileAssertPdfAssert Design*).

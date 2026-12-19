@@ -62,13 +62,17 @@ internal sealed class FileAssertTest
     ///     Creates a new <see cref="FileAssertTest"/> from the provided YAML data.
     /// </summary>
     /// <param name="data">The test data deserialized from YAML configuration.</param>
+    /// <param name="limits">
+    ///     The fixed limits applied to every file entry of the test, or null for <see cref="InputLimits.Default"/>.
+    ///     Production code never passes a value; it exists so that tests and the fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertTest"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the test name is not specified, the test declares no entry under <c>files:</c> or an
     ///     empty one, or a tag is null or blank.
     /// </exception>
-    internal static FileAssertTest Create(FileAssertTestData data)
+    internal static FileAssertTest Create(FileAssertTestData data, InputLimits? limits = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -104,7 +108,7 @@ internal sealed class FileAssertTest
 
         // Build the list of file assertions from the YAML data, naming this test in their messages
         var files = data.Files
-            .Select(f => FileAssertFile.Create(f, data.Name))
+            .Select(f => FileAssertFile.Create(f, data.Name, limits))
             .ToList();
 
         // Capture the validated tags
@@ -154,6 +158,10 @@ internal sealed class FileAssertTest
     ///     The base directory is wrapped in a <see cref="DirectoryFileContainer"/> to provide
     ///     a uniform file-access abstraction. This allows all file assertions to work identically
     ///     whether they are applied to a directory or (when called recursively) to a zip archive.
+    ///     Each file assertion runs inside a guard, the outermost tier of the failure containment: an exception
+    ///     that escapes it is written as <c>Test '{name}' pattern '{pattern}' failed unexpectedly: {Type}: {Message}</c>
+    ///     (see <see cref="FileAssertFile.UnexpectedFailureMarker"/>), which fails this test, and the next file
+    ///     assertion still runs, so a defect while checking one file can never end the run.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="basePath">The base directory path against which file patterns are evaluated.</param>
@@ -171,7 +179,20 @@ internal sealed class FileAssertTest
         // Execute each file assertion in sequence
         foreach (var file in Files)
         {
-            file.Run(context, container);
+            try
+            {
+                file.Run(context, container);
+            }
+            // Generic catch is justified here: this is the last safety net of the failure containment. An
+            // exception that escaped every narrower handler is reported through WriteUnexpectedError (the same output
+            // as an ordinary error), so it is visible as a defect, and fails only this test; the remaining file
+            // assertions still run.
+            catch (Exception ex)
+            {
+                context.WriteUnexpectedError(
+                    $"Test '{Name}' pattern '{file.Pattern}' {FileAssertFile.UnexpectedFailureMarker}: " +
+                    FileAssertFile.Describe(ex));
+            }
         }
     }
 }

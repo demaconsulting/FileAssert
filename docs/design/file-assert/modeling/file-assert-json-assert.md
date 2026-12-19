@@ -34,8 +34,11 @@ Each `JsonQuery` entry holds:
 ###### FileAssertJsonAssert Factory
 
 ```csharp
-internal static FileAssertJsonAssert Create(IEnumerable<FileAssertQueryData> data)
+internal static FileAssertJsonAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
 ```
+
+`limits` are the fixed limits that bound the content read (null means `InputLimits.Default`; tests and the fuzz
+harness pass small ones).
 
 ###### FileAssertJsonAssert Run
 
@@ -45,9 +48,12 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Opens the matched entry via `container.OpenEntry(entryPath)`, reads its content, and calls
-   `JsonDocument.Parse`.
+1. Opens the matched entry via `container.OpenEntry(entryPath)`, reads its content as UTF-8 through
+   `InputLimits.OpenReader` with `MaxContentBytes` (64 MiB by default), and calls `JsonDocument.Parse`. A file with
+   more bytes fails the read with an `InputLimitException`; nothing is parsed from a truncated text. The nesting of
+   the document is bounded by the parser's own default (64 levels), which fails the file as one that cannot be parsed.
 2. If a `JsonException` is thrown, writes the parse-error message below and returns immediately.
+   If an `InputLimitException` is thrown, writes `could not be read as JSON: {limit message}` and returns.
    If an `IOException` or `UnauthorizedAccessException` is thrown while opening or reading the
    entry, writes the IO-error message below and returns immediately.
 3. For each query entry: traverses the JSON element tree following the dot-notation path
@@ -140,7 +146,7 @@ Each `JsonQuery` (private nested record) holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(IEnumerable<FileAssertQueryData> data)` | Factory: converts query DTOs to `JsonQuery` instances. |
+| `Create(data, limits)` | Factory: converts query DTOs to `JsonQuery` instances. |
 | `Run(IContext, IFileContainer, string)` | Parses the JSON file and evaluates each dot-notation path query. |
 
 #### Error Handling
@@ -150,6 +156,9 @@ Each `JsonQuery` (private nested record) holds:
 | `JsonException` during `JsonDocument.Parse` | Parse error written via `context.WriteError`; `Run` returns. |
 | `IOException` opening or reading the entry | I/O error written via `context.WriteError`; `Run` returns. |
 | `UnauthorizedAccessException` accessing the entry | I/O error written via `context.WriteError`; `Run` returns. |
+| `InvalidDataException` (corrupt archive data) | `could not be read as JSON: {reason}` error; `Run` returns. |
+| More than `MaxContentBytes` bytes | `could not be read as JSON: {limit message}` error; `Run` returns. |
+| `InvalidOperationException` evaluating a query | `could not be evaluated: {reason}` error; the next query runs. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result not equal to `Count` | Error written via `context.WriteError`; subsequent queries continue. |
@@ -160,6 +169,7 @@ Each `JsonQuery` (private nested record) holds:
 
 - **OTS dependency**: `System.Text.Json.JsonDocument` (BCL) for parsing and element traversal.
 - **Configuration dependency**: `FileAssertQueryData` DTOs from the Configuration subsystem.
+- **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
 
 #### Callers
 

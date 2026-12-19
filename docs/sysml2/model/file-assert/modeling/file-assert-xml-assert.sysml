@@ -12,4 +12,7 @@ package FileAssert_FileAssertXmlAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-xml-assert.yaml");
         }
     }
+
+    // Reads the content within the fixed size limit and rejects documents nested deeper than the fixed limit
+    dependency FileAssertXmlAssert to FileAssert_InputLimits::InputLimits;
 }

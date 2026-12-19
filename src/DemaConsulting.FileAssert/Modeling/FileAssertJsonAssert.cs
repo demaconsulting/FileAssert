@@ -42,26 +42,35 @@ internal sealed class FileAssertJsonAssert
     /// <summary>The list of configured dot-notation path assertions to evaluate against each matched JSON file.</summary>
     private readonly IReadOnlyList<JsonQuery> _queries;
 
+    /// <summary>The fixed limits that bound the content read.</summary>
+    private readonly InputLimits _limits;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertJsonAssert"/> class.
     /// </summary>
     /// <param name="queries">The list of dot-notation path assertions to apply.</param>
-    private FileAssertJsonAssert(IReadOnlyList<JsonQuery> queries)
+    /// <param name="limits">The fixed limits that bound the content read.</param>
+    private FileAssertJsonAssert(IReadOnlyList<JsonQuery> queries, InputLimits limits)
     {
         _queries = queries;
+        _limits = limits;
     }
 
     /// <summary>
     ///     Creates a new <see cref="FileAssertJsonAssert"/> from the provided query data.
     /// </summary>
     /// <param name="data">The list of query data objects from YAML configuration.</param>
+    /// <param name="limits">
+    ///     The fixed limits that bound the content read, or null for <see cref="InputLimits.Default"/>. Production
+    ///     code never passes a value; it exists so that tests and the fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertJsonAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when no query is given, when a query does not specify a query string, or when the query path is malformed
     ///     (contains leading/trailing dots or consecutive dots).
     /// </exception>
-    internal static FileAssertJsonAssert Create(IEnumerable<FileAssertQueryData> data)
+    internal static FileAssertJsonAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -87,12 +96,17 @@ internal sealed class FileAssertJsonAssert
             throw new InvalidOperationException("JSON assertion must specify at least one query");
         }
 
-        return new FileAssertJsonAssert(queries.AsReadOnly());
+        return new FileAssertJsonAssert(queries.AsReadOnly(), limits ?? InputLimits.Default);
     }
 
     /// <summary>
     ///     Parses the JSON entry and evaluates all configured dot-notation path queries, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     At most <see cref="InputLimits.MaxContentBytes"/> bytes are read; a larger entry fails the file with a
+    ///     message that names the limit. The nesting depth is bounded by the parser's own default (64 levels), which
+    ///     fails the file as one that cannot be parsed.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container from which the entry is opened.</param>
     /// <param name="entryPath">The relative path of the entry to validate.</param>
@@ -110,7 +124,7 @@ internal sealed class FileAssertJsonAssert
         try
         {
             using var stream = container.OpenEntry(entryPath);
-            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+            using var reader = InputLimits.OpenReader(stream, _limits.MaxContentBytes, "The JSON content");
             var json = reader.ReadToEnd();
             document = JsonDocument.Parse(json);
         }
@@ -119,9 +133,21 @@ internal sealed class FileAssertJsonAssert
             context.WriteError($"File '{displayPath}' could not be parsed as a JSON document");
             return;
         }
+        catch (InputLimitException ex)
+        {
+            // A fixed limit is a failure of this file, and the message names the limit and its value
+            context.WriteError($"File '{displayPath}' could not be read as JSON: {ex.Message}");
+            return;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be read");
+            return;
+        }
+        catch (InvalidDataException ex)
+        {
+            // Corrupt archive data is a failure of this file, with the reason
+            context.WriteError($"File '{displayPath}' could not be read as JSON: {ex.Message}");
             return;
         }
 
@@ -130,7 +156,19 @@ internal sealed class FileAssertJsonAssert
         {
             foreach (var q in _queries)
             {
-                var n = CountJsonNodes(document.RootElement, q.Query);
+                // System.Text.Json reports a property name it cannot decode (an escaped lone surrogate)
+                // as an InvalidOperationException when the name is compared; that fails this query only
+                int n;
+                try
+                {
+                    n = CountJsonNodes(document.RootElement, q.Query);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    context.WriteError($"File '{displayPath}' query '{q.Query}' could not be evaluated: {ex.Message}");
+                    continue;
+                }
+
                 ApplyConstraints(context, displayPath, q.Query, q.Count, q.Min, q.Max, n);
             }
         }

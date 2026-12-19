@@ -188,3 +188,18 @@ sections:
               - FileAssert-FileAssertData-PdfPassword
             tests:
               - Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
+
+          - id: FileAssert-Configuration-HostileConfiguration
+            title: |
+              The Configuration subsystem shall report a configuration that is nested beyond the YAML
+              parser's limit, or that holds an unknown key of enormous length, as a short configuration
+              error, in bounded time and memory.
+            justification: |
+              The configuration file is written by the user, but it may be generated or damaged. A key or a
+              nesting depth that is out of proportion must produce a message the author can act on, not an
+              out-of-memory failure or a message that repeats the whole key.
+            children:
+              - FileAssert-FileAssertConfigSchema-ExcessiveNesting
+              - FileAssert-FileAssertConfigSchema-LongKeySuggestion
+            tests:
+              - Configuration_HostileConfig_DeepNestingAndHugeKey_ReportConfigurationError

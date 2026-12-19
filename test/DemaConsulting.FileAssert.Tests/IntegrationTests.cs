@@ -3232,6 +3232,331 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Writes a zip archive whose first entry has a damaged local file header (its central directory is intact,
+    ///     so the archive opens and the entry then fails to read).
+    /// </summary>
+    /// <param name="path">The path of the archive to write.</param>
+    /// <param name="entryName">The name of the entry whose data is damaged.</param>
+    private static void WriteArchiveWithCorruptEntry(string path, string entryName)
+    {
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry(entryName);
+            using var stream = entry.Open();
+            using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
+            writer.Write("good");
+        }
+
+        // The signature of the first local file header is the first four bytes of the file
+        var bytes = File.ReadAllBytes(path);
+        bytes[0] = 0x00;
+        File.WriteAllBytes(path, bytes);
+    }
+
+    /// <summary>
+    ///     Reads the outcome of every test from a TRX results file.
+    /// </summary>
+    /// <param name="trxFile">The path of the TRX file.</param>
+    /// <returns>The outcome (<c>Passed</c> or <c>Failed</c>) of each test, by test name.</returns>
+    private static Dictionary<string, string> ReadTrxOutcomes(string trxFile) =>
+        System.Xml.Linq.XDocument.Load(trxFile)
+            .Descendants()
+            .Where(e => e.Name.LocalName == "UnitTestResult")
+            .ToDictionary(e => (string)e.Attribute("testName")!, e => (string)e.Attribute("outcome")!);
+
+    /// <summary>
+    ///     Test that a damaged entry in an archive fails only the test that checks it, that the next test still
+    ///     runs, and that the results file records both outcomes.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues()
+    {
+        // Arrange - an archive with a damaged entry, and a healthy file checked by a second test
+        using var tempDir = new TemporaryDirectory();
+        WriteArchiveWithCorruptEntry(tempDir.GetFilePath("archive.zip"), "inner.txt");
+        File.WriteAllText(tempDir.GetFilePath("plain.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: Archive
+                files:
+                  - pattern: "archive.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "good"
+              - name: Plain
+                files:
+                  - pattern: "plain.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run ends with the failing exit code and no crash, names the damaged entry, and both tests ran
+        Assert.Equal(1, exitCode);
+        Assert.Contains("archive.zip > inner.txt' could not be read as text", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["Archive"]);
+        Assert.Equal("Passed", outcomes["Plain"]);
+    }
+
+    /// <summary>
+    ///     Test that a set of hostile and damaged files (a corrupt archive, an entity-expansion bomb, a query that
+    ///     selects no elements, a YAML document nested far too deeply, and JSON with an escaped lone surrogate) each
+    ///     fail their own test with a message, never crash the run, and leave the healthy test passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash()
+    {
+        // Arrange - one file per hazard, and one healthy file
+        using var tempDir = new TemporaryDirectory();
+        WriteArchiveWithCorruptEntry(tempDir.GetFilePath("corrupt.zip"), "inner.txt");
+        var entities = string.Concat(Enumerable.Range(1, 9).Select(i =>
+            $"<!ENTITY e{i} \"{string.Concat(Enumerable.Repeat($"&e{i - 1};", 10))}\">"));
+        File.WriteAllText(
+            tempDir.GetFilePath("bomb.xml"),
+            $"<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY e0 \"ha\">{entities}]><root>&e9;</root>");
+        File.WriteAllText(tempDir.GetFilePath("count.xml"), "<root><a/><a/></root>");
+        File.WriteAllText(tempDir.GetFilePath("deep.yaml"), new string('[', 100_000));
+        File.WriteAllText(tempDir.GetFilePath("surrogate.json"), "{\"\\ud83d\":1}");
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: CorruptZip
+                files:
+                  - pattern: "corrupt.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "good"
+              - name: EntityBomb
+                files:
+                  - pattern: "bomb.xml"
+                    xml:
+                      - query: "//root"
+              - name: CountQuery
+                files:
+                  - pattern: "count.xml"
+                    xml:
+                      - query: "count(//a)"
+              - name: DeepYaml
+                files:
+                  - pattern: "deep.yaml"
+                    yaml:
+                      - query: "name"
+              - name: LoneSurrogate
+                files:
+                  - pattern: "surrogate.json"
+                    json:
+                      - query: "name"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and every bad file is named
+        Assert.Equal(1, exitCode);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        Assert.Contains("corrupt.zip > inner.txt' could not be read as text", output, StringComparison.Ordinal);
+        Assert.Contains("bomb.xml' could not be parsed as an XML document", output, StringComparison.Ordinal);
+        Assert.Contains("query 'count(//a)' must select elements", output, StringComparison.Ordinal);
+        Assert.Contains("deep.yaml' could not be parsed as a YAML document", output, StringComparison.Ordinal);
+        Assert.Contains("surrogate.json' query 'name' could not be evaluated", output, StringComparison.Ordinal);
+
+        // Assert - each hostile file failed its own test, and the healthy test still passed
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal(6, outcomes.Count);
+        Assert.All(
+            new[] { "CorruptZip", "EntityBomb", "CountQuery", "DeepYaml", "LoneSurrogate" },
+            name => Assert.Equal("Failed", outcomes[name]));
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
+    ///     Test that content larger than the fixed content limit (a 65 MiB text file, and the same size held in a
+    ///     zip entry) fails its own test with a message that names the limit, never crashes the run, and leaves the
+    ///     healthy test passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_OversizeContent_FailsWithLimitMessage()
+    {
+        // Arrange - a text file of 65 MiB of zero bytes (written without allocating it), a zip archive whose one
+        // entry expands to the same size, and a healthy file
+        const long size = 65L * 1024 * 1024;
+        using var tempDir = new TemporaryDirectory();
+        using (var big = new FileStream(tempDir.GetFilePath("big.txt"), FileMode.Create, FileAccess.Write))
+        {
+            big.SetLength(size);
+        }
+
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("big.zip"), ZipArchiveMode.Create))
+        {
+            using var entry = zip.CreateEntry("inner.txt").Open();
+            var chunk = new byte[1024 * 1024];
+            for (var written = 0L; written < size; written += chunk.Length)
+            {
+                entry.Write(chunk);
+            }
+        }
+
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: BigText
+                files:
+                  - pattern: "big.txt"
+                    text:
+                      - contains: "hello"
+              - name: BigZipEntry
+                files:
+                  - pattern: "big.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "hello"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and the limit is named
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "big.txt' could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "big.zip > inner.txt' could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes",
+            output,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["BigText"]);
+        Assert.Equal("Failed", outcomes["BigZipEntry"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
+    ///     Test that XML and HTML documents nested 100,000 levels deep (which take the parsers many seconds without
+    ///     the nesting limit) fail their own tests with a message that names the limit, and leave the healthy test
+    ///     passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage()
+    {
+        // Arrange - an unclosed 100,000-level XML document, an HTML document of the same depth, and a healthy file
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("deep.xml"), string.Concat(Enumerable.Repeat("<a>", 100_000)));
+        File.WriteAllText(tempDir.GetFilePath("deep.html"), string.Concat(Enumerable.Repeat("<div>", 100_000)) + "<p>x</p>");
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: DeepXml
+                files:
+                  - pattern: "deep.xml"
+                    xml:
+                      - query: "//a"
+              - name: DeepHtml
+                files:
+                  - pattern: "deep.html"
+                    html:
+                      - query: "//p"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and the limits are named
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "deep.xml' could not be parsed as an XML document: " +
+            "The XML document is nested deeper than the fixed limit of 1,000 levels",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains("deep.html' could not be parsed as an HTML document: ", output, StringComparison.Ordinal);
+        Assert.Contains("1000 nested", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["DeepXml"]);
+        Assert.Equal("Failed", outcomes["DeepHtml"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
+    ///     Test that a YAML document that makes the YAML library recurse without end fails its file and not the process.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash()
+    {
+        // Arrange - a YAML file whose mapping key is an alias of an anchor defined later (the library overflows the
+        // stack on it), a healthy file, and a configuration that checks both
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("loop.yaml"), "a: 1\n*b: &b 1\n");
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: Loop
+                files:
+                  - pattern: "loop.yaml"
+                    yaml:
+                      - query: "a"
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash
+        Assert.Equal(1, exitCode);
+        Assert.Contains("loop.yaml' could not be parsed as a YAML document", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Stack overflow", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["Loop"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
     ///     Test that the help verb lists the help topics.
     /// </summary>
     [Fact]

@@ -108,7 +108,7 @@ sections:
             justification: |
               These failures come from what the user supplied, so they are reported as a plain
               message rather than as an unexpected error with a stack trace. Any other failure is
-              still reported as an unexpected error and re-thrown so the runtime records it.
+              reported as an unexpected error (see FileAssert-Program-UnexpectedErrors).
               The `Program_Main_*` tests verify the report and exit code end to end with an argument
               failure, a file failure, and a YAML parser failure; the `Program_IsExpectedError_*`
               tests verify which failure types take that same path, since the other types have no
@@ -119,3 +119,17 @@ sections:
               - Program_Main_WithInvalidYamlConfig_ReportsErrorAndReturnsOne
               - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
               - Program_IsExpectedError_UnexpectedFailure_ReturnsFalse
+              - Program_Execute_ExpectedFailure_ReportsErrorAndReturnsOne
+
+          - id: FileAssert-Program-UnexpectedErrors
+            title: >-
+              The Program class shall report any other failure as a single `Error: Unexpected error:` line
+              that names the failure type and message on standard error and return exit code 1, without
+              terminating the process with a stack trace.
+            justification: |
+              A failure of a kind that no handler expects is a defect of the tool, but a CI step still needs
+              a result it can test for: a runtime crash code and a stack trace are neither stable nor
+              readable. Reporting the type and message and returning the ordinary failing exit code keeps
+              the outcome usable and keeps the defect visible, so it can be reported.
+            tests:
+              - Program_Execute_UnexpectedFailure_ReportsErrorAndReturnsOneWithoutRethrow

@@ -22,21 +22,21 @@ from the command line.
 ##### Factory Method
 
 ```csharp
-internal static FileAssertTest Create(FileAssertTestData data)
+internal static FileAssertTest Create(FileAssertTestData data, InputLimits? limits = null)
 ```
 
-The factory validates that `Name` is not null or whitespace, and that `Files` holds at least one entry:
-a missing or empty `Files` list throws `InvalidOperationException` with
-`Test '<name>' must specify at least one entry under 'files:'`, because a test without files would pass
-without checking anything. A `Files` list that holds a null entry throws `InvalidOperationException` with
-`Test '<name>' has an empty entry under 'files:' - add a pattern or remove it`. An empty or null `Tags` list
-is treated as an empty collection, but a tag that is null, empty, or whitespace throws
-`InvalidOperationException` with `Test '<name>' has an empty tag at index <i> of 'tags:' - give it a value or
-remove it`, because no filter can select it and a filtered run would otherwise dereference a null tag. Each file
-assertion is created with the test name (`FileAssertFile.Create(data, name)`) so that its messages can name the
-test. Passing a null `data` argument throws `ArgumentNullException`. The blank name and blank tag checks are a
-backstop for objects that are built without a configuration file: a value read from YAML is reported earlier, with
-its line and column, by `FileAssertConfigSchema`.
+The factory validates that `Name` is not null or whitespace, and that `Files` holds at least one entry: a missing or
+empty `Files` list throws `InvalidOperationException` with
+`Test '<name>' must specify at least one entry under 'files:'`, because a test without files would pass without checking
+anything. A `Files` list that holds a null entry throws `InvalidOperationException` with
+`Test '<name>' has an empty entry under 'files:' - add a pattern or remove it`. An empty or null `Tags` list is treated
+as an empty collection, but a tag that is null, empty, or whitespace throws `InvalidOperationException` with
+`Test '<name>' has an empty tag at index <i> of 'tags:' - give it a value or remove it`, because no filter can select it
+and a filtered run would otherwise dereference a null tag. Each file assertion is created with the test name
+(`FileAssertFile.Create(data, name, limits)`) so that its messages can name the test, and with the fixed limits
+(`limits`: null means `InputLimits.Default`; only tests pass a value). Passing a null `data` argument throws
+`ArgumentNullException`. The blank name and blank tag checks are a backstop for objects that are built without a
+configuration file: a value read from YAML is reported earlier, with its line and column, by `FileAssertConfigSchema`.
 
 ##### Filter Method
 
@@ -59,8 +59,11 @@ internal void Run(IContext context, string basePath)
 ```
 
 Creates a `DirectoryFileContainer(basePath)` and then iterates `Files`, calling
-`Run(context, container)` on each entry. Errors reported by individual file assertions
-accumulate in the context and do not stop subsequent assertions from running. Passing a null
+`Run(context, container)` on each entry inside a guard. Errors reported by individual file assertions
+accumulate in the context and do not stop subsequent assertions from running. An exception that escapes the
+checks of one file entry is the outermost tier of the failure containment: it is caught and written as
+`Test '<name>' pattern '<pattern>' failed unexpectedly: <Type>: <Message>` (the text is
+`FileAssertFile.UnexpectedFailureMarker`), which fails the test, and the next file entry still runs. Passing a null
 `context` or null `basePath` throws `ArgumentNullException`.
 
 #### YAML Configuration
@@ -107,7 +110,7 @@ filter criteria for selective execution, and drive execution of its assertions.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertTestData data)` | Validates `Name` and `Files`; builds `FileAssertFile` list with the test name. |
+| `Create(data, limits)` | Validates `Name` and `Files`; builds the `FileAssertFile` list. |
 | `MatchesFilter(IEnumerable<string> filters)` | Returns `true` if filters empty or any matches name or tag. |
 | `Run(IContext context, string basePath)` | Wraps basePath in `DirectoryFileContainer`; runs each file. |
 
@@ -121,6 +124,7 @@ filter criteria for selective execution, and drive execution of its assertions.
 | Null entry in `Files` or a null, empty, or whitespace tag | `InvalidOperationException` thrown by `Create`. |
 | Null `filters` passed to `MatchesFilter` | `ArgumentNullException` thrown. |
 | Null `context` or `basePath` in `Run` | `ArgumentNullException` thrown. |
+| An exception escapes one file entry in `Run` | `failed unexpectedly` error naming test and pattern; next entry runs. |
 | Individual file assertion failures | Accumulated in `context`; subsequent files continue. |
 
 #### Dependencies

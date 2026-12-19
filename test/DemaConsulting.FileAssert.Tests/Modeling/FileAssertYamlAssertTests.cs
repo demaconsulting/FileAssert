@@ -577,6 +577,119 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a document nested far beyond the YAML parser's depth limit fails that file with the
+    ///     reason instead of escaping as an <see cref="InvalidOperationException"/>. The parser's limit is an
+    ///     inherited property, so this test also pins it against a library upgrade.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly()
+    {
+        // Arrange - 100,000 nested flow sequences
+        var query = new FileAssertQueryData { Query = "name" };
+
+        // Act
+        var errors = RunQuery(new string('[', 100_000), query);
+
+        // Assert - one failure that names the file kind and carries the parser's reason
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
+        Assert.Contains("maximum depth", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a malformed plain scalar that makes the YAML scanner throw an
+    ///     <see cref="InvalidOperationException"/> fails that file cleanly (regression found by fuzzing).
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly()
+    {
+        // Arrange - the smallest document found that made the scanner throw: a key-less flow value and a scalar
+        var query = new FileAssertQueryData { Query = "name" };
+
+        // Act
+        var errors = RunQuery(": [\ne", query);
+
+        // Assert - one parse failure for the file
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document that makes the YAML parser throw <see cref="ArgumentException"/> (an alias after a
+    ///     NUL character in a plain scalar, found by fuzzing) fails that file cleanly and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_AliasAfterNulInScalar_FailsFileCleanly()
+    {
+        // Arrange - the smallest document found that made the node loader throw ArgumentException
+        var query = new FileAssertQueryData { Query = "name" };
+
+        // Act
+        var errors = RunQuery(": a\0*b", query);
+
+        // Assert - one parse failure for the file
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a mapping key that is an alias of an anchor defined later (which makes YamlDotNet overflow
+    ///     the stack, found by fuzzing) fails that file cleanly instead of ending the process.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly()
+    {
+        // Arrange - the smallest document found that made the node loader recurse without end
+        var query = new FileAssertQueryData { Query = "a" };
+
+        // Act
+        var errors = RunQuery("a: 1\n*b: &b 1\n", query);
+
+        // Assert - one parse failure for the file
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document whose mapping key is an alias of a collection that contains itself (the hash code of
+    ///     the key then recurses without end, found by fuzzing) fails that file cleanly instead of ending the process.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly()
+    {
+        // Arrange - the smallest document found that made the node loader hash a collection that contains itself
+        var query = new FileAssertQueryData { Query = "a" };
+
+        // Act
+        var errors = RunQuery("&base\n  : *x *base\n  : *base\n  :", query);
+
+        // Assert - one parse failure for the file
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry stream that fails with <see cref="InvalidDataException"/> (the exception that
+    ///     corrupt archive data raises) fails that file with the reason and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason()
+    {
+        // Arrange - an entry whose stream reports corrupt data on the first read
+        var assertion = FileAssertYamlAssert.Create([new FileAssertQueryData { Query = "name" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("A local file header is corrupt."));
+
+        // Act
+        assertion.Run(context, container, "data");
+
+        // Assert - one failure naming the file and the reason
+        var error = Assert.Single(context.Errors);
+        Assert.Equal(
+            "File 'data' could not be parsed as a YAML document: A local file header is corrupt.", error);
+    }
+
+    /// <summary>
     ///     Captures error messages written via <see cref="WriteError"/> for assertion in tests.
     /// </summary>
     private sealed class CapturingContext : IContext
@@ -594,5 +707,129 @@ public sealed class FileAssertYamlAssertTests
 
         /// <inheritdoc/>
         public void WriteWarning(string message) { }
+    }
+
+    /// <summary>
+    ///     Runs the YAML assertion for one query against the given content under the given limits and returns the
+    ///     errors it wrote.
+    /// </summary>
+    /// <param name="content">The content of the file to check.</param>
+    /// <param name="limits">The fixed limits to apply.</param>
+    /// <returns>The error messages and the name of the file.</returns>
+    private static (List<string> Errors, string FileName) RunWithLimits(string content, InputLimits limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, content);
+            var assertion = FileAssertYamlAssert.Create([new FileAssertQueryData { Query = "a" }], limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            assertion.Run(context, container, Path.GetFileName(tempFile));
+
+            return ([.. context.Errors], container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML file larger than the document limit fails with a message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_OverDocumentLimit_FailsFileNamingLimit()
+    {
+        // Arrange - a valid document of more than 1,024 bytes
+        var content = "a: 1\npad: " + new string('x', 1100) + "\n";
+
+        // Act
+        var (errors, fileName) = RunWithLimits(content, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Equal(
+            $"File '{fileName}' could not be parsed as a YAML document: " +
+            "The YAML document exceeds the fixed limit of 1,024 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML file within the document limit is parsed and queried normally.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_WithinDocumentLimit_IsChecked()
+    {
+        // Arrange - a small valid document
+        var (errors, _) = RunWithLimits("a: 1\n", InputLimits.Small);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
+    ///     A file container whose entry opens normally but whose stream fails with the given exception on the
+    ///     first read, to simulate corrupt archive data.
+    /// </summary>
+    /// <param name="fault">The exception that every read of the entry stream throws.</param>
+    private sealed class FaultingFileContainer(Exception fault) : IFileContainer
+    {
+        /// <inheritdoc/>
+        public IReadOnlyList<string> GetEntries() => ["data"];
+
+        /// <inheritdoc/>
+        public Stream OpenEntry(string entryPath) => new FaultingStream(fault);
+
+        /// <inheritdoc/>
+        public long GetEntrySize(string entryPath) => 0;
+
+        /// <inheritdoc/>
+        public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A readable stream whose reads always fail with the given exception.
+    /// </summary>
+    /// <param name="fault">The exception that every read throws.</param>
+    private sealed class FaultingStream(Exception fault) : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw fault;
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

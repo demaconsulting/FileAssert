@@ -52,6 +52,37 @@ meets the project minimum threshold.
 
 **Boundary / error path**: Null guard on the path parameter.
 
+##### FileAssertConfig_Parse_ValidText_ReturnsConfig
+
+**Scenario**: `FileAssertConfig.Parse` is called with a valid configuration text and the path of a file that does not
+exist.
+
+**Expected**: The tests of the text are returned, in order; no file is read.
+
+##### FileAssertConfig_Parse_InvalidYaml_ThrowsYamlException
+
+**Scenario**: `FileAssertConfig.Parse` is called with a text that is not valid YAML (an unterminated flow sequence).
+
+**Expected**: A `YamlException` is thrown.
+
+**Boundary / error path**: Syntax error path of the in-memory load.
+
+##### FileAssertConfig_Parse_EquivalentToReadFromFile_SameResultAndSameError
+
+**Scenario**: The same valid text, and the same text with an unknown key, is loaded with `ReadFromFile` and with
+`Parse`.
+
+**Expected**: Both return the same tests for the valid text, and both throw an `InvalidOperationException` with the same
+message for the text with the unknown key.
+
+##### FileAssertConfig_Parse_NullArguments_ThrowsArgumentNullException
+
+**Scenario**: `FileAssertConfig.Parse` is called with a null text, and with a null path.
+
+**Expected**: An `ArgumentNullException` is thrown each time.
+
+**Boundary / error path**: Null guards on the parameters.
+
 ##### FileAssertConfig_Run_WithNoFilter_RunsAllTests
 
 **Scenario**: `FileAssertConfig.Run` is called with an empty filter list.

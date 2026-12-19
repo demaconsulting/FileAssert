@@ -51,6 +51,7 @@ words:
   - dehyphenate
   - dehyphenation
   - distinguishability
+  - dnlib
   - dogfooding
   - enation
   - filescope
@@ -58,6 +59,7 @@ words:
   - fontconfig
   - formedness
   - htmlagilitypack
+  - libfuzzer
   - lintmark
   - ncipollo
   - nestings
@@ -79,6 +81,7 @@ words:
   - sboms
   - selftest
   - Sensmetry
+  - sharpfuzz
   - shopt
   - slnx
   - snupkg

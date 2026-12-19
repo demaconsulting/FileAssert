@@ -162,3 +162,26 @@ by the schema walk.
 **Expected**: A `FileAssertContainsRule` is returned; only the empty string is rejected.
 
 **Boundary / error path**: The boundary between an empty and a white-space value.
+
+##### FileAssertRule_Apply_MatchesRegexTimesOut_ReportsFailure
+
+**Scenario**: A `matches` rule with the pattern `(a+)+$` and a timeout of 50 milliseconds is applied to 64 letters
+`a` followed by `!`, which makes the expression backtrack without end.
+
+**Expected**: `Apply` does not throw; one error that names the file and the pattern and says the expression timed out
+after 0.05 s.
+
+**Boundary / error path**: A timeout fails the rule instead of aborting the run.
+
+##### FileAssertRule_Apply_DoesNotMatchRegexTimesOut_ReportsFailure
+
+**Scenario**: The same, with a `does-not-contain-regex` rule.
+
+**Expected**: One error naming the file and the pattern; a timeout cannot prove the absence of a match, so the rule
+fails.
+
+##### FileAssertRule_Create_NoTimeout_UsesDefaultAndStillMatches
+
+**Scenario**: A `matches` rule is created without a timeout and applied to matching content.
+
+**Expected**: No error; the optional timeout parameter does not change the default behavior.

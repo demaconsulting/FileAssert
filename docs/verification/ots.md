@@ -25,6 +25,13 @@ depending on the nature of the item:
   passing pipeline run therefore constitutes evidence that each item performed its required
   function.
 
+- **Corpus replay evidence**: The fuzz tools (SharpFuzz and LibFuzzer) have no self-validation and run in a scheduled
+  campaign, not in the build, so the evidence that the build records is the replay of the committed seed corpora
+  through the fuzz targets by the xUnit tests in `Fuzz/FuzzCorpusReplayTests.cs`. A seed is the same kind of file
+  that LibFuzzer saves for a crashing input, and the targets are the code that SharpFuzz instruments, so the replay
+  shows on every build that the harness, the targets, and the inputs they share are intact. The campaign itself
+  (the logs and crash artifacts of the scheduled fuzz workflow) is supplementary evidence outside the trace matrix.
+
 Per-item verification details, test scenarios, and requirements mappings are documented in the
 individual files under `docs/verification/ots/`.
 
@@ -42,7 +49,7 @@ The following evidence is collected and retained for each OTS item:
   FileAssert result of its `report-task.txt` check), and a passing CI pipeline run, including Pandoc
   HTML generation, WeasyPrint PDF rendering, FileAssert assertions on every generated document, and
   `reqstream --enforce` with no unmet requirements. The combined CI log and artifacts constitute the
-  qualification record.
+  qualification record. For SharpFuzz and LibFuzzer, the TRX results of the corpus replay tests.
 
 All CI artifacts are retained as GitHub Actions run artifacts and are accessible from the
 FileAssert releases page.
@@ -69,6 +76,12 @@ The following OTS software items are used by FileAssert and are verified in this
 
 - **Pandoc** — converts Markdown source documents to HTML as part of the documentation build;
   verified by FileAssert assertions on each generated HTML document.
+
+- **LibFuzzer** — drives the instrumented fuzz targets with generated inputs and saves every input that crashes,
+  hangs, or exhausts memory; verified by the corpus replay tests, which replay seeds of the same form.
+
+- **SharpFuzz** — instruments the FileAssert and parser assemblies so that the fuzzer sees their coverage, and
+  connects the fuzz targets to LibFuzzer; verified by the corpus replay tests, which run the same target code.
 
 - **ReqStream** — processes requirements and TRX test results to enforce requirement traceability;
   verified by `--enforce` mode passing with complete test coverage.

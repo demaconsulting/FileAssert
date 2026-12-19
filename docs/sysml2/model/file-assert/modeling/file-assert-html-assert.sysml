@@ -15,4 +15,7 @@ package FileAssert_FileAssertHtmlAssert {
 
     // Parses HTML documents under test for the XPath assertions
     dependency FileAssertHtmlAssert to OtsDependencies::HtmlAgilityPack;
+
+    // Reads the document within the fixed size limit and sets the parser's nesting limit
+    dependency FileAssertHtmlAssert to FileAssert_InputLimits::InputLimits;
 }

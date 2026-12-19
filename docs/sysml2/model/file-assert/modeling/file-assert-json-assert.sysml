@@ -12,4 +12,7 @@ package FileAssert_FileAssertJsonAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-json-assert.yaml");
         }
     }
+
+    // Reads the content within the fixed size limit
+    dependency FileAssertJsonAssert to FileAssert_InputLimits::InputLimits;
 }

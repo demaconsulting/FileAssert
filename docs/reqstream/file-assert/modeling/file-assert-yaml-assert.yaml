@@ -128,3 +128,29 @@ sections:
                   configuration error before any file is read.
                 tests:
                   - FileAssertYamlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertYamlAssert-SafeParsing
+                title: |
+                  The FileAssertYamlAssert class shall report a YAML file that cannot be parsed, is nested
+                  beyond the parser's depth limit, or cannot be read (including corrupt archive data), as a
+                  failure of that file with the reason, without ending the run.
+                justification: |
+                  A YAML file nested hundreds of levels deep, or malformed in a way the parser reports with an
+                  operation error rather than a syntax error, is hostile or damaged input. The file must
+                  fail its own test; a parser limit that was reported as a crash would hide every other
+                  result. The depth test also pins the parser's inherited limit against a library upgrade.
+                tests:
+                  - FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+              - id: FileAssert-FileAssertYamlAssert-DocumentLimit
+                title: |
+                  The FileAssertYamlAssert class shall read at most the fixed document limit of a file and shall
+                  report a larger file as a failure of that file that names the limit and its value.
+                justification: |
+                  A YAML parser builds a node tree many times larger than the input, so an enormous file would
+                  exhaust memory. A fixed limit turns that into a clear failure of that file.
+                tests:
+                  - FileAssertYamlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+                  - FileAssertYamlAssert_Run_WithinDocumentLimit_IsChecked

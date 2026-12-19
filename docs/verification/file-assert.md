@@ -26,6 +26,15 @@ output with the `exit` and `expect` values of the example. The text files that t
 are test data in `TestData/HelpExamples/`; the PDF manual and the zip package are built by the
 test, so that no binary file is checked in.
 
+### Fuzz Testing
+
+Integration tests prove the behavior that the requirements name; they cannot show that a parser survives
+input that nobody thought of. The ten fuzz targets of `fuzz/DemaConsulting.FileAssert.Fuzz` drive the real code paths
+with generated input (configuration, text, XML, HTML, JSON, YAML, zip, PDF, environment templates, and glob patterns)
+in a scheduled campaign, and a defect that a campaign finds is kept as a regression seed in `fuzz/corpus`.
+The system-level evidence in the build is the replay of every committed seed through its target by the xUnit tests in
+`Fuzz/FuzzCorpusReplayTests.cs` on every build; the campaign is supplementary evidence outside the trace matrix.
+
 ## Test Environments
 
 Integration tests are executed across the following environments to satisfy multi-runtime and
@@ -707,6 +716,62 @@ text content rule against the nested entry is satisfied.
 
 **Expected**: Exit code non-zero; the error message contains the breadcrumb-style entry path
 identifying the enclosing archive and the failing entry.
+
+### IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues
+
+**Scenario**: A configuration holds two tests. The first checks an archive that opens correctly but whose only
+entry has a damaged local file header; the second checks a healthy text file. The tool is run with `--results` and a
+`.trx` path.
+
+**Expected**: Exit code 1; the output names the damaged entry (`archive.zip > inner.txt`) and says that it could
+not be read as text; the output contains neither `Unhandled exception` nor `Unexpected error`; the results file
+records the first test as `Failed` and the second as `Passed`, proving that the failure was contained to its test
+and that the run continued and wrote its results.
+
+### IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
+
+**Scenario**: A configuration holds six tests, each over one file: an archive with a damaged entry, an XML document
+whose DTD defines nested entities (an entity-expansion bomb), an XML document queried with `count(//a)`, a YAML
+file of 100,000 nested sequences, JSON with an escaped lone surrogate in a property name, and a healthy text file.
+
+**Expected**: Exit code 1; the run completes; the output contains none of `Unhandled exception`,
+`Unexpected error`, or `failed unexpectedly`; each hostile file is named with its own failure message (the entry
+could not be read, the XML could not be parsed, the query must select elements, the YAML could not be parsed, the
+query could not be evaluated); the results file records the five hostile tests as `Failed` and the healthy test as
+`Passed`. The deeply nested XML and HTML cases and the oversize content belong to the fixed-limits scenarios below and
+are not part of this scenario.
+
+### IntegrationTest_OversizeContent_FailsWithLimitMessage
+
+**Scenario**: A configuration holds three tests: a `text:` check of a 65 MiB file of zero bytes (written as a sparse
+file), a `zip:` block with a `text:` check of an archive entry that expands to 65 MiB (a zip bomb in miniature, about 65
+KiB on disk), and a healthy text file.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; both oversize
+files are named with `could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes`; the
+results file records the two oversize tests as `Failed` and the healthy test as `Passed`.
+
+### IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
+
+**Scenario**: A configuration holds three tests: an `xml:` check of a document of 100,000 unclosed nested elements, an
+`html:` check of a page of 100,000 unclosed nested `div` elements, and a healthy text file. Without the fixed nesting
+limit each of the two documents takes the parser from half a minute to minutes.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; the XML file
+fails with `The XML document is nested deeper than the fixed limit of 1,000 levels`; the HTML file fails with the
+parser's message naming the limit of 1000 nested tags; the results file records the two tests as `Failed` and the
+healthy test as `Passed`. The test asserts no time budget: the nesting limit makes it fast, and a regression would make
+it very slow.
+
+### IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
+
+**Scenario**: A configuration holds two tests: a `yaml:` check of a file whose mapping key is an alias of an anchor that
+is defined later in the document (`a: 1`, then `*b: &b 1`), and a healthy text file. YamlDotNet recurses without end
+on such a document and ends the process with a stack overflow that cannot be caught; the fuzz campaign found it.
+
+**Expected**: Exit code 1; the run completes with none of `Stack overflow` or `failed unexpectedly`; the YAML file
+fails with `could not be parsed as a YAML document`; the results file records the first test as `Failed` and the
+healthy test as `Passed`.
 
 ### IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
 

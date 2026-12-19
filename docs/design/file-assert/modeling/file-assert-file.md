@@ -32,7 +32,7 @@ file-type-specific assert units.
 ##### Factory Method
 
 ```csharp
-internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
+internal static FileAssertFile Create(FileAssertFileData data, string? testName = null, InputLimits? limits = null)
 ```
 
 The factory validates that `Pattern` is not null or whitespace before constructing
@@ -43,7 +43,10 @@ file-type assert is created from the corresponding data block when
 that block is present. `testName` is stored in `TestName` and forwarded to the nested
 `FileAssertZipAssert.Create`; it is passed at creation, not at run time, so that the
 `Run` signature stays unchanged. A `null` `testName` (a unit created directly, as in
-unit tests) omits the test name from messages.
+unit tests) omits the test name from messages. `limits` are the fixed limits (see *InputLimits Design*); they are
+passed to the text, JSON, YAML, XML, HTML, and zip asserts so that they bound what each reads, and a `null` value
+means `InputLimits.Default`. Production code never passes a value; tests and the fuzz harness pass small limits so
+that no input has to be large.
 
 ##### Execution Method
 
@@ -87,6 +90,13 @@ Execution proceeds in six phases:
    f. If `YamlAssert` is defined, delegates to `FileAssertYamlAssert.Run(context, container, entryPath)`.
    g. If `JsonAssert` is defined, delegates to `FileAssertJsonAssert.Run(context, container, entryPath)`.
    h. If `ZipAssert` is defined, delegates to `FileAssertZipAssert.Run(context, container, entryPath)`.
+
+   The size check and every assert call (a to h) run through a private guard, the safety net of the failure
+   containment. The listing in phase 1 is guarded the same way. A failure that no assert unit handled fails only
+   that check of that file and the remaining checks and files still run; see *Error Handling*. Such a failure is
+   reported through `IContext.WriteUnexpectedError`, whose text carries `FileAssertFile.UnexpectedFailureMarker`
+   (`failed unexpectedly`). The user guide relies on the text, so it must not change without changing both; the
+   fuzz harness relies on the typed call, never on the text.
 
 ##### Count Constraint Error Messages
 
@@ -300,7 +310,7 @@ delegates per-file content validation to file-type-specific assert units.
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(data, testName = null)` | Factory: validates and compiles the pattern, builds assert units. |
+| `Create(data, testName = null, limits = null)` | Factory: compiles the pattern, builds assert units. |
 | `NormalizePattern(pattern)` | Rewrites a pattern to the compiled form; drops one leading `/` (base-anchored). |
 | `IsAbsoluteOrUnc(pattern)` | Tells whether a pattern is absolute, UNC, or drive-qualified (`Create` rejects it). |
 | `Run(context, container)` | Discovers entries, checks count/size, runs assert units. |
@@ -319,6 +329,8 @@ delegates per-file content validation to file-type-specific assert units.
 | Count not equal to `Count` constraint | Error written via `context.WriteError`; `Run` returns immediately. |
 | File size outside `MinSize`/`MaxSize` | Error written via `context.WriteError`; per-file assertions continue. |
 | Parse errors in assert units | Assert units catch parse exceptions and call `context.WriteError`. |
+| Listing the matches fails | `could not list files` (expected kinds) or `failed unexpectedly`; `Run` returns. |
+| Size check or assert unit throws | `could not be completed` (expected kinds) or `failed unexpectedly`. |
 
 #### Dependencies
 

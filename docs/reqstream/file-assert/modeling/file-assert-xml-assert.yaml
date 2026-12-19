@@ -88,3 +88,53 @@ sections:
                   configuration error before any file is read.
                 tests:
                   - FileAssertXmlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertXmlAssert-SafeParsing
+                title: |
+                  The FileAssertXmlAssert class shall parse an XML file without expanding entities defined in
+                  a document type declaration and without fetching any external resource, shall accept a
+                  document that carries a document type declaration, and shall report a file that cannot be
+                  parsed or read (including corrupt archive data) as a failure of that file with the reason.
+                justification: |
+                  An XML file can define nested entities whose expansion is exponentially larger than the
+                  file, or name an external resource. Ignoring the declaration keeps both inert while still
+                  accepting the many real documents (XHTML, property lists, SVG) that carry a declaration.
+                  A file that cannot be parsed must fail its own test, never the run.
+                tests:
+                  - FileAssertXmlAssert_Run_DtdEntityBomb_IsInertAndFailsFile
+                  - FileAssertXmlAssert_Run_DoctypeDeclaration_IsAcceptedAndIgnored
+                  - FileAssertXmlAssert_Run_ExternalDtdReference_IsNotFollowed
+                  - FileAssertXmlAssert_Run_UndeclaredEntityReference_FailsFile
+                  - FileAssertXmlAssert_Run_UndecodableBytesInDeclaration_FailsFileCleanly
+                  - FileAssertXmlAssert_Run_CorruptEntryStream_FailsFileWithReason
+
+              - id: FileAssert-FileAssertXmlAssert-NodeQueryRequired
+                title: |
+                  The FileAssertXmlAssert class shall report a query that does not select elements (such as
+                  one that evaluates to a number, a string, a Boolean, an attribute, or text) as a failure of
+                  that query that says so, and shall still evaluate the remaining queries.
+                justification: |
+                  The assertion counts elements, so an expression that evaluates to anything else has no count
+                  to compare. Reporting that as a clear failure tells the author what to change, where
+                  letting the evaluator's exception end the run would hide every other result. A malformed
+                  expression keeps its own message.
+                tests:
+                  - FileAssertXmlAssert_Run_NonElementQuery_FailsWithClearMessage
+                  - FileAssertXmlAssert_Run_MalformedXPath_ReportsInvalidExpression
+
+              - id: FileAssert-FileAssertXmlAssert-DocumentLimits
+                title: |
+                  The FileAssertXmlAssert class shall read at most the fixed document limit of a file and shall
+                  reject a document whose elements nest deeper than the fixed nesting limit before any tree is
+                  built, reporting either as a failure of that file that names the limit and its value.
+                justification: |
+                  An XML tree is many times larger than the input, and building and querying it grows
+                  quadratically with the nesting, so an enormous or very deeply nested file would exhaust
+                  memory or take minutes. Scanning the nesting first, with a cost bounded by the limit, turns
+                  both into a clear failure of that file within moments.
+                tests:
+                  - FileAssertXmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
+                  - FileAssertXmlAssert_Run_NestingOverLimit_FailsFile
+                  - FileAssertXmlAssert_Run_NestingAtLimit_IsChecked
+                  - FileAssertXmlAssert_Run_VeryDeepDocument_FailsWithDefaultNestingLimit
+                  - FileAssertXmlAssert_Run_DepthAtDefaultLimit_IsChecked

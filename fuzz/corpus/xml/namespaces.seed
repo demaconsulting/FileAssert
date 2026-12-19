@@ -1,0 +1,1 @@
+<ns:root xmlns:ns="urn:fuzz" xmlns="urn:default"><ns:a ns:id="1"/><b>t</b><!-- comment --><?pi data?><![CDATA[<raw>]]></ns:root>

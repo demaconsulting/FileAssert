@@ -11,6 +11,14 @@ query-filters:
     paths:
       - src/DemaConsulting.FileAssert/Context.cs
       - src/DemaConsulting.FileAssert/Validation.cs
+      # The safety nets of the failure containment catch every exception on purpose: a failure while checking one
+      # file must fail only that file's test, and the last line of defense of the process must not crash it
+      - src/**/Modeling/FileAssertFile.cs
+      - src/**/Modeling/FileAssertTest.cs
+      - src/**/Modeling/FileAssertHtmlAssert.cs
+      - src/**/Program.cs
+      # The fuzz harness catches every exception on purpose: an exception that escapes a target is its finding
+      - fuzz/**
   # Exclude path-combine warnings in PathHelpers (validated safe usage)
   - exclude:
       id: cs/path-combine

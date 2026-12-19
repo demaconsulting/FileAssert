@@ -12,4 +12,7 @@ package FileAssert_FileAssertTextAssert {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-text-assert.yaml");
         }
     }
+
+    // Reads the content within the fixed size limit
+    dependency FileAssertTextAssert to FileAssert_InputLimits::InputLimits;
 }

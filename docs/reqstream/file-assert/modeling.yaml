@@ -453,3 +453,62 @@ sections:
               - FileAssert-FileAssertZipAssert-BreadcrumbErrors
             tests:
               - Modeling_ZipEntryContentAssertions_FailureReportsWithBreadcrumbs
+
+          - id: FileAssert-Modeling-FileFailureContainment
+            title: |
+              The Modeling subsystem shall contain a failure that occurs while checking a file to that
+              file's test: the failure is reported with its cause, and the remaining files and tests are
+              still checked.
+            justification: |
+              Files come from folders and archives that can be damaged, and parsers and regular expressions
+              can fail in ways that nobody foresaw. If one such failure ended the run, the tests after it
+              would never be checked and no results file would be written, so a single bad file could hide
+              the outcome of everything else. Containing the failure at every level (the file-type
+              assertion, the file entry, and the test) keeps every other result valid.
+            children:
+              - FileAssert-FileAssertFile-FailureContainment
+              - FileAssert-FileAssertTest-RunContainment
+              - FileAssert-FileAssertRule-RegexTimeout
+              - FileAssert-FileAssertTextAssert-UnreadableContent
+              - FileAssert-FileAssertJsonAssert-UnreadableContent
+              - FileAssert-FileAssertZipAssert-CorruptEntry
+            tests:
+              - Modeling_FileFailure_CorruptZipEntry_FailsThatFileOnly_OthersStillChecked
+
+          - id: FileAssert-Modeling-HostileContent
+            title: |
+              The Modeling subsystem shall check hostile or malformed XML, HTML, YAML, and JSON content
+              without expanding entities, fetching resources, or ending the run, reporting each such file
+              or query as a failure with a clear message.
+            justification: |
+              The files that a tool checks are not always trustworthy: an entity-expansion document, a
+              document nested far too deeply, or an expression that does not select elements must be
+              reported as a problem with that file, within bounded time, so the tool can be pointed at
+              untrusted build outputs.
+            children:
+              - FileAssert-FileAssertXmlAssert-SafeParsing
+              - FileAssert-FileAssertXmlAssert-NodeQueryRequired
+              - FileAssert-FileAssertHtmlAssert-SafeParsing
+              - FileAssert-FileAssertYamlAssert-SafeParsing
+            tests:
+              - Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly
+
+          - id: FileAssert-Modeling-ContentLimits
+            title: |
+              The Modeling subsystem shall apply the fixed limits on content size, nesting depth, and
+              archive size to the files it checks, failing only the file that exceeds a limit with a message
+              that names the limit, and still checking the files that follow it.
+            justification: |
+              The files that a tool checks can be far larger, deeper, or more expanded than any real file. A
+              file beyond a limit must be reported as a problem with that file, within bounded memory and
+              time, so the tool can be pointed at untrusted build outputs and a hostile file cannot hide the
+              results of the others.
+            children:
+              - FileAssert-FileAssertTextAssert-ContentLimit
+              - FileAssert-FileAssertJsonAssert-ContentLimit
+              - FileAssert-FileAssertYamlAssert-DocumentLimit
+              - FileAssert-FileAssertXmlAssert-DocumentLimits
+              - FileAssert-FileAssertHtmlAssert-DocumentLimits
+              - FileAssert-FileAssertZipAssert-ArchiveLimits
+            tests:
+              - Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly
