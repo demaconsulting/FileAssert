@@ -38,8 +38,13 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///         matcher, so a malformed pattern is a configuration error that names the pattern and the test
 ///         instead of a failure in the middle of a run. A single in-memory engine serves the directory and
 ///         the zip container; it decides a match from the entry name alone and never touches the file
-///         system, which keeps a pattern relative to the container (a pattern cannot select a file outside
-///         it). A <c>GlobPattern</c> (not a <c>PatternList</c>) is used so that a leading <c>!</c> stays an
+///         system. A pattern is relative to the container and cannot lexically leave it: <c>..</c> beyond
+///         the container's top, an absolute path, and a drive-relative path (an error at load on Windows)
+///         select nothing or are rejected. This is a property of the names only, not a security boundary:
+///         the directory container lists and reads through the file system, which follows symbolic links
+///         and junctions inside the folder like any other entry, so a link can make a file outside the
+///         folder visible. That is by design, because the configuration is written by the user.
+///         A <c>GlobPattern</c> (not a <c>PatternList</c>) is used so that a leading <c>!</c> stays an
 ///         ordinary character of the name.
 ///     </para>
 /// </remarks>
@@ -326,11 +331,13 @@ internal sealed class FileAssertFile
         ArgumentNullException.ThrowIfNull(container);
 
         // Perform the glob match against the container entry names, in memory. The pattern was
-        // normalized to forward slashes when it was compiled, matching the entry paths from GetEntries().
-        // Sorting makes the order of the matches (and of any per-file messages) deterministic.
-        var files = container.GetEntries()
-            .Where(_glob.IsMatch)
-            .Order(StringComparer.Ordinal)
+        // normalized to forward slashes when it was compiled, matching the entry names reported by the
+        // container. Every entry is kept, even when several share a name, and is carried by its key so
+        // that each is checked as itself. Sorting by name (a stable sort) makes the order of the matches
+        // (and of any per-file messages) deterministic.
+        var files = container.GetFileEntries()
+            .Where(entry => _glob.IsMatch(entry.Name))
+            .OrderBy(entry => entry.Name, StringComparer.Ordinal)
             .ToList();
         var count = files.Count;
 
@@ -377,9 +384,9 @@ internal sealed class FileAssertFile
 
         if (hasPerFileChecks)
         {
-            foreach (var entryPath in files)
+            foreach (var entry in files)
             {
-                RunEntryChecks(context, container, entryPath);
+                RunEntryChecks(context, container, entry.Key);
             }
         }
     }

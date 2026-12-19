@@ -235,15 +235,38 @@ wildcard characters.
 
 **Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
 
-##### FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside
+##### FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
 
 **Scenario**: A leading-slash pattern, a `../` pattern, and an absolute pattern run against a real directory
 that holds the file they name.
 
 **Expected**: The leading-slash pattern selects the file at the top of the directory; the other two select
-nothing.
+nothing. The test covers the pattern text only; links are covered by
+`FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead`.
 
 **Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
+
+##### FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead
+
+**Scenario**: A base folder holds a symbolic link to a file, a junction, or a folder symbolic link; each points
+at content that lives beside the base folder (outside it). A pattern selects the file through the link, with a
+`count` of 1 and a text rule that requires the outside content.
+
+**Expected**: No error: the link is followed like any other entry, so the file outside the base folder is
+matched and read. This is by design (the configuration is written by the user, so the tool is trusted). Each
+case is skipped where the machine cannot create that kind of link (no administrator rights are ever required).
+
+**Requirement coverage**: `FileAssert-FileAssertFile-LinksFollowed`.
+
+##### FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized
+
+**Scenario**: A zip archive stores `a/b.txt` (1 byte) and `a\b.txt` (2 bytes); the pattern `a/b.txt` has `count: 2`
+and a size limit of zero.
+
+**Expected**: Both entries match (the count is met) and each is sized as itself: the two messages name
+`test.zip > a/b.txt (occurrence 1 of 2)` with 1 byte and `... (occurrence 2 of 2)` with 2 bytes.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
 
 ##### FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
 
@@ -474,6 +497,8 @@ matched by their cleaned form and reported under the names the archive stores (`
 
 **Changed by the FileScope switch**: the previous engine reported the cleaned names (`c.txt`, `y.txt`), which
 are not entries of the archive, and collapsed `a//b.txt` and `a/b.txt` into one name that was matched twice.
+Entries that report the same name (the same stored name twice, or `a/b.txt` and `a\b.txt`) are kept apart; see
+`FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized`.
 
 ##### FileAssertFile_Run_GlobNestedZip_PatternsMatchAtEveryLevel
 

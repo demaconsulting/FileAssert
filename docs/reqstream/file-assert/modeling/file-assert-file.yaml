@@ -32,21 +32,35 @@ sections:
                   wildcard, a one-character wildcard, and bracket character classes with their usual
                   meaning, case ignored on every platform, dot-prefixed names matched, a leading slash, a
                   trailing slash, and a final recursive wildcard selecting only the files beneath a folder,
-                  and no pattern selecting a file outside the directory or archive.
+                  and no pattern able to name a path outside the directory or archive by its text (a
+                  parent-relative or absolute pattern selects nothing).
                 justification: |
                   A configuration committed to a repository must select the same files on every developer
                   machine and CI runner, in a directory and inside an archive alike, and a pattern must not
-                  be able to reach a file outside the folder the configuration describes. One documented
+                  be able to name a location outside the folder the configuration describes. One documented
                   syntax, applied to both kinds of container, makes the count constraints and the content
-                  checks mean the same thing everywhere.
+                  checks mean the same thing everywhere. The requirement covers the pattern text only; it is
+                  not a containment guarantee (see FileAssert-FileAssertFile-LinksFollowed).
                 children:
                   - FileAssert-OTS-FileScope-GlobSyntax
                   - FileAssert-OTS-FileScope-InMemoryMatching
                 tests:
                   - FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
                   - FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
-                  - FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside
+                  - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
                   - FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
+
+              - id: FileAssert-FileAssertFile-LinksFollowed
+                title: >-
+                  The FileAssertFile class shall follow a symbolic link or junction inside a directory like any
+                  other entry, so that a file outside the directory that a link reaches is matched and read.
+                justification: |
+                  FileAssert is a trusted tool: the user writes the configuration and the folder it describes,
+                  so the tool does not restrict what a link inside that folder reaches. Stating the behavior
+                  as a requirement keeps the documented contract accurate: the folder bounds the pattern text,
+                  not the files that the operating system lists and opens.
+                tests:
+                  - FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead
 
               - id: FileAssert-FileAssertFile-InvalidPattern
                 title: >-

@@ -44,12 +44,14 @@ sections:
               FileAssert matches the entries of a directory and of a zip archive with one engine. A zip entry
               name exists only inside the archive, and a directory is listed once by the tool itself, so the
               matcher must work on names alone. Matching names rather than walking the disk also keeps every
-              pattern relative to the folder that was listed, so a pattern can never select a file outside it.
+              pattern relative to the folder that was listed, so the pattern text cannot name a path outside
+              it (the listing itself follows links, which is by design).
             tags: [ots]
             tests:
               - FileScope_GlobPattern_NamesThatDoNotExist_AreMatchedFromTextAlone
               - FileScope_GlobPattern_OddAndRootedNames_AreCleanedOrNeverMatch
-              - FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside
+              - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
+              - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
               - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
 
           - id: FileAssert-OTS-FileScope-AtomicWrite

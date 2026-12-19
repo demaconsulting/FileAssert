@@ -357,25 +357,89 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
-    ///     Verifies that two stored names that differ only in separator report one name, which refers
-    ///     to the first of the two entries.
+    ///     Verifies that two stored names that differ only in separator are both kept: each is listed under the
+    ///     forward-slash name with its own key, and each key opens, sizes, and displays its own entry.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_DuplicateNormalizedNames_ReportOneNameForFirstEntry()
+    public void ZipFileContainer_SlashAndBackslashVariants_BothKeptWithDistinctKeys()
     {
-        // Arrange - a/b.txt and a\b.txt collapse to the same forward-slash name
-        var bytes = CreateZipBytes([("a/b.txt", "first"), ("a\\b.txt", "second")]);
+        // Arrange - a/b.txt and a\b.txt report the same forward-slash name
+        var bytes = CreateZipBytes([("a/b.txt", "first"), ("a\\b.txt", "second!")]);
         using var stream = new MemoryStream(bytes);
         using var container = new ZipFileContainer(stream, "archive.zip");
 
         // Act
-        var entries = container.GetEntries();
-        using var reader = new StreamReader(container.OpenEntry("a/b.txt"));
-        var content = reader.ReadToEnd();
+        var names = container.GetEntries();
+        var entries = container.GetFileEntries();
+        var contents = entries.Select(entry => ReadEntry(container, entry.Key)).ToList();
+        var sizes = entries.Select(entry => container.GetEntrySize(entry.Key)).ToList();
+        var displays = entries.Select(entry => container.GetDisplayPath(entry.Key)).ToList();
+
+        // Assert - both entries are listed, none is dropped, and the keys tell them apart
+        Assert.Equal(["a/b.txt", "a/b.txt"], names);
+        Assert.Equal(["a/b.txt", "a/b.txt"], entries.Select(entry => entry.Name));
+        Assert.Equal(2, entries.Select(entry => entry.Key).Distinct().Count());
+        Assert.Equal(["first", "second!"], contents);
+        Assert.Equal([5L, 7L], sizes);
+        Assert.Equal(
+            ["archive.zip > a/b.txt (occurrence 1 of 2)", "archive.zip > a/b.txt (occurrence 2 of 2)"], displays);
+        Assert.Equal(new Dictionary<string, int> { ["a/b.txt"] = 2 }, container.DuplicateNames);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive that stores the same name twice keeps both entries, and that the plain
+    ///     name refers to the first of them.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_IdenticalNamesStoredTwice_BothKeptAndPlainNameIsFirst()
+    {
+        // Arrange - the same stored name twice, with different content
+        var bytes = CreateZipBytes([("a.txt", "one"), ("other.txt", "x"), ("a.txt", "two")]);
+        using var stream = new MemoryStream(bytes);
+        using var container = new ZipFileContainer(stream, "archive.zip");
+
+        // Act
+        var entries = container.GetFileEntries();
+        var contents = entries.Select(entry => ReadEntry(container, entry.Key)).ToList();
+
+        // Assert - three entries in archive order, the unshared name is its own key, a plain name is the first
+        Assert.Equal(["a.txt", "other.txt", "a.txt"], entries.Select(entry => entry.Name));
+        Assert.Equal("other.txt", entries[1].Key);
+        Assert.Equal(["one", "x", "two"], contents);
+        Assert.Equal("one", ReadEntry(container, "a.txt"));
+        Assert.Equal(new Dictionary<string, int> { ["a.txt"] = 2 }, container.DuplicateNames);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive whose names are all distinct reports no duplicate names and uses the name
+    ///     as the key.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_DistinctNames_HaveNoDuplicatesAndNameIsKey()
+    {
+        // Arrange
+        var bytes = CreateZipBytes([("a.txt", "1"), ("b.txt", "2")]);
+        using var stream = new MemoryStream(bytes);
+        using var container = new ZipFileContainer(stream, "archive.zip");
+
+        // Act
+        var entries = container.GetFileEntries();
 
         // Assert
-        Assert.Equal(["a/b.txt"], entries);
-        Assert.Equal("first", content);
+        Assert.Equal([("a.txt", "a.txt"), ("b.txt", "b.txt")], entries);
+        Assert.Empty(container.DuplicateNames);
+    }
+
+    /// <summary>
+    ///     Reads an entry of a container as text.
+    /// </summary>
+    /// <param name="container">The container that holds the entry.</param>
+    /// <param name="key">The key or name of the entry.</param>
+    /// <returns>The entry content.</returns>
+    private static string ReadEntry(IFileContainer container, string key)
+    {
+        using var reader = new StreamReader(container.OpenEntry(key));
+        return reader.ReadToEnd();
     }
 
     // ---------------------------------------------------------------------------

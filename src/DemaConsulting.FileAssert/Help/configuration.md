@@ -134,8 +134,7 @@ a `pattern` and the checks that the matching files must pass (full file:
 - tags: A list of tags, which a filter can also select.
 - files: The list of file entries of the test.
 - pattern: Required in a file entry. A glob, such as `docs/**/*.md`.
-- min, max, count: At least, at most, or exactly this many files match. Without any of them, at least one file
-  must match.
+- min, max, count: At least, at most, or exactly this many files match. Default: at least one.
 - min-size, max-size: The size limits of every matching file, in bytes.
 
 ## Content checks
@@ -153,10 +152,11 @@ per test.
 
 ## Patterns
 
-A pattern is relative to the folder of the configuration file and never
-selects a file outside it. `*` matches in one folder, `**` any number
-of folders, `?` one character, and `[a-c]` a set. The case does not matter,
-and a `\` is read as `/`. An invalid pattern is an error.
+A pattern is relative to the folder of the configuration file; `..` or an
+absolute path selects nothing, but links in the folder are followed. `*`
+matches in one folder, `**` any number of folders, `?` one character, and
+`[a-c]` a set. The case does not matter, and a `\` is read as `/`. An
+invalid pattern is an error.
 
 ## Counts
 
@@ -165,8 +165,7 @@ reports the number of matches and skips the other checks of the entry.
 
 An entry that has none of min, max, and count means `min: 1`: a pattern
 that matches no file is an error, `Error: pattern 'GLOB' in test 'NAME'
-matched no files` (example: [[#no-match]]), so a wrong pattern cannot pass
-without checking anything. Any of the three replaces that default. To say
+matched no files` (example: [[#no-match]]). Any of the three replaces that default. To say
 that no file may match, write `count: 0` or `max: 0`; `min: 0` accepts any
 number of files. A pattern inside a `zip` block follows the same rule, and
 its message ends with `in 'ARCHIVE'` ([[zip]]).

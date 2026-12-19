@@ -599,7 +599,8 @@ public partial class IntegrationTests
 
     /// <summary>
     ///     Test that a pattern that climbs out of the configuration folder matches nothing, even when the
-    ///     file it names exists there, so a configuration cannot select files outside its folder.
+    ///     file it names exists there: the pattern text cannot leave the folder. (A link inside the folder
+    ///     is followed by design, so this is not a containment guarantee.)
     /// </summary>
     [Fact]
     public void IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing()

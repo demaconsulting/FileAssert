@@ -44,7 +44,11 @@ forward slashes as the separator.
 as a valid count. Returning an empty list rather than throwing allows `Min = 0` constraints to pass
 against directories that may legitimately not exist yet.
 
-The listing uses plain `System.IO` enumeration, which follows links to folders; the matching of the
+The listing uses plain `System.IO` enumeration, which follows links to folders, and `OpenEntry` uses
+`File.OpenRead`, which follows links to files. **The container does not contain its listing or its reads to
+`BasePath`**: a symbolic link or junction inside the base folder can make a file outside it visible. That is by
+design; FileAssert is a trusted tool because the configuration is written by the user (requirement
+`FileAssert-FileAssertFile-LinksFollowed`). The matching of the
 names against a pattern is done by `FileAssertFile` in memory. A link cycle below the base folder is not
 detected (see the *FileAssertFile* design, *Known Limitation and Deferred Decision*).
 

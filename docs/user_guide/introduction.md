@@ -385,7 +385,7 @@ tests:
 ## Glob Patterns
 
 The `pattern` of a file entry selects files with a glob. The pattern is relative to the folder of the
-configuration file, not to the current folder, and it can never select a file outside that folder. The same
+configuration file, not to the current folder, and it cannot lexically leave that folder (see below). The same
 rules apply to the `pattern` of an entry in a `zip:` block, which is relative to the archive. A pattern is
 compared with the names of the files, so it needs no file to exist to be valid.
 
@@ -408,8 +408,8 @@ compared with the names of the files, so it needs no file to exist to be valid.
 - **Only files match.** A folder is never a match, and an empty folder is invisible.
 - `.` and `..` inside a pattern are collapsed (`sub/../a.txt` is `a.txt`), and repeated slashes are one slash.
   A leading `/` is ignored, so `/a.txt` is the file `a.txt` at the top. A pattern that starts with `..` or
-  names an absolute path (`C:/data/a.txt`) matches nothing, because only files below the configuration folder
-  are candidates.
+  names an absolute path (`C:/data/a.txt`) matches nothing, because only the files that are listed below the
+  configuration folder are candidates, so a pattern cannot name a file elsewhere by its path.
 - The matched files are checked in ordinal order of their paths, so the order of messages is the same on every
   run.
 - A **malformed pattern** is an error when the file is read: `**` inside a name (`**.txt`), a `[` that is not
@@ -420,8 +420,16 @@ compared with the names of the files, so it needs no file to exist to be valid.
   code 1 before any test runs.
 
 Matching is done in memory on the list of files below the configuration folder, which is listed with the
-operating system as before, so links to folders are followed. A link that points back into its own folder
-(a cycle) below the configuration folder is not detected.
+operating system as before. **Links are followed like any other entry**: a symbolic link or a junction inside
+the folder lists the files it points to, even when they are outside the folder, so a link can make a file
+outside the configuration folder visible to a pattern and to the checks. This is by design: the configuration
+is written by you and FileAssert is a trusted tool, so it does not restrict what a link inside your folder
+reaches. Only the pattern text is confined, because it cannot name a path outside the folder. A link that
+points back into its own folder (a cycle) below the configuration folder is not detected.
+
+An archive can store one name more than once, or store two names that differ only in the separator
+(`a/b.txt` and `a\b.txt`). FileAssert keeps every such entry: each one is counted and checked on its own,
+a warning names the archive and the name, and messages show `a/b.txt (occurrence 2 of 2)` to tell them apart.
 
 ### Differences from Earlier Versions
 
@@ -440,6 +448,7 @@ that does.
 | `C:a.txt` (Windows) | Matched nothing | An error when the file is read |
 | Invalid pattern in a skipped test | Not noticed | An error when the file is read |
 | Zip entry `x/../y.txt` or `a\b.txt` | Listed cleaned, then failed to open | Reported and opened as stored |
+| Zip names `a/b.txt` and `a\b.txt` | The second was dropped | Both entries, with a warning |
 
 The order in which the files of one pattern are checked is now ordinal; before, it was the order the file
 system listed them, which was not specified.

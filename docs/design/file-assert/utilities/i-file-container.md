@@ -20,6 +20,7 @@ Two implementations are provided:
 internal interface IFileContainer
 {
     IReadOnlyList<string> GetEntries();
+    IReadOnlyList<(string Name, string Key)> GetFileEntries();   // default: key = name
     Stream OpenEntry(string entryPath);
     long GetEntrySize(string entryPath);
     string GetDisplayPath(string entryPath);
@@ -28,10 +29,11 @@ internal interface IFileContainer
 
 | Member | Description |
 | :--------------------------------- | :------------------------------------------------------------------------------ |
-| `GetEntries()` | Returns all relative entry paths, using forward slashes as the path separator. |
-| `OpenEntry(string entryPath)` | Opens the named entry for sequential reading; throws `IOException` on failure. |
-| `GetEntrySize(string entryPath)` | Returns the uncompressed byte length of the named entry. |
-| `GetDisplayPath(string entryPath)` | Returns a human-readable path for the entry, used in error messages. |
+| `GetEntries()` | Returns all relative entry names, using forward slashes as the path separator. |
+| `GetFileEntries()` | Returns (name, key) pairs: the glob matches the name, and the key identifies the entry. |
+| `OpenEntry(string entryPath)` | Opens the entry (by key) for sequential reading; throws `IOException` on failure. |
+| `GetEntrySize(string entryPath)` | Returns the uncompressed byte length of the entry (by key). |
+| `GetDisplayPath(string entryPath)` | Returns a human-readable path for the entry (by key), used in error messages. |
 
 #### Design Rationale
 
@@ -57,6 +59,7 @@ internal interface IFileContainer
 | Method | Description |
 | :--- | :--- |
 | `GetEntries() → IReadOnlyList<string>` | Enumerate all entries (forward-slash paths). |
+| `GetFileEntries() → IReadOnlyList<(Name, Key)>` | Enumerate all entries with a unique identity each. |
 | `OpenEntry(string) → Stream` | Open a named entry as a readable stream. |
 | `GetEntrySize(string) → long` | Return the uncompressed byte length of an entry. |
 | `GetDisplayPath(string) → string` | Return a display path for use in error messages. |
@@ -75,7 +78,8 @@ internal interface IFileContainer
 
 #### Callers
 
-- `FileAssertFile.Run` — calls all four members to resolve, open, measure, and display entries.
+- `FileAssertFile.Run` — calls `GetFileEntries`, `OpenEntry`, `GetEntrySize`, and `GetDisplayPath` to resolve, open,
+  measure, and display entries.
 - `FileAssertZipAssert.Run` — calls `container.OpenEntry(entryPath)` to get the zip entry stream,
   then wraps it in a `ZipFileContainer` for nested assertion.
 - All 7 asserters — call `container.OpenEntry(entryPath)` and `container.GetDisplayPath(entryPath)`.

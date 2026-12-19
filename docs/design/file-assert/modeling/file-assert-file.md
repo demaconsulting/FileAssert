@@ -140,7 +140,7 @@ A configured pattern is rewritten by `NormalizePattern` and then compiled with t
 | `*` is one segment; `**` as a segment spans folders | `**/*.txt` includes top-level files. |
 | `?` is one character; `[abc]`, `[a-z]`, `[!abc]` are classes | `[?]` and `[[]` are a literal `?` and `[`. |
 | `.` and `..` collapse; repeated `/` is one | `sub/../a.txt` is `a.txt`; `sub//a.txt` is `sub/a.txt`. |
-| A leading `..` or an absolute form | Matches nothing: only entries below the container are candidates. |
+| A leading `..` or an absolute form | Matches nothing: the pattern text cannot name a path elsewhere. |
 | Malformed pattern | `InvalidOperationException` from `Create`; see below. |
 
 A malformed pattern is `**` inside a segment, an unclosed `[`, a `..` after a wildcard, or on Windows a
@@ -153,7 +153,7 @@ under the name the archive stores. A rooted entry name (`/rooted.txt`) never mat
 The differences from the glob engine used before FileScope (Microsoft.Extensions.FileSystemGlobbing) are listed
 for users in the User Guide (*Glob patterns*) and are pinned, one expectation each, by the glob regression tests,
 which mark every changed expectation. The preserved behaviors (leading slash, trailing slash, final `**`,
-`.`-segments, outside-the-container patterns) are the ones a configuration was most likely to rely on.
+`.`-segments, patterns that leave the container lexically) are the ones a configuration was most likely to rely on.
 
 #### Performance
 
@@ -193,8 +193,13 @@ both engines share, so the end-to-end change is within 5 percent either way.
 #### Known Limitation and Deferred Decision
 
 Directory entries are listed with `Directory.EnumerateFiles(AllDirectories)`, as before, which follows links to
-folders. A link cycle below the configuration folder (for example a junction that points at its own parent) is
-therefore not detected: the listing does not end, or ends with a path-too-long error, exactly as it did before
+folders, and the matched files are read with `File.OpenRead`, which follows links to files. **Links are followed
+by design**: a symbolic link or junction inside the base folder lists, and lets the checks read, the files it
+points to, even when they are outside the base folder. FileAssert is a trusted tool (the user writes the
+configuration and the folder it describes), so the contract is only that a *pattern* cannot lexically escape the
+base folder (see *Glob Semantics*); the listing and the reads are not contained, and no requirement says they
+are. A link cycle below the configuration folder (for example a junction that points at its own parent) is
+also not detected: the listing does not end, or ends with a path-too-long error, exactly as it did before
 this change. This is unchanged behavior and is recorded here as a known limitation.
 
 FileScope offers an on-disk traversal (`Scope.Glob`) that terminates on a link cycle and reports it. It was
@@ -234,9 +239,16 @@ handling of a literal base on case-sensitive file systems, which is why it is no
 - **One in-memory matcher for both containers**: The `FileScope` `GlobPattern` decides from the entry name alone,
   so the directory container and the zip container share one engine and one set of semantics. Directory entries
   are still listed with plain `System.IO` enumeration (see *Known Limitation and Deferred Decision*). Because
-  only entries below the container are ever candidates, a pattern is always relative to the container and can
-  never select a file outside it. A `GlobPattern` is used rather than a `PatternList` so that a leading `!` stays
+  the match is decided from the name alone, a pattern is always relative to the container and its text cannot
+  lexically leave it (`..` beyond the top and absolute forms select nothing). This is not a containment
+  guarantee: the listing follows links, so a link inside the folder can make an outside file visible, by design.
+  A `GlobPattern` is used rather than a `PatternList` so that a leading `!` stays
   an ordinary character of a name.
+- **Entries are carried by key, not by name**: `Run` obtains `(name, key)` pairs from
+  `IFileContainer.GetFileEntries()`, matches the glob against the name, and passes the key to the asserters. A
+  container whose names are unique uses the name as the key (the interface default); `ZipFileContainer` gives
+  entries that share a name distinct keys, so none is dropped, the count includes every entry, and every matched
+  entry is checked. The matches are sorted by name with a stable sort, so entries of one name stay in archive order.
 - **Pattern compiled at creation**: A malformed pattern is a configuration error, reported with the pattern and
   the test name when the configuration is loaded. The consequence is that an invalid pattern in a test that a
   test filter would skip still fails the load.

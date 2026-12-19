@@ -22,6 +22,7 @@ sections:
                   - FileAssert-ZipFileContainer-SlashNormalization
                   - FileAssert-ZipFileContainer-DirectoryMarkerExclusion
                   - FileAssert-ZipFileContainer-ReportedNameLookup
+                  - FileAssert-ZipFileContainer-DuplicateNames
                 tests:
                   - ZipFileContainer_GetEntries_ReturnsFileEntriesWithForwardSlashes
 
@@ -35,7 +36,27 @@ sections:
                   turn a valid archive into a failed run, so every listed name must resolve to its entry.
                 tests:
                   - ZipFileContainer_StoredOddNames_AreOpenableUnderReportedNames
-                  - ZipFileContainer_DuplicateNormalizedNames_ReportOneNameForFirstEntry
+
+              - id: FileAssert-ZipFileContainer-DuplicateNames
+                title: |
+                  The ZipFileContainer class shall keep every file entry whose reported name another entry also
+                  has (the same stored name twice, or names that differ only in the separator), give each an
+                  identity that opens, sizes, and displays that entry alone, and report which names are shared so
+                  that the caller can warn.
+                justification: |
+                  Silently dropping an entry would let an archive pass without one of its entries being counted
+                  or checked, which defeats the purpose of the tool. Keeping each entry under an unambiguous
+                  identity makes the counts include every entry and makes every matched entry be asserted, and
+                  the shared names let the tool tell the user that the archive is ambiguous.
+                tests:
+                  - ZipFileContainer_SlashAndBackslashVariants_BothKeptWithDistinctKeys
+                  - ZipFileContainer_IdenticalNamesStoredTwice_BothKeptAndPlainNameIsFirst
+                  - ZipFileContainer_DistinctNames_HaveNoDuplicatesAndNameIsKey
+                  - FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized
+                  - FileAssertZipAssert_Run_DuplicateIdenticalNames_BothCountedAndAsserted
+                  - FileAssertZipAssert_Run_DuplicateIdenticalNames_CountOneFails
+                  - FileAssertZipAssert_Run_SlashAndBackslashVariants_BothCountedAndAsserted
+                  - FileAssertZipAssert_Run_DistinctNames_NoWarning
 
               - id: FileAssert-ZipFileContainer-SlashNormalization
                 title: |

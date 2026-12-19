@@ -91,12 +91,13 @@ mark.
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-InMemoryMatching`.
 
-#### FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside
+#### FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
 
 **Scenario**: FileAssert matches a leading-slash pattern, a pattern that climbs to the parent folder, and an absolute
 pattern against a real directory.
 
-**Expected**: Only the leading-slash pattern selects the file; the other two select nothing.
+**Expected**: Only the leading-slash pattern selects the file; the other two select nothing. (Matching decides from
+the pattern text and the names only; the directory listing follows links, which is by design.)
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-InMemoryMatching`.
 

@@ -99,7 +99,9 @@ internal sealed class FileAssertZipAssert
     ///     Each file assertion is run with a scoped context that prepends the zip display path
     ///     to every error message, providing breadcrumb-style context for nested archives.
     ///     If the entry cannot be opened or parsed as a zip archive, a single error is written
-    ///     and no further assertions are evaluated.
+    ///     and no further assertions are evaluated. When the archive holds several entries under
+    ///     one name (the same name stored twice, or names that differ only in the separator), a warning
+    ///     names the archive and the name; every such entry is still counted and checked.
     /// </remarks>
     /// <param name="context">The context used for reporting errors. Must not be null.</param>
     /// <param name="container">The container from which the zip entry is opened. Must not be null.</param>
@@ -142,6 +144,16 @@ internal sealed class FileAssertZipAssert
 
         using (zipContainer)
         {
+            // Warn about every name that more than one entry of the archive carries. Nothing is dropped:
+            // each such entry is counted and checked on its own, so the warning only tells the user why
+            // the archive holds more entries of that name than a person would expect.
+            foreach (var (name, count) in zipContainer.DuplicateNames.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                context.WriteWarning(
+                    $"Zip archive '{displayPath}' holds {count} entries named '{name}'; " +
+                    "every one is counted and checked");
+            }
+
             // Run each file assertion against the zip container; breadcrumb context is
             // already baked into every display path produced by ZipFileContainer.GetDisplayPath.
             // The archive display path is passed so a pattern that matches nothing names the archive.

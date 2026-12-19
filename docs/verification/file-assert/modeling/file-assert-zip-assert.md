@@ -236,6 +236,43 @@ on a matching entry fails. A `CapturingContext` collects the error message.
 **Expected**: The captured error message contains both the zip file name and the failing entry path
 as breadcrumb segments.
 
+##### FileAssertZipAssert_Run_DuplicateIdenticalNames_BothCountedAndAsserted
+
+**Scenario**: An archive stores `a.txt` twice (the first copy holds `good`, the second `bad`); the entry pattern
+`a.txt` has `count: 2` and a text rule that requires `good`.
+
+**Expected**: Both entries are counted (the count is met), the rule fails on the second copy only, so exactly
+one error that names `<archive> > a.txt (occurrence 2 of 2)` is written, and exactly one warning names the
+archive and `2 entries named 'a.txt'`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### FileAssertZipAssert_Run_DuplicateIdenticalNames_CountOneFails
+
+**Scenario**: The same archive shape with `count: 1`.
+
+**Expected**: The error `matched 2 file(s), but expected exactly 1`: a duplicate cannot hide behind the first copy.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### FileAssertZipAssert_Run_SlashAndBackslashVariants_BothCountedAndAsserted
+
+**Scenario**: An archive stores `a/b.txt` (`good`) and `a\b.txt` (`bad`); the pattern `a/b.txt` has `count: 2` and
+a text rule that requires `good`.
+
+**Expected**: Both entries are counted and asserted: one error names `<archive> > a/b.txt (occurrence 2 of 2)`,
+and one warning names `2 entries named 'a/b.txt'`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### FileAssertZipAssert_Run_DistinctNames_NoWarning
+
+**Scenario**: An archive stores `a.txt` and `b.txt`, and the text rule fails on `b.txt`.
+
+**Expected**: The error names `<archive> > b.txt` with no occurrence suffix, and no warning is written.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
 #### End-to-End Test Scenarios
 
 ##### IntegrationTest_ZipAssert_TextAssertionPassing_ReturnsZero

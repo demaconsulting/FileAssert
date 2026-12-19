@@ -104,12 +104,32 @@ the glob matcher now reports entries under the names the container lists.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-ReportedNameLookup`.
 
-##### ZipFileContainer_DuplicateNormalizedNames_ReportOneNameForFirstEntry
+##### ZipFileContainer_SlashAndBackslashVariants_BothKeptWithDistinctKeys
 
-**Scenario**: A zip stores `a/b.txt` and `a\b.txt`, which collapse to the same forward-slash name.
+**Scenario**: A zip stores `a/b.txt` (`first`) and `a\b.txt` (`second!`), which report the same forward-slash
+name. The test lists the names and the (name, key) pairs, then reads, sizes, and displays each entry by its key.
 
-**Expected**: One name `a/b.txt` is listed, and it opens the first of the two entries.
+**Expected**: Both entries are listed (`a/b.txt` twice) with two distinct keys; the keys read `first` and
+`second!`, size 5 and 7, and display as `archive.zip > a/b.txt (occurrence 1 of 2)` and `... (occurrence 2 of 2)`;
+`DuplicateNames` is `a/b.txt` with 2.
 
-**Boundary / error path**: Two stored names that collapse to one reported name.
+**Boundary / error path**: Two stored names that report one name; none is dropped.
 
-**Requirement coverage**: `FileAssert-ZipFileContainer-ReportedNameLookup`.
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### ZipFileContainer_IdenticalNamesStoredTwice_BothKeptAndPlainNameIsFirst
+
+**Scenario**: A zip stores `a.txt`, `other.txt`, and `a.txt` again, with different content.
+
+**Expected**: Three entries in archive order; `other.txt` has itself as its key; the keys read `one`, `x`, and
+`two`; the plain name `a.txt` opens the first entry; `DuplicateNames` is `a.txt` with 2.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### ZipFileContainer_DistinctNames_HaveNoDuplicatesAndNameIsKey
+
+**Scenario**: A zip stores `a.txt` and `b.txt`.
+
+**Expected**: Each key equals its name and `DuplicateNames` is empty.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.

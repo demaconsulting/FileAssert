@@ -554,20 +554,29 @@ sections:
           The FileAssert tool shall select files with glob patterns that are relative to the folder of the
           configuration file (or to a zip archive), mean the same on every platform (a single-segment
           wildcard, a recursive wildcard, a one-character wildcard, bracket character classes, case ignored,
-          dot-prefixed names matched), never select a file outside that folder, and report a malformed
-          pattern as an error that names the pattern and the test.
+          dot-prefixed names matched), not be able to name a path outside that folder by their text (the
+          folder is listed, so a symbolic link or junction inside it is followed like any other entry), and
+          report a malformed pattern as an error that names the pattern and the test.
         justification: |
           A configuration committed to a repository must select the same files on every developer machine
-          and CI runner, or a check passes on one machine and fails on another. A pattern that could reach
-          outside the configuration folder would let a check depend on files the repository does not own,
-          and a malformed pattern must be found when the configuration is loaded, not silently ignored.
+          and CI runner, or a check passes on one machine and fails on another. A pattern whose text could
+          name a path outside the configuration folder would make a check depend on files by their location
+          rather than on the folder the configuration describes. This is a property of the pattern text, not a
+          security boundary: FileAssert is a trusted tool whose configuration is written by the user, so a
+          link inside the folder is followed and can make a file outside it visible, by design. A malformed
+          pattern must be found when the configuration is loaded, not silently ignored.
         tags: [system]
         children:
           - FileAssert-FileAssertFile-GlobSemantics
+          - FileAssert-FileAssertFile-LinksFollowed
           - FileAssert-FileAssertFile-InvalidPattern
           - FileAssert-FileAssertFile-OrdinalOrder
           - FileAssert-ZipFileContainer-ReportedNameLookup
+          - FileAssert-ZipFileContainer-DuplicateNames
         tests:
+          - IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
+          - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
+          - IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
           - IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
           - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
           - IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest

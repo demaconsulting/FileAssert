@@ -61,7 +61,8 @@ The system-level verification is considered complete and passing when:
    that cannot be created, an option given in place of a value, or a configuration file that is not valid YAML
    gives an `Error:` line and exit code 1.
 7. Glob patterns select the same files on every platform (case ignored, dot files matched, `?` and bracket
-   classes), never select a file outside the configuration folder, and a malformed pattern gives an `Error:`
+   classes), cannot name a path outside the configuration folder by their text (a link inside the folder is
+   followed, by design), and a malformed pattern gives an `Error:`
    line that names the pattern and the test and exit code 1.
 
 Failure of any single integration test scenario constitutes a system-level acceptance failure.
@@ -204,7 +205,9 @@ folder.
 **Scenario**: The configuration file is in a folder, and its pattern `../outer.txt` names a file that exists
 beside that folder.
 
-**Expected**: Exit code 1; the output reports that the pattern matched no files.
+**Expected**: Exit code 1; the output reports that the pattern matched no files. This shows that the pattern
+text cannot climb out of the folder; it does not say that a link inside the folder cannot reach outside (a link
+is followed, by design; see `FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead`).
 
 ### IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
 

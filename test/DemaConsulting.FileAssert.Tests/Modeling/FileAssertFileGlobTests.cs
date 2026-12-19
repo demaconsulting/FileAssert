@@ -775,6 +775,36 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
+    ///     Verifies that entries stored as <c>a/b.txt</c> and <c>a\b.txt</c> are two matches of the pattern
+    ///     <c>a/b.txt</c>: each is sized as itself under its own display name, and the match count includes both.
+    /// </summary>
+    /// <remarks>
+    ///     Changed since the first FileScope commit: the container used to keep only the first of two entries
+    ///     whose names collapse to the same forward-slash name, so the second was neither counted nor checked.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized()
+    {
+        // Arrange - the two entries have different sizes, so a lookup by name alone would show the same size twice
+        var file = FileAssertFile.Create(
+            new FileAssertFileData { Pattern = "a/b.txt", Count = 2, MaxSize = 0 });
+        var context = new RecordingContext();
+        using var container = new ZipFileContainer(
+            new MemoryStream(BuildZip(("a/b.txt", new byte[] { 1 }), ("a\\b.txt", new byte[] { 1, 2 }))), "test.zip");
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - count 2 is met and each entry is measured as itself
+        Assert.Equal(
+            [
+                "File 'test.zip > a/b.txt (occurrence 1 of 2)' is 1 byte(s), which exceeds the maximum 0 bytes",
+                "File 'test.zip > a/b.txt (occurrence 2 of 2)' is 2 byte(s), which exceeds the maximum 0 bytes"
+            ],
+            context.Errors);
+    }
+
+    /// <summary>
     ///     Verifies that patterns inside a zip archive nested in another archive follow the same
     ///     case-insensitive rules at every level.
     /// </summary>
@@ -864,11 +894,13 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Verifies that a pattern is relative to the container: a leading slash names the container's own
-    ///     top level, and a pattern that climbs out of the container or names an absolute path selects nothing.
+    ///     Verifies that a pattern is relative to the container and cannot lexically leave it: a leading slash
+    ///     names the container's own top level, and a pattern that climbs out of the container or names an
+    ///     absolute path selects nothing. (This is about the pattern text only; links are followed, see
+    ///     <see cref="FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead"/>.)
     /// </summary>
     [Fact]
-    public void FileAssertFile_Run_GlobSemantics_ContainerRelative_NeverSelectsOutside()
+    public void FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape()
     {
         // Arrange - a real directory with a file that the parent and absolute patterns name exactly
         using var scratch = ScratchDirectory.Create();
@@ -886,6 +918,47 @@ public class FileAssertFileGlobTests
             () => Assert.Equal(["a.txt"], leadingSlash),
             () => Assert.Empty(parent),
             () => Assert.Empty(absoluteMatch));
+    }
+
+    /// <summary>
+    ///     Verifies that a symbolic link or junction inside the base folder is followed like any other entry,
+    ///     so a link to a file or folder outside the base folder makes that file visible: it is matched and
+    ///     its content is read. This is by design (the configuration is written by the user, so the tool is
+    ///     trusted); the pattern itself still cannot leave the folder.
+    /// </summary>
+    /// <param name="kind">The kind of link to create.</param>
+    /// <param name="link">The link, relative to the base folder.</param>
+    /// <param name="target">The target outside the base folder, relative to the scratch folder.</param>
+    /// <param name="pattern">The pattern that selects the file through the link.</param>
+    [Theory]
+    [InlineData(LinkKind.SymbolicLinkFile, "secret-link.txt", "outside/secret.txt", "secret-link.txt")]
+    [InlineData(LinkKind.Junction, "out-folder", "outside", "out-folder/secret.txt")]
+    [InlineData(LinkKind.SymbolicLinkFolder, "out-folder", "outside", "out-folder/secret.txt")]
+    public void FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead(
+        LinkKind kind, string link, string target, string pattern)
+    {
+        // Arrange - the base folder holds only the link; the file it reaches lives beside the base folder
+        using var scratch = ScratchDirectory.Create();
+        scratch.WriteText("base/own.txt", "inside");
+        scratch.WriteText("outside/secret.txt", "outside-secret");
+        CreateLinkOrSkip(scratch, kind, "base/" + link, target);
+        var basePath = scratch.PathOf("base");
+        var file = FileAssertFile.Create(
+            new FileAssertFileData
+            {
+                Pattern = pattern,
+                Count = 1,
+                Text = [new FileAssertRuleData { Contains = "outside-secret" }]
+            });
+        var context = new RecordingContext();
+        using var container = new DirectoryFileContainer(basePath);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the file reached through the link is matched and read, and it is not under the base folder
+        Assert.Empty(context.Errors);
+        Assert.StartsWith("..", Path.GetRelativePath(basePath, scratch.PathOf("outside/secret.txt")));
     }
 
     /// <summary>

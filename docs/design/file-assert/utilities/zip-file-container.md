@@ -20,9 +20,12 @@ internal ZipFileContainer(Stream stream, string displayName)
 
 Opens a `ZipArchive` from `stream` with `ZipArchiveMode.Read` and `leaveOpen: false`. The
 `displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. The
-constructor also indexes the file entries (directory markers excluded) by their forward-slash name,
-mapping each name to the archive entry that holds it; when two stored names collapse to the same name,
-the first entry in the archive is the one the name refers to.
+constructor also lists the file entries (directory markers excluded) under their forward-slash name and
+gives each an identity (a *key*) that is unique in the archive. No entry is ever dropped: when two entries
+report the same name (the same name stored twice, or `a/b.txt` and `a\b.txt`), both are kept. The key of an
+entry with a unique name is the name itself; the key of an entry whose name is shared is the name, a NUL
+character, and the position of the entry in the archive, so the duplicates stay distinct. The constructor also
+records which names are shared, and how many entries carry each, in `DuplicateNames`.
 
 The `leaveOpen: false` parameter means that when `ZipFileContainer` is disposed, the `ZipArchive`
 closes the underlying `stream` automatically.
@@ -47,9 +50,32 @@ and the glob matcher (which cleans such forms) is the caller's concern.
 
 **Steps:**
 
-1. Take the keys of the index built by the constructor (`FullName.Replace('\\', '/')` of each
-   non-directory entry).
-2. Return them as a read-only list.
+1. Take the name of every listed entry (`FullName.Replace('\\', '/')` of each non-directory entry).
+2. Return them as a read-only list in archive order. A shared name appears once for each entry that carries
+   it, so the count of a pattern includes every entry.
+
+##### GetFileEntries Method
+
+```csharp
+public IReadOnlyList<(string Name, string Key)> GetFileEntries()
+```
+
+Returns every file entry as a (name, key) pair in archive order. `FileAssertFile.Run` matches the glob
+against the name and carries the key to the asserters, which pass it back to `OpenEntry`, `GetEntrySize`,
+and `GetDisplayPath`, so each matched entry is read, measured, and reported as itself even when another entry
+has the same name.
+
+##### DuplicateNames Property
+
+```csharp
+internal IReadOnlyDictionary<string, int> DuplicateNames { get; }
+```
+
+The names that more than one entry carries, with the number of entries for each. The container has no access
+to the run context, so the caller emits the warning: `FileAssertZipAssert.Run` writes one warning per shared
+name (`Zip archive '{archive}' holds {n} entries named '{name}'; every one is counted and checked`) through
+`IContext.WriteWarning` before it runs the file assertions. A warning does not change the exit code; the
+failures of the individual entries do.
 
 ##### OpenEntry Method
 
@@ -57,12 +83,13 @@ and the glob matcher (which cleans such forms) is the caller's concern.
 public Stream OpenEntry(string entryPath)
 ```
 
-Finds the zip entry that the given reported name refers to and opens it for reading via
+Finds the zip entry that the given key or reported name refers to and opens it for reading via
 `entry.Open()`. The supplied `entryPath` is normalized by replacing any `\` with `/` before the
-lookup in the index, mirroring the normalization performed by `GetEntries()` so that
+lookup, mirroring the normalization performed by `GetEntries()` so that
 callers using either separator can locate entries, and so that an entry stored with backslashes
-(which `_archive.GetEntry` would not find under the forward-slash name) is found. Throws
-`IOException` with a descriptive message when the entry is not found.
+(which `_archive.GetEntry` would not find under the forward-slash name) is found. The lookup tries the key
+first (which finds exactly one entry), then the plain name (which finds the first entry that carries it, the
+only one for a name that is not shared). Throws `IOException` with a descriptive message when neither is found.
 
 **Why `IOException` rather than `FileNotFoundException`:** `FileNotFoundException` implies a
 file-system file. Inside a zip archive the abstraction is a "stream entry", so the more general
@@ -85,8 +112,10 @@ is normalized by replacing any `\` with `/` before the index lookup, mirroring `
 public string GetDisplayPath(string entryPath)
 ```
 
-Returns `"{_displayName} > {entryPath}"`. This provides a breadcrumb-style path that includes
-the archive name, enabling users to trace nested errors back through the archive hierarchy.
+Returns `"{_displayName} > {entry}"`. This provides a breadcrumb-style path that includes
+the archive name, enabling users to trace nested errors back through the archive hierarchy. An entry whose
+name is shared is shown as `{name} (occurrence N of M)` so a message about one cannot be mistaken for a
+message about another.
 
 For example, if `displayName` is `"outer.zip"` and `entryPath` is `"lib/inner.dll"`, the
 display path is `"outer.zip > lib/inner.dll"`.
@@ -123,6 +152,11 @@ it also closes and disposes the underlying stream.
   name, so the container looks entries up in its own index; every listed entry can be opened and sized.
   (Before the index existed, an entry stored with a backslash, or with `..` in its name, was listed but
   could not be opened.)
+- **Never drop an entry (fail loudly)**: An archive can hold several entries under one reported name. Keeping
+  only the first (as an earlier version did) would let the others be neither counted nor checked, with no
+  sign of it. Each entry has a unique key instead, and the caller warns about the shared names, so the
+  counts include every entry and every matched entry is asserted. `FileAssertFile` treats the key as an
+  opaque string, so the asserters are unchanged.
 - **Display name as breadcrumb prefix**: Embedding the archive name in `GetDisplayPath` makes
   error messages self-explanatory without requiring the asserter to format the path itself.
 
@@ -131,7 +165,10 @@ it also closes and disposes the underlying stream.
 | Field | Type | Description |
 | :------------- | :------------ | :------------------------------------------------------- |
 | `_archive` | `ZipArchive` | The open zip archive wrapping the supplied stream. |
-| `_entries` | `Dictionary<string, ZipArchiveEntry>` | File entries keyed by forward-slash name; first wins. |
+| `_files` | `IReadOnlyList<ZipFileItem>` | Every file entry (name, key, display, archive entry), in order. |
+| `_byKey` | `Dictionary<string, ZipFileItem>` | The entries by key; the identity that the members accept. |
+| `_firstByName` | `Dictionary<string, ZipFileItem>` | The first entry with each name (plain-name lookup). |
+| `DuplicateNames` | `IReadOnlyDictionary<string, int>` | The shared names with the number of entries for each. |
 | `_displayName` | `string` | The archive's display name for breadcrumb path building. |
 
 #### Key Methods
@@ -139,7 +176,8 @@ it also closes and disposes the underlying stream.
 | Method | Description |
 | :---------------------------------------- | :------------------------------------------------------------------- |
 | `ZipFileContainer(Stream, string)` | Constructor: opens `ZipArchive` from stream. |
-| `GetEntries() → IReadOnlyList<string>` | Enumerate all file entries (no directory markers) with `/` paths. |
+| `GetEntries() → IReadOnlyList<string>` | Name of every file entry (no directory markers) with `/` paths. |
+| `GetFileEntries() → IReadOnlyList<(Name, Key)>` | Name and unique identity of every file entry. |
 | `OpenEntry(string) → Stream` | Open a named entry; throws `IOException` when not found. |
 | `GetEntrySize(string) → long` | Return the uncompressed size of a named entry. |
 | `GetDisplayPath(string) → string` | Return `"{displayName} > {entryPath}"` for error messages. |

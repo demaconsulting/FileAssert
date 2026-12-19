@@ -34,8 +34,10 @@ dot-prefixed names matched, braces literal) and keeps the compiled `GlobPattern`
 `PatternList` so that a leading `!` stays an ordinary character of a name. It rewrites the configured pattern first
 (forward slashes, no leading slash, a trailing slash or final `**` selects the files beneath a folder) so that
 configurations written for earlier releases keep their meaning. The directory and the zip container list their own
-entries and `FileAssertFile` matches the names in memory, so both use one engine, a pattern is always relative to
-the listed folder, and no pattern can select a file outside it. The matches are sorted with an ordinal comparison.
+entries and `FileAssertFile` matches the names in memory, so both use one engine and a pattern is always
+relative to the listed folder: its text cannot name a path outside it. The listing itself follows links (a link
+can make an outside file visible, by design; FileAssert is a trusted tool). The matches are sorted with an
+ordinal comparison.
 
 `PathHelpers` is the only unit that writes output: it opens `Scope.Trusted()` for the duration of one call (the scope
 holds no operating-system handle, so disposing it does not affect a stream it returned) and calls `WriteAllText` for a

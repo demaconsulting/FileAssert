@@ -71,6 +71,10 @@ an entry is named as the archive stores it. Sizes are the uncompressed sizes of 
 an entry that has none of min, max, and count means `min: 1`; use
 `count: 0` or `max: 0` when the archive must not have the entry.
 
+An archive may store one name more than once, or `a/b.txt` and `a\b.txt`.
+Every such entry is counted and checked, and a warning names the archive and
+the name. Messages tell the entries apart: `a/b.txt (occurrence 2 of 2)`.
+
 ## Formats
 
 Any zip format works, so the same block checks a NuGet package (.nupkg) or
