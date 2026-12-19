@@ -177,15 +177,17 @@ its own process, in parallel. The `cov:` counter of libFuzzer is the counter of 
 the size of the covered feature set is `ft:`.
 
 The runs below are the runs on the final code of that campaign; the runs before a fix are listed only where they found
-something. The `yaml` and `config` rows were measured on YamlDotNet 18.1.1, before the move to SharpYaml, and are
-history: the harness code of both targets is unchanged, and the campaign on SharpYaml is run and recorded with the bump
-procedure of the OTS item (`docs/design/ots/sharpyaml.md`). A target counts as clean when it ran for the whole time
-without an artifact. The second run of a target continues from the corpus of the first; the two yaml runs are
-independent processes.
+something. The first `yaml` and `config` rows were measured on YamlDotNet 18.1.1, before the move to SharpYaml, and are
+history; the rows marked SharpYaml are the campaign after the move (the harness code of both targets is unchanged, and
+SharpYaml was instrumented). A target counts as clean when it ran for the whole time without an artifact. The second
+run of a target continues from the corpus of the first; the two yaml runs are independent processes. The two SharpYaml
+runs were made in parallel, on the same machine, from the committed seeds; no input from either run was added to the
+corpus, because they found nothing that the committed seeds do not already reach.
 
 | Target | Run | Executions | Exec/s | ft | Corpus |
 | :----- | :-- | ---: | ---: | ---: | :----- |
-| config | 30 min | 6,363,335 | 3,533 | 25,586 | 2,122 / 1,316 KB |
+| config (YamlDotNet, history) | 30 min | 6,363,335 | 3,533 | 25,586 | 2,122 / 1,316 KB |
+| config (SharpYaml) | 20 min | 3,341,415 | 2,782 | 24,717 | 1,989 / 523 KB |
 | text | 10 min | 4,844,715 | 8,061 | 77 | 7 / 43 B |
 | text | 10 min | 6,473,916 | 10,771 | 77 | 6 / 39 B |
 | xml | 10 min | 3,486,893 | 5,801 | 141 | 17 / 3.7 KB |
@@ -194,8 +196,9 @@ independent processes.
 | html | 10 min | 1,783,576 | 2,967 | 8,910 | 1,105 / 959 KB |
 | json | 10 min | 3,237,403 | 5,386 | 175 | 23 / 607 B |
 | json | 10 min | 4,340,396 | 7,221 | 175 | 22 / 491 B |
-| yaml | 30 min | 9,588,258 | 5,323 | 17,349 | 1,940 / 1,193 KB |
-| yaml | 30 min | 9,209,010 | 5,113 | 18,131 | 2,050 / 930 KB |
+| yaml (YamlDotNet, history) | 30 min | 9,588,258 | 5,323 | 17,349 | 1,940 / 1,193 KB |
+| yaml (YamlDotNet, history) | 30 min | 9,209,010 | 5,113 | 18,131 | 2,050 / 930 KB |
+| yaml (SharpYaml) | 20 min | 3,546,003 | 2,952 | 18,542 | 1,690 / 422 KB |
 | zip | 30 min | 10,575,618 | 5,872 | 17,916 | 1,460 / 908 KB |
 | zip | 30 min | 10,591,186 | 5,880 | 19,471 | 1,090 / 673 KB |
 | pdf | 30 min | 1,665,750 | 924 | 51,276 | 3,309 / 5,645 KB |
@@ -219,8 +222,9 @@ and PdfKit are instrumented), and the corpora of yaml, config, zip, and pdf were
 Findings, by target:
 
 - yaml: three with YamlDotNet (the `ArgumentException`, and the two stack overflows of the previous section); fixed and
-  re-run clean.
-- config: the first stack overflow, through the configuration schema check; fixed and re-run clean.
+  re-run clean. With SharpYaml: no crash, hang, out-of-memory, stack overflow, or slow input in 3.5 million executions.
+- config: the first stack overflow with YamlDotNet, through the configuration schema check; fixed and re-run clean.
+  With SharpYaml: no finding in 3.3 million executions.
 - Every other target: no crash, hang, out-of-memory, or slow input in any run.
 
 ## Memory and time at the production limits
@@ -249,7 +253,8 @@ limit per run (peak resident set size and wall time of the whole process, includ
 | Zip, one entry of 2 GiB of zeros (2 MB), as text | 181 MB | 0.5 s | failed with the content limit |
 
 No input needed more than 1.6 GB. The YAML rows were measured with YamlDotNet, before the move to SharpYaml. SharpYaml
-builds a larger tree (in the migration spike its worst case, 16 MiB of empty flow sequences, needed about 1.8 GB), and
+builds a larger tree (in the migration evaluation, not re-measured since, its worst case, 16 MiB of empty flow
+sequences, needed about 1.8 GB), and
 it fails an alias bomb at the fixed bound of 100,000 expanded nodes instead of leaving it unexpanded. The longest run,
 43 seconds, was `//a[contains(.,'x')]` on the 999-level XML: an XPath that visits the 4.2 million siblings below each of
 999 nested elements, a cost that the query of the user decides. No limit was lowered. HTML (about 550 bytes per element
@@ -264,4 +269,6 @@ Both kinds are replayed by the normal tests and kept when the generated seeds ar
 added, for both the `yaml` and the `config` target, `regression-alias-expansion.seed` (an alias fan-out that the bound
 of 100,000 nodes refuses), `regression-nesting-limit.seed` (65 levels of flow sequences, one beyond the fixed limit),
 and `tags-and-yaml12.seed` (tags, YAML 1.1 booleans, an octal-looking number, a merge key, a repeated key, and a
-document marker), so the new rules are reached from the first execution.
+document marker), so the new rules are reached from the first execution. The SharpYaml campaign saved no crash and
+added no seed; its working corpora (about 1,700 and 2,000 inputs) were replayed once against the plain harness with no
+failure.
