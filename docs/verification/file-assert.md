@@ -763,6 +763,16 @@ parser's message naming the limit of 1000 nested tags; the results file records 
 healthy test as `Passed`. The test asserts no time budget: the nesting limit makes it fast, and a regression would make
 it very slow.
 
+### IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
+
+**Scenario**: A configuration holds two tests: a `yaml:` check of a file whose mapping key is an alias of an anchor that
+is defined later in the document (`a: 1`, then `*b: &b 1`), and a healthy text file. YamlDotNet recurses without end
+on such a document and ends the process with a stack overflow that cannot be caught; the fuzz campaign found it.
+
+**Expected**: Exit code 1; the run completes with none of `Stack overflow` or `failed unexpectedly`; the YAML file
+fails with `could not be parsed as a YAML document`; the results file records the first test as `Failed` and the
+healthy test as `Passed`.
+
 ### IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
 
 **Scenario**: An HTML assertion is configured with an XPath query that yields no matching elements

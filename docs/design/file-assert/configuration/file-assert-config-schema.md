@@ -59,7 +59,8 @@ one-based and are those of the key.
 
 `Validate` works in these steps:
 
-1. Loads the text into a `YamlDotNet.RepresentationModel.YamlStream` inside a `using` for the `StringReader`.
+1. Loads the text into a `YamlDotNet.RepresentationModel.YamlStream` through `SafeYamlLoader`, inside a `using` for
+   the `StringReader`.
    Invalid YAML, and a key that repeats within one mapping, throw a `YamlException` here, which is
    propagated unchanged.
 2. Returns when the stream has no document (empty or comment-only text). A root that is not a mapping is
@@ -169,6 +170,7 @@ The class has no instance data.
 | :------- | :------- |
 | Null argument | `ArgumentNullException` propagated to the caller. |
 | Invalid YAML or a repeated key | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
+| An alias in a mapping key is not an earlier scalar | `YamlException` from `SafeYamlLoader`, with its position. |
 | The YAML parser gives up (nesting beyond its limit) | `InvalidOperationException` naming the parser. |
 | Unknown key longer than `MaxSuggestKeyLength` | No suggestion; the message shows the first 64 characters and `...`. |
 | Unknown key | `InvalidOperationException` with the message above (`Error:`, exit 1). |

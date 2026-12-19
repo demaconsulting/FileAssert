@@ -864,8 +864,10 @@ sections:
         children:
           - FileAssert-Modeling-HostileContent
           - FileAssert-Configuration-HostileConfiguration
+          - FileAssert-Utilities-SafeYamlLoading
         tests:
           - IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
+          - IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
 
       - id: FileAssert-System-ResourceLimits
         title: |

@@ -127,3 +127,16 @@ sections:
               - FileAssert-ZipFileContainer-NestedArchiveLimit
             tests:
               - Utilities_ResourceLimits_ZipBombAndOversizeContent_FailCleanly
+
+          - id: FileAssert-Utilities-SafeYamlLoading
+            title: |
+              The Utilities subsystem shall load a YAML document in a way that refuses, as an ordinary YAML
+              error of that document, an alias in a mapping key that makes the YAML library overflow the stack.
+            justification: |
+              A stack overflow ends the process and cannot be caught, so a single hostile or damaged YAML file
+              would take down a whole run and every other test with it. Loading all YAML (the configuration
+              and the files under test) through one unit keeps the protection in one place.
+            children:
+              - FileAssert-SafeYamlLoader-AliasInKey
+            tests:
+              - Utilities_SafeYamlLoading_ForwardAliasKey_ThrowsYamlException

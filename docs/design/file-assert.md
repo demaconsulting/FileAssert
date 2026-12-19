@@ -44,7 +44,8 @@ one or more units:
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
-| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate, InputLimits |
+| | | PathHelpers, TemporaryDirectory, EnvironmentTemplate, InputLimits, |
+| | | SafeYamlLoader |
 | SelfTest | Subsystem | Validation |
 
 ## Execution Flow

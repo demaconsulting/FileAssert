@@ -32,3 +32,11 @@ The YAML asserter reads each document through `InputLimits.OpenReader` (at most 
 more than the fixed limit. YamlDotNet bounds the nesting of a document itself and raises an
 `InvalidOperationException` (not a `YamlException`) when it is exceeded; the asserter catches it and fails the file. A
 regression test of a 100,000-level document pins this behavior against a library upgrade.
+
+The fuzz campaign found more defects of the library that FileAssert contains (see the third-party findings of
+`fuzz/README.md`): the parser throws `InvalidOperationException` for some malformed scalars, the node loader throws
+`ArgumentException` for an alias after a NUL character in a plain scalar (the asserter fails the file for both), and
+the node loader recurses without end, and so overflows the stack and ends the process, for an alias inside a mapping key
+that refers to an anchor defined later or to a collection that contains itself. `SafeYamlLoader` refuses an alias
+inside a mapping key unless it refers to an earlier scalar, before the node loader sees the document, in the asserter
+and in the configuration check.

@@ -37,6 +37,7 @@ input-files:
   - docs/verification/file-assert/utilities/directory-file-container.md
   - docs/verification/file-assert/utilities/zip-file-container.md
   - docs/verification/file-assert/utilities/input-limits.md
+  - docs/verification/file-assert/utilities/safe-yaml-loader.md
   - docs/verification/file-assert/selftest.md
   - docs/verification/file-assert/selftest/validation.md
   - docs/verification/ots.md

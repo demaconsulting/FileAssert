@@ -47,8 +47,10 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Parses the file using YamlDotNet's `YamlStream.Load` over a reader from `InputLimits.OpenReader` with
-   `MaxDocumentBytes` (16 MiB by default). A file with more bytes fails the read with an `InputLimitException`.
+1. Parses the file using YamlDotNet's `YamlStream.Load`, through `SafeYamlLoader` (which refuses an alias inside a
+   mapping key that does not refer to an earlier scalar, because YamlDotNet overflows the stack on it), over a reader
+   from `InputLimits.OpenReader` with `MaxDocumentBytes` (16 MiB by default). A file with more bytes fails the read
+   with an `InputLimitException`.
    The nesting depth is bounded by YamlDotNet's own limit, which fails the file as one that cannot be parsed (a test
    pins this against a library upgrade); FileAssert adds no depth scan of its own.
 2. If an `InputLimitException` is thrown, writes `could not be parsed as a YAML document: {limit message}` and
@@ -148,8 +150,9 @@ Each `YamlQuery` (private nested record) holds:
 | Scenario | Handling |
 | :--- | :--- |
 | `YamlException` or `IOException` | Error written via `context.WriteError`; `Run` returns immediately. |
+| Risky alias key (`SafeYamlLoader`) | A `YamlException`: as for any YAML syntax error. |
 | `UnauthorizedAccessException` | Error written via `context.WriteError`; `Run` returns immediately. |
-| `InvalidOperationException`, `InvalidDataException`, or `ArgumentException` | `could not be parsed ...: {message}` error; `Run` returns. |
+| `InvalidOperationException`, `InvalidDataException`, `ArgumentException` | `could not be parsed ...: {message}`. |
 | More than `MaxDocumentBytes` bytes | `could not be parsed ...: {limit message}` error; `Run` returns. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |

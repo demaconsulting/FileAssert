@@ -563,6 +563,21 @@ reviews:
       - "src/**/Utilities/InputLimits.cs"                                      # implementation
       - "test/**/Utilities/InputLimitsTests.cs"                                # unit tests
 
+  # FileAssert-Utilities-SafeYamlLoader Review (one per unit)
+  - id: FileAssert-Utilities-SafeYamlLoader
+    title: Review that FileAssert Utilities SafeYamlLoader Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/utilities.md"
+      - "docs/reqstream/file-assert/utilities.yaml"
+    paths:
+      - "docs/reqstream/file-assert/utilities/safe-yaml-loader.yaml"           # requirements
+      - "docs/design/file-assert/utilities/safe-yaml-loader.md"                # design
+      - "docs/verification/file-assert/utilities/safe-yaml-loader.md"          # verification
+      - "src/**/Utilities/SafeYamlLoader.cs"                                   # implementation
+      - "test/**/Utilities/SafeYamlLoaderTests.cs"                             # unit tests
+
   # OTS-BuildMark Review (one per OTS item)
   - id: OTS-BuildMark
     title: Review that BuildMark Provides Required Functionality
