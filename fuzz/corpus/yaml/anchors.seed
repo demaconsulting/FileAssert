@@ -1,0 +1,6 @@
+base: &base
+  name: x
+derived:
+  <<: *base
+  extra: [1, 2, 3]
+alias: *base

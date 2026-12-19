@@ -92,8 +92,38 @@ internal sealed class FileAssertConfig
             throw new FileNotFoundException($"Configuration file not found: {path}", path);
         }
 
-        // Read the full YAML text from the configuration file
-        var text = File.ReadAllText(path);
+        // Read the full YAML text from the configuration file and parse it
+        return Parse(File.ReadAllText(path), path);
+    }
+
+    /// <summary>
+    ///     Parses the text of a YAML configuration, returning a populated <see cref="FileAssertConfig"/>.
+    /// </summary>
+    /// <remarks>
+    ///     This is the load path of <see cref="ReadFromFile"/> after the file is read, with the same checks in the
+    ///     same fixed order (schema validation, strict deserialization, structure), so a configuration is accepted
+    ///     or rejected in exactly the same way from memory as from a file. It touches no file and no folder, which
+    ///     lets the fuzz harness drive the real load path with in-memory text.
+    /// </remarks>
+    /// <param name="text">The YAML text of the configuration.</param>
+    /// <param name="path">
+    ///     The path of the configuration file, used to compute the base directory of the file patterns when the
+    ///     tests run. It is not read.
+    /// </param>
+    /// <returns>A new <see cref="FileAssertConfig"/> instance with all tests created.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> or <paramref name="path"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the text contains an unknown key or an empty section, key, or list item, defines no test, or a
+    ///     test is invalid (see <see cref="ReadFromFile"/>).
+    /// </exception>
+    /// <exception cref="YamlDotNet.Core.YamlException">
+    ///     Thrown when the text is not valid YAML or a value has the wrong type.
+    /// </exception>
+    internal static FileAssertConfig Parse(string text, string path)
+    {
+        // Validate that the text and the path were provided
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(path);
 
         // Reject any key that is not part of the schema, and any section written with nothing in it, before
         // anything else is judged, so that a misspelled key is reported as such (for example 'teests')

@@ -1,0 +1,188 @@
+// Copyright (c) DEMA Consulting
+// 
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+// 
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+// 
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+using DemaConsulting.FileAssert.Fuzz.Targets;
+
+namespace DemaConsulting.FileAssert.Tests.Fuzz;
+
+/// <summary>
+///     Replays the committed seed corpora of the fuzz harness through its targets on every test run.
+/// </summary>
+/// <remarks>
+///     <para>
+///         The fuzz harness (<c>fuzz/DemaConsulting.FileAssert.Fuzz</c>) drives ten targets, each a real FileAssert
+///         code path, with inputs that SharpFuzz instruments and libFuzzer mutates. This class compiles the same
+///         target source files into the test assembly and runs every committed input once, so a defect that the
+///         fuzzer once found (kept as a <c>regression-*.seed</c> file) cannot return unnoticed, and the targets
+///         themselves cannot silently rot. Nothing here depends on SharpFuzz, libFuzzer, the network, or the
+///         clock.
+///     </para>
+///     <para>
+///         These tests are also the evidence of the SharpFuzz and libFuzzer requirements: a seed is exactly the
+///         kind of file that libFuzzer saves for a crashing, hanging, or memory-hungry input, and replaying it
+///         exercises the code that the instrumentation makes visible to the fuzzer. An empty or missing corpus
+///         fails, so a target without inputs is never a silent pass.
+///     </para>
+/// </remarks>
+[Collection("Sequential")]
+public class FuzzCorpusReplayTests
+{
+    /// <summary>
+    ///     Verifies that every input of the configuration corpus is handled by the configuration target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Config_EveryInputIsHandled() => ReplayCorpus("config");
+
+    /// <summary>
+    ///     Verifies that every input of the text corpus is handled by the text target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Text_EveryInputIsHandled() => ReplayCorpus("text");
+
+    /// <summary>
+    ///     Verifies that every input of the XML corpus is handled by the XML target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Xml_EveryInputIsHandled() => ReplayCorpus("xml");
+
+    /// <summary>
+    ///     Verifies that every input of the HTML corpus is handled by the HTML target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Html_EveryInputIsHandled() => ReplayCorpus("html");
+
+    /// <summary>
+    ///     Verifies that every input of the JSON corpus is handled by the JSON target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Json_EveryInputIsHandled() => ReplayCorpus("json");
+
+    /// <summary>
+    ///     Verifies that every input of the YAML corpus is handled by the YAML target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Yaml_EveryInputIsHandled() => ReplayCorpus("yaml");
+
+    /// <summary>
+    ///     Verifies that every input of the zip corpus is handled by the zip target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Zip_EveryInputIsHandled() => ReplayCorpus("zip");
+
+    /// <summary>
+    ///     Verifies that every input of the PDF corpus is handled by the PDF target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Pdf_EveryInputIsHandled() => ReplayCorpus("pdf");
+
+    /// <summary>
+    ///     Verifies that every input of the environment template corpus is handled by its target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_EnvironmentTemplate_EveryInputIsHandled() => ReplayCorpus("environment-template");
+
+    /// <summary>
+    ///     Verifies that every input of the glob pattern corpus is handled by the glob target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Glob_EveryInputIsHandled() => ReplayCorpus("glob");
+
+    /// <summary>
+    ///     Verifies that every target has at least one seed, so that no target is replayed over nothing.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_EveryTarget_HasAtLeastOneSeed()
+    {
+        // Arrange - the targets without a seed
+        var withoutSeed = FuzzTargets.Names.Where(name => Seeds(name).Count == 0).ToList();
+
+        // Assert
+        Assert.True(withoutSeed.Count == 0, $"Targets without a seed: {string.Join(", ", withoutSeed)}");
+    }
+
+    /// <summary>
+    ///     Verifies that every corpus folder belongs to a registered target and every target has a corpus folder, so
+    ///     a renamed target cannot silently leave its seeds out of the replay.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_EveryTarget_IsRegistered()
+    {
+        // Arrange - the corpus folders that exist next to the tests
+        var corpusRoot = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus");
+        var folders = Directory.Exists(corpusRoot)
+            ? Directory.GetDirectories(corpusRoot).Select(folder => Path.GetFileName(folder)).Order(StringComparer.Ordinal).ToList()
+            : [];
+
+        // Assert - the registry and the corpus folders name the same targets, and the registry is not empty
+        Assert.NotEmpty(FuzzTargets.Names);
+        Assert.Equal(FuzzTargets.Names, folders);
+    }
+
+    /// <summary>
+    ///     Replays every seed of a target and fails with the name of each seed that exposed a defect.
+    /// </summary>
+    /// <param name="target">The name of the target.</param>
+    private static void ReplayCorpus(string target)
+    {
+        // Arrange - an empty corpus would replay nothing and pass vacuously
+        var seeds = Seeds(target);
+        Assert.NotEmpty(seeds);
+        var action = FuzzTargets.Get(target);
+
+        // Act - every seed is replayed so that all defects are reported at once
+        var failures = seeds.Select(seed => Replay(action, seed)).Where(failure => failure != null).ToList();
+
+        // Assert
+        Assert.True(failures.Count == 0, $"Seeds of target '{target}' that exposed a defect:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+    }
+
+    /// <summary>
+    ///     Gets the seed files of a target, in ordinal order.
+    /// </summary>
+    /// <param name="target">The name of the target.</param>
+    /// <returns>The paths of the seed files; empty when the corpus folder does not exist.</returns>
+    private static List<string> Seeds(string target)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus", target);
+        return Directory.Exists(folder)
+            ? [.. Directory.EnumerateFiles(folder, "*.seed").Order(StringComparer.Ordinal)]
+            : [];
+    }
+
+    /// <summary>
+    ///     Runs one seed through a target.
+    /// </summary>
+    /// <param name="action">The target.</param>
+    /// <param name="seed">The path of the seed file.</param>
+    /// <returns>A description of the defect the seed exposed, or null when the target handled it.</returns>
+    private static string? Replay(FuzzTargetAction action, string seed)
+    {
+        try
+        {
+            action(File.ReadAllBytes(seed));
+            return null;
+        }
+        // Generic catch is justified: any exception that escapes a target is the defect this test reports
+        catch (Exception ex)
+        {
+            return $"{Path.GetFileName(seed)}: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+}

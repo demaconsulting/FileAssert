@@ -68,6 +68,14 @@
     <None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Fuzz Corpus Replay: the targets of the fuzz harness are compiled into this assembly from their source files, so
+       the seed corpora are replayed on every test run through the same code the fuzzer drives, without a dependency
+       on the fuzzing libraries. The seeds are copied next to the tests. -->
+  <ItemGroup>
+    <Compile Include="..\..\fuzz\DemaConsulting.FileAssert.Fuzz\Targets\**\*.cs" LinkBase="Fuzz\Targets" />
+    <None Include="..\..\fuzz\corpus\**\*.seed" Link="Fuzz\Corpus\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Project References -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\DemaConsulting.FileAssert\DemaConsulting.FileAssert.csproj" />

@@ -11,6 +11,8 @@ query-filters:
     paths:
       - src/DemaConsulting.FileAssert/Context.cs
       - src/DemaConsulting.FileAssert/Validation.cs
+      # The fuzz harness catches every exception on purpose: an exception that escapes a target is its finding
+      - fuzz/**
   # Exclude path-combine warnings in PathHelpers (validated safe usage)
   - exclude:
       id: cs/path-combine

@@ -1,0 +1,8 @@
+name: fuzz
+a:
+  b:
+    c:
+      d: 1
+items:
+  - one
+  - two: 2

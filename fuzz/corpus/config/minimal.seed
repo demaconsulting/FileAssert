@@ -1,0 +1,6 @@
+tests:
+  - name: minimal
+    files:
+      - pattern: "*.txt"
+        text:
+          - contains: "hello"
