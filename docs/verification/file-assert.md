@@ -766,8 +766,8 @@ it very slow.
 ### IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
 
 **Scenario**: A configuration holds two tests: a `yaml:` check of a file whose mapping key is an alias of an anchor that
-is defined later in the document (`a: 1`, then `*b: &b 1`), and a healthy text file. YamlDotNet recurses without end
-on such a document and ends the process with a stack overflow that cannot be caught; the fuzz campaign found it.
+is defined later in the document, and a healthy text file. YamlDotNet recurses without end on such a document and ends
+the process with a stack overflow that cannot be caught; the fuzz campaign found it.
 
 **Expected**: Exit code 1; the run completes with none of `Stack overflow` or `failed unexpectedly`; the YAML file
 fails with `could not be parsed as a YAML document`; the results file records the first test as `Failed` and the
