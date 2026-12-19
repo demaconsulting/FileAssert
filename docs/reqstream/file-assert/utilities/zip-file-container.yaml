@@ -149,6 +149,10 @@ sections:
                   - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
                   - ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens
                   - ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected
+                  - ZipFileContainer_Constructor_UnknownOrUnderstatedDirectorySize_OversizedDirectoryRejectedByExtent
+                  - ZipFileContainer_Constructor_UnknownDirectorySize_SmallDirectoryOpens
+                  - ZipFileContainer_Constructor_UnresolvedDirectoryOffset_IsRefusedAsInvalidData
+                  - ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData
                   - ZipFileContainer_Constructor_OrdinaryComment_Opens
                   - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
                   - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous

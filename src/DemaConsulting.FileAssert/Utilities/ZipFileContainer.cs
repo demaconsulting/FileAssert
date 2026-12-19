@@ -369,8 +369,11 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///     never read. When they are consulted and the locator signature is exactly 20 bytes before the end record,
     ///     the entry count and directory offset of the ZIP64 record <b>replace</b> those of the end record (as
     ///     <see cref="ZipArchive"/> does), and its directory size replaces the size. <see cref="ZipArchive"/> does not
-    ///     use the directory size at all; it is checked here only as a bound on the memory the directory can take. A
-    ///     size field of 0xFFFFFFFF that no ZIP64 record replaces is unknown and is not checked.
+    ///     use the directory size at all, so the memory a directory can take is bounded here by what the directory can
+    ///     physically occupy: the larger of the announced size and the extent from the directory offset to the end
+    ///     record (or to the ZIP64 end record when one is used). A size field of 0xFFFFFFFF that no ZIP64 record
+    ///     replaces is unknown, and no limit is ever skipped because a value is unknown: the extent bounds it, and an
+    ///     offset that is unresolved or beyond the records is refused.
     /// </remarks>
     /// <param name="stream">The seekable stream that holds the archive.</param>
     /// <param name="record">The bytes of the end record.</param>
@@ -385,17 +388,18 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         var offset = (long)BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
 
         // The ZIP64 records are looked for in the same circumstances as the archive reader looks for them
+        var directoryEnd = recordStart;
         if (disk == ushort.MaxValue || entries == ushort.MaxValue || offset == uint.MaxValue)
         {
             var wide = ReadWideDirectory(stream, recordStart, length);
             if (wide != null)
             {
-                (entries, size, offset) = wide.Value;
+                (entries, size, offset, directoryEnd) = wide.Value;
             }
         }
 
-        // A size that is all ones and was not replaced is unknown, and the archive reader does not use it
-        ApplyDirectoryLimits(entries, size == uint.MaxValue ? 0 : size, offset, length, limits);
+        // A size that is all ones and was not replaced is unknown: it is bounded by the extent alone
+        ApplyDirectoryLimits(entries, size == uint.MaxValue ? 0 : size, offset, directoryEnd, length, limits);
     }
 
     /// <summary>
@@ -405,12 +409,15 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <param name="stream">The seekable stream that holds the archive.</param>
     /// <param name="recordStart">The position of the end-of-central-directory record.</param>
     /// <param name="length">The length of the stream.</param>
-    /// <returns>The announced values, or null when no ZIP64 locator is directly before the end record.</returns>
+    /// <returns>
+    ///     The announced values and the position of the ZIP64 end record, or null when no ZIP64 locator is directly
+    ///     before the end record.
+    /// </returns>
     /// <exception cref="InvalidDataException">
     ///     Thrown when a locator is there but does not lead to a ZIP64 end record in the stream, which the archive reader
     ///     rejects too.
     /// </exception>
-    private static (long Entries, long Size, long Offset)? ReadWideDirectory(Stream stream, long recordStart, long length)
+    private static (long Entries, long Size, long Offset, long RecordStart)? ReadWideDirectory(Stream stream, long recordStart, long length)
     {
         // The locator sits directly before the end record; without one the archive reader uses the end record as it is
         if (recordStart < LocatorSize)
@@ -446,7 +453,8 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         return (
             ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[32..])),
             ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[40..])),
-            ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[48..])));
+            ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[48..])),
+            (long)wideStart);
     }
 
     /// <summary>
@@ -460,13 +468,14 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///     Rejects announced directory values that exceed a limit or do not fit in the stream.
     /// </summary>
     /// <param name="entries">The announced entry count.</param>
-    /// <param name="size">The announced directory size in bytes.</param>
+    /// <param name="size">The announced directory size in bytes; 0 when unknown.</param>
     /// <param name="offset">The announced directory offset.</param>
+    /// <param name="directoryEnd">The position where the directory must end: the end record or the ZIP64 end record.</param>
     /// <param name="length">The length of the stream.</param>
     /// <param name="limits">The fixed limits.</param>
     /// <exception cref="InputLimitException">Thrown when the entry count or the directory size exceeds its limit.</exception>
     /// <exception cref="InvalidDataException">Thrown when the directory does not fit in the stream.</exception>
-    private static void ApplyDirectoryLimits(long entries, long size, long offset, long length, InputLimits limits)
+    private static void ApplyDirectoryLimits(long entries, long size, long offset, long directoryEnd, long length, InputLimits limits)
     {
         if (entries > limits.MaxArchiveEntries)
         {
@@ -488,6 +497,24 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
                 $"The zip archive announces a central directory of {size.ToString("N0", CultureInfo.InvariantCulture)} " +
                 $"bytes at offset {offset.ToString("N0", CultureInfo.InvariantCulture)}, which does not fit in the " +
                 $"{length.ToString("N0", CultureInfo.InvariantCulture)} bytes of the archive");
+        }
+
+        // The archive reader does not use the size, so the directory is also bounded by what it can occupy: from its
+        // offset to the end record. An offset beyond the end record is not a directory the reader can read
+        if (offset > directoryEnd)
+        {
+            throw new InvalidDataException(
+                $"The zip archive announces a central directory at offset {offset.ToString("N0", CultureInfo.InvariantCulture)}, " +
+                $"which is after the end record at {directoryEnd.ToString("N0", CultureInfo.InvariantCulture)}");
+        }
+
+        var extent = directoryEnd - offset;
+        if (extent > limits.MaxArchiveDirectoryBytes)
+        {
+            throw new InputLimitException(
+                $"The zip archive has {extent.ToString("N0", CultureInfo.InvariantCulture)} bytes between its central " +
+                $"directory offset and its end record, more than the fixed limit of " +
+                $"{limits.MaxArchiveDirectoryBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes for a central directory");
         }
     }
 

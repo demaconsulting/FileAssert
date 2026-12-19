@@ -45,8 +45,12 @@ limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Th
    When they are consulted and the locator signature is exactly 20 bytes before the end record, the ZIP64 entry count
    and offset replace those of the end record (and the ZIP64 size replaces the size); a locator that does not lead to a
    ZIP64 record inside the stream throws `InvalidDataException`, as in `ZipArchive`. `ZipArchive` ignores the directory
-   size, so it is checked only as a bound on memory, and a size of 0xFFFFFFFF that no ZIP64 record replaces is
-   unknown and is not checked. Only that tail and the ZIP64 records are read, so nothing proportional to
+   size, so the memory a directory can take is bounded by what it can physically occupy: the larger of the announced
+   size and the extent from the directory offset to the end record (or to the ZIP64 end record when one is used) is
+   compared with `MaxArchiveDirectoryBytes`. A size of 0xFFFFFFFF that no ZIP64 record replaces is unknown and is
+   bounded by the extent alone; no limit is ever skipped because a value is unknown, and an offset that is unresolved
+   (all ones with no ZIP64 record) or lies after the end record is refused with `InvalidDataException`. Only that tail
+   and the ZIP64 records are read, so nothing proportional to
    the claim is allocated. An archive that announces more than `MaxArchiveEntries` entries or a directory larger
    than `MaxArchiveDirectoryBytes` throws `InputLimitException`; a directory that does not fit in the stream throws
    `InvalidDataException`; when several records are checked the most demanding one decides; the stream position is

@@ -877,6 +877,84 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that a directory size of all ones (unknown), which no ZIP64 record replaces, does not skip the bound
+    ///     on the directory: a real directory over the limit is rejected by its extent.
+    /// </summary>
+    /// <param name="claimedSize">The size field of the end record: the placeholder, or a small lie.</param>
+    [Theory]
+    [InlineData(uint.MaxValue)]
+    [InlineData(10U)]
+    public void ZipFileContainer_Constructor_UnknownOrUnderstatedDirectorySize_OversizedDirectoryRejectedByExtent(uint claimedSize)
+    {
+        // Arrange - eight entries (the limit) with long names, so the real directory is over the 2 KiB limit
+        var bytes = CreateZipBytes(Enumerable.Range(1, 8).Select(i => ($"{new string('n', 300)}{i}.txt", "x")));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 12), claimedSize);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - the extent between the directory offset and the end record is what is bounded
+        Assert.Contains("between its central directory offset and its end record", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("fixed limit of 2,048 bytes", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a directory size of all ones (unknown) on an archive with a small directory does not stop it from
+    ///     opening, because the archive reader does not use the size.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_UnknownDirectorySize_SmallDirectoryOpens()
+    {
+        // Arrange - a normal two-entry archive whose size field holds the placeholder
+        var bytes = CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 12), uint.MaxValue);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert
+        Assert.Equal(["a.txt", "b.txt"], container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that an unresolved directory offset (all ones with no ZIP64 record) is refused as invalid data
+    ///     instead of leaving the directory unbounded.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_UnresolvedDirectoryOffset_IsRefusedAsInvalidData()
+    {
+        // Arrange - a normal archive whose offset field holds the placeholder and which has no ZIP64 locator
+        var bytes = CreateZipBytes([("a.txt", "one")]);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(FindEndRecord(bytes) + 16), uint.MaxValue);
+        using var stream = new MemoryStream(bytes);
+
+        // Act and Assert
+        Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+    }
+
+    /// <summary>
+    ///     Verifies that a ZIP64 archive whose ZIP64 record places the directory after that record is refused as invalid
+    ///     data, because no directory can be read from there.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData()
+    {
+        // Arrange - a ZIP64 archive whose ZIP64 record puts the directory after the ZIP64 record itself
+        var bytes = ToZip64(CreateZipBytes([("a.txt", "one")]), null, null);
+        var wideStart = FindEndRecord(bytes) - 20 - 56;
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(wideStart + 48), (ulong)wideStart + 10);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.Contains("which is after the end record", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Appends a comment to an archive that has none and updates the comment length of its end record.
     /// </summary>
     /// <param name="zip">The archive bytes; its end record has no comment.</param>

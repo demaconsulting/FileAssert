@@ -259,6 +259,41 @@ with it.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 
+##### ZipFileContainer_Constructor_UnknownOrUnderstatedDirectorySize_OversizedDirectoryRejectedByExtent
+
+**Scenario**: An archive of eight entries with long names, whose real directory is over the 2 KiB limit, is opened with
+the size field of the end record holding the placeholder (all ones) and, in a second case, a small lie (10).
+
+**Expected**: `InputLimitException` that names the bytes between the directory offset and the end record and the limit:
+an unknown or understated size never skips the bound, the physical extent is bounded instead.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_UnknownDirectorySize_SmallDirectoryOpens
+
+**Scenario**: A normal two-entry archive whose size field holds the placeholder.
+
+**Expected**: The archive opens and lists both entries, because the archive reader does not use the size and the extent
+is small.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_UnresolvedDirectoryOffset_IsRefusedAsInvalidData
+
+**Scenario**: A normal archive whose offset field holds the placeholder and which has no ZIP64 locator.
+
+**Expected**: `InvalidDataException`: an unresolved offset leaves the directory unbounded, so the archive is refused.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData
+
+**Scenario**: A ZIP64 archive whose ZIP64 record puts the directory after the ZIP64 record itself.
+
+**Expected**: `InvalidDataException`, `... which is after the end record ...`: no directory can be read from there.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
 ##### ZipFileContainer_Constructor_OrdinaryComment_Opens
 
 **Scenario**: A two-entry archive with an ordinary text comment is opened.
