@@ -1,0 +1,10 @@
+# a comment
+anchors:
+  base: &base
+    pattern: "*.md"
+tests:
+  - name: "quoted: name"
+    files:
+      - <<: *base
+        text:
+          - does-not-contain-regex: 'TODO|FIXME'

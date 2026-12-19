@@ -18,6 +18,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Compression;
 
 namespace DemaConsulting.FileAssert.Utilities;
@@ -33,6 +35,51 @@ namespace DemaConsulting.FileAssert.Utilities;
 /// </remarks>
 internal sealed class ZipFileContainer : IFileContainer, IDisposable
 {
+    /// <summary>
+    ///     The size of the end-of-central-directory record without its comment.
+    /// </summary>
+    private const int EndRecordSize = 22;
+
+    /// <summary>
+    ///     The most bytes at the end of an archive that can hold the end record: its size plus the longest comment.
+    /// </summary>
+    private const int MaxEndRecordSearch = 65_535 + EndRecordSize;
+
+    /// <summary>
+    ///     The size of the ZIP64 end-of-central-directory locator.
+    /// </summary>
+    private const int LocatorSize = 20;
+
+    /// <summary>
+    ///     The size of the fixed part of the ZIP64 end-of-central-directory record.
+    /// </summary>
+    private const int WideRecordSize = 56;
+
+    /// <summary>
+    ///     The signature of a central directory file header (0x02014b50), as the first four bytes of a directory.
+    /// </summary>
+    private const uint DirectoryHeaderSignature = 0x02014b50;
+
+    /// <summary>
+    ///     The size of a signature in bytes.
+    /// </summary>
+    private const int DirectoryHeaderSignatureSize = 4;
+
+    /// <summary>
+    ///     The signature of the ZIP64 end-of-central-directory locator (0x07064b50).
+    /// </summary>
+    private const uint LocatorSignature = 0x07064b50;
+
+    /// <summary>
+    ///     The signature of the ZIP64 end-of-central-directory record (0x06064b50).
+    /// </summary>
+    private const uint WideRecordSignature = 0x06064b50;
+
+    /// <summary>
+    ///     The signature of the end-of-central-directory record (0x06054b50), in the order it is stored.
+    /// </summary>
+    private static ReadOnlySpan<byte> EndRecordSignature => [0x50, 0x4B, 0x05, 0x06];
+
     /// <summary>
     ///     The underlying zip archive opened from the provided stream.
     /// </summary>
@@ -81,31 +128,86 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     private readonly string _displayName;
 
     /// <summary>
+    ///     The budget of bytes that may be read from the entries of this archive, shared by every entry stream that
+    ///     <see cref="OpenEntry"/> returns.
+    /// </summary>
+    private readonly InputLimits.ReadBudget _expandedBudget;
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="ZipFileContainer"/> class from a stream.
     /// </summary>
     /// <remarks>
     ///     Opening from a stream (rather than a file path) supports the zip-in-zip scenario
     ///     where FileAssertZipAssert opens an entry stream from a parent ZipFileContainer.
     ///     The archive takes ownership of the stream and closes it on disposal.
+    ///     <para>
+    ///         The fixed limits of <see cref="InputLimits"/> apply. A stream that cannot seek is copied into memory by the
+    ///         archive reader, so it is read through a bound of <see cref="InputLimits.MaxNestedArchiveBytes"/> bytes; a
+    ///         stream that can seek is read in place and is not wrapped, so no copy is forced. Before the archive reader
+    ///         parses the central directory, the end record is read and an archive that announces more than
+    ///         <see cref="InputLimits.MaxArchiveEntries"/> entries, a directory larger than
+    ///         <see cref="InputLimits.MaxArchiveDirectoryBytes"/>, or a directory that does not fit in the stream is
+    ///         rejected without the directory being materialized. The entry count of the opened archive is checked
+    ///         again as a backstop.
+    ///         The bytes later read from the entries are bounded by <see cref="InputLimits.MaxArchiveExpandedBytes"/>
+    ///         (see <see cref="OpenEntry"/>).
+    ///     </para>
     /// </remarks>
     /// <param name="stream">The stream containing zip archive data. Must not be null.</param>
     /// <param name="displayName">
     ///     The display name of this container, used as a breadcrumb prefix in error messages.
     ///     Must not be null.
     /// </param>
+    /// <param name="limits">The fixed limits to apply, or null for <see cref="InputLimits.Default"/>.</param>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="stream"/> or <paramref name="displayName"/> is null.
     /// </exception>
     /// <exception cref="InvalidDataException">Thrown when the stream is not a valid zip archive.</exception>
-    internal ZipFileContainer(Stream stream, string displayName)
+    /// <exception cref="InputLimitException">
+    ///     Thrown when a fixed limit is exceeded: the archive holds too many entries, or the nested archive is larger
+    ///     than may be buffered in memory.
+    /// </exception>
+    internal ZipFileContainer(Stream stream, string displayName, InputLimits? limits = null)
     {
         // Validate required parameters before opening the archive
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(displayName);
+        var effective = limits ?? InputLimits.Default;
+        _expandedBudget = new InputLimits.ReadBudget(
+            effective.MaxArchiveExpandedBytes, "The expanded content of one zip archive");
 
-        // Open the archive in read mode; leaveOpen: false so the stream is closed with the archive
-        _archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+        // Open the archive in read mode; leaveOpen: false so the stream is closed with the archive. A stream that
+        // cannot seek is first read into memory through the bound of a nested archive, so that its directory can be
+        // checked before the archive reader parses it.
+        var source = stream.CanSeek ? stream : BufferNestedArchive(stream, effective);
+        try
+        {
+            // Check what the directory announces before the reader materializes it
+            PreflightDirectory(source, effective);
+            _archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: false);
+        }
+        catch
+        {
+            // The caller releases the stream it passed; the copy made here is released here
+            if (!ReferenceEquals(source, stream))
+            {
+                source.Dispose();
+            }
+
+            throw;
+        }
+
         _displayName = displayName;
+
+        // Backstop: the announced count was checked above, but the archive's own entry list is what is used from here
+        if (_archive.Entries.Count > effective.MaxArchiveEntries)
+        {
+            var count = _archive.Entries.Count;
+            _archive.Dispose();
+            throw new InputLimitException(
+                $"The zip archive holds {count.ToString("N0", CultureInfo.InvariantCulture)} entries, more than the " +
+                $"fixed limit of {effective.MaxArchiveEntries.ToString("N0", CultureInfo.InvariantCulture)} entries");
+        }
 
         // List the file entries (directory markers excluded) under their forward-slash names, keeping every
         // one: an entry whose name another entry also has gets a key that includes its archive position
@@ -129,6 +231,421 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         _firstByName = _files
             .GroupBy(file => file.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    ///     Reads a stream that cannot seek into memory, failing when it holds more than a nested archive may.
+    /// </summary>
+    /// <param name="stream">The stream to read; it is disposed once it has been read.</param>
+    /// <param name="limits">The fixed limits.</param>
+    /// <returns>A seekable stream over the bytes that were read.</returns>
+    /// <exception cref="InputLimitException">Thrown when the stream holds more than the nested archive limit.</exception>
+    private static MemoryStream BufferNestedArchive(Stream stream, InputLimits limits)
+    {
+        // The stream is owned by this call and released once its bytes are in memory; the bytes are counted as they
+        // are read, never sized from a length the stream reports
+        using var owned = stream;
+        return new MemoryStream(InputLimits.ReadAllBytes(owned, limits.MaxNestedArchiveBytes, "A nested zip archive"));
+    }
+
+    /// <summary>
+    ///     Checks what the end-of-central-directory record of an archive announces, before the archive reader parses
+    ///     the directory it points at.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The archive reader materializes every entry of the central directory when it opens the archive, so an
+    ///         archive that announces millions of entries costs memory before any entry limit could be applied to the
+    ///         reader's result. This check reads the last 65,535 + 22 bytes at most and considers <b>every</b>
+    ///         position in them that holds the end record signature, from the end backwards, because the signature
+    ///         can also occur inside the archive comment. A position is accepted as an end record only when its
+    ///         comment length reaches exactly the end of the stream, which a signature inside a comment does not
+    ///         (unless that fake is itself built to fit, and then it is checked too). The last signature is the one
+    ///         the archive reader uses, so it has to be the one and only accepted record: an archive with more than one
+    ///         accepted record, or whose last signature is not the accepted record (a signature inside the comment,
+    ///         even a partial one at the very end), is refused as ambiguous, because the reader and the structure of the
+    ///         archive can disagree about where the directory is, and reading it would silently show the wrong entries
+    ///         (for example none). When no record is accepted (an archive with trailing bytes) the last signature is
+    ///         checked as it stands, because the reader would use it. For each checked record it
+    ///         reads the entry count and the size and offset of the directory, takes the 64-bit values of the ZIP64
+    ///         records only where the archive reader does (see <see cref="CheckEndRecord"/>), and rejects an archive that
+    ///         announces more entries than <see cref="InputLimits.MaxArchiveEntries"/> or a directory larger than
+    ///         <see cref="InputLimits.MaxArchiveDirectoryBytes"/>, or a directory that does not fit in the stream.
+    ///         Every checked record counts for the limits, so the most demanding one decides before ambiguity is
+    ///         reported.
+    ///         Only the tail and the ZIP64 records are read, so the check allocates at most a little over 64 KiB
+    ///         whatever the archive claims.
+    ///     </para>
+    ///     When no signature is found nothing is decided here: the archive reader rejects the stream as not being
+    ///     an archive. The position of the stream is restored.
+    /// </remarks>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="limits">The fixed limits.</param>
+    /// <exception cref="InputLimitException">Thrown when the announced entries or directory exceed a limit.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the announced directory does not fit in the stream.</exception>
+    private static void PreflightDirectory(Stream stream, InputLimits limits)
+    {
+        var position = stream.Position;
+        try
+        {
+            var length = stream.Length;
+            var tail = new byte[(int)Math.Min(length, MaxEndRecordSearch)];
+            if (tail.Length < EndRecordSize)
+            {
+                return;
+            }
+
+            stream.Position = length - tail.Length;
+            stream.ReadExactly(tail);
+
+            // A signature too close to the end for a whole record to follow it is a partial end record. It is not a
+            // record, and an archive reader that scans for the last signature may or may not stop on it, so the
+            // archive is refused before anything else is decided: the preflight proceeds only when the last
+            // signature is a whole record
+            if (tail.AsSpan().LastIndexOf(EndRecordSignature) > tail.Length - EndRecordSize)
+            {
+                throw new InvalidDataException(
+                    "The zip archive is ambiguous: a partial signature of an end-of-central-directory record follows its end record");
+            }
+
+            // Every position of the signature is a candidate. One whose comment reaches the end is an end record. The
+            // last signature is the one the archive reader will use, so it must be the one and only record. The
+            // preflight proceeds only when no signature exists (the reader rejects the stream), or when the last one
+            // is a whole record that is either the only accepted record or, with none accepted, checked as it stands.
+            // Besides, every candidate is tested for being self-consistent (see IsSelfConsistent), because a record
+            // that describes a real directory is the one that counts, wherever the comment lengths point
+            var lastSignature = -1;
+            var accepted = 0;
+            var consistent = 0;
+            var lastConsistent = false;
+            for (var end = tail.Length - EndRecordSignature.Length; end >= 0; end--)
+            {
+                if (!tail.AsSpan(end, EndRecordSignature.Length).SequenceEqual(EndRecordSignature))
+                {
+                    continue;
+                }
+
+                var isLast = lastSignature < 0;
+                lastSignature = isLast ? end : lastSignature;
+                var record = tail.AsSpan(end, EndRecordSize);
+                var recordStart = length - tail.Length + end;
+                var fits = FitsEndRecord(tail, end);
+                var selfConsistent = IsSelfConsistent(stream, record, recordStart, length);
+                accepted += fits ? 1 : 0;
+                consistent += selfConsistent ? 1 : 0;
+                lastConsistent |= isLast && selfConsistent;
+
+                // A record that fits the end, or that describes a real directory, is one the limits are checked on
+                if (fits || selfConsistent)
+                {
+                    CheckEndRecord(stream, record, recordStart, length, limits);
+                }
+            }
+
+            // More than one record, or a last signature that is not the record, means the reader and the structure
+            // of the archive can disagree about where the directory is, and reading would silently show the wrong
+            // entries (for example none): the archive is refused instead of being read through either of them
+            if (accepted > 1)
+            {
+                throw new InvalidDataException(
+                    "The zip archive is ambiguous: it holds more than one end-of-central-directory record");
+            }
+
+            if (lastSignature >= 0 && !(FitsEndRecord(tail, lastSignature) && accepted == 1))
+            {
+                if (accepted == 1)
+                {
+                    throw new InvalidDataException(
+                        "The zip archive is ambiguous: a signature of an end-of-central-directory record follows its real end record inside the comment");
+                }
+
+                // No record was accepted, so the reader uses this last (whole) signature as it stands; check what it says
+                CheckEndRecord(stream, tail.AsSpan(lastSignature, EndRecordSize), length - tail.Length + lastSignature, length, limits);
+            }
+
+            // The structural rule: the record the reader uses (the last) has to describe a real directory, and no other
+            // record may do so. A fake record appended after the real one, or a real one in front of a fake, fails here
+            if (lastSignature >= 0)
+            {
+                if (consistent > 1 || (consistent == 1 && !lastConsistent))
+                {
+                    throw new InvalidDataException(
+                        "The zip archive is ambiguous: more than one end-of-central-directory record describes a central directory, or the last one does not");
+                }
+
+                if (consistent == 0)
+                {
+                    throw new InvalidDataException(
+                        "The zip archive's end-of-central-directory record does not describe a central directory that ends before it");
+                }
+            }
+        }
+        finally
+        {
+            stream.Position = position;
+        }
+    }
+
+    /// <summary>
+    ///     Determines whether an end record describes a central directory that really is where the record says: the
+    ///     structural test that tells a real end record from a fake one.
+    /// </summary>
+    /// <remarks>
+    ///     The numbers are those the archive reader will use (see <see cref="ResolveEndRecord"/>), in the coordinates
+    ///     of the whole stream. A record is self-consistent when its directory lies within the stream and before the
+    ///     record (or before the ZIP64 end record when one is used), and, when the directory is not empty, the bytes at
+    ///     the directory offset are the signature of a central directory header (0x02014b50). A directory that is empty
+    ///     (no entries and no bytes) is consistent only when it sits exactly at the record, so a zero-entry record
+    ///     that is appended after other data is not, while the record of a genuinely empty archive is. An archive that
+    ///     is stored inside an entry of the outer archive has an end record whose offsets are relative to the inner
+    ///     archive, so the bytes they point at in the outer stream are not a directory header and it is not
+    ///     self-consistent. A size of all ones that no ZIP64 record replaces is unknown and is taken as the extent.
+    /// </remarks>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="record">The bytes of the end record.</param>
+    /// <param name="recordStart">The position of the end record in the stream.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <returns>True when the record describes a directory that is where it says.</returns>
+    private static bool IsSelfConsistent(Stream stream, ReadOnlySpan<byte> record, long recordStart, long length)
+    {
+        long entries;
+        long size;
+        long offset;
+        long end;
+        try
+        {
+            (entries, size, offset, end) = ResolveEndRecord(stream, record, recordStart, length);
+        }
+        catch (InvalidDataException)
+        {
+            // A locator that does not lead to a ZIP64 record is the reader's error, and not a record that describes
+            // a directory
+            return false;
+        }
+
+        if (offset > end || end > length)
+        {
+            return false;
+        }
+
+        var extent = size == uint.MaxValue ? end - offset : size;
+        if (entries == 0 || extent == 0)
+        {
+            return entries == 0 && extent == 0 && offset == end;
+        }
+
+        if (extent > end - offset || offset > length - DirectoryHeaderSignatureSize)
+        {
+            return false;
+        }
+
+        Span<byte> header = stackalloc byte[DirectoryHeaderSignatureSize];
+        stream.Position = offset;
+        stream.ReadExactly(header);
+        return BinaryPrimitives.ReadUInt32LittleEndian(header) == DirectoryHeaderSignature;
+    }
+
+    /// <summary>
+    ///     Determines whether the tail holds an end-of-central-directory record at a position: a whole record fits
+    ///     there, its signature is there, and its comment length reaches exactly the end of the stream.
+    /// </summary>
+    /// <param name="tail">The last bytes of the stream.</param>
+    /// <param name="end">The position in <paramref name="tail"/> to test.</param>
+    /// <returns>True when a record of the right shape starts at the position.</returns>
+    private static bool FitsEndRecord(byte[] tail, int end)
+    {
+        if (end > tail.Length - EndRecordSize)
+        {
+            return false;
+        }
+
+        var record = tail.AsSpan(end, EndRecordSize);
+        return record[..EndRecordSignature.Length].SequenceEqual(EndRecordSignature)
+            && end + EndRecordSize + BinaryPrimitives.ReadUInt16LittleEndian(record[20..]) == tail.Length;
+    }
+
+    /// <summary>
+    ///     Checks the values that one accepted end record announces.
+    /// </summary>
+    /// <remarks>
+    ///     The numbers checked are the ones <see cref="ZipArchive"/> will use, taken by the same rule (the .NET
+    ///     <c>ZipArchive.TryReadZip64EndOfCentralDirectory</c>, which follows the ZIP file format specification, sections 4.4.1.4 and 4.3.14 to 4.3.16:
+    ///     a field of the end record that is too small for its value holds all ones, 0xFFFF or 0xFFFFFFFF, and the ZIP64
+    ///     end record holds the real value). The ZIP64 records are consulted <b>only</b> when the number of this disk or
+    ///     the entry count is 0xFFFF, or the directory offset is 0xFFFFFFFF, which is when <see cref="ZipArchive"/>
+    ///     looks for them; otherwise bytes in front of the end record that happen to look like a ZIP64 locator are
+    ///     never read. When they are consulted and the locator signature is exactly 20 bytes before the end record,
+    ///     the entry count and directory offset of the ZIP64 record <b>replace</b> those of the end record (as
+    ///     <see cref="ZipArchive"/> does), and its directory size replaces the size. <see cref="ZipArchive"/> does not
+    ///     use the directory size at all, so the memory a directory can take is bounded here by what the directory can
+    ///     physically occupy: the larger of the announced size and the extent from the directory offset to the end
+    ///     record (or to the ZIP64 end record when one is used). A size field of 0xFFFFFFFF that no ZIP64 record
+    ///     replaces is unknown, and no limit is ever skipped because a value is unknown: the extent bounds it, and an
+    ///     offset that is unresolved or beyond the records is refused.
+    /// </remarks>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="record">The bytes of the end record.</param>
+    /// <param name="recordStart">The position of the end record in the stream.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <param name="limits">The fixed limits.</param>
+    private static void CheckEndRecord(Stream stream, ReadOnlySpan<byte> record, long recordStart, long length, InputLimits limits)
+    {
+        var (entries, size, offset, directoryEnd) = ResolveEndRecord(stream, record, recordStart, length);
+
+        // A size that is all ones and was not replaced is unknown: it is bounded by the extent alone
+        ApplyDirectoryLimits(entries, size == uint.MaxValue ? 0 : size, offset, directoryEnd, length, limits);
+    }
+
+    /// <summary>
+    ///     Resolves the numbers that <see cref="ZipArchive"/> will use for one end record: the entry count, the
+    ///     directory size, the directory offset, and where the directory has to end.
+    /// </summary>
+    /// <remarks>
+    ///     See <see cref="CheckEndRecord"/> for the rule that decides when the ZIP64 records replace the fields of the
+    ///     end record.
+    /// </remarks>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="record">The bytes of the end record.</param>
+    /// <param name="recordStart">The position of the end record in the stream.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <returns>The entry count, directory size, directory offset, and the position where the directory must end.</returns>
+    /// <exception cref="InvalidDataException">Thrown when a ZIP64 locator does not lead to a ZIP64 record.</exception>
+    private static (long Entries, long Size, long Offset, long DirectoryEnd) ResolveEndRecord(
+        Stream stream, ReadOnlySpan<byte> record, long recordStart, long length)
+    {
+        var disk = BinaryPrimitives.ReadUInt16LittleEndian(record[4..]);
+        var entries = (long)BinaryPrimitives.ReadUInt16LittleEndian(record[10..]);
+        var size = (long)BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
+        var offset = (long)BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
+
+        // The ZIP64 records are looked for in the same circumstances as the archive reader looks for them
+        var directoryEnd = recordStart;
+        if (disk == ushort.MaxValue || entries == ushort.MaxValue || offset == uint.MaxValue)
+        {
+            var wide = ReadWideDirectory(stream, recordStart, length);
+            if (wide != null)
+            {
+                (entries, size, offset, directoryEnd) = wide.Value;
+            }
+        }
+
+        return (entries, size, offset, directoryEnd);
+    }
+
+    /// <summary>
+    ///     Reads the 64-bit entry count, directory size, and directory offset of the ZIP64 end record, when the locator
+    ///     that leads to it is where the archive reader looks for it.
+    /// </summary>
+    /// <param name="stream">The seekable stream that holds the archive.</param>
+    /// <param name="recordStart">The position of the end-of-central-directory record.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <returns>
+    ///     The announced values and the position of the ZIP64 end record, or null when no ZIP64 locator is directly
+    ///     before the end record.
+    /// </returns>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when a locator is there but does not lead to a ZIP64 end record in the stream, which the archive reader
+    ///     rejects too.
+    /// </exception>
+    private static (long Entries, long Size, long Offset, long RecordStart)? ReadWideDirectory(Stream stream, long recordStart, long length)
+    {
+        // The locator sits directly before the end record; without one the archive reader uses the end record as it is
+        if (recordStart < LocatorSize)
+        {
+            return null;
+        }
+
+        Span<byte> locator = stackalloc byte[LocatorSize];
+        stream.Position = recordStart - LocatorSize;
+        stream.ReadExactly(locator);
+        if (BinaryPrimitives.ReadUInt32LittleEndian(locator) != LocatorSignature)
+        {
+            return null;
+        }
+
+        // The locator names where the ZIP64 end record is, which has to be a whole record inside the stream
+        var wideStart = BinaryPrimitives.ReadUInt64LittleEndian(locator[8..]);
+        if (length < WideRecordSize || wideStart > (ulong)(length - WideRecordSize))
+        {
+            throw new InvalidDataException(
+                "The zip archive has a ZIP64 end-of-central-directory locator that does not lead to a record inside the archive");
+        }
+
+        Span<byte> wide = stackalloc byte[WideRecordSize];
+        stream.Position = (long)wideStart;
+        stream.ReadExactly(wide);
+        if (BinaryPrimitives.ReadUInt32LittleEndian(wide) != WideRecordSignature)
+        {
+            throw new InvalidDataException(
+                "The zip archive has a ZIP64 end-of-central-directory locator that does not lead to a ZIP64 end record");
+        }
+
+        return (
+            ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[32..])),
+            ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[40..])),
+            ClampToLong(BinaryPrimitives.ReadUInt64LittleEndian(wide[48..])),
+            (long)wideStart);
+    }
+
+    /// <summary>
+    ///     Converts an announced 64-bit value to a signed value, saturating instead of wrapping.
+    /// </summary>
+    /// <param name="value">The announced value.</param>
+    /// <returns>The value, or <see cref="long.MaxValue"/> when it does not fit.</returns>
+    private static long ClampToLong(ulong value) => value > long.MaxValue ? long.MaxValue : (long)value;
+
+    /// <summary>
+    ///     Rejects announced directory values that exceed a limit or do not fit in the stream.
+    /// </summary>
+    /// <param name="entries">The announced entry count.</param>
+    /// <param name="size">The announced directory size in bytes; 0 when unknown.</param>
+    /// <param name="offset">The announced directory offset.</param>
+    /// <param name="directoryEnd">The position where the directory must end: the end record or the ZIP64 end record.</param>
+    /// <param name="length">The length of the stream.</param>
+    /// <param name="limits">The fixed limits.</param>
+    /// <exception cref="InputLimitException">Thrown when the entry count or the directory size exceeds its limit.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the directory does not fit in the stream.</exception>
+    private static void ApplyDirectoryLimits(long entries, long size, long offset, long directoryEnd, long length, InputLimits limits)
+    {
+        if (entries > limits.MaxArchiveEntries)
+        {
+            throw new InputLimitException(
+                $"The zip archive holds {entries.ToString("N0", CultureInfo.InvariantCulture)} entries, more than " +
+                $"the fixed limit of {limits.MaxArchiveEntries.ToString("N0", CultureInfo.InvariantCulture)} entries");
+        }
+
+        if (size > limits.MaxArchiveDirectoryBytes)
+        {
+            throw new InputLimitException(
+                $"The zip archive announces a central directory of {size.ToString("N0", CultureInfo.InvariantCulture)} " +
+                $"bytes, more than the fixed limit of {limits.MaxArchiveDirectoryBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes");
+        }
+
+        if (offset > length || size > length - offset)
+        {
+            throw new InvalidDataException(
+                $"The zip archive announces a central directory of {size.ToString("N0", CultureInfo.InvariantCulture)} " +
+                $"bytes at offset {offset.ToString("N0", CultureInfo.InvariantCulture)}, which does not fit in the " +
+                $"{length.ToString("N0", CultureInfo.InvariantCulture)} bytes of the archive");
+        }
+
+        // The archive reader does not use the size, so the directory is also bounded by what it can occupy: from its
+        // offset to the end record. An offset beyond the end record is not a directory the reader can read
+        if (offset > directoryEnd)
+        {
+            throw new InvalidDataException(
+                $"The zip archive announces a central directory at offset {offset.ToString("N0", CultureInfo.InvariantCulture)}, " +
+                $"which is after the end record at {directoryEnd.ToString("N0", CultureInfo.InvariantCulture)}");
+        }
+
+        var extent = directoryEnd - offset;
+        if (extent > limits.MaxArchiveDirectoryBytes)
+        {
+            throw new InputLimitException(
+                $"The zip archive has {extent.ToString("N0", CultureInfo.InvariantCulture)} bytes between its central " +
+                $"directory offset and its end record, more than the fixed limit of " +
+                $"{limits.MaxArchiveDirectoryBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes for a central directory");
+        }
     }
 
     /// <summary>
@@ -197,6 +714,12 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <summary>
     ///     Opens the zip archive entry at the specified path and returns a readable stream.
     /// </summary>
+    /// <remarks>
+    ///     The stream is charged to the byte budget of the archive (<see cref="InputLimits.MaxArchiveExpandedBytes"/>):
+    ///     every byte actually read, from every entry stream, counts, and the read that passes the limit throws an
+    ///     <see cref="InputLimitException"/>. The size that the entry header claims is never trusted (see
+    ///     <see cref="GetEntrySize"/>).
+    /// </remarks>
     /// <param name="entryPath">
     ///     The relative path of the entry to open. Must match a value returned by
     ///     <see cref="GetEntries"/>. Must not be null.
@@ -204,11 +727,17 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <returns>A readable <see cref="Stream"/> over the entry content.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     /// <exception cref="IOException">Thrown when the entry cannot be found or opened.</exception>
-    public Stream OpenEntry(string entryPath) => FindEntry(entryPath).Entry.Open();
+    public Stream OpenEntry(string entryPath) =>
+        new InputLimits.BoundedReadStream(FindEntry(entryPath).Entry.Open(), _expandedBudget);
 
     /// <summary>
     ///     Returns the uncompressed size of the specified zip archive entry in bytes.
     /// </summary>
+    /// <remarks>
+    ///     This is the size the entry header claims, which a crafted archive can set to any value. It is used only
+    ///     to evaluate the size constraints of a file entry; no limit relies on it, because every limit is enforced on
+    ///     the bytes actually read.
+    /// </remarks>
     /// <param name="entryPath">
     ///     The relative path of the entry. Must match a value returned by <see cref="GetEntries"/>.
     ///     Must not be null.

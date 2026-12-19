@@ -13,7 +13,9 @@ can be written below a folder that did not exist (the folders are created and th
 and that an existing output file is replaced in one step without leaving a temporary file. One test sets a
 unique variable in the real process environment (the test collection is
 sequential, and the variable is removed in a `finally` block) to confirm that `EnvironmentTemplate`
-substitutes from the environment.
+substitutes from the environment. Another test writes archives (too many entries, a zip bomb, a nested archive
+too large to buffer) to a real temporary directory and opens them with the small `InputLimits` profile to confirm that
+each fixed limit fails with an exception that names it, without a multi-gigabyte input.
 
 ### Dependencies and Mocking Strategy
 
@@ -78,6 +80,30 @@ and the variable is removed in a `finally` block. The template is then resolved 
 **Expected**: The first resolution replaces the reference with the value of the variable. After the
 variable is removed, the second resolution fails and names the variable.
 
+#### Utilities_ResourceLimits_ZipBombAndOversizeContent_FailCleanly
+
+**Scenario**: Three archives are written to a real temporary directory and opened through `DirectoryFileContainer`
+and `ZipFileContainer` with the small limits: an archive with one entry more than the entry limit, an archive whose one
+entry expands to four times the expanded-bytes budget (a few hundred bytes of zeros compressed), and an archive that
+holds an incompressible archive larger than the nested-archive limit. A bounded read of the bomb archive's raw bytes is
+also attempted with a limit of 50 bytes.
+
+**Expected**: Opening the first archive throws `InputLimitException` naming the entry limit; reading the bomb entry
+throws `InputLimitException` during the read, naming the byte budget; opening the nested archive from the outer
+archive's entry stream throws `InputLimitException` naming the nested-archive limit; the bounded read throws
+`InputLimitException` naming the 50-byte limit. No scenario crashes or returns truncated content.
+
+#### Utilities_SafeYamlLoading_ForwardAliasKey_ThrowsYamlException
+
+**Scenario**: Two YAML files are written to a real temporary directory and loaded through `DirectoryFileContainer` and
+`SafeYamlLoader`: a document whose mapping key is an alias of an anchor defined later, and a document that uses an
+alias of an earlier anchor as a value and as a key.
+
+**Expected**: The first load throws `YamlException` that names the alias `'*b'` (and the process survives: YamlDotNet
+alone overflows the stack on it); the second loads as one document.
+
+**Requirement coverage**: `FileAssert-Utilities-SafeYamlLoading`.
+
 ### TemporaryDirectory Verification
 
 The `TemporaryDirectory` unit is verified by the unit tests defined in `TemporaryDirectoryTests.cs`.
@@ -135,3 +161,19 @@ in-memory zip archives.
   count is returned.
 - **ZipFileContainer_GetDisplayPath_ReturnsDisplayNamePrefixedPath** – confirms the
   breadcrumb-style display path `"displayName > entryPath"`.
+
+### InputLimits Verification
+
+The `InputLimits` unit is verified by the unit tests defined in `InputLimitsTests.cs`, which cover the documented
+default values, the bounded read at, one over, and far over a limit (including streams of unknown or wrong length),
+shared byte budgets, forwarding of seeking, and ownership of the wrapped stream. The fixed limits of
+`ZipFileContainer` (entry count, expanded bytes, nested archive buffer, and a header that lies about sizes) are
+verified in `IFileContainerTests.cs`. See the unit verification documents of both.
+
+### SafeYamlLoader Verification
+
+The `SafeYamlLoader` unit is verified by the unit tests defined in `SafeYamlLoaderTests.cs`, which cover an alias inside
+a mapping key that refers to an anchor defined later or to a collection (refused), the alias forms that must keep
+loading (a key that refers to an earlier scalar, a value, a sequence item), an anchor that is defined again on a
+collection, the reset of the anchors between documents, a syntax error, and null arguments. See the unit verification
+document.

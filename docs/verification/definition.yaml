@@ -36,6 +36,8 @@ input-files:
   - docs/verification/file-assert/utilities/i-file-container.md
   - docs/verification/file-assert/utilities/directory-file-container.md
   - docs/verification/file-assert/utilities/zip-file-container.md
+  - docs/verification/file-assert/utilities/input-limits.md
+  - docs/verification/file-assert/utilities/safe-yaml-loader.md
   - docs/verification/file-assert/selftest.md
   - docs/verification/file-assert/selftest/validation.md
   - docs/verification/ots.md
@@ -50,11 +52,13 @@ input-files:
   - docs/verification/ots/tools/buildmark.md
   - docs/verification/ots/tools/canvasnet.md
   - docs/verification/ots/tools/lintmark.md
+  - docs/verification/ots/tools/libfuzzer.md
   - docs/verification/ots/tools/pandoc.md
   - docs/verification/ots/tools/reqstream.md
   - docs/verification/ots/tools/reviewmark.md
   - docs/verification/ots/tools/sarifmark.md
   - docs/verification/ots/tools/sbommark.md
+  - docs/verification/ots/tools/sharpfuzz.md
   - docs/verification/ots/tools/sonarmark.md
   - docs/verification/ots/tools/sonarscanner.md
   - docs/verification/ots/tools/sysml2tools.md

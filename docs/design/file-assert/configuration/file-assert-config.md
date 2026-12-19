@@ -21,33 +21,38 @@ filtering.
 
 ```csharp
 internal static FileAssertConfig ReadFromFile(string path)
+internal static FileAssertConfig Parse(string text, string path, InputLimits? limits = null)
 ```
 
-The factory:
+`ReadFromFile` validates that `path` is not null, throws `FileNotFoundException` if the file does not exist (allowing
+the caller to distinguish between a missing default configuration and a missing explicitly specified file), reads the
+file, and calls `Parse` with its text and path. `Parse` is the load path after the file is read; it touches no file, so
+a configuration text is accepted or rejected in exactly the same way from memory as from a file, and the fuzz harness
+drives the real load path with in-memory text. The optional `limits` are the fixed resource limits given to every test
+(null means `InputLimits.Default`; `ReadFromFile` never passes a value, so a run always uses the defaults and no
+configuration can change them). The configuration text itself is not subject to the content limits: it is written by
+the user, not read from the files under test. `Parse`:
 
-1. Validates that `path` is not null.
-2. Throws `FileNotFoundException` if the file does not exist, allowing the caller
-   to distinguish between a missing default configuration and a missing explicitly
-   specified file.
-3. Reads the YAML text and calls `FileAssertConfigSchema.Validate` on it, which throws an
+1. Validates that `text` and `path` are not null.
+2. Calls `FileAssertConfigSchema.Validate` on the text, which throws an
    `InvalidOperationException` for the first problem in document order: an unknown key
    (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a
    section, key, or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
    `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted
    empty or blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
    `Empty item in <path>[<i>] ...` for a tag).
-4. Deserializes the text using `YamlDotNet` with a strict deserializer (no
+3. Deserializes the text using `YamlDotNet` with a strict deserializer (no
    `IgnoreUnmatchedProperties()`), so a key that the schema check did not catch would still fail
    the load instead of being dropped.
-5. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
-   when the file has no `tests` key, an empty list, or no content, because such a configuration
-   would run nothing and pass. Steps 3 to 5 are the documented precedence: an unknown key or an empty
+4. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
+   when the text has no `tests` key, an empty list, or no content, because such a configuration
+   would run nothing and pass. Steps 2 to 4 are the documented precedence: an unknown key or an empty
    section is always reported before a missing or empty `tests` list, so a file whose only key is the
    misspelled `teests` reports the unknown key and not the missing list. An empty `tests` or `files` list is
-   not reported by step 3; it keeps the message of step 5 or of `FileAssertTest.Create`.
-6. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
-   `FileAssertTest.Create`.
-7. Stores the config file path internally so the base directory can be resolved
+   not reported by step 2; it keeps the message of step 4 or of `FileAssertTest.Create`.
+5. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
+   `FileAssertTest.Create(data, limits)`.
+6. Stores the config file path internally so the base directory can be resolved
    at run time.
 
 ##### Execution Method
@@ -178,6 +183,7 @@ serialization.
 | Method | Purpose |
 | :--- | :--- |
 | `ReadFromFile(string path)` | Reads YAML; validates path; returns new `FileAssertConfig`. |
+| `Parse(string text, string path, InputLimits? limits)` | Loads YAML text like `ReadFromFile`, without a file. |
 | `Run(Context context, IEnumerable<string> filters)` | Iterates matching tests, executes each, writes results file. |
 | `WriteResultsFile(Context, TestResults)` *(private)* | Serializes results to TRX or JUnit XML by file extension. |
 
@@ -190,7 +196,7 @@ serialization.
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
 | Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
-| No `tests` key, empty list, or empty file | `InvalidOperationException` from `ReadFromFile` (`Error:`, exit 1). |
+| No `tests` key, empty list, or empty file | `InvalidOperationException` from `Parse` (`Error:`, exit 1). |
 | Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |
 | Unsupported results file extension | Error written via `context.WriteError`; no exception. |

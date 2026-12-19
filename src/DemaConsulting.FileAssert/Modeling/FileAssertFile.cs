@@ -55,6 +55,17 @@ namespace DemaConsulting.FileAssert.Modeling;
 internal sealed class FileAssertFile
 {
     /// <summary>
+    ///     The text that marks a failure message written by the safety net for an unexpected exception.
+    /// </summary>
+    /// <remarks>
+    ///     An exception that no file-type assert unit expected is written as <c>... failed unexpectedly: {Type}:
+    ///     {Message}</c> and fails only the file or pattern that raised it. The text is a constant so that tests and
+    ///     the fuzz harness can recognize such a failure and treat it as a defect of FileAssert, which the safety net
+    ///     must never hide.
+    /// </remarks>
+    internal const string UnexpectedFailureMarker = "failed unexpectedly";
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertFile"/> class.
     /// </summary>
     /// <param name="pattern">The glob pattern used to match files, as written in the configuration.</param>
@@ -198,13 +209,18 @@ internal sealed class FileAssertFile
     ///     The name of the owning test, named in the message written when the pattern matches no
     ///     file; null omits the test name from the message.
     /// </param>
+    /// <param name="limits">
+    ///     The fixed limits applied to the content, archives, and nesting this entry checks, or null for
+    ///     <see cref="InputLimits.Default"/>. Production code never passes a value; it exists so that tests and the
+    ///     fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertFile"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the pattern is not specified, is an absolute, UNC, or drive-qualified path, or is not a
     ///     valid glob pattern (the message names the pattern, the test, and the reason).
     /// </exception>
-    internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
+    internal static FileAssertFile Create(FileAssertFileData data, string? testName = null, InputLimits? limits = null)
     {
         // Validate that data was provided
         ArgumentNullException.ThrowIfNull(data);
@@ -219,14 +235,15 @@ internal sealed class FileAssertFile
         // loaded, naming the pattern and the test, rather than on the first run
         var glob = CompilePattern(data.Pattern, testName);
 
-        // Build file-type assert units from the YAML data when declared
-        var textAssert = data.Text != null ? FileAssertTextAssert.Create(data.Text) : null;
+        // Build file-type assert units from the YAML data when declared, giving each the fixed limits
+        var effective = limits ?? InputLimits.Default;
+        var textAssert = data.Text != null ? FileAssertTextAssert.Create(data.Text, limits: effective) : null;
         var pdfAssert = data.Pdf != null ? FileAssertPdfAssert.Create(data.Pdf) : null;
-        var xmlAssert = data.Xml != null ? FileAssertXmlAssert.Create(data.Xml) : null;
-        var htmlAssert = data.Html != null ? FileAssertHtmlAssert.Create(data.Html) : null;
-        var yamlAssert = data.Yaml != null ? FileAssertYamlAssert.Create(data.Yaml) : null;
-        var jsonAssert = data.Json != null ? FileAssertJsonAssert.Create(data.Json) : null;
-        var zipAssert = data.Zip != null ? FileAssertZipAssert.Create(data.Zip, testName) : null;
+        var xmlAssert = data.Xml != null ? FileAssertXmlAssert.Create(data.Xml, effective) : null;
+        var htmlAssert = data.Html != null ? FileAssertHtmlAssert.Create(data.Html, effective) : null;
+        var yamlAssert = data.Yaml != null ? FileAssertYamlAssert.Create(data.Yaml, effective) : null;
+        var jsonAssert = data.Json != null ? FileAssertJsonAssert.Create(data.Json, effective) : null;
+        var zipAssert = data.Zip != null ? FileAssertZipAssert.Create(data.Zip, testName, effective) : null;
 
         // Return the fully constructed file assertion
         return new FileAssertFile(
@@ -380,10 +397,12 @@ internal sealed class FileAssertFile
         // container. Every entry is kept, even when several share a name, and is carried by its key so
         // that each is checked as itself. Sorting by name (a stable sort) makes the order of the matches
         // (and of any per-file messages) deterministic.
-        var files = container.GetFileEntries()
-            .Where(entry => _glob.IsMatch(entry.Name))
-            .OrderBy(entry => entry.Name, StringComparer.Ordinal)
-            .ToList();
+        var files = ListMatches(context, container);
+        if (files == null)
+        {
+            return;
+        }
+
         var count = files.Count;
 
         // An entry without any count constraint must match at least one file; a pattern that
@@ -437,8 +456,115 @@ internal sealed class FileAssertFile
     }
 
     /// <summary>
+    ///     Lists the entries of the container that match the pattern, in ordinal name order.
+    /// </summary>
+    /// <remarks>
+    ///     Listing reads the container, which can fail (an inaccessible sub-folder, a container that cannot be
+    ///     enumerated). A failure that the file system or the archive reports as an error
+    ///     (<see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>, <see cref="InvalidDataException"/>)
+    ///     is written as <c>Pattern '{pattern}' in test '{test}' could not list files: {reason}</c>; any other
+    ///     exception is written with the <see cref="UnexpectedFailureMarker"/>. Either way only this pattern fails and
+    ///     the run continues.
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="container">The container in which to evaluate the glob pattern.</param>
+    /// <returns>The matching (name, key) pairs, or null when the container could not be listed.</returns>
+    private List<(string Name, string Key)>? ListMatches(IContext context, IFileContainer container)
+    {
+        var inTest = TestName != null ? $" in test '{TestName}'" : string.Empty;
+        try
+        {
+            return container.GetFileEntries()
+                .Where(entry => _glob.IsMatch(entry.Name))
+                .OrderBy(entry => entry.Name, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception ex) when (IsExpectedReadFailure(ex))
+        {
+            context.WriteError($"Pattern '{Pattern}'{inTest} could not list files: {ex.Message}");
+        }
+        // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one
+        // pattern from ending the run. The failure is reported through WriteUnexpectedError (the same output as an
+        // ordinary error) so that it is visible as a defect (the fuzz harness treats it as a crash) and is never
+        // swallowed silently.
+        catch (Exception ex)
+        {
+            context.WriteUnexpectedError($"Pattern '{Pattern}'{inTest} {UnexpectedFailureMarker}: {Describe(ex)}");
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Determines whether an exception is one that reading a file or archive entry is expected to raise.
+    /// </summary>
+    /// <remarks>
+    ///     These describe a problem with the data or the file system (the file vanished, access was denied, an
+    ///     archive entry is corrupt), so they are reported with their message; any other exception type is an
+    ///     unexpected failure. Pure function.
+    /// </remarks>
+    /// <param name="ex">The exception. Must not be null.</param>
+    /// <returns>True for I/O, access, and invalid-data errors.</returns>
+    private static bool IsExpectedReadFailure(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or InvalidDataException;
+
+    /// <summary>
+    ///     Describes an exception as its type name followed by its message.
+    /// </summary>
+    /// <remarks>
+    ///     The type name tells a defect report apart from a data problem; the message comes from .NET or from
+    ///     FileAssert, never from the content of a file. Pure function.
+    /// </remarks>
+    /// <param name="ex">The exception. Must not be null.</param>
+    /// <returns>The text <c>{Type}: {Message}</c>.</returns>
+    internal static string Describe(Exception ex) => $"{ex.GetType().Name}: {ex.Message}";
+
+    /// <summary>
+    ///     Runs one check of an entry and contains any exception it throws to this entry.
+    /// </summary>
+    /// <remarks>
+    ///     This is the safety net of the three-tier failure containment: the file-type assert units catch the
+    ///     exceptions their parsers are documented to raise, and everything else lands here, so that a failure
+    ///     while checking one file fails only that file, never the run. A read failure of the expected kind (see
+    ///     <see cref="IsExpectedReadFailure"/>) is written as <c>File '{path}' {kind} checks could not be completed:
+    ///     {reason}</c>; any other exception is written as <c>File '{path}' {kind} checks failed unexpectedly:
+    ///     {Type}: {Message}</c> (see <see cref="UnexpectedFailureMarker"/>).
+    /// </remarks>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="container">The container that holds the entry.</param>
+    /// <param name="entryPath">The relative path of the entry within the container.</param>
+    /// <param name="kind">The kind of check, named in the message (for example <c>XML</c>).</param>
+    /// <param name="check">The check to run.</param>
+    private static void RunGuarded(
+        IContext context, IFileContainer container, string entryPath, string kind, Action check)
+    {
+        try
+        {
+            check();
+        }
+        catch (Exception ex) when (IsExpectedReadFailure(ex))
+        {
+            context.WriteError(
+                $"File '{container.GetDisplayPath(entryPath)}' {kind} checks could not be completed: {ex.Message}");
+        }
+        // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one file
+        // from ending the run. The failure is reported through WriteUnexpectedError (the same output as an ordinary
+        // error) so that it is visible as a defect (the fuzz harness treats it as a crash) and is never swallowed
+        // silently.
+        catch (Exception ex)
+        {
+            context.WriteUnexpectedError(
+                $"File '{container.GetDisplayPath(entryPath)}' {kind} checks {UnexpectedFailureMarker}: {Describe(ex)}");
+        }
+    }
+
+    /// <summary>
     ///     Runs size and file-type assertions for a single matched entry, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     Each group of checks runs through <see cref="RunGuarded"/>, so an exception in one group is
+    ///     reported for this entry and the next group, and the next entry, are still checked.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container that holds the entry.</param>
     /// <param name="entryPath">The relative path of the entry within the container.</param>
@@ -447,29 +573,67 @@ internal sealed class FileAssertFile
         // Enforce size constraints when specified
         if (MinSize.HasValue || MaxSize.HasValue)
         {
-            var size = container.GetEntrySize(entryPath);
-            var displayPath = container.GetDisplayPath(entryPath);
-
-            if (MinSize.HasValue && size < MinSize.Value)
-            {
-                context.WriteError(
-                    $"File '{displayPath}' is {size} byte(s), which is less than the minimum {MinSize.Value} bytes");
-            }
-
-            if (MaxSize.HasValue && size > MaxSize.Value)
-            {
-                context.WriteError(
-                    $"File '{displayPath}' is {size} byte(s), which exceeds the maximum {MaxSize.Value} bytes");
-            }
+            RunGuarded(context, container, entryPath, "size", () => CheckSize(context, container, entryPath));
         }
 
         // Delegate to each file-type assert unit when declared
-        TextAssert?.Run(context, container, entryPath);
-        PdfAssert?.Run(context, container, entryPath);
-        XmlAssert?.Run(context, container, entryPath);
-        HtmlAssert?.Run(context, container, entryPath);
-        YamlAssert?.Run(context, container, entryPath);
-        JsonAssert?.Run(context, container, entryPath);
-        ZipAssert?.Run(context, container, entryPath);
+        if (TextAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "text", () => TextAssert?.Run(context, container, entryPath));
+        }
+
+        if (PdfAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "PDF", () => PdfAssert?.Run(context, container, entryPath));
+        }
+
+        if (XmlAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "XML", () => XmlAssert?.Run(context, container, entryPath));
+        }
+
+        if (HtmlAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "HTML", () => HtmlAssert?.Run(context, container, entryPath));
+        }
+
+        if (YamlAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "YAML", () => YamlAssert?.Run(context, container, entryPath));
+        }
+
+        if (JsonAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "JSON", () => JsonAssert?.Run(context, container, entryPath));
+        }
+
+        if (ZipAssert != null)
+        {
+            RunGuarded(context, container, entryPath, "zip", () => ZipAssert?.Run(context, container, entryPath));
+        }
+    }
+
+    /// <summary>
+    ///     Enforces the size constraints on a single matched entry, reporting violations.
+    /// </summary>
+    /// <param name="context">The context used for reporting errors.</param>
+    /// <param name="container">The container that holds the entry.</param>
+    /// <param name="entryPath">The relative path of the entry within the container.</param>
+    private void CheckSize(IContext context, IFileContainer container, string entryPath)
+    {
+        var size = container.GetEntrySize(entryPath);
+        var displayPath = container.GetDisplayPath(entryPath);
+
+        if (MinSize.HasValue && size < MinSize.Value)
+        {
+            context.WriteError(
+                $"File '{displayPath}' is {size} byte(s), which is less than the minimum {MinSize.Value} bytes");
+        }
+
+        if (MaxSize.HasValue && size > MaxSize.Value)
+        {
+            context.WriteError(
+                $"File '{displayPath}' is {size} byte(s), which exceeds the maximum {MaxSize.Value} bytes");
+        }
     }
 }

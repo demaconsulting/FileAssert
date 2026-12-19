@@ -12,4 +12,7 @@ package FileAssert_ZipFileContainer {
             requirementFiles = ("docs/reqstream/file-assert/utilities/zip-file-container.yaml");
         }
     }
+
+    // Applies the entry-count, expanded-bytes, and nested-archive limits
+    dependency ZipFileContainer to FileAssert_InputLimits::InputLimits;
 }

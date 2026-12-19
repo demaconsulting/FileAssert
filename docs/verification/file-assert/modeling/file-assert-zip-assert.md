@@ -322,3 +322,80 @@ failing `text: contains:` rule on a zip entry. The combined stdout/stderr output
 
 **Expected**: Exit code is non-zero and the output contains both the zip filename and the entry
 name as breadcrumbs.
+
+##### FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason
+
+**Scenario**: The target file holds plain text, not an archive.
+
+**Expected**: One error, `could not be read as a zip archive: ` followed by the reason; nothing is thrown.
+
+##### FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly
+
+**Scenario**: An archive of two text entries whose first local file header is damaged (the central directory is
+intact), checked with a `text:` rule over `*.txt` (an input class found by fuzzing).
+
+**Expected**: Two errors: the first entry could not be read as text (with the reason), and the second entry's own
+rule failure, proving the rest of the archive was still checked.
+
+##### FileAssertZipAssert_Run_AppendedZeroEntryEndRecord_RefusedAndZeroCountDoesNotPass
+
+**Scenario**: A two-entry archive with a whole zero-entry end record appended is checked with a `count: 0` pattern over
+`*`.
+
+**Expected**: One error, `could not be read as a zip archive: The zip archive is ambiguous`: the archive does not pass
+as an empty one.
+
+##### FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass
+
+**Scenario**: A two-entry archive whose comment is exactly a fake end record that announces no entries is checked with
+a `count: 0` pattern over `*`.
+
+**Expected**: One error, `could not be read as a zip archive: The zip archive is ambiguous`, so the archive does not
+pass as an empty one.
+
+##### FileAssertZipAssert_Run_TooManyEntries_FailsArchiveNamingLimit
+
+**Scenario**: An archive of nine entries is checked with the small limits (eight entries).
+
+**Expected**: One error, `File '<archive>' could not be read as a zip archive: The zip archive holds 9 entries, more
+than the fixed limit of 8 entries`; no entry is read, so no rule failure is reported.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ArchiveLimits`.
+
+##### FileAssertZipAssert_Run_ZipBomb_FailsEntriesAfterBudgetAndContinues
+
+**Scenario**: An archive of three text entries of about 10 KiB each (a few hundred bytes compressed) is checked with
+a 16 KiB expanded-bytes budget.
+
+**Expected**: The first entry passes. The second and third each fail with `... could not be read as text: The expanded
+content of one zip archive exceeds the fixed limit of 16,384 bytes`; nothing is thrown and no message carries the
+unexpected-failure marker.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ArchiveLimits`.
+
+##### FileAssertZipAssert_Run_NestedArchiveTooLarge_FailsArchiveNamingLimit
+
+**Scenario**: An archive holds a nested archive of about 5 KiB of incompressible data in a compressed entry (so its
+stream cannot seek and must be buffered), checked with a 4 KiB nested-archive limit.
+
+**Expected**: One error, `File '<outer> > inner.zip' could not be read as a zip archive: A nested zip archive exceeds
+the fixed limit of 4,096 bytes`.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ArchiveLimits`.
+
+##### FileAssertZipAssert_Run_NestedArchiveWithinLimits_IsChecked
+
+**Scenario**: A small nested archive in an outer archive is checked with the small limits.
+
+**Expected**: No error; the entries of the nested archive are checked.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ArchiveLimits`.
+
+##### FileAssertZipAssert_Run_PdfEntryOverBudget_FailsNamingLimit
+
+**Scenario**: A 20 KiB entry that a `pdf:` block checks is read from an archive with a 16 KiB budget.
+
+**Expected**: One error, `File '<archive> > doc.pdf' could not be read: ` followed by the expanded-content limit
+message, not a "could not be parsed as a PDF document" message.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ArchiveLimits`.

@@ -133,8 +133,8 @@ internal static FileAssertPdfAssert Create(
 Creates metadata rules, page constraints, text rules, the document-level checks, and, when a
 `signatures` block is declared, the signature checks from the DTO; an
 invalid document or signature check is rejected here with an `InvalidOperationException`. The `regexTimeout`
-parameter is the evaluation timeout of the metadata `matches` regular expressions (null selects
-`RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. The `chainPolicyFactory`
+parameter is the evaluation timeout of the metadata `matches` regular expressions and of the body text rules (null
+selects `RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. The `chainPolicyFactory`
 parameter is passed to the signature checks, so tests can trust a certificate without installing it
 (null selects the offline operating system policy). When a password is declared
 it is parsed with `EnvironmentTemplate.Parse`, so a malformed reference is rejected here, when the

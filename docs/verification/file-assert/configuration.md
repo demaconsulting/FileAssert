@@ -207,3 +207,11 @@ unbalanced bracket or a stray tab character that breaks the parser) is supplied 
 A YAML deserialization exception (`YamlDotNet.Core.YamlException`, surfaced through the loader)
 propagates to the caller; no test hierarchy is constructed and no assertions are executed. The
 caller is responsible for translating the exception into the appropriate non-zero exit code.
+
+#### Configuration_HostileConfig_DeepNestingAndHugeKey_ReportConfigurationError
+
+**Scenario** (negative): `FileAssertConfig.Parse` is called with a configuration of 100,000 nested flow sequences,
+and with a configuration whose only key is an unknown key of one million characters.
+
+**Expected**: Each call throws an `InvalidOperationException`: the first names the YAML parser, the second starts
+with `Unknown key '` and is shorter than 200 characters, so the key is not echoed whole.

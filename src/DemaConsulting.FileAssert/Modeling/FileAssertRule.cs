@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
@@ -31,6 +32,22 @@ internal static class RegexTimeout
 {
     /// <summary>Regex evaluation will throw <see cref="RegexMatchTimeoutException"/> if it exceeds this duration.</summary>
     internal static readonly TimeSpan Default = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    ///     Builds the failure message for a regular expression rule that timed out on one file.
+    /// </summary>
+    /// <remarks>
+    ///     A timeout is a failure of that rule for that file, reported like any other violation, so that the
+    ///     remaining rules and files are still checked. Pure function; the message holds the pattern, which is
+    ///     configuration text, and never any of the file's content.
+    /// </remarks>
+    /// <param name="fileName">The display path of the file being validated.</param>
+    /// <param name="pattern">The regular expression pattern that timed out.</param>
+    /// <param name="timeout">The timeout that elapsed.</param>
+    /// <returns>The error message.</returns>
+    internal static string DescribeTimeout(string fileName, string pattern, TimeSpan timeout) =>
+        $"File '{fileName}' rule '{pattern}' could not be evaluated: " +
+        $"the regular expression timed out after {timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s";
 }
 
 /// <summary>
@@ -46,6 +63,10 @@ internal abstract class FileAssertRule
     ///     the first and silently dropping the rest, because a dropped check can never fail.
     /// </remarks>
     /// <param name="data">The rule data deserialized from YAML configuration.</param>
+    /// <param name="regexTimeout">
+    ///     The evaluation timeout of the regular expression rules, or null for <see cref="RegexTimeout.Default"/>.
+    ///     Production code never passes a value; it exists so that tests can provoke a timeout quickly.
+    /// </param>
     /// <returns>
     ///     A <see cref="FileAssertContainsRule"/>, <see cref="FileAssertDoesNotContainRule"/>,
     ///     <see cref="FileAssertMatchesRule"/>, or <see cref="FileAssertDoesNotMatchRule"/> instance.
@@ -55,7 +76,7 @@ internal abstract class FileAssertRule
     ///     Thrown when the rule data does not specify a rule type, specifies more than one (the message names the
     ///     keys), or gives an empty string as the value (the message names the key).
     /// </exception>
-    internal static FileAssertRule Create(FileAssertRuleData data)
+    internal static FileAssertRule Create(FileAssertRuleData data, TimeSpan? regexTimeout = null)
     {
         // Validate input to prevent null reference errors downstream
         ArgumentNullException.ThrowIfNull(data);
@@ -103,13 +124,13 @@ internal abstract class FileAssertRule
         // Create a regex match rule when the 'matches' field is specified
         if (data.Matches != null)
         {
-            return new FileAssertMatchesRule(data.Matches);
+            return new FileAssertMatchesRule(data.Matches, regexTimeout);
         }
 
         // Create a does-not-match rule when the 'does-not-contain-regex' field is specified
         if (data.DoesNotContainRegex != null)
         {
-            return new FileAssertDoesNotMatchRule(data.DoesNotContainRegex);
+            return new FileAssertDoesNotMatchRule(data.DoesNotContainRegex, regexTimeout);
         }
 
         // No field was specified - this is a configuration error
@@ -179,13 +200,16 @@ internal sealed class FileAssertMatchesRule : FileAssertRule
     ///     Initializes a new instance of the <see cref="FileAssertMatchesRule"/> class.
     /// </summary>
     /// <param name="pattern">The regular expression pattern that the file content must match.</param>
-    internal FileAssertMatchesRule(string pattern)
+    /// <param name="regexTimeout">
+    ///     The evaluation timeout, or null for <see cref="RegexTimeout.Default"/>.
+    /// </param>
+    internal FileAssertMatchesRule(string pattern, TimeSpan? regexTimeout = null)
     {
         // Store the pattern string for use in error messages
         Pattern = pattern;
 
         // Compile the regex with a timeout to guard against catastrophic backtracking
-        _regex = new Regex(pattern, RegexOptions.Compiled, RegexTimeout.Default);
+        _regex = new Regex(pattern, RegexOptions.Compiled, regexTimeout ?? RegexTimeout.Default);
     }
 
     /// <summary>
@@ -204,10 +228,18 @@ internal sealed class FileAssertMatchesRule : FileAssertRule
         // Validate that we have a context to report errors to
         ArgumentNullException.ThrowIfNull(context);
 
-        // Report an error if the content does not match the regular expression pattern
-        if (!_regex.IsMatch(content))
+        // Report an error if the content does not match the regular expression pattern; a timeout is a
+        // failure of this rule for this file only, never an abort of the run
+        try
         {
-            context.WriteError($"File '{fileName}' does not match pattern '{Pattern}'");
+            if (!_regex.IsMatch(content))
+            {
+                context.WriteError($"File '{fileName}' does not match pattern '{Pattern}'");
+            }
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            context.WriteError(RegexTimeout.DescribeTimeout(fileName, Pattern, ex.MatchTimeout));
         }
     }
 }
@@ -265,13 +297,16 @@ internal sealed class FileAssertDoesNotMatchRule : FileAssertRule
     ///     Initializes a new instance of the <see cref="FileAssertDoesNotMatchRule"/> class.
     /// </summary>
     /// <param name="pattern">The regular expression pattern that the file content must NOT match.</param>
-    internal FileAssertDoesNotMatchRule(string pattern)
+    /// <param name="regexTimeout">
+    ///     The evaluation timeout, or null for <see cref="RegexTimeout.Default"/>.
+    /// </param>
+    internal FileAssertDoesNotMatchRule(string pattern, TimeSpan? regexTimeout = null)
     {
         // Store the pattern string for use in error messages
         Pattern = pattern;
 
         // Compile the regex with a timeout to guard against catastrophic backtracking
-        _regex = new Regex(pattern, RegexOptions.Compiled, RegexTimeout.Default);
+        _regex = new Regex(pattern, RegexOptions.Compiled, regexTimeout ?? RegexTimeout.Default);
     }
 
     /// <summary>
@@ -290,10 +325,18 @@ internal sealed class FileAssertDoesNotMatchRule : FileAssertRule
         // Validate that we have a context to report errors to
         ArgumentNullException.ThrowIfNull(context);
 
-        // Report an error if the content matches the forbidden regular expression pattern
-        if (_regex.IsMatch(content))
+        // Report an error if the content matches the forbidden regular expression pattern; a timeout is a
+        // failure of this rule for this file only, never an abort of the run
+        try
         {
-            context.WriteError($"File '{fileName}' matches forbidden pattern '{Pattern}'");
+            if (_regex.IsMatch(content))
+            {
+                context.WriteError($"File '{fileName}' matches forbidden pattern '{Pattern}'");
+            }
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            context.WriteError(RegexTimeout.DescribeTimeout(fileName, Pattern, ex.MatchTimeout));
         }
     }
 }

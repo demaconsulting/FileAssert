@@ -43,19 +43,28 @@ internal sealed class FileAssertYamlAssert
     /// <summary>The list of configured dot-notation path assertions to evaluate against each matched YAML file.</summary>
     private readonly IReadOnlyList<YamlQuery> _queries;
 
+    /// <summary>The fixed limits that bound the content read.</summary>
+    private readonly InputLimits _limits;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertYamlAssert"/> class.
     /// </summary>
     /// <param name="queries">The list of dot-notation path assertions to apply.</param>
-    private FileAssertYamlAssert(IReadOnlyList<YamlQuery> queries)
+    /// <param name="limits">The fixed limits that bound the content read.</param>
+    private FileAssertYamlAssert(IReadOnlyList<YamlQuery> queries, InputLimits limits)
     {
         _queries = queries;
+        _limits = limits;
     }
 
     /// <summary>
     ///     Creates a new <see cref="FileAssertYamlAssert"/> from the provided query data.
     /// </summary>
     /// <param name="data">The list of query data objects from YAML configuration.</param>
+    /// <param name="limits">
+    ///     The fixed limits that bound the content read, or null for <see cref="InputLimits.Default"/>. Production
+    ///     code never passes a value; it exists so that tests and the fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertYamlAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
@@ -64,7 +73,7 @@ internal sealed class FileAssertYamlAssert
     ///     query's min exceeds its max. A query that declares none of count, min, or max is accepted and
     ///     means "at least one match" at run time.
     /// </exception>
-    internal static FileAssertYamlAssert Create(IEnumerable<FileAssertQueryData> data)
+    internal static FileAssertYamlAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -95,12 +104,17 @@ internal sealed class FileAssertYamlAssert
             throw new InvalidOperationException("YAML assertion must specify at least one query");
         }
 
-        return new FileAssertYamlAssert(queries.AsReadOnly());
+        return new FileAssertYamlAssert(queries.AsReadOnly(), limits ?? InputLimits.Default);
     }
 
     /// <summary>
     ///     Parses the YAML entry and evaluates all configured dot-notation path queries, reporting violations.
     /// </summary>
+    /// <remarks>
+    ///     At most <see cref="InputLimits.MaxDocumentBytes"/> bytes are read; a larger entry fails the file with a
+    ///     message that names the limit. The nesting depth is bounded by the parser's own limit, which fails the
+    ///     file as one that cannot be parsed.
+    /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container from which the entry is opened.</param>
     /// <param name="entryPath">The relative path of the entry to validate.</param>
@@ -118,12 +132,27 @@ internal sealed class FileAssertYamlAssert
         try
         {
             using var stream = container.OpenEntry(entryPath);
-            using var reader = new StreamReader(stream);
-            yaml.Load(reader);
+            using var reader = InputLimits.OpenReader(stream, _limits.MaxDocumentBytes, "The YAML document");
+            SafeYamlLoader.Load(yaml, reader);
+        }
+        catch (InputLimitException ex)
+        {
+            // A fixed limit (document size) is a failure of this file, and the message names the limit and its value
+            context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
+            return;
         }
         catch (Exception ex) when (ex is YamlException or IOException or UnauthorizedAccessException)
         {
             context.WriteError($"File '{displayPath}' could not be parsed as a YAML document");
+            return;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or ArgumentException)
+        {
+            // The YAML parser reports a document nested beyond its depth limit, and some malformed scalars, as an
+            // InvalidOperationException rather than a YamlException, and a node it cannot construct (for example an
+            // alias after an undecodable character) as an ArgumentException; corrupt archive data is an
+            // InvalidDataException. Each one fails this file, with the reason.
+            context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
             return;
         }
 

@@ -1,0 +1,5 @@
+tests:
+  - name: bad
+    files:
+      - pattern: "*.txt"
+        mincount: 1

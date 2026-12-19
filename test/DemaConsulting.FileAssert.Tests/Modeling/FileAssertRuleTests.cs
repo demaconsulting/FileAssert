@@ -391,4 +391,77 @@ public class FileAssertRuleTests
         // Assert
         Assert.Equal(0, context.ExitCode);
     }
+
+    /// <summary>
+    ///     A pattern with nested quantifiers and an input that forces catastrophic backtracking, so that the
+    ///     expression cannot finish before any timeout of a few milliseconds.
+    /// </summary>
+    private const string CatastrophicPattern = "(a+)+$";
+
+    /// <summary>
+    ///     The content that makes <see cref="CatastrophicPattern"/> backtrack without end: many letters
+    ///     and a final character that can never match the anchor.
+    /// </summary>
+    private static readonly string CatastrophicContent = new string('a', 64) + "!";
+
+    /// <summary>
+    ///     Verifies that a <c>matches</c> rule whose regular expression times out writes a failure that names
+    ///     the file and the pattern, and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Apply_MatchesRegexTimesOut_ReportsFailure()
+    {
+        // Arrange - a matches rule with a tiny timeout so the test does not wait for the 10 second default
+        var rule = FileAssertRule.Create(
+            new FileAssertRuleData { Matches = CatastrophicPattern }, TimeSpan.FromMilliseconds(50));
+        using var context = Context.Create(["--silent"]);
+
+        // Act - the timeout must be contained as a failure, not thrown to the caller
+        rule.Apply(context, "big.txt", CatastrophicContent);
+
+        // Assert - one failure that names the file, the pattern, and the timeout
+        Assert.Equal(1, context.ExitCode);
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Contains("File 'big.txt' rule '(a+)+$' could not be evaluated", message, StringComparison.Ordinal);
+        Assert.Contains("timed out after 0.05 s", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a <c>does-not-contain-regex</c> rule whose regular expression times out writes a failure
+    ///     that names the file and the pattern, and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Apply_DoesNotMatchRegexTimesOut_ReportsFailure()
+    {
+        // Arrange - a does-not-contain-regex rule with a tiny timeout
+        var rule = FileAssertRule.Create(
+            new FileAssertRuleData { DoesNotContainRegex = CatastrophicPattern }, TimeSpan.FromMilliseconds(50));
+        using var context = Context.Create(["--silent"]);
+
+        // Act - the timeout must be contained as a failure, not thrown to the caller
+        rule.Apply(context, "big.txt", CatastrophicContent);
+
+        // Assert - a timeout cannot prove the absence of a match, so it fails the rule
+        Assert.Equal(1, context.ExitCode);
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Contains("File 'big.txt' rule '(a+)+$' could not be evaluated", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a rule created without a timeout keeps working: the injected timeout is optional and
+    ///     the default applies.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Create_NoTimeout_UsesDefaultAndStillMatches()
+    {
+        // Arrange - a matches rule created the way the configuration loader creates it
+        var rule = FileAssertRule.Create(new FileAssertRuleData { Matches = @"\d+" });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        rule.Apply(context, "a.txt", "build 42");
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+    }
 }

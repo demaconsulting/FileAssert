@@ -25,6 +25,7 @@ using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.FileScope;
 using DemaConsulting.PdfKit;
+using YamlDotNet.Core;
 
 namespace DemaConsulting.FileAssert.Tests.Configuration;
 
@@ -105,6 +106,65 @@ public class FileAssertConfigTests
     {
         // Act & Assert
         Assert.Throws<ArgumentNullException>(() => FileAssertConfig.ReadFromFile(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that Parse creates the tests of a valid configuration text without reading any file.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_ValidText_ReturnsConfig()
+    {
+        // Act - the path names a file that does not exist: Parse must not read it
+        var config = FileAssertConfig.Parse(SimpleYaml, Path.Combine(Path.GetTempPath(), $"nonexistent_{Guid.NewGuid()}.yaml"));
+
+        // Assert
+        Assert.Equal(["Test Alpha", "Test Beta"], config.Tests.Select(test => test.Name));
+    }
+
+    /// <summary>
+    ///     Verifies that Parse throws a <see cref="YamlException"/> for text that is not valid YAML.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_InvalidYaml_ThrowsYamlException()
+    {
+        // Act & Assert - an unterminated flow sequence is a syntax error
+        Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse("tests: [unclosed", "config.yaml"));
+    }
+
+    /// <summary>
+    ///     Verifies that Parse and ReadFromFile accept the same text and reject the same text with the same message.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_EquivalentToReadFromFile_SameResultAndSameError()
+    {
+        // Arrange - one valid configuration and one with an unknown key
+        const string unknownKeyYaml = "tests:\n  - name: bad\n    files:\n      - pattern: \"*.txt\"\n        mincount: 1\n";
+        using var tempDir = new TemporaryDirectory();
+        var validPath = tempDir.GetFilePath("valid.yaml");
+        var invalidPath = tempDir.GetFilePath("invalid.yaml");
+        File.WriteAllText(validPath, SimpleYaml);
+        File.WriteAllText(invalidPath, unknownKeyYaml);
+
+        // Act
+        var fromFile = FileAssertConfig.ReadFromFile(validPath);
+        var fromText = FileAssertConfig.Parse(SimpleYaml, validPath);
+        var fileError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(invalidPath));
+        var textError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(unknownKeyYaml, invalidPath));
+
+        // Assert
+        Assert.Equal(fromFile.Tests.Select(test => test.Name), fromText.Tests.Select(test => test.Name));
+        Assert.Equal(fileError.Message, textError.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Parse throws <see cref="ArgumentNullException"/> when the text or the path is null.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_NullArguments_ThrowsArgumentNullException()
+    {
+        // Act & Assert
+        Assert.Throws<ArgumentNullException>(() => FileAssertConfig.Parse(null!, "config.yaml"));
+        Assert.Throws<ArgumentNullException>(() => FileAssertConfig.Parse(SimpleYaml, null!));
     }
 
     /// <summary>

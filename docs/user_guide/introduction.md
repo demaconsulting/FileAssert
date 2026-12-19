@@ -276,6 +276,68 @@ the log file by `--log`, and still give exit code 1.
 A warning, such as a PDF page with too much text to analyze fully, is printed to standard error
 with a `Warning:` prefix. It follows `--silent` and `--log` too, and it never changes the exit code.
 
+### Damaged and Hostile Files
+
+A problem with one file fails only the test that checks it. The run goes on with the next file and the next
+test, the results file (`--results`) is still written, and the exit code is 1 at the end. A damaged or hostile
+file can therefore never stop the tool from checking everything else, and never makes it crash.
+
+| Condition | Outcome |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| A file cannot be read (I/O error, access denied, damaged entry) | The test fails; the message names file and reason |
+| A file is not valid XML, HTML, JSON, YAML, PDF, or zip | The test fails with `could not be parsed as ...` |
+| A YAML file is nested too deeply for the YAML parser | The test fails for that file, with the parser's reason |
+| A file or archive is over a fixed limit (size, nesting, zip bomb) | The test fails; the message names the limit |
+| A query does not select elements or nodes, such as `count(//a)` | The test fails for that query; others run |
+| A regular expression rule takes longer than 10 seconds | The test fails for that rule; the other rules run |
+| An unexpected internal error while a file is checked | The test fails with `failed unexpectedly`; report it |
+| A configuration problem (bad YAML, unknown key, bad pattern) | `Error: ...`, exit code 1, nothing runs |
+| Anything else that reaches the top of the program | `Error: Unexpected error: ...`, exit code 1 |
+
+The messages are `must select elements` (XML), `is not a valid XPath expression that selects nodes` (HTML),
+`could not be evaluated: the regular expression timed out` (a rule), and `failed unexpectedly` (an internal error).
+
+XML files are read with their document type declaration (`DOCTYPE`) ignored. A document that has one, such as an
+XHTML page, a property list, or an SVG file, is accepted and queried as usual. Entities that the declaration
+defines are never expanded, and no external DTD or resource is ever fetched. A document that refers to an entity
+that only its declaration defines therefore fails as `could not be parsed as an XML document`.
+
+### Fixed Limits
+
+A file can be far larger, deeper, or more expanded than any real file, and a parser turns a small input into a very
+large structure. A zip archive of a few kilobytes can hold gigabytes (a *zip bomb*), and an XML document nested
+100,000 levels deep takes a parser minutes. FileAssert therefore reads every file within the fixed limits below.
+The limits are **not configurable**: no key and no option changes them, so a configuration cannot switch the
+protection off, and they are counted on the bytes actually read, never on a size that a file or an archive claims.
+
+| Limit | Value | Applies to |
+| ------------------------------- | ---------------------- | ------------------------------------------------------- |
+| Text and JSON content | 64 MiB (67,108,864 bytes) | The bytes read for a `text:` or `json:` check |
+| XML, HTML, and YAML content | 16 MiB (16,777,216 bytes) | The bytes read for an `xml:`, `html:`, or `yaml:` check |
+| XML and HTML nesting | 1,000 levels | Elements nested inside one another |
+| Entries of a zip archive | 500,000 | The count the archive announces, checked before its directory is read |
+| Central directory of a zip archive | 128 MiB (134,217,728 bytes) | The directory size the archive announces |
+| Expanded size of a zip archive | 8 GiB (8,589,934,592 bytes) | All the bytes read from the entries of one archive |
+| Nested zip archive | 256 MiB (268,435,456 bytes) | A zip inside a zip, which is held in memory |
+| JSON nesting | 64 levels | The limit of the JSON parser |
+| YAML nesting | The limit of the YAML parser | A deeper document fails the file |
+| Regular expression rule | 10 seconds | The time one rule may take on one file |
+
+A file or archive over a limit fails only its own test, the run goes on, and the message names the limit and its
+value, for example `could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes`,
+`could not be parsed as an XML document: The XML document is nested deeper than the fixed limit of 1,000 levels`, or
+`could not be read as a zip archive: The zip archive holds 500,001 entries, more than the fixed limit of 500,000
+entries`. A file is never cut short: no rule or query is evaluated on part of a file. For an archive, the 8 GiB
+budget counts the bytes that the checks read, so a check of an archive stops with `exceeds the fixed limit` once the
+archive has expanded that far.
+
+The limits are far above any configuration, log, report, or package that is asserted in practice. The memory that a
+parser needs for a document near its limit (a tree is many times larger than the file) is not separately capped,
+and a PDF file is read in full by the PDF library within its own limits. Before an archive is opened, the entry count
+and central directory size that it announces are checked against the limits above (ZIP64 archives included), so an
+archive that announces more is refused without its list of entries being read; a nested archive is bounded by the
+256 MiB limit.
+
 # FileAssert YAML Format
 
 The tests file (`.fileassert.yaml` by default) defines one or more named tests. Each test specifies a

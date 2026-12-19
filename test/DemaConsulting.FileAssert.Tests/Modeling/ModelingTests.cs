@@ -1101,4 +1101,195 @@ public class ModelingTests
         // Assert
         Assert.Equal(0, context.ExitCode);
     }
+
+    /// <summary>
+    ///     Verifies that a damaged entry in an archive fails only that file: its failure is reported with the
+    ///     reason, and the other file assertions of the test are still checked afterwards.
+    /// </summary>
+    [Fact]
+    public void Modeling_FileFailure_CorruptZipEntry_FailsThatFileOnly_OthersStillChecked()
+    {
+        // Arrange - an archive whose only entry has a damaged local header, and a healthy file checked after it
+        using var tempDir = new TemporaryDirectory();
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("a-archive.zip"), ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("inner.txt");
+            using var stream = entry.Open();
+            stream.Write("good"u8);
+        }
+
+        var archiveBytes = File.ReadAllBytes(tempDir.GetFilePath("a-archive.zip"));
+        archiveBytes[0] = 0x00;
+        File.WriteAllBytes(tempDir.GetFilePath("a-archive.zip"), archiveBytes);
+        File.WriteAllText(tempDir.GetFilePath("b-plain.txt"), "hello");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Mixed",
+            Files =
+            [
+                new FileAssertFileData
+                {
+                    Pattern = "a-archive.zip",
+                    Zip = new FileAssertZipData
+                    {
+                        Files =
+                        [
+                            new FileAssertFileData
+                            {
+                                Pattern = "inner.txt",
+                                Text = [new FileAssertRuleData { Contains = "good" }]
+                            }
+                        ]
+                    }
+                },
+                new FileAssertFileData
+                {
+                    Pattern = "b-plain.txt",
+                    Text = [new FileAssertRuleData { Contains = "absent-text" }]
+                }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the damaged entry failed with a reason, and the later file was still checked
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Contains("a-archive.zip > inner.txt' could not be read as text: ", context.ErrorMessages[0], StringComparison.Ordinal);
+        Assert.Contains("b-plain.txt' does not contain expected text 'absent-text'", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.All(
+            context.ErrorMessages,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that hostile and malformed content in each parsed format (an entity-expansion bomb, a query that
+    ///     selects no elements, a YAML document nested far too deeply, JSON with an escaped lone surrogate, and
+    ///     HTML queried with a non-node expression) fails its own file with a clear message and nothing else.
+    /// </summary>
+    [Fact]
+    public void Modeling_HostileContent_DeepAndMalformedInputs_FailCleanly()
+    {
+        // Arrange - one file per hazard
+        using var tempDir = new TemporaryDirectory();
+        var entities = string.Concat(Enumerable.Range(1, 9).Select(i =>
+            $"<!ENTITY e{i} \"{string.Concat(Enumerable.Repeat($"&e{i - 1};", 10))}\">"));
+        File.WriteAllText(
+            tempDir.GetFilePath("a-bomb.xml"),
+            $"<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY e0 \"ha\">{entities}]><root>&e9;</root>");
+        File.WriteAllText(tempDir.GetFilePath("b-count.xml"), "<root><a/></root>");
+        File.WriteAllText(tempDir.GetFilePath("c-deep.yaml"), new string('[', 100_000));
+        File.WriteAllText(tempDir.GetFilePath("d-surrogate.json"), "{\"\\ud83d\":1}");
+        File.WriteAllText(tempDir.GetFilePath("e-page.html"), "<html><body><p>x</p></body></html>");
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Hostile",
+            Files =
+            [
+                new FileAssertFileData { Pattern = "a-bomb.xml", Xml = [new FileAssertQueryData { Query = "//root" }] },
+                new FileAssertFileData { Pattern = "b-count.xml", Xml = [new FileAssertQueryData { Query = "count(//a)" }] },
+                new FileAssertFileData { Pattern = "c-deep.yaml", Yaml = [new FileAssertQueryData { Query = "name" }] },
+                new FileAssertFileData { Pattern = "d-surrogate.json", Json = [new FileAssertQueryData { Query = "name" }] },
+                new FileAssertFileData { Pattern = "e-page.html", Html = [new FileAssertQueryData { Query = "count(//p)" }] }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - exactly one failure per file, in order, and none is an unexpected failure
+        Assert.Equal(5, context.ErrorMessages.Count);
+        Assert.Contains("a-bomb.xml' could not be parsed as an XML document", context.ErrorMessages[0], StringComparison.Ordinal);
+        Assert.Contains("query 'count(//a)' must select elements", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("c-deep.yaml' could not be parsed as a YAML document", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Contains("d-surrogate.json' query 'name' could not be evaluated", context.ErrorMessages[3], StringComparison.Ordinal);
+        Assert.Contains("is not a valid XPath expression that selects nodes", context.ErrorMessages[4], StringComparison.Ordinal);
+        Assert.All(
+            context.ErrorMessages,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that content beyond a fixed limit (an oversize text file, an oversize XML document, an XML
+    ///     document nested too deeply, an archive with too many entries, and an archive that expands past its
+    ///     budget) fails only its own file with a message that names the limit, and that the files checked after
+    ///     it are still checked.
+    /// </summary>
+    [Fact]
+    public void Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly()
+    {
+        // Arrange - one file per limit, and a healthy file last
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("a-big.txt"), new string('a', 40_000));
+        File.WriteAllText(tempDir.GetFilePath("b-big.xml"), "<a>" + new string('x', 2000) + "</a>");
+        File.WriteAllText(tempDir.GetFilePath("c-deep.xml"), string.Concat(Enumerable.Repeat("<a>", 20)) + string.Concat(Enumerable.Repeat("</a>", 20)));
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("d-many.zip"), ZipArchiveMode.Create))
+        {
+            foreach (var i in Enumerable.Range(1, 9))
+            {
+                zip.CreateEntry($"f{i}.txt");
+            }
+        }
+
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("e-bomb.zip"), ZipArchiveMode.Create))
+        {
+            var payload = Enumerable.Repeat((byte)'a', 10 * 1024).ToArray();
+            foreach (var name in new[] { "x1.txt", "x2.txt", "x3.txt" })
+            {
+                WriteEntry(zip, name, payload);
+            }
+        }
+
+        File.WriteAllText(tempDir.GetFilePath("f-good.txt"), "hello");
+        var limits = InputLimits.Small with { MaxContentBytes = 32 * 1024 };
+        var textRule = new FileAssertRuleData { Contains = "a" };
+        var innerText = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "*.txt", Text = [textRule] }] };
+        var test = FileAssertTest.Create(
+            new FileAssertTestData
+            {
+                Name = "Limits",
+                Files =
+                [
+                    new FileAssertFileData { Pattern = "a-big.txt", Text = [new FileAssertRuleData { Contains = "a" }] },
+                    new FileAssertFileData { Pattern = "b-big.xml", Xml = [new FileAssertQueryData { Query = "//a" }] },
+                    new FileAssertFileData { Pattern = "c-deep.xml", Xml = [new FileAssertQueryData { Query = "//a" }] },
+                    new FileAssertFileData { Pattern = "d-many.zip", Zip = innerText },
+                    new FileAssertFileData { Pattern = "e-bomb.zip", Zip = innerText },
+                    new FileAssertFileData { Pattern = "f-good.txt", Text = [new FileAssertRuleData { Contains = "absent-text" }] }
+                ]
+            },
+            limits);
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - one failure per file, in order, each naming its limit; the entries of the bomb after the budget
+        // fail one by one; the healthy file was still checked
+        Assert.Equal(7, context.ErrorMessages.Count);
+        Assert.Contains("a-big.txt' could not be read as text: The text content exceeds the fixed limit of 32,768 bytes", context.ErrorMessages[0], StringComparison.Ordinal);
+        Assert.Contains("b-big.xml' could not be parsed as an XML document: The XML document exceeds the fixed limit of 1,024 bytes", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("c-deep.xml' could not be parsed as an XML document: The XML document is nested deeper than the fixed limit of 5 levels", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Contains("d-many.zip' could not be read as a zip archive: The zip archive holds 9 entries, more than the fixed limit of 8 entries", context.ErrorMessages[3], StringComparison.Ordinal);
+        Assert.Contains("e-bomb.zip > x2.txt' could not be read as text: The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes", context.ErrorMessages[4], StringComparison.Ordinal);
+        Assert.Contains("e-bomb.zip > x3.txt' could not be read as text: ", context.ErrorMessages[5], StringComparison.Ordinal);
+        Assert.Contains("f-good.txt' does not contain expected text 'absent-text'", context.ErrorMessages[6], StringComparison.Ordinal);
+        Assert.All(
+            context.ErrorMessages,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Writes one entry with the given content to an archive that is being created.
+    /// </summary>
+    /// <param name="zip">The archive being created.</param>
+    /// <param name="name">The name of the entry.</param>
+    /// <param name="content">The bytes of the entry.</param>
+    private static void WriteEntry(ZipArchive zip, string name, byte[] content)
+    {
+        using var stream = zip.CreateEntry(name).Open();
+        stream.Write(content);
+    }
 }

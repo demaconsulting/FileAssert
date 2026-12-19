@@ -15,4 +15,7 @@ package FileAssert_FileAssertYamlAssert {
 
     // Parses YAML documents under test for the path-count assertions
     dependency FileAssertYamlAssert to OtsDependencies::YamlDotNet;
+
+    // Reads the document within the fixed size limit
+    dependency FileAssertYamlAssert to FileAssert_InputLimits::InputLimits;
 }

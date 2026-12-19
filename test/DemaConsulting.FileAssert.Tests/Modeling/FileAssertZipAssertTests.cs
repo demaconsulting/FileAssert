@@ -106,11 +106,10 @@ public sealed class FileAssertZipAssertTests
         foreach (var (name, content) in entries)
         {
             var archiveEntry = archive.CreateEntry(name);
-            var entryStream = archiveEntry.Open();
 
             // StreamWriter takes ownership of the stream and closes it on disposal;
             // UTF-8 without BOM ensures the uncompressed size equals the exact character count
-            using var writer = new StreamWriter(entryStream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            using var writer = new StreamWriter(archiveEntry.Open(), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             writer.Write(content);
         }
     }
@@ -135,10 +134,9 @@ public sealed class FileAssertZipAssertTests
             foreach (var (name, content) in innerEntries)
             {
                 var innerEntry = innerArchive.CreateEntry(name);
-                var innerStream = innerEntry.Open();
 
                 // StreamWriter takes ownership of the stream (leaveOpen: false default)
-                using var writer = new StreamWriter(innerStream, new System.Text.UTF8Encoding(false));
+                using var writer = new StreamWriter(innerEntry.Open(), new System.Text.UTF8Encoding(false));
                 writer.Write(content);
             }
         }
@@ -639,6 +637,86 @@ public sealed class FileAssertZipAssertTests
 
             // Assert
             Assert.Empty(context.Errors);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that an archive that holds two valid end records (a fake that announces no entries at the end of
+    ///     the comment, after the real one) is refused as ambiguous, so that <c>count: 0</c> over its entries does not
+    ///     pass on an archive that really has entries.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass()
+    {
+        // Arrange - a two-entry archive whose comment is exactly a fake, zero-entry end record
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, [("a.txt", "one"), ("b.txt", "two")]);
+            var bytes = File.ReadAllBytes(tempFile);
+            var end = bytes.AsSpan().LastIndexOf<byte>([0x50, 0x4B, 0x05, 0x06]);
+            var fake = new byte[22];
+            fake[0] = 0x50;
+            fake[1] = 0x4B;
+            fake[2] = 0x05;
+            fake[3] = 0x06;
+            bytes[end + 20] = (byte)fake.Length;
+            File.WriteAllBytes(tempFile, [.. bytes, .. fake]);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*", Count = 0 }]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - one failure that names the ambiguity; the zero count was never evaluated against no entries
+            var error = Assert.Single(context.Errors);
+            Assert.Contains("could not be read as a zip archive: The zip archive is ambiguous", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a whole zero-entry end record appended after a real archive is refused as ambiguous, so that
+    ///     <c>count: 0</c> does not pass on an archive that really has entries.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_AppendedZeroEntryEndRecord_RefusedAndZeroCountDoesNotPass()
+    {
+        // Arrange - a two-entry archive with a whole zero-entry end record appended
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, [("a.txt", "one"), ("b.txt", "two")]);
+            var fake = new byte[22];
+            fake[0] = 0x50;
+            fake[1] = 0x4B;
+            fake[2] = 0x05;
+            fake[3] = 0x06;
+            File.WriteAllBytes(tempFile, [.. File.ReadAllBytes(tempFile), .. fake]);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*", Count = 0 }]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - one failure that names the ambiguity; the archive does not pass as an empty one
+            var error = Assert.Single(context.Errors);
+            Assert.Contains("could not be read as a zip archive: The zip archive is ambiguous", error, StringComparison.Ordinal);
         }
         finally
         {
@@ -1530,5 +1608,254 @@ public sealed class FileAssertZipAssertTests
         {
             File.Delete(tempFile);
         }
+    }
+
+    /// <summary>
+    ///     Verifies that a file that is not a zip archive fails that file with the reason, and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason()
+    {
+        // Arrange - a file that holds text, not an archive
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, "this is not a zip archive");
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*.txt", Count = 0 }]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - one failure that names the file and carries the reason
+            var error = Assert.Single(context.Errors);
+            Assert.Contains("could not be read as a zip archive: ", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that an archive entry whose data is corrupt fails only that entry, with the reason, and that
+    ///     the next entry of the archive is still checked (regression found by fuzzing).
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly()
+    {
+        // Arrange - two entries; the first local file header is damaged while the central directory stays valid
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, [("a.txt", "good"), ("b.txt", "bad")]);
+            var bytes = File.ReadAllBytes(tempFile);
+            bytes[0] = 0x00;
+            File.WriteAllBytes(tempFile, bytes);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files =
+                [
+                    new FileAssertFileData
+                    {
+                        Pattern = "*.txt",
+                        Text = [new FileAssertRuleData { Contains = "good" }]
+                    }
+                ]
+            });
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+
+            // Assert - a.txt fails as unreadable with the reason, and b.txt was still read and checked
+            Assert.Equal(2, context.Errors.Count);
+            Assert.Contains("a.txt' could not be read as text: ", context.Errors[0], StringComparison.Ordinal);
+            Assert.Contains("b.txt' does not contain expected text 'good'", context.Errors[1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Runs a zip assertion with one file entry against an archive that the given action creates, under the
+    ///     given limits, and returns what the run reported.
+    /// </summary>
+    /// <param name="createArchive">Creates the archive at the path it is given.</param>
+    /// <param name="entry">The file entry to apply inside the archive.</param>
+    /// <param name="limits">The fixed limits to apply.</param>
+    /// <returns>The context that captured the errors, and the display path of the archive.</returns>
+    private static (CapturingContext Context, string DisplayPath) RunLimited(
+        Action<string> createArchive, FileAssertFileData entry, InputLimits limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            createArchive(tempFile);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData { Files = [entry] }, null, limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+            return (context, container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that an archive with more entries than the limit fails as an archive, naming the limit, and that
+    ///     none of its entries is checked.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_TooManyEntries_FailsArchiveNamingLimit()
+    {
+        // Arrange - nine entries against a limit of eight
+        var entries = Enumerable.Range(1, 9).Select(i => ($"f{i}.txt", "good")).ToArray();
+        var entry = new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Text = [new FileAssertRuleData { Contains = "absent" }]
+        };
+
+        // Act
+        var (context, path) = RunLimited(file => CreateZipFileWithContent(file, entries), entry, InputLimits.Small);
+
+        // Assert - one failure for the archive, and no entry was read (no rule failure)
+        var error = Assert.Single(context.Errors);
+        Assert.Equal(
+            $"File '{path}' could not be read as a zip archive: " +
+            "The zip archive holds 9 entries, more than the fixed limit of 8 entries",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that the expanded-bytes budget of an archive fails the entries read after it is spent, with the
+    ///     limit named, without throwing, while the entries read before it are checked normally.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_ZipBomb_FailsEntriesAfterBudgetAndContinues()
+    {
+        // Arrange - three entries of 10 KiB that compress to almost nothing, against a 16 KiB budget
+        var limits = InputLimits.Small with { MaxContentBytes = 1024 * 1024 };
+        var text = "good" + new string('a', 10 * 1024);
+        var entry = new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Text = [new FileAssertRuleData { Contains = "good" }]
+        };
+
+        // Act
+        var (context, path) = RunLimited(
+            file => CreateZipFileWithContent(file, [("a.txt", text), ("b.txt", text), ("c.txt", text)]),
+            entry,
+            limits);
+
+        // Assert - the first entry passed; the second and third failed on the budget, and each names its entry
+        Assert.Equal(2, context.Errors.Count);
+        Assert.Contains(
+            $"{path} > b.txt' could not be read as text: " +
+            "The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes",
+            context.Errors[0],
+            StringComparison.Ordinal);
+        Assert.Contains($"{path} > c.txt' could not be read as text: ", context.Errors[1], StringComparison.Ordinal);
+        Assert.All(
+            context.Errors,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive that is too large to buffer in memory fails as an archive, naming the
+    ///     limit, instead of being buffered.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_NestedArchiveTooLarge_FailsArchiveNamingLimit()
+    {
+        // Arrange - an inner archive of about 5 KiB of incompressible data inside an outer archive, against a 4 KiB
+        // nested-archive limit; the outer entry is compressed, so its stream cannot seek and must be buffered
+        var random = new Random(4242);
+        var noise = string.Create(8 * 1024, random, static (span, rng) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i] = (char)('a' + rng.Next(26));
+            }
+        });
+        var entry = new FileAssertFileData
+        {
+            Pattern = "inner.zip",
+            Zip = new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*.txt", Text = [new FileAssertRuleData { Contains = "a" }] }]
+            }
+        };
+
+        // Act
+        var (context, path) = RunLimited(
+            file => CreateNestedZipFile(file, "inner.zip", [("noise.txt", noise)]), entry, InputLimits.Small);
+
+        // Assert - one failure naming the nested archive and the limit
+        var error = Assert.Single(context.Errors);
+        Assert.Equal(
+            $"File '{path} > inner.zip' could not be read as a zip archive: " +
+            "A nested zip archive exceeds the fixed limit of 4,096 bytes",
+            error);
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive within the limits is read and its entries are checked.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_NestedArchiveWithinLimits_IsChecked()
+    {
+        // Arrange - a small inner archive inside an outer archive
+        var entry = new FileAssertFileData
+        {
+            Pattern = "inner.zip",
+            Zip = new FileAssertZipData
+            {
+                Files = [new FileAssertFileData { Pattern = "*.txt", Text = [new FileAssertRuleData { Contains = "good" }] }]
+            }
+        };
+
+        // Act
+        var (context, _) = RunLimited(
+            file => CreateNestedZipFile(file, "inner.zip", [("a.txt", "good")]), entry, InputLimits.Small);
+
+        // Assert
+        Assert.Empty(context.Errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF entry read after the byte budget of its archive is spent fails with the limit named,
+    ///     not as a malformed PDF.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_PdfEntryOverBudget_FailsNamingLimit()
+    {
+        // Arrange - a 20 KiB entry (not a PDF) against a 16 KiB budget: the read fails before any parse
+        var entry = new FileAssertFileData
+        {
+            Pattern = "doc.pdf",
+            Pdf = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } }
+        };
+
+        // Act
+        var (context, path) = RunLimited(
+            file => CreateZipFileWithBinaryEntry(file, "doc.pdf", new byte[20 * 1024]), entry, InputLimits.Small);
+
+        // Assert
+        var error = Assert.Single(context.Errors);
+        Assert.Contains($"{path} > doc.pdf' could not be read: ", error, StringComparison.Ordinal);
+        Assert.Contains("The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes", error, StringComparison.Ordinal);
     }
 }

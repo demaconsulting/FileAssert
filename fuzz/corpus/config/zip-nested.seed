@@ -1,0 +1,13 @@
+tests:
+  - name: zip
+    files:
+      - pattern: "*.zip"
+        zip:
+          files:
+            - pattern: "**/*.txt"
+              text:
+                - matches: "v[0-9]+"
+            - pattern: "inner.zip"
+              zip:
+                files:
+                  - pattern: "*.xml"

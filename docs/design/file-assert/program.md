@@ -38,24 +38,38 @@ attribute is absent, then to `"0.0.0"` if neither is available.
 public static int Main(string[] args)
 ```
 
-**Purpose**: Operating-system entry point; answers the `help` command or creates execution
-context, delegates to `Run`, and returns the process exit code. Declared `public` so that unit
-tests can invoke it directly.
+**Purpose**: Operating-system entry point; delegates to `Execute` with `Run` as the program logic. Declared
+`public` so that unit tests can invoke it directly.
 
-**Algorithm**: First calls `HelpCommand.Default.TryRun(args, out exitCode)`. The `help` command
-is not an option, so `Context.Create` would take it as a test filter; when the help command
-answers, `Main` returns its exit code (see *Help Command* in the system design). Otherwise creates
-a `Context` via `Context.Create(args)`, calls `Run(context)`, and returns
-`context.ExitCode`. Catches any exception for which `IsExpectedError` returns `true` to print
-`Error: {message}` to standard error and return exit code `1`. Any other exception is printed to
-standard error as `Unexpected error: {message}` and re-thrown so that the runtime generates a
-crash-report event-log entry.
+**Algorithm**: Returns `Execute(args, Run)`.
 
 **Preconditions**: `args` is the raw command-line argument array supplied by the runtime (may be
 empty; must not be null).
 
 **Post-conditions**: Returns `0` for success or a non-zero value for failure; for the `help`
 command, the exit code of `HelpCommand`.
+
+#### Execute Method
+
+```csharp
+internal static int Execute(string[] args, Action<Context> run)
+```
+
+**Purpose**: The body of `Main`, with the program logic injected so that a unit test can pass a delegate that
+throws and prove that no exception reaches the caller.
+
+**Algorithm**: First calls `HelpCommand.Default.TryRun(args, out exitCode)`. The `help` command
+is not an option, so `Context.Create` would take it as a test filter; when the help command
+answers, `Execute` returns its exit code (see *Help Command* in the system design). Otherwise creates
+a `Context` via `Context.Create(args)`, calls `run(context)`, and returns
+`context.ExitCode`. Catches any exception for which `IsExpectedError` returns `true` to print
+`Error: {message}` to standard error and return exit code `1`. Any other exception is printed to
+standard error as `Error: Unexpected error: {Type}: {Message}` and exit code `1` is returned; the exception is
+never re-thrown, so the process cannot end with a runtime stack trace.
+
+**Preconditions**: `args` is not null; `run` is not null.
+
+**Post-conditions**: Returns `0` for success or a non-zero value for failure; never throws.
 
 #### IsExpectedError Method
 
@@ -164,8 +178,8 @@ assertions have been executed and their outcomes reflected in `context.ExitCode`
 
 | Exception | Handling |
 | :--- | :--- |
-| Expected failure (`IsExpectedError`) | Caught in `Main`; `Error: {message}` on standard error; exit code `1` |
-| All other exceptions | Printed to standard error and re-thrown; runtime generates crash log |
+| Expected failure (`IsExpectedError`) | Caught in `Execute`; `Error: {message}` on standard error; exit code `1` |
+| All other exceptions | Caught in `Execute`; `Error: Unexpected error: {Type}: {Message}`; exit code `1` |
 
 Detection:
 
@@ -177,7 +191,7 @@ Detection:
 - `YamlException`: a configuration file that is not valid YAML; `DescribeError` appends the line and
   column of `YamlException.Start` to the message, so the `Error:` line shows where the problem is
 - `PdfException` (and its subtypes): a malformed PDF whose document information or pages cannot be read
-- All other exceptions: unexpected runtime failure (programming error)
+- All other exceptions: unexpected failure (a defect of the tool), reported with its type and message
 
 ### Dependencies
 

@@ -109,3 +109,34 @@ sections:
               - FileAssert-EnvironmentTemplate-UndefinedVariable
             tests:
               - Utilities_EnvironmentSubstitution_ProcessEnvironmentVariable_ReplacesReference
+
+          - id: FileAssert-Utilities-ResourceLimits
+            title: |
+              The Utilities subsystem shall enforce fixed limits on the bytes read from a file, on the
+              entries and expanded bytes of a zip archive, and on the size of an archive nested in another,
+              failing with an exception that names the limit instead of exhausting resources.
+            justification: |
+              Every subsystem that reads a file or an archive needs the same protection against input that is
+              far larger or more expanded than a real file, so the Utilities subsystem provides it once: the
+              limits and the bounded read in one unit, and the archive checks in the zip container.
+            children:
+              - FileAssert-InputLimits-FixedLimits
+              - FileAssert-InputLimits-BoundedRead
+              - FileAssert-ZipFileContainer-EntryCountLimit
+              - FileAssert-ZipFileContainer-ExpandedSizeLimit
+              - FileAssert-ZipFileContainer-NestedArchiveLimit
+            tests:
+              - Utilities_ResourceLimits_ZipBombAndOversizeContent_FailCleanly
+
+          - id: FileAssert-Utilities-SafeYamlLoading
+            title: |
+              The Utilities subsystem shall load a YAML document in a way that refuses, as an ordinary YAML
+              error of that document, an alias in a mapping key that makes the YAML library overflow the stack.
+            justification: |
+              A stack overflow ends the process and cannot be caught, so a single hostile or damaged YAML file
+              would take down a whole run and every other test with it. Loading all YAML (the configuration
+              and the files under test) through one unit keeps the protection in one place.
+            children:
+              - FileAssert-SafeYamlLoader-AliasInKey
+            tests:
+              - Utilities_SafeYamlLoading_ForwardAliasKey_ThrowsYamlException

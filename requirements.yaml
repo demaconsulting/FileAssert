@@ -33,6 +33,8 @@ includes:
   - docs/reqstream/file-assert/utilities/i-file-container.yaml
   - docs/reqstream/file-assert/utilities/directory-file-container.yaml
   - docs/reqstream/file-assert/utilities/zip-file-container.yaml
+  - docs/reqstream/file-assert/utilities/input-limits.yaml
+  - docs/reqstream/file-assert/utilities/safe-yaml-loader.yaml
   - docs/reqstream/file-assert/selftest.yaml
   - docs/reqstream/file-assert/selftest/validation.yaml
   - docs/reqstream/file-assert/platform-requirements.yaml
@@ -51,6 +53,8 @@ includes:
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
   - docs/reqstream/ots/tools/sbommark.yaml
+  - docs/reqstream/ots/tools/sharpfuzz.yaml
+  - docs/reqstream/ots/tools/libfuzzer.yaml
   # cspell:ignore yamldotnet pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filescope
   - docs/reqstream/ots/yamldotnet.yaml
   - docs/reqstream/ots/pdfkitcore.yaml

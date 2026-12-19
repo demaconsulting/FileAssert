@@ -1,0 +1,4 @@
+base: &bderived:
+  <<: *base
+  extra: [1, 2, 3xtra: [1, 2, 3]
+alias: *ba1e

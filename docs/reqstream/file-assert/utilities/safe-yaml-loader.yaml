@@ -1,0 +1,39 @@
+---
+# Software Unit Requirements for the SafeYamlLoader Class
+#
+# SafeYamlLoader loads a YAML document into a YamlStream and refuses, as an ordinary parse error, an alias inside a
+# mapping key that does not refer to an earlier scalar: YamlDotNet recurses without end on such a key and the process
+# dies with a stack overflow.
+
+sections:
+  - title: FileAssert Requirements
+    sections:
+      - title: Utilities Subsystem Requirements
+        sections:
+          - title: SafeYamlLoader Unit Requirements
+            requirements:
+              - id: FileAssert-SafeYamlLoader-AliasInKey
+                title: |
+                  The SafeYamlLoader class shall throw a YamlException that names the alias when an alias inside a
+                  mapping key does not refer to a scalar that is defined earlier in the document, and shall load a
+                  document whose aliases are values, sequence items, or keys that refer to an earlier scalar
+                  unchanged.
+                justification: |
+                  YamlDotNet resolves such a key by comparing alias nodes, which calls itself without end, and
+                  hashes a key that is a collection that contains itself, which recurses without end; the stack
+                  overflow cannot be caught, so the document has to be refused before the library sees it. The
+                  YAML specification requires an anchor to precede its alias, and no query can use a collection
+                  that is reached as a key, so no useful document is refused and every other alias keeps working.
+                tests:
+                  - SafeYamlLoader_Load_ForwardAliasKey_ThrowsYamlException
+                  - SafeYamlLoader_Load_CollectionAliasInKey_ThrowsYamlException
+                  - SafeYamlLoader_Load_BackwardAliasKey_Loads
+                  - SafeYamlLoader_Load_ScalarAliasInCollectionKey_Loads
+                  - SafeYamlLoader_Load_AnchorRedefinedOnCollection_IsNotAScalar
+                  - SafeYamlLoader_Load_AliasValue_Loads
+                  - SafeYamlLoader_Load_AnchorFromPreviousDocument_IsNotDefined
+                  - SafeYamlLoader_Load_InvalidYaml_ThrowsYamlException
+                  - SafeYamlLoader_Load_NullArguments_ThrowsArgumentNullException
+                  - FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly
+                  - FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException

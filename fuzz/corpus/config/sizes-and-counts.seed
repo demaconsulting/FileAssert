@@ -1,0 +1,11 @@
+tests:
+  - name: counts
+    tags: [smoke, fast]
+    files:
+      - pattern: "**/*.log"
+        min: 1
+        max: 10
+        min-size: 1
+        max-size: 1048576
+      - pattern: "data/"
+        count: 0

@@ -173,3 +173,13 @@ from a test tag.
 **Expected**: An `ArgumentNullException` is thrown.
 
 **Boundary / error path**: Null base path guard.
+
+##### FileAssertTest_Run_FileEntryThrows_FailsAndRunsNextEntry
+
+**Scenario**: A test holds two file entries that each match nothing and so each write a `matched no files` error. The
+context throws on its first error write, so the first entry fails with an exception no inner handler expects.
+
+**Expected**: `Run` does not throw. The first entry is reported as `Test 'Docs' pattern 'a-*.none' failed unexpectedly:
+InvalidOperationException: context broke`, and the second entry still runs and reports its own error.
+
+**Boundary / error path**: The outermost guard of the failure containment.

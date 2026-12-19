@@ -322,3 +322,30 @@ the keys of a text rule.
 **Scenario**: `EditDistance` is called with a null argument in each position.
 
 **Expected**: An `ArgumentNullException` is thrown for each.
+
+##### FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError
+
+**Scenario**: `Validate` is called with 100,000 nested flow sequences, far beyond the YAML parser's depth limit.
+
+**Expected**: An `InvalidOperationException` whose message starts with `The configuration could not be read by the
+YAML parser` and carries the parser's reason (`maximum depth`).
+
+##### FileAssertConfigSchema_Suggest_KeyLongerThanCap_ReturnsNull
+
+**Scenario**: `Suggest` is called with a key of one million characters.
+
+**Expected**: It returns `null` at once, without allocating a table of that size.
+
+##### FileAssertConfigSchema_Suggest_KeyAtCap_StillCompared
+
+**Scenario**: `Suggest` is called with a key of exactly `MaxSuggestKeyLength` characters that is not near any
+known key.
+
+**Expected**: It returns `null` without throwing, showing that a key at the cap is still compared.
+
+##### FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion
+
+**Scenario**: `Validate` is called with an explicit key of 200,000 characters that is not a known key.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Unknown key '` followed by the first 64
+characters and `...`, has no suggestion, and is shorter than 200 characters.

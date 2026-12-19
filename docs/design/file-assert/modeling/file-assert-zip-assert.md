@@ -24,17 +24,21 @@ html, yaml, json, pdf, and recursive zip) is now available for zip entry validat
 ##### Factory Method
 
 ```csharp
-internal static FileAssertZipAssert Create(FileAssertZipData data, string? testName = null)
+internal static FileAssertZipAssert Create(
+    FileAssertZipData data, string? testName = null, InputLimits? limits = null)
 ```
 
 Converts each `FileAssertFileData` DTO from `data.Files` into a
 `FileAssertFile` instance after validating that a pattern is specified. `testName` is forwarded to
-`FileAssertFile.Create` for every entry so that a no-match message names the test.
+`FileAssertFile.Create` for every entry so that a no-match message names the test. `limits` are the fixed limits
+(null means `InputLimits.Default`; tests and the fuzz harness pass small ones); they are kept for the archives this unit
+opens and forwarded to every nested entry, so the same limits apply at every level of nesting.
 
 | Parameter | Description |
 | :--- | :--- |
 | `data` | The zip assertion DTO; must not be null. |
 | `testName` | The owning test name; `null` omits it from messages. |
+| `limits` | The fixed limits for every archive and nested entry; `null` means `InputLimits.Default`. |
 
 | Return / Exception | Condition |
 | :-------------------------- | :---------------------------------------------------------- |
@@ -55,9 +59,12 @@ Execution proceeds in the following steps:
 
 1. Calls `container.GetDisplayPath(entryPath)` to get the display path for breadcrumb use.
 2. Opens the entry stream via `container.OpenEntry(entryPath)`.
-3. Wraps the stream in a `ZipFileContainer(stream, displayPath)`.
-4. If `InvalidDataException`, `IOException`, or `UnauthorizedAccessException` is thrown constructing
-   the `ZipFileContainer`, writes the parse error and returns immediately. The stream is disposed in
+3. Wraps the stream in a `ZipFileContainer(stream, displayPath, limits)`, which applies the fixed archive limits (the
+   entry count, the buffer bound of a nested archive, and the expanded-bytes budget of the entry streams).
+4. If `InputLimitException` is thrown constructing the `ZipFileContainer`, writes
+   `could not be read as a zip archive: {limit message}` and returns immediately. If `InvalidDataException`
+   is thrown, writes the same message with the reason. If `IOException` or `UnauthorizedAccessException` is thrown
+   constructing the `ZipFileContainer`, writes the parse error and returns immediately. The stream is disposed in
    a nested `try` block even when the `ZipFileContainer` constructor throws.
 5. For each name that more than one entry of the archive carries (`ZipFileContainer.DuplicateNames`), writes one
    warning through `context.WriteWarning`: `Zip archive '<displayPath>' holds <n> entries named '<name>'; every
@@ -124,6 +131,8 @@ pdf, nested zip) against the archive contents.
 - **Forward-slash normalization handled by `ZipFileContainer`**: Entry path normalization is the
   responsibility of `ZipFileContainer.GetEntries`, not `FileAssertZipAssert`. This keeps the
   asserter free of container-specific logic.
+- **Same limits at every level**: The limits are passed to every nested `FileAssertFile`, so an archive inside an
+  archive is bounded exactly as the outer one is, each with its own entry count and expanded-bytes budget.
 - **Entry patterns follow the file-pattern rule**: Entries run through the same `FileAssertFile` code
   path, so an entry with none of `min`, `max`, and `count` means `min: 1` and a pattern that matches
   no entry is an error; `count: 0` or `max: 0` states that an entry must be absent. The archive
@@ -144,8 +153,8 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(FileAssertZipData data, string? testName = null)` | Factory: builds `FileAssertFile` list from DTO. |
-| `Run(IContext, IFileContainer, string)` | Opens zip entry, wraps in container, runs file assertions. |
+| `Create(data, testName = null, limits = null)` | Factory: builds `FileAssertFile` list from DTO. |
+| `Run(IContext, IFileContainer, string)` | Opens zip entry in a container (within limits); runs assertions. |
 
 #### Error Handling
 
@@ -154,8 +163,11 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 | Null `data` passed to `Create` | `ArgumentNullException` thrown. |
 | File entry with null or whitespace pattern in `Create` | `InvalidOperationException` thrown. |
 | `IOException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
-| `InvalidDataException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
+| `InvalidDataException` opening entry as zip | `could not be read as a zip archive: {reason}` error; `Run` returns. |
+| Entry or nested-archive limit exceeded | `could not be read as a zip archive: {reason}` error; `Run` returns. |
+| Reads pass the expanded-bytes budget | The reading asserter reports it; later reads fail too. |
 | `UnauthorizedAccessException` opening entry as zip | Error written via `context.WriteError`; `Run` returns. |
+| An entry of the archive has corrupt data | The reading asserter reports it; other entries are checked. |
 | Entry match count below `Min` | Reported by the `FileAssertFile` instance. |
 | Entry match count above `Max` | Reported by the `FileAssertFile` instance. |
 | Entry pattern matches nothing, no `Min`/`Max`/`Count` | `FileAssertFile` reports it, naming the archive. |
@@ -163,6 +175,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 #### Dependencies
 
 - **Delegates to**: `FileAssertFile.Run` with a `ZipFileContainer` and scoped `IContext`.
+- **Utilities dependency**: `InputLimits` (the fixed limits, passed to `ZipFileContainer` and to nested entries).
 - **OTS dependencies**:
   - `System.IO.Compression.ZipArchive` (BCL) via `ZipFileContainer`.
   - FileScope glob matching via `FileAssertFile`.

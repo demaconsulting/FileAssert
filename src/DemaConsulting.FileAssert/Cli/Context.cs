@@ -190,8 +190,8 @@ internal sealed class Context : IContext, IDisposable
         }
         // Generic catch is justified here to wrap any file system exception with context.
         // Expected exceptions include IOException, UnauthorizedAccessException, ArgumentException,
-        // NotSupportedException, and other file system-related exceptions.
-        catch (Exception ex)
+        // NotSupportedException, and other file system-related exceptions. Resource exhaustion is not wrapped.
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             throw new InvalidOperationException($"Failed to open log file '{logFile}': {ex.Message}", ex);
         }

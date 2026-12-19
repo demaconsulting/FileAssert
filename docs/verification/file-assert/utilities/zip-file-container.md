@@ -133,3 +133,338 @@ name. The test lists the names and the (name, key) pairs, then reads, sizes, and
 **Expected**: Each key equals its name and `DuplicateNames` is empty.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+
+##### ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
+
+**Scenario**: An archive of nine entries is opened with the small limits (eight entries).
+
+**Expected**: `InputLimitException` with the message `The zip archive holds 9 entries, more than the fixed limit of 8
+entries`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AnnouncedEntriesOverLimit_ThrowsBeforeReadingDirectory
+
+**Scenario**: A valid two-entry archive whose end record is changed to announce 65,535 entries is opened with the small
+limits.
+
+**Expected**: `InputLimitException` naming 65,535 entries and the limit of 8; the stream position is restored. The
+directory (two entries) was never parsed.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException
+
+**Scenario**: A valid archive whose end record announces a 1 MiB central directory is opened with the small limits
+(2 KiB).
+
+**Expected**: `InputLimitException` naming 1,048,576 bytes and the limit of 2,048 bytes.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException
+
+**Scenario**: A valid archive whose end record announces a 1,500-byte directory that starts at the end of the stream.
+
+**Expected**: `InvalidDataException` saying the directory does not fit in the archive.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64EntriesOverLimit_ThrowsInputLimitException
+
+**Scenario**: A valid archive converted to ZIP64 (placeholders in the ordinary end record) announces 2^40 entries, and
+another announces `ulong.MaxValue`.
+
+**Expected**: `InputLimitException` naming 1,099,511,627,776 entries, and 9,223,372,036,854,775,807 entries (saturated).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException
+
+**Scenario**: A valid archive converted to ZIP64 announces a 1 TiB central directory.
+
+**Expected**: `InputLimitException` naming the 1,099,511,627,776 byte directory.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64WithinLimits_Opens
+
+**Scenario**: A valid two-entry archive converted to ZIP64 that announces its true values is opened.
+
+**Expected**: The archive opens, lists both entries, and reads the second: ZIP64 archives are unaffected.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws
+
+**Scenario**: An archive whose end record announces nine entries is offered through a stream that cannot seek.
+
+**Expected**: `InputLimitException` for nine entries: the stream is buffered and checked like a top-level file.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked
+
+**Scenario**: A two-entry archive whose real end record announces 65,535 entries and whose comment holds a fake record
+announcing zero entries followed by text.
+
+**Expected**: `InputLimitException` naming 65,535 entries: the fake, which the comment length does not let reach the
+end, does not hide the real record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
+
+**Scenario**: A normal two-entry archive whose comment holds a fake end record and text.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous (the archive reader would read the fake and
+show no entries, so reading it would be a silent wrong result).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected
+
+**Scenario**: A normal archive whose whole comment is a fake record that announces 65,535 entries.
+
+**Expected**: `InputLimitException` naming 65,535 entries: a fake that does reach the end is checked too.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
+
+**Scenario**: A ZIP64 archive whose end record holds the placeholders and whose locator points past the end of the
+archive.
+
+**Expected**: `InvalidDataException` saying the locator does not lead to a record inside the archive, as the archive
+reader refuses it.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens
+
+**Scenario**: A normal two-entry archive with a fake ZIP64 record and locator (claiming 2^40 entries) between the
+directory and an end record that holds ordinary values.
+
+**Expected**: The archive opens and lists both entries: the ZIP64 records are consulted only when the end record holds a
+placeholder, as the archive reader does, so bytes that merely look like them are never read.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected
+
+**Scenario**: A ZIP64 archive whose end record holds the placeholders and whose ZIP64 record announces 100 entries.
+
+**Expected**: `InputLimitException` naming 100 entries: the ZIP64 value replaces the placeholder, it is not combined
+with it.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_UnknownOrUnderstatedDirectorySize_OversizedDirectoryRejectedByExtent
+
+**Scenario**: An archive of eight entries with long names, whose real directory is over the 2 KiB limit, is opened with
+the size field of the end record holding the placeholder (all ones) and, in a second case, a small lie (10).
+
+**Expected**: `InputLimitException` that names the bytes between the directory offset and the end record and the limit:
+an unknown or understated size never skips the bound, the physical extent is bounded instead.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_UnknownDirectorySize_SmallDirectoryOpens
+
+**Scenario**: A normal two-entry archive whose size field holds the placeholder.
+
+**Expected**: The archive opens and lists both entries, because the archive reader does not use the size and the extent
+is small.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_UnresolvedDirectoryOffset_IsRefusedAsInvalidData
+
+**Scenario**: A normal archive whose offset field holds the placeholder and which has no ZIP64 locator.
+
+**Expected**: `InvalidDataException`: an unresolved offset leaves the directory unbounded, so the archive is refused.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData
+
+**Scenario**: A ZIP64 archive whose ZIP64 record puts the directory after the ZIP64 record itself.
+
+**Expected**: `InvalidDataException`, `... which is after the end record ...`: no directory can be read from there.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_OrdinaryComment_Opens
+
+**Scenario**: A two-entry archive with an ordinary text comment is opened.
+
+**Expected**: The archive opens and lists both entries.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+
+**Scenario**: An end record that announces 65,535 entries is followed by one extra byte, so its comment length does not
+reach the end of the stream.
+
+**Expected**: `InputLimitException` naming 65,535 entries: the last signature is the one the archive reader uses, so it
+is checked even when it is not accepted as the end record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous
+
+**Scenario**: An end record (valid in one case, announcing 65,535 entries in the other) is followed by a byte and the
+four bytes of the end record signature, where no whole record can fit.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous, in both cases: a trailing partial signature is
+refused before anything else is decided.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AppendedZeroEntryFakeRecord_IsRefused
+
+**Scenario**: A real archive (two entries, and in a second case nine entries against a limit of eight) followed by a
+whole zero-entry end record.
+
+**Expected**: The two-entry archive is refused as ambiguous (the real record no longer reaches the end and the reader
+would show an empty archive); the nine-entry archive fails on its entry limit, because its real record describes a real
+directory and is checked.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_AppendedSelfDescribingEmptyRecord_IsRefusedAsAmbiguous
+
+**Scenario**: A real archive followed by a fake record with no entries whose directory offset is its own position.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous: two records are self-consistent.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens
+
+**Scenario**: An archive with no entries, whose whole stream is the one end record.
+
+**Expected**: The archive opens with no entries: its empty directory sits exactly at the record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused
+
+**Scenario**: A normal archive whose directory offset is moved to the start of the first entry data.
+
+**Expected**: `InvalidDataException`, `... does not describe a central directory that ends before it`: the bytes at the
+offset are not a directory header.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
+
+**Scenario**: A two-entry archive whose whole comment is a fake end record that announces no entries.
+
+**Expected**: `InvalidDataException`, `The zip archive is ambiguous: it holds more than one end-of-central-directory
+record`: the archive reader would use the fake and show an empty archive.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
+
+**Scenario**: A comment that ends with the four signature bytes, where no whole record fits.
+
+**Expected**: `InvalidDataException` that says the archive is ambiguous.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens
+
+**Scenario**: An archive stores another archive, with its own end record, as an uncompressed entry.
+
+**Expected**: The outer archive opens and lists the inner entry: a record inside entry data is not the last signature
+and does not count.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
+
+**Scenario**: 300 zero bytes (no end record) are opened as an archive.
+
+**Expected**: `InvalidDataException` from the archive reader: the preflight decides nothing without an end record.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_EntriesAtLimit_Opens
+
+**Scenario**: An archive of exactly eight entries is opened with the small limits.
+
+**Expected**: The archive opens and lists eight entries (the boundary is inclusive).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_NoLimits_UsesDefaults
+
+**Scenario**: An archive of 20 entries is opened without limits.
+
+**Expected**: The archive opens: the defaults apply and allow it.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_OpenEntry_ExpandedBudgetExceeded_ThrowsDuringRead
+
+**Scenario**: An entry of 100 KiB that compresses to a few hundred bytes is read with a 16 KiB budget.
+
+**Expected**: The read that passes the budget throws `InputLimitException` (`The expanded content of one zip archive
+exceeds the fixed limit of 16,384 bytes`); no more than 16 KiB was handed out.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_OpenEntry_BudgetSharedAcrossEntries_ThrowsOnTotal
+
+**Scenario**: Two entries of 10 KiB each are read in turn with a 16 KiB budget.
+
+**Expected**: The first reads completely; reading the second throws `InputLimitException`: the budget is shared.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted
+
+**Scenario**: An entry of 200 KiB whose local and central headers both claim 1 KiB is read with a 16 KiB budget.
+
+**Expected**: `GetEntrySize` reports the claim (1,024); no more than the budget is ever handed out, whether the runtime
+clamps the read to the claim or fails it. The assertion holds on every runtime, which is why it does not require one
+behavior: the limit counts the bytes actually read.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted
+
+**Scenario**: An entry of 100 bytes whose headers claim 5 KiB is sized and read.
+
+**Expected**: `GetEntrySize` reports the claim; the read yields no more than the 100 bytes that exist (or fails as a
+corrupt entry).
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ExpandedSizeLimit`.
+
+##### ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws
+
+**Scenario**: An archive of about 8 KiB behind a stream that cannot seek is opened with a 4 KiB nested limit.
+
+**Expected**: `InputLimitException`: `A nested zip archive exceeds the fixed limit of 4,096 bytes`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedArchiveLimit`.
+
+##### ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens
+
+**Scenario**: A small archive behind a stream that cannot seek is opened with the small limits.
+
+**Expected**: The archive opens and its entry reads correctly.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedArchiveLimit`.
+
+##### ZipFileContainer_SeekableStream_NotSubjectToNestedLimit
+
+**Scenario**: An archive larger than the nested limit on a seekable stream is opened.
+
+**Expected**: The archive opens: a seekable stream is read in place and is not buffered, so the buffer limit does not
+apply.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedArchiveLimit`.

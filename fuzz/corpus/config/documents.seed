@@ -1,0 +1,19 @@
+tests:
+  - name: documents
+    files:
+      - pattern: "a.xml"
+        xml:
+          - query: "//item"
+            min: 1
+      - pattern: "a.html"
+        html:
+          - query: "//a[@href]"
+            count: 2
+      - pattern: "a.json"
+        json:
+          - query: "a.b"
+            min: 1
+      - pattern: "a.yaml"
+        yaml:
+          - query: "name"
+            max: 1

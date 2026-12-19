@@ -54,3 +54,29 @@ sections:
                   configuration error before any file is read.
                 tests:
                   - FileAssertTextAssert_Create_EmptyRuleList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertTextAssert-UnreadableContent
+                title: |
+                  The FileAssertTextAssert class shall report a file whose content cannot be read (including
+                  corrupt archive data) as a failure of that file with the reason, and shall let the other
+                  rules run when one regular expression rule times out.
+                justification: |
+                  Text rules are applied to files from archives and folders that can be damaged. An unreadable
+                  file must fail its own test with a reason instead of ending the run, and a rule that times
+                  out must not prevent the rules after it from reporting.
+                tests:
+                  - FileAssertTextAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertTextAssert_Run_RegexRuleTimesOut_OtherRulesStillRun
+
+              - id: FileAssert-FileAssertTextAssert-ContentLimit
+                title: |
+                  The FileAssertTextAssert class shall read at most the fixed content limit of a file and shall
+                  report a larger file as a failure of that file that names the limit and its value, without
+                  applying any rule to a truncated text.
+                justification: |
+                  A text file is read into one string, so an enormous or endless file would exhaust memory
+                  before any rule ran. A fixed limit far above any real file turns that into a clear failure of
+                  that file, and applying no rule to part of the file keeps a passing result honest.
+                tests:
+                  - FileAssertTextAssert_Run_OverContentLimit_FailsFileNamingLimit
+                  - FileAssertTextAssert_Run_AtContentLimit_IsChecked

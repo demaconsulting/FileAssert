@@ -112,3 +112,85 @@ sections:
                 tests:
                   - ZipFileContainer_GetEntrySize_ReturnsUncompressedLength
                   - ZipFileContainer_BackslashEntryPath_OpensAndSizesAfterNormalization
+
+              - id: FileAssert-ZipFileContainer-EntryCountLimit
+                title: |
+                  The ZipFileContainer class shall reject an archive whose end-of-central-directory record
+                  (including its ZIP64 form) announces more entries than the fixed entry limit, or a central
+                  directory larger than the fixed directory-size limit or than the archive itself, before the
+                  archive reader parses the directory, shall refuse an archive that holds more than one valid
+                  end record or whose last end-record signature (the one the archive reader uses) is not its
+                  real end record, and shall check the entry
+                  count of the opened archive again, with an exception that names the limit.
+                justification: |
+                  The archive reader materializes every entry of the central directory when it opens, so an
+                  archive with an enormous number of entries costs memory and time before any entry is read.
+                  Reading only the end record first, and comparing what it announces with fixed limits and with
+                  the archive length, turns that into a clean failure of the archive without the directory being
+                  allocated. The end record is located by its comment length reaching the end of the archive,
+                  because the signature can also occur inside the comment, where the archive reader would read
+                  it as the record and show the wrong (for example zero) entries; such an archive is refused
+                  rather than read silently wrong. The count of the opened archive is kept as a backstop.
+                tests:
+                  - ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_EntriesAtLimit_Opens
+                  - ZipFileContainer_Constructor_NoLimits_UsesDefaults
+                  - ZipFileContainer_Constructor_AnnouncedEntriesOverLimit_ThrowsBeforeReadingDirectory
+                  - ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_Zip64EntriesOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_Zip64WithinLimits_Opens
+                  - ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws
+                  - ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked
+                  - ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected
+                  - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
+                  - ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens
+                  - ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected
+                  - ZipFileContainer_Constructor_UnknownOrUnderstatedDirectorySize_OversizedDirectoryRejectedByExtent
+                  - ZipFileContainer_Constructor_UnknownDirectorySize_SmallDirectoryOpens
+                  - ZipFileContainer_Constructor_UnresolvedDirectoryOffset_IsRefusedAsInvalidData
+                  - ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData
+                  - ZipFileContainer_Constructor_OrdinaryComment_Opens
+                  - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+                  - ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_AppendedZeroEntryFakeRecord_IsRefused
+                  - ZipFileContainer_Constructor_AppendedSelfDescribingEmptyRecord_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens
+                  - ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused
+                  - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens
+
+              - id: FileAssert-ZipFileContainer-ExpandedSizeLimit
+                title: |
+                  The ZipFileContainer class shall count the bytes actually read from all the entries of the
+                  archive and shall fail the read that passes the fixed expanded-bytes limit, with an exception
+                  that names the limit, whatever size the entry headers claim.
+                justification: |
+                  A zip bomb stores a few kilobytes that expand to many gigabytes, and a crafted archive can
+                  make an entry header claim any size. Charging every byte that is actually read to one budget
+                  for the archive bounds the work and the memory of reading it, and makes the limit
+                  independent of the runtime's reaction to a header that lies.
+                tests:
+                  - ZipFileContainer_OpenEntry_ExpandedBudgetExceeded_ThrowsDuringRead
+                  - ZipFileContainer_OpenEntry_BudgetSharedAcrossEntries_ThrowsOnTotal
+                  - ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted
+                  - ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted
+
+              - id: FileAssert-ZipFileContainer-NestedArchiveLimit
+                title: |
+                  The ZipFileContainer class shall buffer an archive that is read from a stream that cannot seek
+                  only up to the fixed nested-archive limit, with an exception that names the limit, and shall
+                  read an archive on a seekable stream in place.
+                justification: |
+                  An archive inside another archive is read from a compressed entry stream that cannot seek, so
+                  the archive reader copies it into memory. Bounding that copy keeps a nested archive from
+                  exhausting memory, while a stream that can seek needs no copy and is not subject to the
+                  buffer limit.
+                tests:
+                  - ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws
+                  - ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens
+                  - ZipFileContainer_SeekableStream_NotSubjectToNestedLimit

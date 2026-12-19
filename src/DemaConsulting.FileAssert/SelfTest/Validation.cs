@@ -353,8 +353,9 @@ internal static partial class Validation
             }
         }
         // Generic catch is justified here as this is a test framework - any exception should be
-        // recorded as a test failure to ensure robust test execution and reporting.
-        catch (Exception ex)
+        // recorded as a test failure to ensure robust test execution and reporting. Resource exhaustion is not
+        // recorded as a test failure: it reaches the top-level handler of Program as an unexpected error.
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             test.Outcome = DemaConsulting.TestResults.TestOutcome.Failed;
             test.ErrorMessage = $"Exception: {ex.Message}";
@@ -403,8 +404,9 @@ internal static partial class Validation
         }
         // Generic catch is justified here as a top-level handler to log file write errors. Expected exceptions
         // include IOException, UnauthorizedAccessException, and the FileScope path exceptions from
-        // PathHelpers.WriteOutputFile, which are reported as an error (exit code 1) rather than a crash.
-        catch (Exception ex)
+        // PathHelpers.WriteOutputFile, which are reported as an error (exit code 1) rather than a crash. Resource
+        // exhaustion is not reported here: it reaches the top-level handler of Program as an unexpected error.
+        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             context.WriteError($"Error: Failed to write results file: {ex.Message}");
         }
