@@ -48,6 +48,13 @@ namespace DemaConsulting.FileAssert.Tests.Fuzz;
 public class FuzzCorpusReplayTests
 {
     /// <summary>
+    ///     How long one seed may take in a target before the replay reports a hang. A seed is a few kilobytes and a
+    ///     target handles it in milliseconds, so the deadline is generous (the fuzzer itself calls a hang after 30
+    ///     seconds) and only a real hang, never a slow machine, reaches it.
+    /// </summary>
+    private static readonly TimeSpan SeedDeadline = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     ///     Verifies that every input of the configuration corpus is handled by the configuration target.
     /// </summary>
     [Fact]
@@ -201,6 +208,41 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
+    ///     Verifies that the replay deadline reports a target that never returns as a failure that names the seed,
+    ///     and that a target that returns in time, or throws, is reported as before.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure()
+    {
+        // Arrange - a seed file, a target that blocks until released, a quick target, and a throwing target
+        using var release = new ManualResetEventSlim(false);
+        var seed = Seeds("text")[0];
+        FuzzTargetAction hanging = _ => release.Wait();
+        FuzzTargetAction quick = _ => { };
+        FuzzTargetAction throwing = _ => throw new InvalidOperationException("boom");
+
+        try
+        {
+            // Act
+            var hangResult = Replay(hanging, seed, TimeSpan.FromMilliseconds(200));
+            var quickResult = Replay(quick, seed, TimeSpan.FromSeconds(30));
+            var throwResult = Replay(throwing, seed, TimeSpan.FromSeconds(30));
+
+            // Assert - the hang names the seed and the deadline; the other two behave as without a deadline
+            Assert.NotNull(hangResult);
+            Assert.StartsWith(Path.GetFileName(seed), hangResult, StringComparison.Ordinal);
+            Assert.Contains("did not finish within 0.2 seconds (a hang)", hangResult, StringComparison.Ordinal);
+            Assert.Null(quickResult);
+            Assert.Equal($"{Path.GetFileName(seed)}: InvalidOperationException: boom", throwResult);
+        }
+        finally
+        {
+            // Let the blocked thread finish; it is a background thread, so it could not hold the process either way
+            release.Set();
+        }
+    }
+
+    /// <summary>
     ///     Replays every seed of a target and fails with the name of each seed that exposed a defect.
     /// </summary>
     /// <param name="target">The name of the target.</param>
@@ -237,17 +279,38 @@ public class FuzzCorpusReplayTests
     /// <param name="action">The target.</param>
     /// <param name="seed">The path of the seed file.</param>
     /// <returns>A description of the defect the seed exposed, or null when the target handled it.</returns>
-    private static string? Replay(FuzzTargetAction action, string seed)
+    private static string? Replay(FuzzTargetAction action, string seed) => Replay(action, seed, SeedDeadline);
+
+    /// <summary>
+    ///     Runs one seed through a target on a background task and gives up on it after a deadline, so that a target
+    ///     that hangs fails the test instead of hanging the whole test run.
+    /// </summary>
+    /// <remarks>
+    ///     The task runs on a thread-pool thread, which is a background thread: a target that never returns keeps its
+    ///     thread, but cannot keep the test process alive. Only a time deadline is enforced here; memory exhaustion is
+    ///     found by the scheduled libFuzzer runs, which cap the memory of the process.
+    /// </remarks>
+    /// <param name="action">The target.</param>
+    /// <param name="seed">The path of the seed file.</param>
+    /// <param name="deadline">How long the target may take.</param>
+    /// <returns>A description of the defect the seed exposed, or null when the target handled it.</returns>
+    private static string? Replay(FuzzTargetAction action, string seed, TimeSpan deadline)
     {
+        var name = Path.GetFileName(seed);
+        var data = File.ReadAllBytes(seed);
+        var task = Task.Run(() => action(data));
         try
         {
-            action(File.ReadAllBytes(seed));
-            return null;
+            return task.Wait(deadline)
+                ? null
+                : $"{name}: did not finish within {deadline.TotalSeconds:0.###} seconds (a hang)";
         }
-        // Generic catch is justified: any exception that escapes a target is the defect this test reports
-        catch (Exception ex)
+        // Generic catch is justified: any exception that escapes a target is the defect this test reports. The task
+        // wraps it in an AggregateException, whose base exception is the one the target threw.
+        catch (AggregateException ex)
         {
-            return $"{Path.GetFileName(seed)}: {ex.GetType().Name}: {ex.Message}";
+            var inner = ex.GetBaseException();
+            return $"{name}: {inner.GetType().Name}: {inner.Message}";
         }
     }
 }

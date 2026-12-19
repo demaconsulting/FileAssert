@@ -12,10 +12,14 @@ FileAssert reads files that it does not control. A *target* is one real code pat
 - A target returns normally when the input was handled, including when FileAssert reports it as a failed assertion or
   as a configuration error, which is the documented outcome for a bad input.
 - A target throws when FileAssert threw something it does not document for that input, or when the safety net that
-  contains an unexpected failure to one file wrote a message that contains `failed unexpectedly`. The net is right for
-  a user and wrong for a fuzzer, so the fuzzer must treat every contained surprise as a defect.
+  contains an unexpected failure to one file reported it through `IContext.WriteUnexpectedError` (the failure reads
+  `failed unexpectedly` to a user). The net is right for a user and wrong for a fuzzer, so the fuzzer must treat every
+  contained surprise as a defect.
 - A hang, an out-of-memory condition, and a stack overflow cannot be caught. They are found by the limits of the
-  driver (`-timeout`, the .NET heap limit) and are the main findings of the PDF, zip, and YAML targets.
+  driver (`-timeout=30` seconds, `-rss_limit_mb=4096`, and the .NET heap limit, all set by `run-fuzz.ps1`, which the
+  scheduled workflow runs) and are the main findings of the PDF, zip, and YAML targets. The replay tests in the normal
+  build enforce a time deadline of 30 seconds per seed (a hang fails the test and names the seed) but do not isolate
+  memory exhaustion: that is caught by the scheduled libFuzzer runs, not by the normal test run.
 
 **SharpFuzz** instruments the assemblies under test (FileAssert, YamlDotNet, HtmlAgilityPack, PdfKit, FileScope), so
 that **libFuzzer** (`libfuzzer-dotnet`) can mutate inputs toward new branches. The assembly that holds the loop

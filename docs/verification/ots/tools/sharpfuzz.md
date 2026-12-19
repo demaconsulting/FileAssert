@@ -15,6 +15,9 @@ is therefore indirect but complete in what it can claim: the fuzz targets are th
 drives, and the corpus replay tests compile the same target source files into the test project and run every committed
 seed through its target, on every build and on every supported platform and runtime. A seed that exposes a defect, a
 target that was renamed or removed, a corpus folder that no target reads, or a target without a seed fails the build.
+Each seed runs on a background task with a deadline of 30 seconds, so a target that hangs fails the test and names the
+seed instead of hanging the run. Memory exhaustion is not isolated in the normal test run: the scheduled libFuzzer runs
+catch it (`run-fuzz.ps1` passes `-rss_limit_mb=4096` and `-timeout=30` to the driver).
 
 The scheduled campaign adds supplementary evidence that is not part of the trace matrix: the workflow instruments the
 assemblies with the pinned `sharpfuzz` tool, runs each target with LibFuzzer, and records the log (executions per
@@ -156,9 +159,19 @@ a message.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
+#### FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure
+
+**Scenario**: The replay mechanism runs a fake target that never returns, with a 200 ms deadline, then a target that
+returns at once and a target that throws.
+
+**Expected**: The hang is reported as a failure that names the seed and the deadline (`did not finish within 0.2 seconds
+(a hang)`); the quick target is a success; the throwing target is reported with its exception type and message.
+
+**Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
+
 ### Acceptance Criteria
 
-- The fifteen scenarios above pass on every supported platform and runtime, and the requirement
+- The sixteen scenarios above pass on every supported platform and runtime, and the requirement
   `FileAssert-OTS-SharpFuzz-Instrumentation` is linked to them in the ReqStream trace matrix.
 - `pwsh ./fuzz/run-fuzz.ps1 -Mode Build` publishes and instruments the harness without error, and a campaign run of
   every target shows coverage features that grow (the supplementary evidence above).

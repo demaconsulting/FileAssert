@@ -40,3 +40,4 @@ sections:
               - FuzzCorpus_Context_UnexpectedErrorAfterMessageCap_IsStillDetected
               - FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash
               - FuzzCorpus_Replay_ZipEntryNamedLikeMarker_IsNotACrash
+              - FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure

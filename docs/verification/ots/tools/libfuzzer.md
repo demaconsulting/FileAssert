@@ -21,7 +21,10 @@ every regression seed, through its target on every build, so the build proves th
 for a defect is still handled, and that the artifacts of the driver are in the form that the replay accepts.
 
 **Limitation**: the replay tests do not run the driver, so they do not prove that the driver still detects a crash. That
-evidence is the scheduled workflow, which is not part of the trace matrix and does not run in a pull request.
+evidence is the scheduled workflow, which is not part of the trace matrix and does not run in a pull request. The
+replay tests enforce a time deadline of 30 seconds per seed, so a seed that makes a target hang fails the test with the
+seed named instead of hanging the run; they do not isolate memory exhaustion, which is caught by the scheduled
+libFuzzer runs (`run-fuzz.ps1` passes `-timeout=30` and `-rss_limit_mb=4096` to the driver).
 
 ### Test Scenarios
 
