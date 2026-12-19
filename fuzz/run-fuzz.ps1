@@ -260,6 +260,10 @@ if ($Mode -eq 'Replay') {
 }
 
 $libFuzzer = Get-LibFuzzer
+if (-not (Test-Path (Join-Path $OutInstrumented $AssemblyFile))) {
+    throw "The instrumented harness is not built: run without -NoBuild (expected $OutInstrumented)"
+}
+
 New-Item -ItemType Directory -Force $WorkDir | Out-Null
 $results = $targets | ForEach-Object { Invoke-Fuzz $_ $libFuzzer }
 Write-Summary $results
