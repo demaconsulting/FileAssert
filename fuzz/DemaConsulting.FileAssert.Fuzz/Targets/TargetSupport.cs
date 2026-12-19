@@ -19,7 +19,6 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Configuration;
-using YamlDotNet.Serialization;
 
 namespace DemaConsulting.FileAssert.Fuzz.Targets;
 
@@ -33,15 +32,16 @@ internal static class TargetSupport
     /// </summary>
     /// <remarks>
     ///     The fixed configurations of the targets are constants of this harness, so they are deserialized with the
-    ///     strict deserializer that FileAssert itself uses: a misspelled key in a fixed configuration fails the
-    ///     replay tests at once instead of silently fuzzing less than intended.
+    ///     strict deserialization that FileAssert itself uses (<see cref="FileAssertConfig.Deserialize"/>): a
+    ///     misspelled key in a fixed configuration fails the replay tests at once instead of silently fuzzing less
+    ///     than intended.
     /// </remarks>
     /// <param name="yaml">The configuration document.</param>
     /// <returns>The data of the first file entry of the first test.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the document defines no test or file entry.</exception>
     internal static FileAssertFileData LoadFileData(string yaml)
     {
-        var data = new DeserializerBuilder().Build().Deserialize<FileAssertConfigData>(yaml);
+        var data = FileAssertConfig.Deserialize(yaml);
         var file = data?.Tests?.FirstOrDefault()?.Files?.FirstOrDefault();
         return file ?? throw new InvalidOperationException("A fixed fuzz configuration must define a test with a file entry");
     }

@@ -19,9 +19,9 @@
 // SOFTWARE.
 
 using System.Reflection;
+using System.Text.Json.Serialization;
 using DemaConsulting.FileAssert.Configuration;
-using YamlDotNet.Core;
-using YamlDotNet.Serialization;
+using SharpYaml;
 
 namespace DemaConsulting.FileAssert.Tests.Configuration;
 
@@ -85,7 +85,7 @@ public class FileAssertConfigSchemaTests
     private static List<(string Alias, Type Type)> DtoProperties(Type type) =>
         type.GetProperties()
             .OrderBy(property => property.MetadataToken)
-            .Select(property => (Alias: property.GetCustomAttribute<YamlMemberAttribute>()!.Alias!, Type: property.PropertyType))
+            .Select(property => (Alias: property.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name, Type: property.PropertyType))
             .ToList();
 
     /// <summary>
@@ -985,7 +985,7 @@ public class FileAssertConfigSchemaTests
         // Act - collect the properties that have no alias
         var withoutAlias = dataTypes
             .SelectMany(type => type.GetProperties().Select(property => (type, property)))
-            .Where(item => item.property.GetCustomAttribute<YamlMemberAttribute>()?.Alias == null)
+            .Where(item => item.property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name == null)
             .Select(item => $"{item.type.Name}.{item.property.Name}")
             .ToList();
 
@@ -1034,15 +1034,16 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate refuses a mapping key that is an alias of an anchor defined later (YamlDotNet
-    ///     overflows the stack on it, found by fuzzing) as a YAML error that carries the position.
+    ///     Verifies that Validate refuses a mapping key that is an alias of an anchor defined later (an alias key that
+    ///     the node loader of another YAML library could not resolve without overflowing the stack, found by
+    ///     fuzzing) as a YAML error that carries the position.
     /// </summary>
     [Fact]
     public void FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException()
     {
-        // Act & Assert
-        var exception = Assert.Throws<YamlException>(() => FileAssertConfigSchema.Validate("tests: []\n*b: &b 1\n"));
-        Assert.Equal(2, exception.Start.Line);
+        // Act & Assert - SharpYaml counts lines from zero, so the second line is line 1
+        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate("tests: []\n*b : &b 1\n"));
+        Assert.Equal(1, exception.Start.Line);
     }
 
     /// <summary>
@@ -1211,8 +1212,8 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that a configuration nested far beyond the YAML parser's depth limit is reported as a
-    ///     configuration error that names the parser, instead of a bare parser message.
+    ///     Verifies that a configuration nested far beyond the fixed nesting limit is reported as a YAML error that
+    ///     gives the reason and carries the position.
     /// </summary>
     [Fact]
     public void FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError()
@@ -1221,11 +1222,11 @@ public class FileAssertConfigSchemaTests
         var yaml = new string('[', 100_000);
 
         // Act
-        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var ex = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(yaml));
 
-        // Assert - the message says it is the configuration and carries the parser's reason
-        Assert.StartsWith("The configuration could not be read by the YAML parser", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("maximum depth", ex.Message, StringComparison.Ordinal);
+        // Assert - the reason names the limit, and the position is where the limit was passed (line 1, column 65)
+        Assert.Contains("maximum nesting depth of 64", ex.Reason, StringComparison.Ordinal);
+        Assert.EndsWith("(line 1, column 65)", Program.DescribeError(ex), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1279,5 +1280,160 @@ public class FileAssertConfigSchemaTests
         Assert.StartsWith($"Unknown key '{new string('k', 64)}...' at the top level", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("did you mean", ex.Message, StringComparison.Ordinal);
         Assert.True(ex.Message.Length < 200, ex.Message.Length.ToString());
+    }
+
+    /// <summary>
+    ///     Verifies that a tag that is not a tag of the YAML 1.2 Core schema is reported with its path and the line and
+    ///     column where it is written, on a scalar value, a mapping, a key, a list item, and as a verbatim or
+    ///     non-core standard tag.
+    /// </summary>
+    /// <param name="yaml">A configuration with one unknown tag.</param>
+    /// <param name="expected">The start of the message that is expected.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: !custom x\n    files: []\n", "Unknown tag '!custom' in tests[0].name (line 2, column 11)")]
+    [InlineData("tests:\n  - !custom\n    name: x\n", "Unknown tag '!custom' in tests[0] (line 2, column 5)")]
+    [InlineData("!custom tests: []\n", "Unknown tag '!custom' at the top level (line 1, column 1)")]
+    [InlineData("tests:\n  - name: a\n    tags:\n      - !custom b\n", "Unknown tag '!custom' in tests[0].tags[0] (line 4, column 9)")]
+    [InlineData("tests:\n  - name: !<tag:example.com,2000:y> x\n", "Unknown tag 'tag:example.com,2000:y' in tests[0].name (line 2, column 11)")]
+    [InlineData("tests:\n  - name: !!binary x\n", "Unknown tag 'tag:yaml.org,2002:binary' in tests[0].name (line 2, column 11)")]
+    [InlineData("tests:\n  - name: !!timestamp x\n", "Unknown tag 'tag:yaml.org,2002:timestamp' in tests[0].name (line 2, column 11)")]
+    [InlineData("tests: !custom []\n", "Unknown tag '!custom' in tests (line 1, column 8)")]
+    public void FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn(string yaml, string expected)
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the message names the tag, its path, and its position, and gives the way out
+        Assert.StartsWith(expected, exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - remove the tag", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the tags of the YAML 1.2 Core schema are accepted, and that <c>!!null</c> still makes an
+    ///     empty value.
+    /// </summary>
+    /// <param name="yaml">A configuration with a Core tag.</param>
+    /// <param name="expected">The start of the message of the problem that is expected, or null for none.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: !!str x\n    files:\n      - pattern: !!str a\n        min: !!int 1\n", null)]
+    [InlineData("tests: !!seq\n  - name: x\n    files:\n      - pattern: a\n        pdf:\n          tagged: !!bool true\n", null)]
+    [InlineData("tests:\n  - !!map\n    name: x\n    files:\n      - pattern: a\n", null)]
+    [InlineData("tests:\n  - name: x\n    files:\n      - pattern: a\n        min-size: !!null\n", "Key 'min-size' in tests[0].files[0] has no value")]
+    public void FileAssertConfigSchema_Validate_CoreTags_AreAccepted(string yaml, string? expected)
+    {
+        // Act
+        var exception = Record.Exception(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - no error, or the error of the empty value that the null tag stands for
+        if (expected == null)
+        {
+            Assert.Null(exception);
+        }
+        else
+        {
+            var configurationError = Assert.IsType<InvalidOperationException>(exception);
+            Assert.StartsWith(expected, configurationError.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a very long tag is cut in the message.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated()
+    {
+        // Arrange - a verbatim tag of 100,000 characters
+        var yaml = $"tests:\n  - name: !<{new string('t', 100_000)}> x\n";
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the message holds the first 64 characters and "...", not the whole tag
+        Assert.StartsWith($"Unknown tag '{new string('t', 64)}...' in tests[0].name", exception.Message, StringComparison.Ordinal);
+        Assert.True(exception.Message.Length < 200, exception.Message.Length.ToString());
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown tag and an unknown key are reported in document order, so that the first of the two
+    ///     in the file is the one named.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder()
+    {
+        // Act
+        var tagFirst = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate("tests:\n  - name: !custom x\n    bogus: 1\n"));
+        var keyFirst = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate("tests:\n  - bogus: 1\n    name: !custom x\n"));
+
+        // Assert
+        Assert.StartsWith("Unknown tag '!custom'", tagFirst.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'bogus'", keyFirst.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a merge key is an unknown key, as it was before: merge keys are not supported.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey()
+    {
+        // Arrange - a merge key where a file entry is expected
+        const string Yaml = "base: &b {pattern: a}\ntests:\n  - name: x\n    <<: *b\n";
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - 'base' is the first key that is not known
+        Assert.StartsWith("Unknown key 'base' at the top level (line 1, column 1)", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a configuration of more than one document is refused at the start of the second document,
+    ///     with the position.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_MultipleDocuments_ThrowsAtSecondDocument()
+    {
+        // Act
+        var exception = Assert.ThrowsAny<YamlException>(
+            () => FileAssertConfigSchema.Validate("tests: []\n---\ntests: []\n"));
+
+        // Assert
+        Assert.Equal(
+            "The configuration holds more than one YAML document (line 2, column 1)", Program.DescribeError(exception));
+    }
+
+    /// <summary>
+    ///     Verifies that a key written twice is refused with the text of the old message and the position of the second
+    ///     key.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_DuplicateKey_ThrowsWithPosition()
+    {
+        // Act
+        var exception = Assert.ThrowsAny<YamlException>(
+            () => FileAssertConfigSchema.Validate("tests:\n  - name: a\n    name: b\n"));
+
+        // Assert
+        Assert.Equal("Duplicate key name (line 3, column 5)", Program.DescribeError(exception));
+    }
+
+    /// <summary>
+    ///     Verifies that aliases that expand beyond the fixed bound fail as a YAML error.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_AliasExpansionBomb_ThrowsYamlException()
+    {
+        // Arrange - six levels of flow sequences of nine aliases of the level below
+        var text = new System.Text.StringBuilder("l0: &l0 [x]\n");
+        for (var level = 1; level <= 6; level++)
+        {
+            var items = string.Join(", ", Enumerable.Repeat($"*l{level - 1}", 9));
+            text.Append($"l{level}: &l{level} [{items}]\n");
+        }
+
+        // Act & Assert
+        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(text.ToString()));
+        Assert.Contains("100000", exception.Reason, StringComparison.Ordinal);
     }
 }

@@ -18,11 +18,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using DemaConsulting.FileAssert.Utilities;
-using YamlDotNet.Core;
-using YamlDotNet.RepresentationModel;
-using YamlDotNet.Serialization;
+using SharpYaml;
+using SharpYaml.Model;
 
 namespace DemaConsulting.FileAssert.Configuration;
 
@@ -34,14 +35,20 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///     <para>
 ///         A misspelled optional key would otherwise be dropped silently and the check it names would never
 ///         run. The schema is not written a second time: it is derived by reflection from the
-///         <see cref="YamlMemberAttribute.Alias"/> of every property of the data transfer objects in
+///         <see cref="JsonPropertyNameAttribute.Name"/> of every property of the data transfer objects in
 ///         <c>FileAssertData.cs</c>, so those classes stay the single source of truth.
 ///     </para>
 ///     <para>
 ///         The check walks the YAML node graph rather than a deserialized object because only the node graph
 ///         keeps the line and column of each key and the path to it, which the error message reports.
-///         Only the first problem in document order is reported. The class holds no state and is
+///         Only the first problem in document order is reported. The text is loaded by <see cref="YamlLoader"/>,
+///         so the walk is bounded by its fixed nesting limit. The class holds no state and is
 ///         safe for concurrent use.
+///     </para>
+///     <para>
+///         A node may carry a YAML tag only when it is one of the seven tags of the YAML 1.2 Core schema
+///         (<c>!!null</c>, <c>!!bool</c>, <c>!!int</c>, <c>!!float</c>, <c>!!str</c>, <c>!!seq</c>, <c>!!map</c>);
+///         the parser accepts any other tag silently, so the walk rejects it with its position.
 ///     </para>
 ///     <para>
 ///         The node graph is also the only place where a section written with no value (<c>text:</c>), as
@@ -102,25 +109,37 @@ internal static class FileAssertConfigSchema
     private static readonly string[] NullSpellings = ["", "~", "null", "Null", "NULL"];
 
     /// <summary>
+    ///     The seven tags of the YAML 1.2 Core schema, the only tags that a configuration may use.
+    /// </summary>
+    private static readonly string[] CoreTags =
+    [
+        NullTag,
+        "tag:yaml.org,2002:bool",
+        "tag:yaml.org,2002:int",
+        "tag:yaml.org,2002:float",
+        "tag:yaml.org,2002:str",
+        "tag:yaml.org,2002:seq",
+        "tag:yaml.org,2002:map"
+    ];
+
+    /// <summary>
     ///     Checks that every key of a YAML configuration document is part of the configuration schema.
     /// </summary>
     /// <remarks>
     ///     An empty document, a document whose root is not a mapping, and a value whose shape does not match
     ///     the schema (for example <c>files: foo</c>) are not reported here: the deserializer that runs
-    ///     afterwards reports them with its own type error. Only the first document of a stream is read,
-    ///     as the deserializer does.
+    ///     afterwards reports them with its own type error. The configuration must be a single YAML document.
     /// </remarks>
     /// <param name="yamlText">The full text of the YAML configuration document.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="yamlText"/> is null.</exception>
-    /// <exception cref="YamlDotNet.Core.YamlException">
-    ///     Thrown when the text is not valid YAML or repeats a key within one mapping; the exception carries
-    ///     the position of the problem.
+    /// <exception cref="YamlException">
+    ///     Thrown when the text is not valid YAML, repeats a key within one mapping, holds more than one
+    ///     document, is nested beyond <see cref="YamlLoader.MaxNestingDepth"/> levels, or expands aliases beyond
+    ///     <see cref="YamlLoader.MaxAliasExpansion"/> nodes; the exception carries the position of the problem.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the YAML parser gives up on the document, for example because it is nested beyond the
-    ///     parser's depth limit (the message says so and carries the parser's reason); otherwise thrown for the
-    ///     first problem in document order: an unknown key (the message names the key, its
-    ///     path, its line and column, and a suggestion when a known key is close), an empty section, a key
+    ///     Thrown for the first problem in document order: an unknown tag, an unknown key (the message names the
+    ///     key, its path, its line and column, and a suggestion when a known key is close), an empty section, a key
     ///     with no value, an empty value (a string key whose value is blank), or an empty list item (a null
     ///     item, or a blank tag). Each message names the key or item, its path, and its line and column.
     /// </exception>
@@ -129,29 +148,17 @@ internal static class FileAssertConfigSchema
         // Validate input before parsing
         ArgumentNullException.ThrowIfNull(yamlText);
 
-        // Parse the text into a node graph that keeps the position of every key
-        using var reader = new StringReader(yamlText);
-        var stream = new YamlStream();
-        try
-        {
-            SafeYamlLoader.Load(stream, reader);
-        }
-        catch (InvalidOperationException ex)
-        {
-            // The parser reports a document nested beyond its depth limit (and some malformed scalars) as an
-            // InvalidOperationException; name the configuration so the one-line error makes sense on its own
-            throw new InvalidOperationException(
-                $"The configuration could not be read by the YAML parser (is it nested too deeply?): {ex.Message}", ex);
-        }
-
-        // An empty or comment-only document has no node to check
-        if (stream.Documents.Count == 0)
+        // Load the text into a node graph that keeps the position of every key; an empty or comment-only
+        // document has no node to check
+        var root = YamlLoader.Load(yamlText, singleDocument: true);
+        if (root == null)
         {
             return;
         }
 
-        // Walk the first document from its root against the top-level configuration type
-        WalkNode(stream.Documents[0].RootNode, typeof(FileAssertConfigData), string.Empty);
+        // Walk the document from its root against the top-level configuration type
+        CheckTag(root, string.Empty);
+        WalkNode(root, typeof(FileAssertConfigData), string.Empty);
     }
 
     /// <summary>
@@ -289,17 +296,18 @@ internal static class FileAssertConfigSchema
     /// <param name="type">The type of the property that holds the node.</param>
     /// <param name="path">The path of the node from the document root; empty for the root.</param>
     /// <exception cref="InvalidOperationException">Thrown for the first problem found below the node.</exception>
-    private static void WalkNode(YamlNode node, Type type, string path)
+    private static void WalkNode(YamlElement node, Type type, string path)
     {
         // A list: check each item and number it in the path
-        if (node is YamlSequenceNode sequence && IsList(type))
+        if (node is YamlSequence sequence && IsList(type))
         {
             var itemType = type.GetGenericArguments()[0];
-            for (var index = 0; index < sequence.Children.Count; index++)
+            for (var index = 0; index < sequence.Count; index++)
             {
                 // An item that is null (or {} in a list of schema objects) would check nothing or hold no value
-                var item = sequence.Children[index];
+                var item = sequence[index];
                 var itemPath = $"{path}[{index}]";
+                CheckTag(item, itemPath);
                 if (IsEmptyItem(item, itemType))
                 {
                     throw EmptyItem(item, itemPath, IsSchemaType(itemType));
@@ -312,7 +320,7 @@ internal static class FileAssertConfigSchema
         }
 
         // A mapping that stands for a schema object: check its keys; anything else is not checked here
-        if (node is YamlMappingNode mapping && IsSchemaType(type))
+        if (node is YamlMapping mapping && IsSchemaType(type))
         {
             WalkMapping(mapping, type, path);
         }
@@ -325,27 +333,32 @@ internal static class FileAssertConfigSchema
     /// <param name="type">The schema type that the mapping stands for.</param>
     /// <param name="path">The path of the mapping from the document root; empty for the root.</param>
     /// <exception cref="InvalidOperationException">Thrown for the first problem found in or below the mapping.</exception>
-    private static void WalkMapping(YamlMappingNode mapping, Type type, string path)
+    private static void WalkMapping(YamlMapping mapping, Type type, string path)
     {
         // The schema of this mapping: key name to property type and blank-value policy, in declaration order
         var properties = type.GetProperties()
             .OrderBy(property => property.MetadataToken)
             .Select(property => (
-                Alias: property.GetCustomAttribute<YamlMemberAttribute>()?.Alias,
+                Alias: property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name,
                 property.PropertyType,
                 Policy: property.GetCustomAttribute<BlankValueAttribute>()?.Policy ?? BlankValuePolicy.Reject))
             .Where(property => property.Alias != null)
             .ToList();
 
         // Check the keys in document order so that the first unknown key in the file is the one reported
-        foreach (var (keyNode, valueNode) in mapping.Children)
+        foreach (var (keyNode, valueNode) in mapping)
         {
-            var key = (keyNode as YamlScalarNode)?.Value;
+            CheckTag(keyNode, path);
+            var key = (keyNode as YamlValue)?.Value;
             var property = properties.FirstOrDefault(p => p.Alias == key);
             if (key == null || property.Alias == null)
             {
                 throw UnknownKey(keyNode, key, properties.Select(p => p.Alias!).ToList(), path);
             }
+
+            // The value may carry a tag only when it is a tag of the Core schema
+            var childPath = path.Length == 0 ? key : $"{path}.{key}";
+            CheckTag(valueNode, childPath);
 
             // A section or key written with nothing in it would check nothing, so it is rejected here
             if (IsEmptyValue(valueNode, property.PropertyType))
@@ -362,10 +375,38 @@ internal static class FileAssertConfigSchema
             }
 
             // Descend into the value with the type of the property that the key names
-            var childPath = path.Length == 0 ? key : $"{path}.{key}";
-            WalkNode(valueNode, property.PropertyType, childPath);
+            if (valueNode != null)
+            {
+                WalkNode(valueNode, property.PropertyType, childPath);
+            }
         }
     }
+
+    /// <summary>
+    ///     Checks that a node carries no tag, or a tag of the YAML 1.2 Core schema.
+    /// </summary>
+    /// <remarks>
+    ///     The parser accepts every other tag silently and the deserializer ignores it, so it is rejected here;
+    ///     a tag that FileAssert does not understand is a sign that the file was written for another reader.
+    /// </remarks>
+    /// <param name="node">The node to check; a null node carries no tag.</param>
+    /// <param name="path">The path of the node from the document root; empty for the root.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the node carries any other tag.</exception>
+    private static void CheckTag(YamlElement? node, string path)
+    {
+        if (node != null && IsUnknownTag(node.Tag))
+        {
+            throw UnknownTag(node, node.Tag, path);
+        }
+    }
+
+    /// <summary>
+    ///     Determines whether a tag is present and is not a tag of the YAML 1.2 Core schema.
+    /// </summary>
+    /// <param name="tag">The tag as the parser resolved it; null or empty when the node is untagged.</param>
+    /// <returns>True when the tag must be rejected.</returns>
+    private static bool IsUnknownTag([NotNullWhen(true)] string? tag) =>
+        !string.IsNullOrEmpty(tag) && !CoreTags.Contains(tag);
 
     /// <summary>
     ///     Determines whether a type is one of the schema classes that a mapping can stand for.
@@ -409,7 +450,7 @@ internal static class FileAssertConfigSchema
     /// <param name="item">The item node.</param>
     /// <param name="itemType">The item type of the list.</param>
     /// <returns>True when the item is empty and must be reported.</returns>
-    private static bool IsEmptyItem(YamlNode item, Type itemType)
+    private static bool IsEmptyItem(YamlElement item, Type itemType)
     {
         // A schema object is empty when it is null or has no entry
         if (IsSchemaType(itemType))
@@ -431,9 +472,9 @@ internal static class FileAssertConfigSchema
     /// <param name="node">The node to test.</param>
     /// <param name="policy">How a blank string is treated.</param>
     /// <returns>True when the node is a scalar string that the policy rejects as blank.</returns>
-    private static bool IsBlankScalar(YamlNode node, BlankValuePolicy policy)
+    private static bool IsBlankScalar(YamlElement? node, BlankValuePolicy policy)
     {
-        if (node is not YamlScalarNode { Value: { } text } scalar || IsNullScalar(scalar))
+        if (node is not YamlValue { Value: { } text } scalar || IsNullScalar(scalar))
         {
             return false;
         }
@@ -465,38 +506,36 @@ internal static class FileAssertConfigSchema
     /// </summary>
     /// <remarks>
     ///     A quoted scalar (<c>""</c>, <c>''</c>, <c>"null"</c>) is a string value, not a null, because
-    ///     only plain scalars are resolved to null by YAML. YamlDotNet keeps the written text and the
-    ///     style, so the test is made on those.
+    ///     only plain scalars are resolved to null by YAML. The node keeps the written text and the
+    ///     style, so the test is made on those. A missing node (no node at all) is null as well.
     /// </remarks>
     /// <param name="node">The node to test.</param>
     /// <returns>True when the node is a null scalar.</returns>
-    private static bool IsNullScalar(YamlNode node) =>
-        node is YamlScalarNode scalar && (HasNullTag(scalar) || IsPlainNullSpelling(scalar));
+    private static bool IsNullScalar(YamlElement? node) =>
+        node == null || (node is YamlValue scalar && IsNullValue(scalar));
+
+    /// <summary>
+    ///     Determines whether a scalar is a null: explicitly tagged as null, or written as a plain null spelling.
+    /// </summary>
+    /// <param name="scalar">The scalar to test.</param>
+    /// <returns>True when the scalar is a null.</returns>
+    private static bool IsNullValue(YamlValue scalar) => HasNullTag(scalar) || IsPlainNullSpelling(scalar);
 
     /// <summary>
     ///     Determines whether a scalar carries the explicit <c>!!null</c> tag.
     /// </summary>
     /// <param name="scalar">The scalar to test.</param>
     /// <returns>True when the scalar is explicitly tagged as null.</returns>
-    private static bool HasNullTag(YamlScalarNode scalar)
-    {
-        var tag = scalar.Tag;
-        if (tag.IsEmpty || tag.IsNonSpecific)
-        {
-            return false;
-        }
-
-        return tag.Value == NullTag;
-    }
+    private static bool HasNullTag(YamlValue scalar) => scalar.Tag == NullTag;
 
     /// <summary>
     ///     Determines whether a plain (unquoted) scalar is written as no text or as a YAML spelling of null.
     /// </summary>
     /// <param name="scalar">The scalar to test.</param>
     /// <returns>True when the scalar is a plain null spelling.</returns>
-    private static bool IsPlainNullSpelling(YamlScalarNode scalar)
+    private static bool IsPlainNullSpelling(YamlValue scalar)
     {
-        if (scalar.Style != ScalarStyle.Plain)
+        if (scalar.Scalar.Style != ScalarStyle.Plain)
         {
             return false;
         }
@@ -509,8 +548,8 @@ internal static class FileAssertConfigSchema
     /// </summary>
     /// <param name="node">The node to test.</param>
     /// <returns>True when the node is an empty mapping.</returns>
-    private static bool IsEmptyMapping(YamlNode node) =>
-        node is YamlMappingNode { Children.Count: 0 };
+    private static bool IsEmptyMapping(YamlElement? node) =>
+        node is YamlMapping { Count: 0 };
 
     /// <summary>
     ///     Determines whether the value written for a key is empty in a way that checks nothing.
@@ -526,7 +565,7 @@ internal static class FileAssertConfigSchema
     /// <param name="value">The value node of the key.</param>
     /// <param name="type">The type of the property that the key names.</param>
     /// <returns>True when the value is empty and must be reported.</returns>
-    private static bool IsEmptyValue(YamlNode value, Type type)
+    private static bool IsEmptyValue(YamlElement? value, Type type)
     {
         // A schema object is empty when it is null or has no entry
         if (IsSchemaType(type))
@@ -537,7 +576,7 @@ internal static class FileAssertConfigSchema
         // A list of schema objects: null or [], except the container lists that have their own message
         if (IsListOfSchemaType(type))
         {
-            return !IsContainerList(type) && (IsNullScalar(value) || value is YamlSequenceNode { Children.Count: 0 });
+            return !IsContainerList(type) && (IsNullScalar(value) || value is YamlSequence { Count: 0 });
         }
 
         // A list of strings (the tags) is not a check; any other property is a scalar that needs a value
@@ -551,11 +590,12 @@ internal static class FileAssertConfigSchema
     /// <param name="key">The key text.</param>
     /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
     /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
-    private static InvalidOperationException EmptySection(YamlNode keyNode, string key, string path)
+    private static InvalidOperationException EmptySection(YamlElement keyNode, string key, string path)
     {
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        var (line, column) = YamlLoader.PositionOf(keyNode);
         return new InvalidOperationException(
-            $"Empty section '{key}' {where} (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
+            $"Empty section '{key}' {where} (line {line}, column {column})" +
             " - it would check nothing; add a check or remove it");
     }
 
@@ -566,11 +606,12 @@ internal static class FileAssertConfigSchema
     /// <param name="key">The key text.</param>
     /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
     /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
-    private static InvalidOperationException NoValue(YamlNode keyNode, string key, string path)
+    private static InvalidOperationException NoValue(YamlElement keyNode, string key, string path)
     {
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        var (line, column) = YamlLoader.PositionOf(keyNode);
         return new InvalidOperationException(
-            $"Key '{key}' {where} has no value (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
+            $"Key '{key}' {where} has no value (line {line}, column {column})" +
             " - give it a value or remove it");
     }
 
@@ -581,11 +622,12 @@ internal static class FileAssertConfigSchema
     /// <param name="key">The key text.</param>
     /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
     /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
-    private static InvalidOperationException EmptyValue(YamlNode keyNode, string key, string path)
+    private static InvalidOperationException EmptyValue(YamlElement keyNode, string key, string path)
     {
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        var (line, column) = YamlLoader.PositionOf(keyNode);
         return new InvalidOperationException(
-            $"Empty value for '{key}' {where} (line {keyNode.Start.Line}, column {keyNode.Start.Column})" +
+            $"Empty value for '{key}' {where} (line {line}, column {column})" +
             " - give it a value or remove it");
     }
 
@@ -596,11 +638,29 @@ internal static class FileAssertConfigSchema
     /// <param name="itemPath">The path of the item from the document root, ending in its index.</param>
     /// <param name="isSchemaItem">True when the list holds schema objects (checks), false when it holds plain values.</param>
     /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
-    private static InvalidOperationException EmptyItem(YamlNode itemNode, string itemPath, bool isSchemaItem)
+    private static InvalidOperationException EmptyItem(YamlElement itemNode, string itemPath, bool isSchemaItem)
     {
         var advice = isSchemaItem ? "add a check or remove it" : "give it a value or remove it";
+        var (line, column) = YamlLoader.PositionOf(itemNode);
         return new InvalidOperationException(
-            $"Empty item in {itemPath} (line {itemNode.Start.Line}, column {itemNode.Start.Column}) - {advice}");
+            $"Empty item in {itemPath} (line {line}, column {column}) - {advice}");
+    }
+
+    /// <summary>
+    ///     Builds the exception that reports a tag that is not a tag of the YAML 1.2 Core schema.
+    /// </summary>
+    /// <param name="node">The tagged node, which carries the line and column.</param>
+    /// <param name="tag">The tag as the parser resolved it.</param>
+    /// <param name="path">The path of the node from the document root; empty for the root.</param>
+    /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
+    private static InvalidOperationException UnknownTag(YamlElement node, string tag, string path)
+    {
+        // Name the tag (capped, so a very long tag cannot flood the message) and where it is written
+        var shown = tag.Length > MaxSuggestKeyLength ? tag[..MaxSuggestKeyLength] + "..." : tag;
+        var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        var (line, column) = YamlLoader.PositionOf(node);
+        return new InvalidOperationException(
+            $"Unknown tag '{shown}' {where} (line {line}, column {column}) - remove the tag");
     }
 
     /// <summary>
@@ -612,7 +672,7 @@ internal static class FileAssertConfigSchema
     /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
     /// <returns>An <see cref="InvalidOperationException"/> with the message shown to the user.</returns>
     private static InvalidOperationException UnknownKey(
-        YamlNode keyNode, string? key, IReadOnlyList<string> known, string path)
+        YamlElement keyNode, string? key, IReadOnlyList<string> known, string path)
     {
         // Name the key, where it is, and where it is written (full path, so it can be found in a long file)
         var shown = key ?? "<non-scalar key>";
@@ -621,7 +681,8 @@ internal static class FileAssertConfigSchema
             shown = shown[..MaxSuggestKeyLength] + "...";
         }
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
-        var message = $"Unknown key '{shown}' {where} (line {keyNode.Start.Line}, column {keyNode.Start.Column})";
+        var (line, column) = YamlLoader.PositionOf(keyNode);
+        var message = $"Unknown key '{shown}' {where} (line {line}, column {column})";
 
         // Add a suggestion when a known key is close
         var suggestion = key == null ? null : Suggest(key, known);

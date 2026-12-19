@@ -91,6 +91,7 @@ JSON files that cannot be parsed fail with
 ## YAML
 
 YAML queries read the first document of the file; an empty file counts 0
-for every query, so a query without count, min, or max fails on it. A YAML
-file larger than 16 MiB, or nested too deeply for the YAML parser, fails with
+for every query, so a query without count, min, or max fails on it. Files are read as YAML 1.2, so `yes`, `no`,
+`on`, and `off` are plain text. A YAML file larger than 16 MiB, nested deeper than 64 levels, with aliases that
+expand without bound, with a key repeated in one mapping, or that is not valid YAML, fails with
 `could not be parsed as a YAML document` and the reason.

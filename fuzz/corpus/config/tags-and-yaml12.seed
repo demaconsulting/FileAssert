@@ -1,0 +1,10 @@
+tests:
+  - name: !custom a
+    files:
+      - pattern: "a.pdf"
+        min: 010
+        pdf:
+          tagged: yes
+          <<: *base
+---
+tests: []

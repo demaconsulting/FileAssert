@@ -790,7 +790,7 @@ public class ConfigurationTests
     }
 
     /// <summary>
-    ///     Verifies that hostile configuration text (nesting far beyond the YAML parser's limit, and an unknown
+    ///     Verifies that hostile configuration text (nesting far beyond the fixed nesting limit, and an unknown
     ///     key of enormous length) is reported as a configuration error, promptly and with a short message.
     /// </summary>
     [Fact]
@@ -801,11 +801,11 @@ public class ConfigurationTests
         var hugeKey = $"? {new string('k', 1_000_000)}\n: 1\n";
 
         // Act
-        var deepError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
+        var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
         var keyError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
 
-        // Assert - both are configuration errors; the second message does not echo the whole key
-        Assert.Contains("YAML parser", deepError.Message, StringComparison.Ordinal);
+        // Assert - both are configuration errors; the first names the limit, the second does not echo the whole key
+        Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
         Assert.StartsWith("Unknown key '", keyError.Message, StringComparison.Ordinal);
         Assert.True(keyError.Message.Length < 200, keyError.Message.Length.ToString());
     }
