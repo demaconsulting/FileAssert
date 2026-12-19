@@ -407,14 +407,21 @@ compared with the names of the files, so it needs no file to exist to be valid.
   and there is no exclusion syntax.
 - **Only files match.** A folder is never a match, and an empty folder is invisible.
 - `.` and `..` inside a pattern are collapsed (`sub/../a.txt` is `a.txt`), and repeated slashes are one slash.
-  A leading `/` is ignored, so `/a.txt` is the file `a.txt` at the top. A pattern that starts with `..` or
-  names an absolute path (`C:/data/a.txt`) matches nothing, because only the files that are listed below the
+  A pattern that starts with `..` matches nothing, because only the files that are listed below the
   configuration folder are candidates, so a pattern cannot name a file elsewhere by its path.
+- **A single leading `/` (or `\`) anchors the pattern at the base folder.** It is a compatibility form, not an
+  absolute path: `/a.txt` is `a.txt` and `/sub/a.txt` is `sub/a.txt`, both relative to the configuration folder
+  (or to the archive). So `/tmp/a.txt` selects `tmp/a.txt` below the configuration folder and nothing outside it.
+- **Absolute and UNC patterns are errors.** Two or more leading separators (`//server/share/x`,
+  `\\server\share\x`, `///x`) and a drive prefix, which is a letter followed by a colon (`C:\x`, `C:/x`, and the
+  drive-relative `C:x`), are rejected on every operating system with
+  `Error: Invalid pattern 'P' in test 'T': absolute and UNC paths are not supported; patterns are relative to the configuration folder`
+  and exit code 1.
 - The matched files are checked in ordinal order of their paths, so the order of messages is the same on every
   run.
 - A **malformed pattern** is an error when the file is read: `**` inside a name (`**.txt`), a `[` that is not
-  closed (`[a.txt`), a `..` after a wildcard (`**/../a.txt`), or, on Windows, a drive-relative pattern
-  (`C:a.txt`). The message names the pattern and the test, such as
+  closed (`[a.txt`), or a `..` after a wildcard (`**/../a.txt`). The message names the pattern and the test,
+  such as
   `Error: Invalid pattern '**.txt' in test 'Docs': Pattern '**.txt' is not a valid glob pattern; write '**' only as a whole segment.`
   It is reported for every test, even one that a name or tag filter would not run, and the tool exits with
   code 1 before any test runs.
@@ -445,7 +452,8 @@ that does.
 | `sub//z.txt` | Empty segment matched any folder | One slash: `sub/z.txt` |
 | `sub/../a.txt` | An error from the first run | Collapsed to `a.txt` |
 | `**/../a.txt`, `x/*/../y` | An error from the first run | An error when the file is read |
-| `C:a.txt` (Windows) | Matched nothing | An error when the file is read |
+| `C:a.txt`, `C:\a.txt`, `//h/s/a.txt` | Matched nothing, or an error on Windows | An error on every OS |
+| `/a.txt` | Read as `a.txt` | Unchanged: anchored at the base folder |
 | Invalid pattern in a skipped test | Not noticed | An error when the file is read |
 | Zip entry `x/../y.txt` or `a\b.txt` | Listed cleaned, then failed to open | Reported and opened as stored |
 | Zip names `a/b.txt` and `a\b.txt` | The second was dropped | Both entries, with a warning |

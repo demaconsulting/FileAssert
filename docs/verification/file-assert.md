@@ -216,6 +216,16 @@ is followed, by design; see `FileAssertFile_Run_GlobDirectory_LinkToOutsideTarge
 **Expected**: Exit code 1; the output contains `Invalid pattern '**.txt' in test 'Bad Pattern'` and no
 `Unexpected error`.
 
+### IntegrationTest_GlobPatterns_AbsoluteAndUncPatterns_AreConfigurationErrors
+
+**Scenario**: Three configurations: one with the pattern `/a.txt` (a single leading slash), one with the UNC
+pattern `\\server\share\a.txt`, and one with the drive pattern `C:/a.txt`, run against a folder that holds `a.txt`.
+
+**Expected**: The single-slash configuration exits 0 (the pattern is anchored at the configuration folder). The other
+two exit 1 with
+`Error: Invalid pattern 'P' in test 'T': absolute and UNC paths are not supported; patterns are relative to the configuration folder`
+on every operating system.
+
 ### IntegrationTest_LogFlag_FollowedByOption_ReportsMissingValue
 
 **Scenario**: The arguments `--log --silent` are passed in an empty working folder.

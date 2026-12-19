@@ -93,11 +93,13 @@ mark.
 
 #### FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
 
-**Scenario**: FileAssert matches a leading-slash pattern, a pattern that climbs to the parent folder, and an absolute
-pattern against a real directory.
+**Scenario**: FileAssert matches a single-leading-slash pattern and a pattern that climbs to the parent folder
+against a real directory.
 
-**Expected**: Only the leading-slash pattern selects the file; the other two select nothing. (Matching decides from
-the pattern text and the names only; the directory listing follows links, which is by design.)
+**Expected**: Only the single-leading-slash pattern selects the file (it is anchored at the base folder, not
+absolute); the parent pattern selects nothing. (Matching decides from
+the pattern text and the names only; the directory listing follows links, which is by design. Absolute and UNC
+patterns are rejected when the pattern is created.)
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-InMemoryMatching`.
 

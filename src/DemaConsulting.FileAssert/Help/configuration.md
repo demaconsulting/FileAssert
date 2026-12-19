@@ -152,8 +152,10 @@ per test.
 
 ## Patterns
 
-A pattern is relative to the folder of the configuration file; `..` or an
-absolute path selects nothing, but links in the folder are followed. `*`
+A pattern is relative to the folder of the configuration file; one leading
+`/` means that folder (`/a.txt` is `a.txt`). `..` beyond it selects nothing.
+An absolute, UNC, or drive path (`//h/x`, `C:x`) is an error. Links in the
+folder are followed. `*`
 matches in one folder, `**` any number of folders, `?` one character, and
 `[a-c]` a set. The case does not matter, and a `\` is read as `/`. An
 invalid pattern is an error.
@@ -189,9 +191,8 @@ A run that checks nothing is an error and exits 1:
 
 An unknown key is an error at any depth of the file, including the top
 level, so a misspelled key such as `szie` cannot silently skip a check.
-The run exits 1 and prints the first unknown key in the file, its path
-from the top of the file, its position, and the closest known key when
-there is one:
+The run exits 1 and prints the first unknown key, its path, its position,
+and the closest known key, if any:
 
 ```text
 Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?
@@ -203,8 +204,7 @@ block of the file, including `pdf`, `xml`, `html`, `json`, `yaml`, and
 nested `zip` blocks, and it runs before the checks for nothing to run
 (above), so a misspelled `tests` is reported as an unknown key. Only the
 first unknown key is reported; fix it and run again for the next
-(example: [[#unknown-key-run]]). There is no option to ignore unknown
-keys. A text rule with more than one key is an error as well ([[text]]).
+(example: [[#unknown-key-run]]). A text rule with more than one key is an error as well ([[text]]).
 When a suite fails after an upgrade because of an unused key, such as
 `description`, remove the key or write it as a YAML comment.
 

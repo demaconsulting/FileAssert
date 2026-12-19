@@ -390,6 +390,35 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a zip entry pattern follows the same rules as a file pattern: a UNC, drive-absolute,
+    ///     or drive-relative pattern is a configuration error that names the pattern and the test, while a
+    ///     single leading separator is the base-anchored form and is accepted.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException()
+    {
+        // Arrange - one data block per rejected form, and one with the accepted single leading slash
+        var accepted = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "/a.txt", Min = 0 }] };
+        var unc = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "//a.txt", Min = 0 }] };
+        var drive = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = @"C:\a.txt", Min = 0 }] };
+
+        // Act
+        var uncException = Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(unc, "My Test"));
+        var driveException = Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(drive, "My Test"));
+
+        // Assert
+        Assert.NotNull(FileAssertZipAssert.Create(accepted, "My Test"));
+        Assert.Equal(
+            "Invalid pattern '//a.txt' in test 'My Test': absolute and UNC paths are not supported; " +
+            "patterns are relative to the configuration folder",
+            uncException.Message);
+        Assert.Contains(
+            @"Invalid pattern 'C:\a.txt' in test 'My Test': absolute and UNC",
+            driveException.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that Run produces no error when the zip archive contains entries that match
     ///     the pattern and satisfy the count constraints.
     /// </summary>

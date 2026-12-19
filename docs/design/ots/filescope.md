@@ -31,8 +31,10 @@ OTS software item.
 
 `FileAssertFile` compiles its pattern with the explicit default options (case ignored on every operating system,
 dot-prefixed names matched, braces literal) and keeps the compiled `GlobPattern`; it uses `GlobPattern` and not
-`PatternList` so that a leading `!` stays an ordinary character of a name. It rewrites the configured pattern first
-(forward slashes, no leading slash, a trailing slash or final `**` selects the files beneath a folder) so that
+`PatternList` so that a leading `!` stays an ordinary character of a name. It first rejects a pattern with two or
+more leading separators or a drive prefix (an absolute or UNC path, an error on every operating system), then
+rewrites the configured pattern (forward slashes, a single leading slash dropped because it anchors the pattern at
+the base folder and is not absolute, a trailing slash or final `**` selects the files beneath a folder) so that
 configurations written for earlier releases keep their meaning. The directory and the zip container list their own
 entries and `FileAssertFile` matches the names in memory, so both use one engine and a pattern is always
 relative to the listed folder: its text cannot name a path outside it. The listing itself follows links (a link

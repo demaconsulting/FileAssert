@@ -237,12 +237,24 @@ wildcard characters.
 
 ##### FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
 
-**Scenario**: A leading-slash pattern, a `../` pattern, and an absolute pattern run against a real directory
-that holds the file they name.
+**Scenario**: A single-leading-slash pattern and a pattern that climbs to the parent folder run against a real
+directory that holds the file they name.
 
-**Expected**: The leading-slash pattern selects the file at the top of the directory; the other two select
-nothing. The test covers the pattern text only; links are covered by
+**Expected**: The single-leading-slash pattern selects the file at the top of the directory (it anchors the
+pattern at the base folder and is not an absolute path); the parent pattern selects nothing. The test covers
+the pattern text only; absolute and UNC forms are load errors (see
+`FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException`), and links are covered by
 `FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead`.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
+
+##### FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder
+
+**Scenario**: A base folder holds `tmp/a.txt` and `other/tmp/a.txt`; a sibling of the base folder holds
+`tmp/a.txt`. The patterns `/tmp/a.txt` and `\tmp\a.txt` run against the base folder.
+
+**Expected**: Only `tmp/a.txt` below the base folder is selected: the single leading separator is the documented
+base-anchored form, so nothing outside the base folder and nothing deeper is selected.
 
 **Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
 
@@ -363,14 +375,25 @@ literal name. Unchanged.
 
 **Expected**: The message is `Invalid pattern '**.txt': ` followed by the reason, with no test clause.
 
-##### FileAssertFile_Create_GlobDriveRelativePattern_ThrowsOnWindows
+##### FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException
 
-**Scenario**: `C:a.txt` is passed to `Create`. Skipped off Windows, where the form is an ordinary name.
+**Scenario**: `//a.txt`, `//server/share/a.txt`, `\\server\share\a.txt`, `///a.txt`, `/\a.txt`, `C:\a.txt`,
+`C:/a.txt`, `C:a.txt`, and `c:a.txt` are passed to `Create` with a test name, on every operating system.
 
-**Expected**: An `InvalidOperationException` names the pattern and the test.
+**Expected**: Each raises an `InvalidOperationException` whose message is exactly
+`Invalid pattern '<pattern>' in test 'My Test': absolute and UNC paths are not supported; patterns are relative to the configuration folder`.
 
-**Changed by the FileScope switch**: the previous engine treated it as a literal name that no Windows file can
-have, so it silently matched nothing.
+**Changed by the absolute-pattern fix**: two or more leading separators used to be read as the file below the
+base folder, `C:/a.txt` used to match nothing, and `C:a.txt` was an error on Windows only.
+
+##### FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause
+
+**Scenario**: `//server/share/a.txt` is passed to `Create` without a test name.
+
+**Expected**: The message is `Invalid pattern '//server/share/a.txt': absolute and UNC paths are not supported;
+patterns are relative to the configuration folder`, with no test clause.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
 
 ##### FileAssertFile_Run_GlobTrailingSlashAndFinalDoubleStar_SelectsFilesBeneath
 
@@ -386,19 +409,23 @@ top-level file.
 
 ##### FileAssertFile_Run_GlobLeadingAndEmptySegments_MatchesExpectedEntries
 
-**Scenario**: `./a.txt`, `/a.txt`, `//a.txt`, `\a.txt`, `sub/./z.txt`, `sub//z.txt`, `.`, `sub/.`.
+**Scenario**: `./a.txt`, `/a.txt`, `\a.txt`, `/sub/z.txt`, `\sub\z.txt`, `sub/./z.txt`, `sub//z.txt`, `.`, `sub/.`.
 
-**Expected**: Leading separators and `.` segments are dropped; an empty segment inside a pattern is one
-separator, so `sub//z.txt` matches `sub/z.txt`.
+**Expected**: A single leading separator anchors the pattern at the base folder (it is not absolute) and is
+dropped, as are `.` segments; an empty segment inside a pattern is one separator, so `sub//z.txt` matches
+`sub/z.txt`.
 
 **Changed by the FileScope switch**: `sub//z.txt` used to match `sub/deep/z.txt` (an empty segment acted as a
-folder wildcard).
+folder wildcard). **Changed by the absolute-pattern fix**: `//a.txt` is no longer read as `a.txt`; it is a load
+error (see above).
 
-##### FileAssertFile_Run_GlobOutsideOrAbsolutePattern_MatchesNothing
+##### FileAssertFile_Run_GlobParentPattern_MatchesNothing
 
-**Scenario**: `../a.txt`, `../*.txt`, `C:/a.txt`, `/tmp/a.txt`.
+**Scenario**: `../a.txt` and `../*.txt`.
 
-**Expected**: No entry matches. Unchanged.
+**Expected**: No entry matches. Unchanged. (The absolute forms `C:/a.txt` and `/tmp/a.txt` that this test used to
+hold moved: `C:/a.txt` is a load error, and `/tmp/a.txt` is the base-anchored form, see
+`FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder`.)
 
 ##### FileAssertFile_Run_GlobDotDotAfterLiteral_IsCollapsed
 
@@ -460,9 +487,9 @@ nothing.
 
 **Expected**: No match and no exception.
 
-##### FileAssertFile_Run_GlobDirectory_AbsoluteAndParentPatterns_MatchNothing
+##### FileAssertFile_Run_GlobDirectory_ParentPattern_MatchesNothing
 
-**Scenario**: The exact absolute path (native and forward-slash forms) and a `../` path of an existing file.
+**Scenario**: A `../` path of an existing file, on a real directory.
 
 **Expected**: No match.
 

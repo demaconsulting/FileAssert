@@ -52,7 +52,6 @@ sections:
               - FileScope_GlobPattern_OddAndRootedNames_AreCleanedOrNeverMatch
               - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
               - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
-              - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
 
           - id: FileAssert-OTS-FileScope-AtomicWrite
             title: >-

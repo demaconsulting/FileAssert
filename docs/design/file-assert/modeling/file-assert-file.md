@@ -135,16 +135,24 @@ A configured pattern is rewritten by `NormalizePattern` and then compiled with t
 | Rule | Effect |
 | :--- | :--- |
 | Backslashes become `/` | A Windows-style pattern selects the same entries everywhere. |
-| Leading `/` is dropped | A pattern is relative to the container; `/a.txt` names `a.txt` at the top. |
+| A single leading `/` is dropped | Anchors at the base folder, not absolute: `/tmp/a.txt` is `tmp/a.txt`. |
 | Trailing `/` or final `**` means `/**/*` | `sub/` and `sub/**` select the files beneath `sub`, not an entry `sub`. |
 | `*` is one segment; `**` as a segment spans folders | `**/*.txt` includes top-level files. |
 | `?` is one character; `[abc]`, `[a-z]`, `[!abc]` are classes | `[?]` and `[[]` are a literal `?` and `[`. |
 | `.` and `..` collapse; repeated `/` is one | `sub/../a.txt` is `a.txt`; `sub//a.txt` is `sub/a.txt`. |
-| A leading `..` or an absolute form | Matches nothing: the pattern text cannot name a path elsewhere. |
+| A leading `..` | Matches nothing: the pattern text cannot name a path elsewhere. |
+| Two or more leading separators, or a drive | `Create` throws: `//h/x`, `\\h\x`, `///x`, `C:\x`, `C:x`. |
 | Malformed pattern | `InvalidOperationException` from `Create`; see below. |
 
-A malformed pattern is `**` inside a segment, an unclosed `[`, a `..` after a wildcard, or on Windows a
-drive-relative `C:a.txt`.
+A single leading `/` or `\` is the compatibility form that anchors a pattern at the base folder (`/a.txt` is
+`a.txt`, `/sub/a.txt` is `sub/a.txt`); it is not an absolute path. Two or more leading separators and a drive prefix
+(a letter and a colon) throw an `InvalidOperationException` from `Create` on every operating system, with the
+message `Invalid pattern 'P' in test 'T': absolute and UNC paths are not supported; patterns are relative to the
+configuration folder`.
+
+`IsAbsoluteOrUnc` makes the absolute and UNC decision on the pattern as written, before `NormalizePattern`
+runs, so it does not depend on the operating system. A malformed pattern is `**` inside a segment, an unclosed
+`[`, or a `..` after a wildcard.
 
 The matcher cleans each candidate name lexically before comparing, so a zip entry stored as `./c.txt`,
 `a//b.txt`, or `x/../y.txt` is selected by the pattern for its cleaned form and is reported, sized, and opened
@@ -152,7 +160,7 @@ under the name the archive stores. A rooted entry name (`/rooted.txt`) never mat
 
 The differences from the glob engine used before FileScope (Microsoft.Extensions.FileSystemGlobbing) are listed
 for users in the User Guide (*Glob patterns*) and are pinned, one expectation each, by the glob regression tests,
-which mark every changed expectation. The preserved behaviors (leading slash, trailing slash, final `**`,
+which mark every changed expectation. The preserved behaviors (single leading slash, trailing slash, final `**`,
 `.`-segments, patterns that leave the container lexically) are the ones a configuration was most likely to rely on.
 
 #### Performance
@@ -240,7 +248,9 @@ handling of a literal base on case-sensitive file systems, which is why it is no
   so the directory container and the zip container share one engine and one set of semantics. Directory entries
   are still listed with plain `System.IO` enumeration (see *Known Limitation and Deferred Decision*). Because
   the match is decided from the name alone, a pattern is always relative to the container and its text cannot
-  lexically leave it (`..` beyond the top and absolute forms select nothing). This is not a containment
+  lexically leave it (`..` beyond the top selects nothing; two or more leading separators, a drive prefix, and
+  so any absolute or UNC form, are rejected when the pattern is created; a single leading `/` is the
+  base-anchored compatibility form, not an absolute path). This is not a containment
   guarantee: the listing follows links, so a link inside the folder can make an outside file visible, by design.
   A `GlobPattern` is used rather than a `PatternList` so that a leading `!` stays
   an ordinary character of a name.
@@ -291,7 +301,8 @@ delegates per-file content validation to file-type-specific assert units.
 | Method | Purpose |
 | :--- | :--- |
 | `Create(data, testName = null)` | Factory: validates and compiles the pattern, builds assert units. |
-| `NormalizePattern(pattern)` | Rewrites a configured pattern to the relative, forward-slash form that is compiled. |
+| `NormalizePattern(pattern)` | Rewrites a pattern to the compiled form; drops one leading `/` (base-anchored). |
+| `IsAbsoluteOrUnc(pattern)` | Tells whether a pattern is absolute, UNC, or drive-qualified (`Create` rejects it). |
 | `Run(context, container)` | Discovers entries, checks count/size, runs assert units. |
 | `Run(context, container, archive)` | Same; names the archive in a message. |
 
@@ -301,6 +312,7 @@ delegates per-file content validation to file-type-specific assert units.
 | :------------------------------------- | :-------------------------------------------------------------------- |
 | Null or whitespace `Pattern` in data | `InvalidOperationException` thrown by `Create`. |
 | `Pattern` is not a valid glob | `InvalidOperationException` from `Create`, naming the pattern, test, and reason. |
+| `Pattern` is absolute, UNC, or a drive path | `InvalidOperationException` from `Create` (message: *Glob Semantics*). |
 | No match and none of `Min`/`Max`/`Count` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count below `Min` | Error written via `context.WriteError`; `Run` returns immediately. |
 | Count above `Max` | Error written via `context.WriteError`; `Run` returns immediately. |

@@ -53,6 +53,18 @@ one entry.
 
 **Boundary / error path**: Missing pattern guard.
 
+##### FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertZipAssert.Create` is called with a test name and an entry whose pattern is `//a.txt`, an
+entry whose pattern is `C:\a.txt`, and (as the accepted control) an entry whose pattern is `/a.txt`.
+
+**Expected**: The first two raise an `InvalidOperationException` that names the pattern and the test and says
+`absolute and UNC paths are not supported; patterns are relative to the configuration folder`; the third is
+accepted, because a single leading slash is the base-anchored form. A zip entry pattern shares the normalization
+and the rules of a file pattern.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
 ##### FileAssertZipAssert_Run_MatchingEntriesMeetConstraints_NoError
 
 **Scenario**: `FileAssertZipAssert.Run` is called on a zip archive containing an entry that matches

@@ -302,14 +302,18 @@ public class FileAssertFileGlobTests
         string pattern, string expected) => AssertTreeMatches(pattern, expected);
 
     /// <summary>
-    ///     Verifies the forms of a leading separator, a leading <c>./</c>, and empty or <c>.</c> segments:
-    ///     leading separators are dropped, <c>.</c> segments are ignored, and an empty segment in the middle
-    ///     is a single separator.
+    ///     Verifies the forms of a single leading separator, a leading <c>./</c>, and empty or <c>.</c>
+    ///     segments: a single leading separator anchors the pattern at the base folder (it is not an
+    ///     absolute path), <c>.</c> segments are ignored, and an empty segment in the middle is a single
+    ///     separator.
     /// </summary>
     /// <remarks>
     ///     Changed by the FileScope switch: <c>sub//z.txt</c> used to match <c>sub/deep/z.txt</c> (an empty
-    ///     segment acted as a folder wildcard) and now matches <c>sub/z.txt</c>. A leading <c>/</c> or
-    ///     <c>\</c> is still dropped by FileAssert before the pattern is compiled.
+    ///     segment acted as a folder wildcard) and now matches <c>sub/z.txt</c>. A single leading <c>/</c>
+    ///     or <c>\</c> is still dropped by FileAssert before the pattern is compiled, because it means the
+    ///     base folder. Changed by the absolute-pattern fix: <c>//a.txt</c> (two leading separators) used
+    ///     to be read as <c>a.txt</c> and is now a configuration error (see
+    ///     <see cref="FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException"/>).
     /// </remarks>
     /// <param name="pattern">The glob pattern.</param>
     /// <param name="expected">The expected matched entries joined with a vertical bar.</param>
@@ -318,8 +322,9 @@ public class FileAssertFileGlobTests
     [InlineData("./sub/z.txt", "sub/z.txt")]
     [InlineData("sub/./z.txt", "sub/z.txt")]
     [InlineData("/a.txt", "a.txt")]
-    [InlineData("//a.txt", "a.txt")]
     [InlineData(@"\a.txt", "a.txt")]
+    [InlineData("/sub/z.txt", "sub/z.txt")]
+    [InlineData(@"\sub\z.txt", "sub/z.txt")]
     [InlineData("sub//z.txt", "sub/z.txt")]
     [InlineData(".", "")]
     [InlineData("sub/.", "")]
@@ -327,16 +332,14 @@ public class FileAssertFileGlobTests
         string pattern, string expected) => AssertTreeMatches(pattern, expected);
 
     /// <summary>
-    ///     Verifies that patterns that leave the container or are absolute match nothing, because matching
+    ///     Verifies that a pattern that climbs out of the container matches nothing, because matching
     ///     only ever sees the entries below the container.
     /// </summary>
     /// <param name="pattern">The glob pattern.</param>
     [Theory]
     [InlineData("../a.txt")]
     [InlineData("../*.txt")]
-    [InlineData("C:/a.txt")]
-    [InlineData("/tmp/a.txt")]
-    public void FileAssertFile_Run_GlobOutsideOrAbsolutePattern_MatchesNothing(string pattern)
+    public void FileAssertFile_Run_GlobParentPattern_MatchesNothing(string pattern)
     {
         // Arrange
         var container = new ListContainer(TreeEntries);
@@ -346,6 +349,85 @@ public class FileAssertFileGlobTests
 
         // Assert
         Assert.Empty(matched);
+    }
+
+    /// <summary>
+    ///     Verifies that two or more leading separators (a UNC path), a drive-absolute path, and a
+    ///     drive-relative path are configuration errors on every operating system, with the message that
+    ///     says absolute and UNC paths are not supported.
+    /// </summary>
+    /// <remarks>
+    ///     Changed by the absolute-pattern fix: these forms used to have every leading separator dropped
+    ///     (so <c>//a.txt</c> selected <c>a.txt</c>), or matched nothing (<c>C:/a.txt</c>), or were an error
+    ///     on Windows only (<c>C:a.txt</c>). They are now rejected when the pattern is created, on every
+    ///     operating system, so a configuration is accepted or rejected the same way everywhere.
+    /// </remarks>
+    /// <param name="pattern">The glob pattern.</param>
+    [Theory]
+    [InlineData("//a.txt")]
+    [InlineData("//server/share/a.txt")]
+    [InlineData(@"\\server\share\a.txt")]
+    [InlineData("///a.txt")]
+    [InlineData(@"/\a.txt")]
+    [InlineData(@"C:\a.txt")]
+    [InlineData("C:/a.txt")]
+    [InlineData("C:a.txt")]
+    [InlineData("c:a.txt")]
+    public void FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException(string pattern)
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = pattern, Min = 0 };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "My Test"));
+
+        // Assert - the exact message, with the pattern and the test named
+        Assert.Equal(
+            $"Invalid pattern '{pattern}' in test 'My Test': absolute and UNC paths are not supported; " +
+            "patterns are relative to the configuration folder",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the absolute and UNC message omits the test clause when no test name is known.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause()
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = "//server/share/a.txt" };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data));
+
+        // Assert
+        Assert.Equal(
+            "Invalid pattern '//server/share/a.txt': absolute and UNC paths are not supported; " +
+            "patterns are relative to the configuration folder",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a single leading separator followed by a name that looks like a system folder is
+    ///     anchored at the base folder (documented anchoring): <c>/tmp/a.txt</c> selects <c>tmp/a.txt</c>
+    ///     below the base folder, and nothing outside it or deeper.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder()
+    {
+        // Arrange - the same relative name exists below the base, beside it, and deeper in the base
+        using var scratch = ScratchDirectory.Create();
+        WriteFiles(scratch, ["base/tmp/a.txt", "base/other/tmp/a.txt", "base/a.txt", "tmp/a.txt"]);
+        using var container = new DirectoryFileContainer(scratch.PathOf("base"));
+
+        // Act
+        var slash = Match("/tmp/a.txt", container);
+        var backslash = Match(@"\tmp\a.txt", container);
+
+        // Assert - only the file at <base>/tmp/a.txt; never the sibling folder's tmp/a.txt or the deeper one
+        Assert.Multiple(
+            () => Assert.Equal(["tmp/a.txt"], slash),
+            () => Assert.Equal(["tmp/a.txt"], backslash));
     }
 
     /// <summary>
@@ -402,26 +484,6 @@ public class FileAssertFileGlobTests
 
         // Assert - ordinal order puts every upper-case name before every lower-case one
         Assert.Equal(["A.txt", "B.txt", "a.txt", "b.txt", "sub/a.txt"], probe.Matched);
-    }
-
-    /// <summary>
-    ///     Verifies that a drive-relative pattern is a configuration error on Windows, where <c>C:a.txt</c>
-    ///     means a file relative to the current folder of another drive and cannot name a file in the container.
-    /// </summary>
-    /// <remarks>
-    ///     Changed by the FileScope switch (Windows only): the previous engine treated it as a literal name
-    ///     that no Windows file can have, so it silently matched nothing.
-    /// </remarks>
-    [Fact]
-    public void FileAssertFile_Create_GlobDriveRelativePattern_ThrowsOnWindows()
-    {
-        // Arrange - only the Windows path rules classify the pattern as drive-relative
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Drive-relative patterns are a Windows path form.");
-        var data = new FileAssertFileData { Pattern = "C:a.txt", Min = 0 };
-
-        // Act / Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "My Test"));
-        Assert.Contains("Invalid pattern 'C:a.txt' in test 'My Test'", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -608,28 +670,22 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Verifies that an absolute pattern, in native or forward-slash form, and a pattern that climbs
-    ///     out of the base folder match nothing on a real directory, even when the file exists there.
+    ///     Verifies that a pattern that climbs out of the base folder matches nothing on a real directory,
+    ///     even when the file exists there.
     /// </summary>
     [Fact]
-    public void FileAssertFile_Run_GlobDirectory_AbsoluteAndParentPatterns_MatchNothing()
+    public void FileAssertFile_Run_GlobDirectory_ParentPattern_MatchesNothing()
     {
-        // Arrange - a file that the absolute and parent patterns name exactly
+        // Arrange - a file that the parent pattern names exactly
         using var scratch = ScratchDirectory.Create();
         WriteFiles(scratch, ["a.txt"]);
         using var container = new DirectoryFileContainer(scratch.Path);
-        var native = Path.Combine(scratch.Path, "a.txt");
-        var forward = native.Replace('\\', '/');
         var parent = "../" + Path.GetFileName(scratch.Path) + "/a.txt";
 
         // Act
-        var nativeMatch = Match(native, container);
-        var forwardMatch = Match(forward, container);
         var parentMatch = Match(parent, container);
 
         // Assert
-        Assert.Empty(nativeMatch);
-        Assert.Empty(forwardMatch);
         Assert.Empty(parentMatch);
     }
 
@@ -894,30 +950,29 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Verifies that a pattern is relative to the container and cannot lexically leave it: a leading slash
-    ///     names the container's own top level, and a pattern that climbs out of the container or names an
-    ///     absolute path selects nothing. (This is about the pattern text only; links are followed, see
-    ///     <see cref="FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead"/>.)
+    ///     Verifies that a pattern is relative to the container and cannot lexically leave it: a single
+    ///     leading slash anchors the pattern at the container's own top level (it is not an absolute path),
+    ///     and a pattern that climbs out of the container selects nothing. (This is about the pattern text
+    ///     only; absolute and UNC forms are load errors, see
+    ///     <see cref="FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException"/>;
+    ///     links are followed, see <see cref="FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead"/>.)
     /// </summary>
     [Fact]
     public void FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape()
     {
-        // Arrange - a real directory with a file that the parent and absolute patterns name exactly
+        // Arrange - a real directory with a file that the parent pattern names exactly
         using var scratch = ScratchDirectory.Create();
         WriteFiles(scratch, ["a.txt"]);
         using var container = new DirectoryFileContainer(scratch.Path);
-        var absolute = Path.Combine(scratch.Path, "a.txt");
 
         // Act
         var leadingSlash = Match("/a.txt", container);
         var parent = Match("../" + Path.GetFileName(scratch.Path) + "/a.txt", container);
-        var absoluteMatch = Match(absolute, container);
 
         // Assert
         Assert.Multiple(
             () => Assert.Equal(["a.txt"], leadingSlash),
-            () => Assert.Empty(parent),
-            () => Assert.Empty(absoluteMatch));
+            () => Assert.Empty(parent));
     }
 
     /// <summary>

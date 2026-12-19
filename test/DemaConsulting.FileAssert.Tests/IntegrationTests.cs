@@ -663,6 +663,59 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a UNC or drive-absolute pattern is a configuration error that names the pattern and the
+    ///     test and exits with code 1 on every operating system, while a single leading slash is accepted as
+    ///     anchored at the configuration folder.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_GlobPatterns_AbsoluteAndUncPatterns_AreConfigurationErrors()
+    {
+        // Arrange: a file that the single-slash pattern names, and one configuration per rejected form
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("a.txt"), "a");
+        var okPath = tempDir.GetFilePath("ok.yaml");
+        File.WriteAllText(okPath, """
+            tests:
+              - name: "Anchored"
+                files:
+                  - pattern: "/a.txt"
+                    count: 1
+            """);
+        var uncPath = tempDir.GetFilePath("unc.yaml");
+        File.WriteAllText(uncPath, """
+            tests:
+              - name: "Unc"
+                files:
+                  - pattern: '\\server\share\a.txt'
+            """);
+        var drivePath = tempDir.GetFilePath("drive.yaml");
+        File.WriteAllText(drivePath, """
+            tests:
+              - name: "Drive"
+                files:
+                  - pattern: "C:/a.txt"
+            """);
+
+        // Act
+        var okExit = Runner.Run(out var okOutput, "dotnet", _dllPath, "--config", okPath);
+        var uncExit = Runner.Run(out var uncOutput, "dotnet", _dllPath, "--config", uncPath);
+        var driveExit = Runner.Run(out var driveOutput, "dotnet", _dllPath, "--config", drivePath);
+
+        // Assert: the single slash is accepted; the other two exit with 1 and the exact error
+        Assert.True(okExit == 0, okOutput);
+        Assert.Equal(1, uncExit);
+        Assert.Contains(
+            @"Error: Invalid pattern '\\server\share\a.txt' in test 'Unc': absolute and UNC paths are not " +
+            "supported; patterns are relative to the configuration folder",
+            uncOutput);
+        Assert.Equal(1, driveExit);
+        Assert.Contains(
+            "Error: Invalid pattern 'C:/a.txt' in test 'Drive': absolute and UNC paths are not supported; " +
+            "patterns are relative to the configuration folder",
+            driveOutput);
+    }
+
+    /// <summary>
     ///     Test that an option of the tool given as the --log value is a missing-value error, not a file name.
     /// </summary>
     [Fact]

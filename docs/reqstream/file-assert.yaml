@@ -554,14 +554,19 @@ sections:
           The FileAssert tool shall select files with glob patterns that are relative to the folder of the
           configuration file (or to a zip archive), mean the same on every platform (a single-segment
           wildcard, a recursive wildcard, a one-character wildcard, bracket character classes, case ignored,
-          dot-prefixed names matched), not be able to name a path outside that folder by their text (the
-          folder is listed, so a symbolic link or junction inside it is followed like any other entry), and
-          report a malformed pattern as an error that names the pattern and the test.
+          dot-prefixed names matched, a single leading slash anchored at that folder), not be able to name a
+          path outside that folder by their text (a parent-relative pattern selects nothing, an absolute, UNC,
+          or drive-qualified pattern is an error, and the folder is listed, so a symbolic link or junction
+          inside it is followed like any other entry), and report a malformed pattern as an error that names
+          the pattern and the test.
         justification: |
           A configuration committed to a repository must select the same files on every developer machine
           and CI runner, or a check passes on one machine and fails on another. A pattern whose text could
           name a path outside the configuration folder would make a check depend on files by their location
-          rather than on the folder the configuration describes. This is a property of the pattern text, not a
+          rather than on the folder the configuration describes, so an absolute or UNC pattern is rejected
+          on every operating system instead of silently selecting something else. A single leading slash
+          stays accepted because earlier releases read it as the configuration folder. This is a property
+          of the pattern text, not a
           security boundary: FileAssert is a trusted tool whose configuration is written by the user, so a
           link inside the folder is followed and can make a file outside it visible, by design. A malformed
           pattern must be found when the configuration is loaded, not silently ignored.
@@ -577,9 +582,7 @@ sections:
           - IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
           - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
           - IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
-          - IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
-          - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
-          - IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
+          - IntegrationTest_GlobPatterns_AbsoluteAndUncPatterns_AreConfigurationErrors
 
       - id: FileAssert-System-TextAssertions
         title: |
