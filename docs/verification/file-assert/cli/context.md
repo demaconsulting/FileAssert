@@ -7,12 +7,13 @@ test scenarios, dependency usage, and requirement coverage for `Cli/Context.cs`.
 
 `Context` is verified with unit tests defined in `ContextTests.cs` and
 `ContextNewPropertiesTests.cs`. `Context` depends on .NET base class library types
-(`Console`, `StreamWriter`, `Path`) and on `PathHelpers` for creating the log folder; these are
+(`Console`, `StreamWriter`, `Path`) and on `PathHelpers` for opening the log file; these are
 used as they are, so no mocking or test doubles are required. Tests call
 `Context.Create` with controlled argument arrays, inspect the resulting properties and exit codes,
-and verify output written to captured streams. The log-folder scenarios use real folders below
-the system temporary folder, with a unique name per test, and a blocking file whose name is
-taken where a folder must be created to exercise the failure path.
+and verify output written to captured streams. The log-file scenarios use real folders below
+the system temporary folder, with a unique name per test, a blocking file whose name is
+taken where a folder must be created to exercise the failure path, a log from an earlier run, and a hard link
+at the log path (created with the FileScope scratch fixture, which needs no privilege).
 
 #### Test Environment
 
@@ -29,9 +30,8 @@ and an option of the tool given in place of a required value is rejected as a mi
 
 #### Dependencies
 
-`Context` uses `PathHelpers.CreateParentDirectory` (Utilities) to create the folder of the log
-file; it is used as it is. All other dependencies are real .NET BCL types; no mocking is needed
-at this level.
+`Context` uses `PathHelpers.OpenLogStream` (Utilities) to open the log file; it is used as it is. All
+other dependencies are real .NET BCL types; no mocking is needed at this level.
 
 #### Test Scenarios
 
@@ -238,6 +238,32 @@ existing file.
 
 **Expected**: An `InvalidOperationException` whose message starts with `Failed to open log file`
 is thrown.
+
+##### Context_Create_LogFlag_ExistingLog_IsReplacedNotAppended
+
+**Scenario**: A log from an earlier run exists; `Context.Create` is called with `--log` on it, `WriteLine` is
+called once, and the context is disposed.
+
+**Expected**: The log contains only this run's message.
+
+**Requirement coverage**: `FileAssert-Context-LogReplaced`.
+
+##### Context_WriteLine_LogFlag_MessageIsInFileBeforeDispose
+
+**Scenario**: `WriteLine` is called on a context with `--log`, and the log is read, with a reader that shares
+read, write, and delete access, before the context is disposed.
+
+**Expected**: The message is already in the file.
+
+**Requirement coverage**: `FileAssert-Context-LogReplaced`.
+
+##### Context_Create_LogFlag_HardLinkAtPath_ReplacesLinkNotTarget
+
+**Scenario**: The `--log` path is a hard link of an existing file.
+
+**Expected**: The log path holds the log and the other name keeps its content.
+
+**Requirement coverage**: `FileAssert-Context-LogReplaced`.
 
 ##### Context_ErrorCount_IncrementsOnEachWriteError
 

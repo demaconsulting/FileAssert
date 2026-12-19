@@ -1,0 +1,89 @@
+---
+# DemaConsulting.FileScope OTS Software Requirements
+#
+# Requirements for the DemaConsulting.FileScope library, which FileAssert uses to match entry names
+# against glob patterns in memory and to write its results and log files atomically. FileAssert does
+# not use FileScope for on-disk traversal, for contained scopes, or for reading files.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: FileScope Requirements
+        requirements:
+          - id: FileAssert-OTS-FileScope-GlobSyntax
+            title: >-
+              FileScope shall compile a glob pattern in which a single-segment wildcard, a whole-segment
+              recursive wildcard, a one-character wildcard, and a bracket character class have their usual
+              meaning, names are compared ignoring case, names that start with a dot are matched like any
+              other, and braces and a leading exclamation mark are ordinary characters, and shall refuse a
+              malformed pattern with an exception.
+            justification: |
+              FileAssert documents one glob syntax that selects the same files on every operating system, so
+              a configuration committed in a repository means the same thing on every developer machine and
+              CI runner. The matcher must implement that syntax, and must refuse a malformed pattern when it
+              is compiled, so FileAssert can report the pattern and the test when the configuration is loaded
+              instead of failing in the middle of a run.
+            tags: [ots]
+            # Test IDs below are FileAssert's own tests: the FileScope pin tests in Ots/FileScopeTests.cs and
+            # the file-selection tests that exercise FileScope through the assertion pipeline. Each ID
+            # matches a TestCase Name in the test TRX output (artifacts/**/*.trx in CI); ReqStream consumes
+            # the artifacts/**/*.trx glob.
+            tests:
+              - FileScope_GlobPattern_WildcardsClassesCaseAndDotNames_MatchPaths
+              - FileScope_GlobPattern_BracesAndLeadingBang_AreLiteral
+              - FileScope_GlobPattern_MalformedPattern_ThrowsPathException
+              - FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
+              - FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
+
+          - id: FileAssert-OTS-FileScope-InMemoryMatching
+            title: >-
+              FileScope shall decide whether a path matches a glob pattern from the path text alone, without
+              accessing the file system, cleaning dot segments and repeated separators first and never
+              matching a rooted path or a path that climbs out of its folder against a relative pattern.
+            justification: |
+              FileAssert matches the entries of a directory and of a zip archive with one engine. A zip entry
+              name exists only inside the archive, and a directory is listed once by the tool itself, so the
+              matcher must work on names alone. Matching names rather than walking the disk also keeps every
+              pattern relative to the folder that was listed, so the pattern text cannot name a path outside
+              it (the listing itself follows links, which is by design).
+            tags: [ots]
+            tests:
+              - FileScope_GlobPattern_NamesThatDoNotExist_AreMatchedFromTextAlone
+              - FileScope_GlobPattern_OddAndRootedNames_AreCleanedOrNeverMatch
+              - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
+              - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
+
+          - id: FileAssert-OTS-FileScope-AtomicWrite
+            title: >-
+              FileScope shall write a text file in one step, creating the folders that do not exist yet,
+              replacing the destination as a name so that a link or hard link at the destination is never
+              written through, and leaving no temporary file beside it.
+            justification: |
+              A results file is collected by a later step of a build, so a reader must never see a partly
+              written file and a crash must never leave one. Replacing the name rather than writing through
+              it keeps a linked file that is outside the output folder from being overwritten by mistake.
+              Creating the folders lets output go to a folder that a later step collects.
+            tags: [ots]
+            tests:
+              - FileScope_WriteAllText_MissingFolders_AreCreated
+              - FileScope_WriteAllText_ExistingFile_IsReplacedWithoutTemporaryFile
+              - FileScope_WriteAllText_HardLinkAtDestination_IsReplacedNotWrittenThrough
+              - FileScope_WriteAllText_FileWhereFolderExpected_ThrowsFileNotFoundException
+
+          - id: FileAssert-OTS-FileScope-CrashSafeLog
+            title: >-
+              FileScope shall replace a file with a new empty one when a stream is opened on it, creating the
+              folders that do not exist yet, and shall return a write stream whose flushed content is in the
+              destination file immediately and that stays valid after the trusted scope that opened it is
+              disposed.
+            justification: |
+              A log is written message by message and exists to explain a run that ended badly, so each
+              message must be in the file as soon as it is flushed, even if the process ends without closing
+              the file. Replacing the previous log when the file is opened prevents a new run's log from
+              being mixed with an old one, and replacing it as a name keeps a linked file from being
+              overwritten.
+            tags: [ots]
+            tests:
+              - FileScope_CreateOrReplace_ExistingFile_IsReplacedAtOpen
+              - FileScope_CreateOrReplace_FlushedEntry_IsReadableWhileOpenAndAfterScopeDisposed
+              - FileScope_CreateOrReplace_HardLinkAtDestination_IsReplacedNotWrittenThrough

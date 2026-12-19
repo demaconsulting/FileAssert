@@ -95,6 +95,15 @@ path whose folder name is taken by an existing file.
 
 **Boundary / error path**: Tests the results-folder failure path.
 
+##### Validation_Run_WithResultsFileAtHardLink_ReplacesLinkNotTarget
+
+**Scenario**: `Validation.Run` is called with a `.trx` results path that is a hard link of an existing file.
+
+**Expected**: The results path holds the TRX document, the other name keeps its content, and
+`context.ExitCode` is 0.
+
+**Requirement coverage**: `FileAssert-Validation-ResultsAtomic`.
+
 ##### Validation_Run_WithUnsupportedResultsFormat_DoesNotWriteFile
 
 **Scenario**: `Validation.Run` is called with a context whose `ResultsFile` has a `.json`

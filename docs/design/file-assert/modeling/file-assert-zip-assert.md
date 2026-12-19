@@ -59,7 +59,11 @@ Execution proceeds in the following steps:
 4. If `InvalidDataException`, `IOException`, or `UnauthorizedAccessException` is thrown constructing
    the `ZipFileContainer`, writes the parse error and returns immediately. The stream is disposed in
    a nested `try` block even when the `ZipFileContainer` constructor throws.
-5. Runs each `FileAssertFile` in `Files` against the `ZipFileContainer` and context, using the overload
+5. For each name that more than one entry of the archive carries (`ZipFileContainer.DuplicateNames`), writes one
+   warning through `context.WriteWarning`: `Zip archive '<displayPath>' holds <n> entries named '<name>'; every
+   one is counted and checked`. The container has no context of its own, so this caller emits the warning. No
+   entry is dropped; the warning does not change the exit code.
+6. Runs each `FileAssertFile` in `Files` against the `ZipFileContainer` and context, using the overload
    `FileAssertFile.Run(context, container, displayPath)` so that a pattern that matches no entry names the archive.
 
 ###### Run Error Messages
@@ -67,10 +71,11 @@ Execution proceeds in the following steps:
 ```text
 File '<displayPath>' could not be read as a zip archive
 Error: pattern '<Pattern>' in test '<TestName>' matched no files in '<displayPath>'
+Warning: Zip archive '<displayPath>' holds <n> entries named '<name>'; every one is counted and checked
 ```
 
 The second message is written by the `FileAssertFile` instance of an entry that declares none of
-`min`, `max`, and `count` and matches nothing in the archive.
+`min`, `max`, and `count` and matches nothing in the archive. The warning is written by `Run` itself.
 
 | Parameter | Description |
 | :---------- | :------------------------------------------------------- |
@@ -160,7 +165,7 @@ and applying the full FileAssert assertion suite to its contents using a scoped 
 - **Delegates to**: `FileAssertFile.Run` with a `ZipFileContainer` and scoped `IContext`.
 - **OTS dependencies**:
   - `System.IO.Compression.ZipArchive` (BCL) via `ZipFileContainer`.
-  - `Microsoft.Extensions.FileSystemGlobbing.Matcher` via `FileAssertFile`.
+  - FileScope glob matching via `FileAssertFile`.
 - **Configuration dependency**: `FileAssertZipData` and `FileAssertFileData` DTOs from the
   Configuration subsystem.
 

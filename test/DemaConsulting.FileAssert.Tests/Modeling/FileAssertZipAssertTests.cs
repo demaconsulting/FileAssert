@@ -173,15 +173,19 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
-    ///     A test-only <see cref="IContext"/> implementation that captures all error messages
-    ///     written via <see cref="WriteError"/> for inspection in breadcrumb tests.
+    ///     A test-only <see cref="IContext"/> implementation that captures all error and warning messages
+    ///     for inspection in breadcrumb and duplicate-entry tests.
     /// </summary>
     private sealed class CapturingContext : IContext
     {
         private readonly List<string> _errors = [];
+        private readonly List<string> _warnings = [];
 
         /// <summary>Gets all error messages captured since this context was created.</summary>
         public ReadOnlyCollection<string> Errors => _errors.AsReadOnly();
+
+        /// <summary>Gets all warning messages captured since this context was created.</summary>
+        public ReadOnlyCollection<string> Warnings => _warnings.AsReadOnly();
 
         /// <inheritdoc/>
         public void WriteLine(string message) { }
@@ -190,7 +194,118 @@ public sealed class FileAssertZipAssertTests
         public void WriteError(string message) => _errors.Add(message);
 
         /// <inheritdoc/>
-        public void WriteWarning(string message) { }
+        public void WriteWarning(string message) => _warnings.Add(message);
+    }
+
+    /// <summary>
+    ///     Runs a zip assertion whose single file entry requires the text <c>good</c> against an archive
+    ///     built from the given entries, and returns what the run reported.
+    /// </summary>
+    /// <param name="pattern">The pattern of the file entry inside the archive.</param>
+    /// <param name="count">The exact number of entries the pattern must match, or null for no constraint.</param>
+    /// <param name="entries">The entry names and text content to store, in order.</param>
+    /// <returns>The context that captured the errors and warnings, and the name of the archive file.</returns>
+    private static (CapturingContext Context, string ArchiveName) RunRequiringGood(
+        string pattern, int? count, (string name, string content)[] entries)
+    {
+        // Arrange - an archive on disk (the zip assertion opens it from a directory container)
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(tempFile, entries);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData
+            {
+                Files =
+                [
+                    new FileAssertFileData
+                    {
+                        Pattern = pattern,
+                        Count = count,
+                        Text = [new FileAssertRuleData { Contains = "good" }]
+                    }
+                ]
+            });
+            var context = new CapturingContext();
+            var fileName = Path.GetFileName(tempFile);
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            // Act
+            zipAssert.Run(context, container, fileName);
+            return (context, fileName);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that an archive that stores one name twice has both entries counted and asserted: the
+    ///     text rule fails on the second one, the failure names that entry, and a warning names the
+    ///     archive and the duplicated name.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_DuplicateIdenticalNames_BothCountedAndAsserted()
+    {
+        // Arrange / Act - a.txt is stored twice; only the first copy holds the required text
+        var (context, archive) = RunRequiringGood("a.txt", 2, [("a.txt", "good"), ("a.txt", "bad")]);
+
+        // Assert - count 2 is met (both are counted), the second copy fails the rule, and the user is warned
+        var error = Assert.Single(context.Errors);
+        var warning = Assert.Single(context.Warnings);
+        Assert.Contains($"{archive} > a.txt (occurrence 2 of 2)", error);
+        Assert.Contains(archive, warning);
+        Assert.Contains("2 entries named 'a.txt'", warning);
+    }
+
+    /// <summary>
+    ///     Verifies that an exact count of one fails when the archive stores the name twice, so a duplicate
+    ///     can never hide behind the first copy.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_DuplicateIdenticalNames_CountOneFails()
+    {
+        // Arrange / Act
+        var (context, _) = RunRequiringGood("a.txt", 1, [("a.txt", "good"), ("a.txt", "good")]);
+
+        // Assert - the pattern matched two files, not one
+        var error = Assert.Single(context.Errors);
+        Assert.Contains("matched 2 file(s), but expected exactly 1", error);
+    }
+
+    /// <summary>
+    ///     Verifies that entries stored as <c>a/b.txt</c> and <c>a\b.txt</c> are both counted and asserted
+    ///     (the earlier behavior collapsed them and checked only the first), and that the warning names the
+    ///     forward-slash name.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_SlashAndBackslashVariants_BothCountedAndAsserted()
+    {
+        // Arrange / Act - only the backslash variant lacks the required text
+        var (context, archive) = RunRequiringGood("a/b.txt", 2, [("a/b.txt", "good"), ("a\\b.txt", "bad")]);
+
+        // Assert
+        var error = Assert.Single(context.Errors);
+        var warning = Assert.Single(context.Warnings);
+        Assert.Contains($"{archive} > a/b.txt (occurrence 2 of 2)", error);
+        Assert.Contains("2 entries named 'a/b.txt'", warning);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive whose names are all distinct is not warned about and keeps the plain
+    ///     entry name in its messages.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_DistinctNames_NoWarning()
+    {
+        // Arrange / Act
+        var (context, archive) = RunRequiringGood("*.txt", 2, [("a.txt", "good"), ("b.txt", "bad")]);
+
+        // Assert
+        var error = Assert.Single(context.Errors);
+        Assert.Contains($"{archive} > b.txt", error);
+        Assert.DoesNotContain("occurrence", error);
+        Assert.Empty(context.Warnings);
     }
 
     /// <summary>
@@ -272,6 +387,35 @@ public sealed class FileAssertZipAssertTests
 
         // Act / Assert
         Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(data));
+    }
+
+    /// <summary>
+    ///     Verifies that a zip entry pattern follows the same rules as a file pattern: a UNC, drive-absolute,
+    ///     or drive-relative pattern is a configuration error that names the pattern and the test, while a
+    ///     single leading separator is the base-anchored form and is accepted.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException()
+    {
+        // Arrange - one data block per rejected form, and one with the accepted single leading slash
+        var accepted = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "/a.txt", Min = 0 }] };
+        var unc = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "//a.txt", Min = 0 }] };
+        var drive = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = @"C:\a.txt", Min = 0 }] };
+
+        // Act
+        var uncException = Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(unc, "My Test"));
+        var driveException = Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(drive, "My Test"));
+
+        // Assert
+        Assert.NotNull(FileAssertZipAssert.Create(accepted, "My Test"));
+        Assert.Equal(
+            "Invalid pattern '//a.txt' in test 'My Test': absolute and UNC paths are not supported; " +
+            "patterns are relative to the configuration folder",
+            uncException.Message);
+        Assert.Contains(
+            @"Invalid pattern 'C:\a.txt' in test 'My Test': absolute and UNC",
+            driveException.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

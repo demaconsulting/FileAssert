@@ -6,13 +6,16 @@ package FileAssert_FileAssertFile {
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.FileAssert/Modeling/FileAssertFile.cs");
-            testFiles = ("test/DemaConsulting.FileAssert.Tests/Modeling/FileAssertFileTests.cs");
+            testFiles = (
+                "test/DemaConsulting.FileAssert.Tests/Modeling/FileAssertFileTests.cs",
+                "test/DemaConsulting.FileAssert.Tests/Modeling/FileAssertFileGlobTests.cs"
+            );
             designFiles = ("docs/design/file-assert/modeling/file-assert-file.md");
             verificationFiles = ("docs/verification/file-assert/modeling/file-assert-file.md");
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-file.yaml");
         }
     }
 
-    // Resolves the glob pattern of each file entry against the candidate files
-    dependency FileAssertFile to OtsDependencies::FileSystemGlobbing;
+    // Compiles the glob pattern of each file entry and matches it, in memory, against the names of the candidate files
+    dependency FileAssertFile to OtsDependencies::FileScope;
 }

@@ -26,7 +26,11 @@ namespace DemaConsulting.FileAssert.Utilities;
 /// <remarks>
 ///     DirectoryFileContainer is the top-level container used by FileAssertFile.Run when
 ///     evaluating assertions against a base directory. It lists all files recursively,
-///     opens them via their absolute paths, and returns their on-disk sizes.
+///     opens them via their absolute paths, and returns their on-disk sizes. The listing and the
+///     reads go through the file system, which follows symbolic links and junctions inside the tree
+///     like any other entry, so a link can make a file outside the base directory visible. That is by
+///     design (the configuration is written by the user, so the tool is trusted); the container does
+///     not contain its reads to the base directory.
 ///     It implements IDisposable for symmetry with ZipFileContainer but holds no disposable
 ///     resources itself — Dispose is a no-op.
 /// </remarks>

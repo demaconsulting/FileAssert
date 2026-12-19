@@ -21,7 +21,7 @@
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Utilities;
-using Microsoft.Extensions.FileSystemGlobbing;
+using DemaConsulting.FileScope;
 
 namespace DemaConsulting.FileAssert.Modeling;
 
@@ -33,13 +33,32 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///     file (an implicit <c>min: 1</c>), so a pattern that matches nothing is never a silent pass. Declaring
 ///     any of the three replaces that default, which keeps intended emptiness expressible with
 ///     <c>count: 0</c>, <c>max: 0</c>, or <c>min: 0</c>.
+///     <para>
+///         The pattern is compiled once, when the entry is created, by the FileScope in-memory glob
+///         matcher, so a malformed pattern is a configuration error that names the pattern and the test
+///         instead of a failure in the middle of a run. A single in-memory engine serves the directory and
+///         the zip container; it decides a match from the entry name alone and never touches the file
+///         system. A pattern is relative to the container and cannot lexically leave it: <c>..</c> beyond
+///         the container's top selects nothing. A single leading <c>/</c> (or <c>\</c>) is the supported
+///         compatibility form that anchors the pattern at the base folder (<c>/sub/a.txt</c> means
+///         <c>sub/a.txt</c>); it is not an absolute path. Two or more leading separators (a UNC path),
+///         an absolute path, and a drive-qualified path (<c>C:\x</c>, <c>C:/x</c>, <c>C:x</c>) are
+///         configuration errors at load on every operating system. This is a property of the names only,
+///         not a security boundary:
+///         the directory container lists and reads through the file system, which follows symbolic links
+///         and junctions inside the folder like any other entry, so a link can make a file outside the
+///         folder visible. That is by design, because the configuration is written by the user.
+///         A <c>GlobPattern</c> (not a <c>PatternList</c>) is used so that a leading <c>!</c> stays an
+///         ordinary character of the name.
+///     </para>
 /// </remarks>
 internal sealed class FileAssertFile
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertFile"/> class.
     /// </summary>
-    /// <param name="pattern">The glob pattern used to match files.</param>
+    /// <param name="pattern">The glob pattern used to match files, as written in the configuration.</param>
+    /// <param name="glob">The compiled form of <paramref name="pattern"/> used to match entry names.</param>
     /// <param name="testName">The name of the owning test used in messages, or null when unknown.</param>
     /// <param name="min">The minimum number of files that must match, or null for no lower bound.</param>
     /// <param name="max">The maximum number of files that may match, or null for no upper bound.</param>
@@ -49,6 +68,7 @@ internal sealed class FileAssertFile
     /// <param name="asserts">The file-type assert units, each null when the corresponding block is not declared.</param>
     private FileAssertFile(
         string pattern,
+        GlobPattern glob,
         string? testName,
         int? min,
         int? max,
@@ -59,6 +79,7 @@ internal sealed class FileAssertFile
     {
         // Store all validated properties for use during execution
         Pattern = pattern;
+        _glob = glob;
         TestName = testName;
         Min = min;
         Max = max;
@@ -95,7 +116,12 @@ internal sealed class FileAssertFile
         FileAssertZipAssert? ZipAssert);
 
     /// <summary>
-    ///     Gets the glob pattern used to match files.
+    ///     The compiled pattern that decides, from an entry name alone, whether the entry is a match.
+    /// </summary>
+    private readonly GlobPattern _glob;
+
+    /// <summary>
+    ///     Gets the glob pattern used to match files, exactly as written in the configuration.
     /// </summary>
     internal string Pattern { get; }
 
@@ -174,7 +200,10 @@ internal sealed class FileAssertFile
     /// </param>
     /// <returns>A new <see cref="FileAssertFile"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the pattern is not specified.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the pattern is not specified, is an absolute, UNC, or drive-qualified path, or is not a
+    ///     valid glob pattern (the message names the pattern, the test, and the reason).
+    /// </exception>
     internal static FileAssertFile Create(FileAssertFileData data, string? testName = null)
     {
         // Validate that data was provided
@@ -185,6 +214,10 @@ internal sealed class FileAssertFile
         {
             throw new InvalidOperationException("File assertion must specify a pattern");
         }
+
+        // Compile the pattern now so that a malformed pattern is reported when the configuration is
+        // loaded, naming the pattern and the test, rather than on the first run
+        var glob = CompilePattern(data.Pattern, testName);
 
         // Build file-type assert units from the YAML data when declared
         var textAssert = data.Text != null ? FileAssertTextAssert.Create(data.Text) : null;
@@ -197,19 +230,123 @@ internal sealed class FileAssertFile
 
         // Return the fully constructed file assertion
         return new FileAssertFile(
-            data.Pattern, testName, data.Min, data.Max, data.Count, data.MinSize, data.MaxSize,
+            data.Pattern, glob, testName, data.Min, data.Max, data.Count, data.MinSize, data.MaxSize,
             new FileTypeAsserts(textAssert, pdfAssert, xmlAssert, htmlAssert, yamlAssert, jsonAssert, zipAssert));
+    }
+
+    /// <summary>
+    ///     Rewrites a configured pattern into the relative, forward-slash form the matcher is given.
+    /// </summary>
+    /// <remarks>
+    ///     Three rewrites keep configurations written for earlier releases working the same way on every
+    ///     operating system. Backslashes become forward slashes (a backslash is a separator only on
+    ///     Windows to the matcher, but the container entry names always use forward slashes). A single
+    ///     leading slash is dropped: it is the compatibility form that anchors the pattern at the base
+    ///     folder (the folder of the configuration file, or the zip archive), so <c>/a.txt</c> means
+    ///     <c>a.txt</c> and <c>/sub/a.txt</c> means <c>sub/a.txt</c>. It is not an absolute path and never
+    ///     names a file elsewhere on the machine. Two or more leading separators and a drive prefix
+    ///     (<c>C:</c>) are rejected before this method is called (see <see cref="IsAbsoluteOrUnc"/>).
+    ///     A trailing slash, or a final <c>**</c> segment, selects the files beneath a folder and
+    ///     never an entry that has the folder's own name, so <c>sub/</c> and <c>sub/**</c> both mean
+    ///     <c>sub/**/*</c>. (The matcher on its own lets <c>sub/**</c> also select an entry named exactly
+    ///     <c>sub</c>, so <c>*/**</c> would select every top-level file.)
+    ///     Pure function; no I/O.
+    /// </remarks>
+    /// <param name="pattern">The pattern as written. Must not be null.</param>
+    /// <returns>The pattern in the form given to the matcher.</returns>
+    internal static string NormalizePattern(string pattern)
+    {
+        // Use forward slashes everywhere so a Windows-style pattern selects the same entries on every OS
+        var normalized = pattern.Replace('\\', '/');
+
+        // A single leading slash anchors the pattern at the base folder (it is not an absolute path);
+        // a trailing slash selects everything beneath the folder it names
+        var relative = normalized.StartsWith('/') ? normalized[1..] : normalized;
+        if (normalized.EndsWith('/'))
+        {
+            relative += "**";
+        }
+
+        // Require at least one more segment after a final ** that follows a folder name: the matcher would
+        // otherwise let "sub/**" select an entry named exactly "sub", which is a file here, not a folder
+        return relative.EndsWith("/**", StringComparison.Ordinal) ? relative + "/*" : relative;
+    }
+
+    /// <summary>
+    ///     Determines whether a configured pattern is an absolute, UNC, or drive-qualified path, none of
+    ///     which is supported because a pattern is relative to the base folder.
+    /// </summary>
+    /// <remarks>
+    ///     Two or more leading separators (<c>//server/share/x</c>, <c>\\server\share\x</c>, <c>///x</c>)
+    ///     and a drive prefix (a letter followed by a colon, so <c>C:\x</c>, <c>C:/x</c>, and the
+    ///     drive-relative <c>C:x</c>) are rejected on every operating system, so a configuration is accepted
+    ///     or rejected the same way everywhere. A single leading separator is the supported base-anchored
+    ///     form and is not rejected. Pure function; no I/O.
+    /// </remarks>
+    /// <param name="pattern">The pattern as written. Must not be null.</param>
+    /// <returns>True when the pattern is an absolute, UNC, or drive-qualified path.</returns>
+    internal static bool IsAbsoluteOrUnc(string pattern)
+    {
+        // Two or more leading separators of either kind: a UNC path or a rooted path with extra separators
+        var normalized = pattern.Replace('\\', '/');
+        if (normalized.StartsWith("//", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        // A drive prefix: a letter followed by a colon, absolute (C:/x) or drive-relative (C:x)
+        return normalized.Length >= 2 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':';
+    }
+
+    /// <summary>
+    ///     Compiles a configured pattern into the in-memory matcher, reporting a malformed pattern as a
+    ///     configuration error.
+    /// </summary>
+    /// <remarks>
+    ///     The default matching options are stated explicitly: case is ignored on every operating system
+    ///     (so one committed configuration selects the same files everywhere), names that start with a dot
+    ///     are matched by every wildcard, and braces are ordinary characters. An absolute, UNC, or
+    ///     drive-qualified pattern is rejected here, before the matcher sees it.
+    /// </remarks>
+    /// <param name="pattern">The pattern as written in the configuration. Must not be null.</param>
+    /// <param name="testName">The owning test, named in the error message, or null when unknown.</param>
+    /// <returns>The compiled pattern.</returns>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the pattern is an absolute, UNC, or drive-qualified path or is not a valid glob pattern.
+    /// </exception>
+    private static GlobPattern CompilePattern(string pattern, string? testName)
+    {
+        // Name the pattern and the test so the author can find the entry in a large configuration
+        var inTest = testName != null ? $" in test '{testName}'" : string.Empty;
+
+        // Fail loudly: a pattern that names an absolute location can never be relative to the base folder
+        if (IsAbsoluteOrUnc(pattern))
+        {
+            throw new InvalidOperationException(
+                $"Invalid pattern '{pattern}'{inTest}: absolute and UNC paths are not supported; " +
+                "patterns are relative to the configuration folder");
+        }
+
+        try
+        {
+            return GlobPattern.Parse(NormalizePattern(pattern), GlobOptions.Default);
+        }
+        catch (PathException ex)
+        {
+            throw new InvalidOperationException($"Invalid pattern '{pattern}'{inTest}: {ex.Message}", ex);
+        }
     }
 
     /// <summary>
     ///     Executes the file assertion against the provided container, reporting any violations.
     /// </summary>
     /// <remarks>
-    ///     The glob pattern is matched against all entries exposed by <paramref name="container"/>
-    ///     using <c>Matcher.Match(".", entries)</c>, which works uniformly for both directory-backed
-    ///     and zip-backed containers. Per-file type asserters receive the scoped container and the
-    ///     relative entry path so they can open the entry as a stream without needing to know
-    ///     whether the content lives on disk or inside an archive.
+    ///     The compiled glob pattern is matched against all entries exposed by
+    ///     <paramref name="container"/> in memory, which works uniformly for both directory-backed
+    ///     and zip-backed containers. The matches are sorted in ordinal order so that the order of any
+    ///     per-file messages is the same on every run and every operating system. Per-file type asserters
+    ///     receive the scoped container and the relative entry path so they can open the entry as a
+    ///     stream without needing to know whether the content lives on disk or inside an archive.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container in which to evaluate the glob pattern.</param>
@@ -238,14 +375,15 @@ internal sealed class FileAssertFile
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(container);
 
-        // Perform the glob match against the container entries.
-        // Normalize the pattern to forward slashes so that user-supplied patterns with
-        // backslash separators (common on Windows) match the normalized entry paths from GetEntries().
-        var matcher = new Matcher();
-        matcher.AddInclude(Pattern.Replace('\\', '/'));
-        var allEntries = container.GetEntries();
-        var result = matcher.Match(".", allEntries);
-        var files = result.Files.Select(f => f.Path).ToList();
+        // Perform the glob match against the container entry names, in memory. The pattern was
+        // normalized to forward slashes when it was compiled, matching the entry names reported by the
+        // container. Every entry is kept, even when several share a name, and is carried by its key so
+        // that each is checked as itself. Sorting by name (a stable sort) makes the order of the matches
+        // (and of any per-file messages) deterministic.
+        var files = container.GetFileEntries()
+            .Where(entry => _glob.IsMatch(entry.Name))
+            .OrderBy(entry => entry.Name, StringComparer.Ordinal)
+            .ToList();
         var count = files.Count;
 
         // An entry without any count constraint must match at least one file; a pattern that
@@ -291,9 +429,9 @@ internal sealed class FileAssertFile
 
         if (hasPerFileChecks)
         {
-            foreach (var entryPath in files)
+            foreach (var entry in files)
             {
-                RunEntryChecks(context, container, entryPath);
+                RunEntryChecks(context, container, entry.Key);
             }
         }
     }

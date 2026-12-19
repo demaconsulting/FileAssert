@@ -47,6 +47,17 @@ sections:
                   - Validation_Run_WithResultsFileInMissingFolder_WritesFile
                   - Validation_Run_WithResultsFolderBlockedByFile_ReportsError
 
+              - id: FileAssert-Validation-ResultsAtomic
+                title: >-
+                  The Validation class shall write the results file in one step, so that it is never left
+                  partly written, and replace and not write through a link or hard link at the results path.
+                justification: |
+                  CI pipelines collect the self-validation evidence in a later step; a reader must see the
+                  previous file or the complete new one, and a link at the path must not cause a file outside
+                  the results folder to be overwritten.
+                tests:
+                  - Validation_Run_WithResultsFileAtHardLink_ReplacesLinkNotTarget
+
               - id: FileAssert-Validation-ResultsTest
                 title: The Validation class shall include a self-test that verifies results file generation.
                 justification: |

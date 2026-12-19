@@ -289,6 +289,8 @@ reviews:
       - "docs/verification/file-assert/modeling/file-assert-file.md"  # verification
       - "src/**/Modeling/FileAssertFile.cs"                          # implementation
       - "test/**/Modeling/FileAssertFileTests.cs"                    # unit tests
+      - "test/**/Modeling/FileAssertFileGlobTests.cs"                # glob regression tests
+      - "test/**/Modeling/FileAssertFileBenchmarkTests.cs"           # opt-in benchmark
 
   # FileAssert-Modeling-FileAssertTest Review (one per unit)
   - id: FileAssert-Modeling-FileAssertTest
@@ -682,13 +684,14 @@ reviews:
       - "docs/design/ots/htmlagilitypack.md"                         # OTS design
       - "docs/verification/ots/htmlagilitypack.md"                   # OTS verification
 
-  # OTS-FileSystemGlobbing Review (one per OTS item)
-  - id: OTS-FileSystemGlobbing
-    title: Review that FileSystemGlobbing Provides Required Functionality
+  # OTS-FileScope Review (one per OTS item)
+  - id: OTS-FileScope
+    title: Review that FileScope Provides Required Functionality
     paths:
-      - "docs/reqstream/ots/filesystemglobbing.yaml"                 # OTS requirements
-      - "docs/design/ots/filesystemglobbing.md"                      # OTS design
-      - "docs/verification/ots/filesystemglobbing.md"                # OTS verification
+      - "docs/reqstream/ots/filescope.yaml"                          # OTS requirements
+      - "docs/design/ots/filescope.md"                               # OTS design
+      - "docs/verification/ots/filescope.md"                         # OTS verification
+      - "test/**/Ots/FileScopeTests.cs"                              # OTS verification tests
 
   # OTS-YamlLint Review (one per OTS item)
   - id: OTS-YamlLint

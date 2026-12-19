@@ -49,8 +49,8 @@ public class UtilitiesTests
     }
 
     /// <summary>
-    ///     Verifies that the Utilities subsystem prepares an output file path in a folder that does not
-    ///     exist yet, so the file can be written there.
+    ///     Verifies that the Utilities subsystem writes an output file into a folder that does not
+    ///     exist yet, creating the folder and writing the file in one step.
     /// </summary>
     [Fact]
     public void Utilities_OutputFileWorkflow_MissingFolder_CreatesFolderForFile()
@@ -59,12 +59,37 @@ public class UtilitiesTests
         using var tempDir = new TemporaryDirectory();
         var outputFile = PathHelpers.SafePathCombine(tempDir.DirectoryPath, "reports/nested/result.txt");
 
-        // Act: create the folder of the output file, then write the file
-        PathHelpers.CreateParentDirectory(outputFile);
-        File.WriteAllText(outputFile, "result");
+        // Act: write the output file, which creates the folders of its path
+        PathHelpers.WriteOutputFile(outputFile, "result");
 
         // Assert: the file was written into the new folder
         Assert.Equal("result", File.ReadAllText(outputFile));
+    }
+
+    /// <summary>
+    ///     Verifies that the Utilities subsystem replaces an existing output file in one step, leaving
+    ///     no temporary file beside it, and that a log opened for the same path replaces it again.
+    /// </summary>
+    [Fact]
+    public void Utilities_OutputFileWorkflow_ExistingFile_IsReplacedInOneStep()
+    {
+        // Arrange: an output file from an earlier run that is longer than the new content
+        using var tempDir = new TemporaryDirectory();
+        var outputFile = tempDir.GetFilePath("result.txt");
+        File.WriteAllText(outputFile, "a much longer result from the earlier run");
+
+        // Act: write the output file, then open a log on the same path
+        PathHelpers.WriteOutputFile(outputFile, "new");
+        var afterWrite = File.ReadAllText(outputFile);
+        using (var writer = new StreamWriter(PathHelpers.OpenLogStream(outputFile)))
+        {
+            writer.Write("log");
+        }
+
+        // Assert: each step replaced the whole file, and the output file is the only file in the folder
+        Assert.Equal("new", afterWrite);
+        Assert.Equal("log", File.ReadAllText(outputFile));
+        Assert.Equal([outputFile], Directory.GetFiles(tempDir.DirectoryPath));
     }
 
     /// <summary>

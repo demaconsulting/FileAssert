@@ -35,9 +35,12 @@ public static Context Create(string[] args)
 ```
 
 Delegates argument parsing to the private `ArgumentParser` nested class. Opens a log file if
-`--log` was specified; `OpenLogFile` first calls `PathHelpers.CreateParentDirectory` so that a
-log file in a folder that does not exist yet can be written. When the folder cannot be created or the file
-cannot be opened (`IOException`, `UnauthorizedAccessException`, or an invalid path), `OpenLogFile` throws an
+`--log` was specified; `OpenLogFile` opens the log through `PathHelpers.OpenLogStream`, which creates the
+folders of a log file that does not exist yet and replaces a log from an earlier run when the file is opened
+(a link at the path is replaced as a name), and wraps the stream in a `StreamWriter` with `AutoFlush = true`.
+When the folder cannot be created or the file
+cannot be opened (`IOException`, `UnauthorizedAccessException`, a FileScope path exception, or an invalid path),
+`OpenLogFile` throws an
 `InvalidOperationException` that `Program.Main` reports as `Error: Failed to open log file ...` with exit
 code 1. Returns the fully initialized `Context` instance.
 
@@ -155,7 +158,7 @@ to the console.
 
 - **Internal dependency**: `ArgumentParser` (private nested class) is used exclusively by
   `Context.Create`.
-- **PathHelpers** — `CreateParentDirectory` creates the folder of the log file.
+- **PathHelpers** — `OpenLogStream` opens the log file, replacing the previous log and creating its folders.
 
 #### Callers
 

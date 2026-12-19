@@ -23,8 +23,9 @@ domain subsystem.
 
 - Provide path utilities that safely combine paths while preventing path-traversal attacks.
 - Reject relative paths containing `..` or absolute paths when a relative path is expected.
-- Create the missing folder of an output file before the file is written, in one place for every
-  output file the tool writes.
+- Write an output file the tool produces (the results files and the log) through one unit: a results file in one
+  step so it is never left partial, a log replaced when it is opened, missing folders created, and a link at
+  the output path replaced as a name rather than written through.
 - Create uniquely-named temporary directories and delete them automatically on disposal.
 - Substitute `${NAME}` environment variable references in a text value, so a secret can come from the
   environment instead of a configuration file, without any message repeating the text.
@@ -42,7 +43,8 @@ domain subsystem.
 | Class / Member | Description |
 | :------------------------------------- | :-------------------------------------------------------------------------- |
 | `PathHelpers.SafePathCombine(base, relative)` | Joins paths; throws `ArgumentException` if result escapes `base`. |
-| `PathHelpers.CreateParentDirectory(filePath)` | Creates the missing folders of an output file path. |
+| `PathHelpers.WriteOutputFile(filePath, content)` | Writes a results file in one step, creating missing folders. |
+| `PathHelpers.OpenLogStream(filePath)` | Opens the log as a replace-at-open write stream, creating folders. |
 | `TemporaryDirectory` *(constructor)* | Creates a uniquely-named subdirectory under `Environment.CurrentDirectory`. |
 | `TemporaryDirectory.DirectoryPath` | Full path to the temporary directory. |
 | `TemporaryDirectory.GetFilePath(relative)` | Resolves `relative` in the directory; creates intermediate directories. |
@@ -62,6 +64,7 @@ domain subsystem.
 | :--------------------------------------- | :------------------------------------------------------------------------ |
 | .NET BCL (`Path`, `Directory`, `File`) | All path manipulation and file-system operations. |
 | `System.IO.Compression.ZipArchive` | Zip archive access in `ZipFileContainer`. |
+| FileScope (OTS) | Atomic writing of the results file and replace-at-open log stream in `PathHelpers`. |
 
 ### Design
 
@@ -72,12 +75,13 @@ domain subsystem.
 2. `PathHelpers` performs validation independently of `TemporaryDirectory`, so it can be used
    directly by other subsystems (such as `SelfTest`) without going through `TemporaryDirectory`.
 
-`PathHelpers.CreateParentDirectory` is the one place that prepares an output file path: every
-output file the tool writes (the `--log` file opened by `Context`, and the `--results` file
-written by `FileAssertConfig` or `Validation`) passes through it first, so a missing folder is
-created the same way everywhere. It throws `ArgumentNullException` for a null path and
-`ArgumentException` for an empty, blank, or invalid path, and propagates `IOException` and
-`UnauthorizedAccessException` when a folder cannot be created; callers report these as errors.
+`PathHelpers.WriteOutputFile` and `PathHelpers.OpenLogStream` are the one place that writes an output
+file: every output file the tool writes (the `--log` file opened by `Context`, and the `--results` file
+written by `FileAssertConfig` or `Validation`) goes through one of them, so folders are created, a link at the
+path is replaced, and a failure is reported the same way everywhere. Both use a FileScope trusted scope (see
+*FileScope*, the OTS integration design). They throw `ArgumentNullException` for a null path,
+`ArgumentException` for an empty or blank path, and propagate the FileScope path exceptions, `IOException`, and
+`UnauthorizedAccessException` when a folder or the file cannot be written; callers report these as errors.
 
 `IFileContainer` and its two implementations provide a uniform virtual-file-system API:
 
@@ -85,9 +89,11 @@ created the same way everywhere. It throws `ArgumentNullException` for a null pa
    recursively, normalizes separators to forward slashes, and returns empty for non-existent
    directories. `GetDisplayPath` returns the full on-disk path.
 2. `ZipFileContainer` wraps a `ZipArchive` opened from a caller-supplied `Stream`; `GetEntries`
-   filters out directory marker entries; `GetDisplayPath` returns `"{displayName} > {entryPath}"`,
-   enabling breadcrumb-style paths in nested zip scenarios. `OpenEntry` throws `IOException` when
-   the requested entry is not present.
+   filters out directory marker entries and reports each name as the archive stores it with only backslashes
+   replaced by forward slashes; `OpenEntry` and `GetEntrySize` find an entry by that reported name, so every
+   listed entry can be opened (including entries stored with backslashes or `..`). `GetDisplayPath` returns
+   `"{displayName} > {entryPath}"`, enabling breadcrumb-style paths in nested zip scenarios. `OpenEntry`
+   throws `IOException` when the requested entry is not present.
 3. Both implementations are `IDisposable`; `DirectoryFileContainer.Dispose` is a no-op while
    `ZipFileContainer.Dispose` closes the underlying archive and stream.
 
@@ -104,16 +110,16 @@ file-system and compression APIs.
 
 ### Dependencies
 
-- None.
+- FileScope (OTS), used only by `PathHelpers` for output files; see *FileScope*, the OTS integration design.
 
 ### Callers
 
 | Consumer | Usage |
 | :-------- | :---------------------------------------------------------------------------------------- |
 | SelfTest | Uses `TemporaryDirectory` and `PathHelpers.SafePathCombine` for fixture file management, |
-| | and `PathHelpers.CreateParentDirectory` before writing the results file. |
-| Cli | `Context` uses `PathHelpers.CreateParentDirectory` before opening the log file. |
-| Configuration | `FileAssertConfig` uses `PathHelpers.CreateParentDirectory` for the results file. |
+| | and `PathHelpers.WriteOutputFile` to write the results file. |
+| Cli | `Context` uses `PathHelpers.OpenLogStream` to open the log file. |
+| Configuration | `FileAssertConfig` uses `PathHelpers.WriteOutputFile` for the results file. |
 | Modeling | Uses `IFileContainer`, `DirectoryFileContainer`, and `ZipFileContainer` to abstract file |
 | | access across asserters, enabling the full assertion suite for both on-disk and zip files. |
 | | `FileAssertPdfAssert` uses `EnvironmentTemplate` to resolve the `password` of a `pdf:` block. |

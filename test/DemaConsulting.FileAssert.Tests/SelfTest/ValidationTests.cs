@@ -20,6 +20,7 @@
 
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.SelfTest;
+using DemaConsulting.FileScope;
 
 namespace DemaConsulting.FileAssert.Tests.SelfTest;
 
@@ -185,6 +186,29 @@ public class ValidationTests
                 Directory.Delete(rootDir, true);
             }
         }
+    }
+
+    /// <summary>
+    ///     Test that Run replaces a results file at a hard link as a name, so the other name of the linked
+    ///     file keeps its content.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithResultsFileAtHardLink_ReplacesLinkNotTarget()
+    {
+        // Arrange: validation.trx is a second name of original.txt
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original content");
+        var created = scratch.TryCreateLink(LinkKind.HardLink, "validation.trx", "original.txt", out var link, out var reason);
+        Assert.True(created, reason);
+        using var context = Context.Create(["--silent", "--results", link]);
+
+        // Act
+        Validation.Run(context);
+
+        // Assert: the link name holds the results and the linked file was not written through
+        Assert.Equal(0, context.ExitCode);
+        Assert.Contains("<TestRun", File.ReadAllText(link));
+        Assert.Equal("original content", File.ReadAllText(original));
     }
 
     /// <summary>

@@ -23,6 +23,7 @@ using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
+using DemaConsulting.FileScope;
 using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.FileAssert.Tests.Configuration;
@@ -882,6 +883,36 @@ public class FileAssertConfigTests
         // Assert - the folders and the TRX file were created, and no error was reported
         Assert.Equal(0, context.ExitCode);
         Assert.Contains("<TestRun", File.ReadAllText(trxFile));
+    }
+
+    /// <summary>
+    ///     Verifies that Run replaces a results file at a hard link as a name, so the other name of the
+    ///     linked file keeps its content.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_WithResultsFileAtHardLink_ReplacesLinkNotTarget()
+    {
+        // Arrange - a passing test and a results path that is a second name of original.txt
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        File.WriteAllText(tempDir.GetFilePath("beta.txt"), "beta content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, SimpleYaml);
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original content");
+        var created = scratch.TryCreateLink(LinkKind.HardLink, "results.trx", "original.txt", out var link, out var reason);
+        Assert.True(created, reason);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", link]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the link name holds the results and the linked file was not written through
+        Assert.Equal(0, context.ExitCode);
+        Assert.Contains("<TestRun", File.ReadAllText(link));
+        Assert.Equal("original content", File.ReadAllText(original));
     }
 
     /// <summary>

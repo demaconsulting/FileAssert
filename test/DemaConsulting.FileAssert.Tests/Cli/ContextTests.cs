@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Cli;
+using DemaConsulting.FileScope;
 
 namespace DemaConsulting.FileAssert.Tests.Cli;
 
@@ -774,5 +775,71 @@ public class ContextTests
         {
             File.Delete(blockingFile);
         }
+    }
+
+    /// <summary>
+    ///     Test that --log replaces the log from an earlier run when the log is opened, instead of appending.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFlag_ExistingLog_IsReplacedNotAppended()
+    {
+        // Arrange: a log from an earlier run
+        using var scratch = ScratchDirectory.Create();
+        var logFile = scratch.WriteText("output.log", "previous run" + Environment.NewLine);
+
+        // Act: open the log, write one message, and close it
+        using (var context = Context.Create(["--silent", "--log", logFile]))
+        {
+            context.WriteLine("this run");
+        }
+
+        // Assert: only this run's message is in the log
+        Assert.Equal("this run" + Environment.NewLine, File.ReadAllText(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a message is in the log file as soon as it is written, before the context is disposed,
+    ///     so the log survives a run that ends without disposing it.
+    /// </summary>
+    [Fact]
+    public void Context_WriteLine_LogFlag_MessageIsInFileBeforeDispose()
+    {
+        // Arrange: an open log
+        using var scratch = ScratchDirectory.Create();
+        var logFile = Path.Combine(scratch.Path, "output.log");
+        using var context = Context.Create(["--silent", "--log", logFile]);
+
+        // Act: write a message and read the log with a reader that shares read, write, and delete access
+        context.WriteLine("flushed message");
+        using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        var content = reader.ReadToEnd();
+
+        // Assert: the message was already written
+        Assert.Contains("flushed message", content, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that --log replaces a hard link at the log path as a name, so the other name of the linked
+    ///     file keeps its content.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFlag_HardLinkAtPath_ReplacesLinkNotTarget()
+    {
+        // Arrange: output.log is a second name of original.txt
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original content");
+        var created = scratch.TryCreateLink(LinkKind.HardLink, "output.log", "original.txt", out var link, out var reason);
+        Assert.True(created, reason);
+
+        // Act
+        using (var context = Context.Create(["--silent", "--log", link]))
+        {
+            context.WriteLine("this run");
+        }
+
+        // Assert: the link name holds the log; the linked file was not written through
+        Assert.Contains("this run", File.ReadAllText(link), StringComparison.Ordinal);
+        Assert.Equal("original content", File.ReadAllText(original));
     }
 }

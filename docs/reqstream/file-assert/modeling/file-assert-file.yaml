@@ -25,13 +25,80 @@ sections:
                   - FileAssertFile_Create_NullPattern_ThrowsInvalidOperationException
                   - FileAssertFile_Create_BlankPattern_ThrowsInvalidOperationException
 
+              - id: FileAssert-FileAssertFile-GlobSemantics
+                title: >-
+                  The FileAssertFile class shall select the files of a directory or a zip archive with a glob
+                  pattern relative to that directory or archive: a single-segment wildcard, a recursive
+                  wildcard, a one-character wildcard, and bracket character classes with their usual
+                  meaning, case ignored on every platform, dot-prefixed names matched, a single leading slash
+                  (the compatibility form that anchors the pattern at the base folder, not an absolute path),
+                  a trailing slash, and a final recursive wildcard selecting only the files beneath a folder,
+                  and no pattern able to name a path outside the directory or archive by its text (a
+                  parent-relative pattern selects nothing; absolute and UNC patterns are rejected, see
+                  FileAssert-FileAssertFile-InvalidPattern).
+                justification: |
+                  A configuration committed to a repository must select the same files on every developer
+                  machine and CI runner, in a directory and inside an archive alike, and a pattern must not
+                  be able to name a location outside the folder the configuration describes. One documented
+                  syntax, applied to both kinds of container, makes the count constraints and the content
+                  checks mean the same thing everywhere. A single leading slash keeps configurations written
+                  for earlier releases working. The requirement covers the pattern text only; it is
+                  not a containment guarantee (see FileAssert-FileAssertFile-LinksFollowed).
+                children:
+                  - FileAssert-OTS-FileScope-GlobSyntax
+                  - FileAssert-OTS-FileScope-InMemoryMatching
+                tests:
+                  - FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
+                  - FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
+                  - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
+                  - FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder
+                  - FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
+
+              - id: FileAssert-FileAssertFile-LinksFollowed
+                title: >-
+                  The FileAssertFile class shall follow a symbolic link or junction inside a directory like any
+                  other entry, so that a file outside the directory that a link reaches is matched and read.
+                justification: |
+                  FileAssert is a trusted tool: the user writes the configuration and the folder it describes,
+                  so the tool does not restrict what a link inside that folder reaches. Stating the behavior
+                  as a requirement keeps the documented contract accurate: the folder bounds the pattern text,
+                  not the files that the operating system lists and opens.
+                tests:
+                  - FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead
+
+              - id: FileAssert-FileAssertFile-InvalidPattern
+                title: >-
+                  The FileAssertFile class shall reject a pattern that is not a valid glob pattern, and a
+                  pattern that is an absolute, UNC, or drive-qualified path (two or more leading separators,
+                  or a letter followed by a colon), when it is created and on every operating system, with an
+                  error that names the pattern, the test, and the reason.
+                justification: |
+                  A malformed pattern is a mistake in the configuration. Reporting it when the configuration is
+                  loaded, with the pattern and the test named, lets the author fix it at once instead of
+                  finding it in the middle of a run or, worse, never seeing it. A pattern is relative to the
+                  configuration folder, so an absolute or UNC path can never select what its author meant;
+                  failing loudly, identically on every operating system, is better than silently selecting a
+                  different file or nothing.
+                tests:
+                  - FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
+                  - FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause
+                  - FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertFile-OrdinalOrder
+                title: >-
+                  The FileAssertFile class shall check the matched files in ordinal order of their paths, so
+                  the order of its messages is the same on every run and every platform.
+                justification: |
+                  Messages that name several files are read by people and compared between runs and between
+                  platforms. A fixed order removes a difference that carries no meaning.
+                tests:
+                  - FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
+
               - id: FileAssert-FileAssertFile-MinCountConstraint
                 title: The FileAssertFile class shall enforce an optional minimum file count constraint.
                 justification: |
                   The minimum-count constraint catches missing required artifacts (such as a build
                   output that should always be produced).
-                children:
-                  - FileAssert-OTS-FileSystemGlobbing
                 tests:
                   - FileAssertFile_Run_TooFewFiles_WritesError
                   - FileAssertFile_Run_NoMatchingFiles_ExplicitMin_KeepsCountMessage

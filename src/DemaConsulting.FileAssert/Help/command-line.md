@@ -82,7 +82,8 @@ filter: the name or a tag of the tests to run. Common runs:
 - --config FILE: The test suite to run; default .fileassert.yaml.
 - --results FILE, --result FILE: Write the test outcomes as .trx or .xml.
 - --silent: Hide console output. Failures still set exit code 1.
-- --log FILE: Also write the output to a file. A missing folder is created.
+- --log FILE: Also write the output to a file. A log from an earlier run is replaced, and a missing folder is
+  created.
 - --validate: Run the self-tests ([[self-validation]]).
 - --depth N: First heading level of the --validate report, 1 to 6; default 1.
 
@@ -117,7 +118,8 @@ no test is an error too ([[configuration]]).
 --results writes one result per test that ran, passed or failed: .trx
 writes a TRX file and .xml a JUnit file. A failed test carries the messages
 of its failed assertions, also with --silent. Any other extension is an error
-after the tests ran. A missing folder of the file is created.
+after the tests ran. A missing folder of the file is created, and the file is
+written in one step, so a reader never sees a partly written file.
 
 ## Errors
 

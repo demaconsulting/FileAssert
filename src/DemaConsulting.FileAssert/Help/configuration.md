@@ -134,8 +134,7 @@ a `pattern` and the checks that the matching files must pass (full file:
 - tags: A list of tags, which a filter can also select.
 - files: The list of file entries of the test.
 - pattern: Required in a file entry. A glob, such as `docs/**/*.md`.
-- min, max, count: At least, at most, or exactly this many files match. Without any of them, at least one file
-  must match.
+- min, max, count: At least, at most, or exactly this many files match. Default: at least one.
 - min-size, max-size: The size limits of every matching file, in bytes.
 
 ## Content checks
@@ -153,9 +152,13 @@ per test.
 
 ## Patterns
 
-A pattern is relative to the folder of the configuration file, not to the
-current folder. `*` matches within one folder and `**` matches any number
-of folders. A `\` in a pattern is read as `/`.
+A pattern is relative to the folder of the configuration file; one leading
+`/` means that folder (`/a.txt` is `a.txt`). `..` beyond it selects nothing.
+An absolute, UNC, or drive path (`//h/x`, `C:x`) is an error. Links in the
+folder are followed. `*`
+matches in one folder, `**` any number of folders, `?` one character, and
+`[a-c]` a set. The case does not matter, and a `\` is read as `/`. An
+invalid pattern is an error.
 
 ## Counts
 
@@ -164,8 +167,7 @@ reports the number of matches and skips the other checks of the entry.
 
 An entry that has none of min, max, and count means `min: 1`: a pattern
 that matches no file is an error, `Error: pattern 'GLOB' in test 'NAME'
-matched no files` (example: [[#no-match]]), so a wrong pattern cannot pass
-without checking anything. Any of the three replaces that default. To say
+matched no files` (example: [[#no-match]]). Any of the three replaces that default. To say
 that no file may match, write `count: 0` or `max: 0`; `min: 0` accepts any
 number of files. A pattern inside a `zip` block follows the same rule, and
 its message ends with `in 'ARCHIVE'` ([[zip]]).
@@ -189,9 +191,8 @@ A run that checks nothing is an error and exits 1:
 
 An unknown key is an error at any depth of the file, including the top
 level, so a misspelled key such as `szie` cannot silently skip a check.
-The run exits 1 and prints the first unknown key in the file, its path
-from the top of the file, its position, and the closest known key when
-there is one:
+The run exits 1 and prints the first unknown key, its path, its position,
+and the closest known key, if any:
 
 ```text
 Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?
@@ -203,8 +204,7 @@ block of the file, including `pdf`, `xml`, `html`, `json`, `yaml`, and
 nested `zip` blocks, and it runs before the checks for nothing to run
 (above), so a misspelled `tests` is reported as an unknown key. Only the
 first unknown key is reported; fix it and run again for the next
-(example: [[#unknown-key-run]]). There is no option to ignore unknown
-keys. A text rule with more than one key is an error as well ([[text]]).
+(example: [[#unknown-key-run]]). A text rule with more than one key is an error as well ([[text]]).
 When a suite fails after an upgrade because of an unused key, such as
 `description`, remove the key or write it as a YAML comment.
 

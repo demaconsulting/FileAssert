@@ -397,14 +397,13 @@ internal static partial class Validation
                 return;
             }
 
-            // Create the folder of the results file when it does not exist, then write the file
-            PathHelpers.CreateParentDirectory(context.ResultsFile);
-            File.WriteAllText(context.ResultsFile, content);
+            // Write the results file in one step (creating missing folders), so it is never left partial
+            PathHelpers.WriteOutputFile(context.ResultsFile, content);
             context.WriteLine($"Results written to {context.ResultsFile}");
         }
         // Generic catch is justified here as a top-level handler to log file write errors. Expected exceptions
-        // include IOException and UnauthorizedAccessException from PathHelpers.CreateParentDirectory and the write,
-        // which are reported as an error (exit code 1) rather than a crash.
+        // include IOException, UnauthorizedAccessException, and the FileScope path exceptions from
+        // PathHelpers.WriteOutputFile, which are reported as an error (exit code 1) rather than a crash.
         catch (Exception ex)
         {
             context.WriteError($"Error: Failed to write results file: {ex.Message}");

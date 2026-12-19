@@ -19,7 +19,7 @@ package FileAssert_FileAssertConfig {
     // Checks the configuration for unknown keys before it is deserialized
     dependency FileAssertConfig to FileAssert_FileAssertConfigSchema::FileAssertConfigSchema;
 
-    // Creates the missing folder of an output file before writing it
+    // Writes the results file in one step, creating its missing folders
     dependency FileAssertConfig to FileAssert_PathHelpers::PathHelpers;
 
     // Serializes the assertion results to the TRX or JUnit results file

@@ -44,6 +44,19 @@ internal interface IFileContainer
     IReadOnlyList<string> GetEntries();
 
     /// <summary>
+    ///     Returns every file entry with its name and an identity that is unique in the container.
+    /// </summary>
+    /// <remarks>
+    ///     A glob pattern is matched against the name; the key is what is passed to <see cref="OpenEntry"/>,
+    ///     <see cref="GetEntrySize"/>, and <see cref="GetDisplayPath"/> so that each entry is read, sized,
+    ///     and displayed as itself even when another entry reports the same name (a zip archive can store a
+    ///     name twice). The default implementation suits a container whose names are unique: the key is the
+    ///     name.
+    /// </remarks>
+    /// <returns>A read-only list with one (name, key) pair for each file entry.</returns>
+    IReadOnlyList<(string Name, string Key)> GetFileEntries() => [.. GetEntries().Select(name => (name, name))];
+
+    /// <summary>
     ///     Opens the entry at the given path and returns a readable stream.
     /// </summary>
     /// <param name="entryPath">

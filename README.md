@@ -27,7 +27,8 @@ TRX or JUnit results, then use them as a CI gate, in test reports and as complia
 FileAssert provides:
 
 - 📝 **YAML Test Suites**: Define named file tests in `.fileassert.yaml`, or another file with `--config`
-- 🔍 **Glob File Selection**: Select files with glob patterns and check how many match
+- 🔍 **Glob File Selection**: Select files with glob patterns (`*`, `**`, `?`, `[a-z]`, case ignored on every
+  platform) and check how many match
 - 📏 **Size and Text Checks**: Assert file sizes, required or forbidden text, and regular expressions
 - 📄 **PDF Assertions**: Check PDF metadata, page counts, body text (in reading order), and document properties such as
   version, tagging, claimed PDF/A conformance, PDF/A and PDF/UA problem checks, and digital signatures,
@@ -36,7 +37,8 @@ FileAssert provides:
 - 🗂️ **JSON and YAML Queries**: Count the nodes a dot-notation path selects in JSON and YAML files
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips
 - 🏷️ **Tag Filtering**: Run a subset of the tests by name or tag, such as `smoke` or `release`
-- 📊 **TRX and JUnit Results**: Saves test results for CI test reports with `--results`
+- 📊 **TRX and JUnit Results**: Saves test results for CI test reports with `--results`, written in one step so a
+  reader never sees a partial file
 - 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, or when a run checks nothing, so it can gate a
   build
 - 🧐 **Strict Configuration**: An unknown or misspelled key, a text rule with several keys, or a section written with
