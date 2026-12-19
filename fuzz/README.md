@@ -135,7 +135,8 @@ Found by the first smoke runs of the harness (the hardening of FileAssert has co
   throw `InvalidOperationException` from `JsonDocument.TryGetNamedPropertyValue`.
   Repro: `json/regression-escaped-lone-surrogate.seed` (46 bytes).
 - YamlDotNet 18.1.1: a plain scalar with an invalid sequence makes the scanner throw `InvalidOperationException` from
-  `Scanner.ScanPlainScalar`. Repro: `yaml/regression-malformed-plain-scalar.seed` (75 bytes).
+  `Scanner.ScanPlainScalar`. Repro: `yaml/regression-malformed-plain-scalar.seed` (75 bytes). Reported on
+  YamlDotNet/YamlDotNet#541.
 - .NET `ZipArchive`: an entry with a corrupt local file header throws `InvalidDataException` when the entry is opened.
   Repro: `zip/regression-corrupt-local-header.seed` (391 bytes).
 
@@ -144,20 +145,12 @@ Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`):
 - `ArgumentException` ("The current event is of an unsupported type", parameter `parser`) from
   `YamlNode.ParseNode`, reached through `YamlMappingNode.Load`: an alias after a NUL character in a plain scalar.
   Minimized input `3A 20 FF 00 2A FF` (base64 `OiD/ACr/`, 6 bytes); as text, `": a\0*b"`. Contained by the YAML assert,
-  which fails the file. Repro: `yaml/regression-argument-exception.seed`.
-- **Stack overflow** (the process ends, nothing can catch it): `YamlAliasNode.Equals` calls itself (it calls
-  `Equals(other)` where `other` is a `YamlAliasNode`, which binds to the same method) when the node loader resolves a
-  mapping key that is an alias of an anchor that is defined *later* in the document, in a mapping with at least two
-  entries. Minimized input `a: 1\n*b: &b 1\n` (hex `61 3A 20 31 0A 2A 62 3A 20 26 62 20 31 0A`, 14 bytes); stack:
-  `YamlAliasNode.Equals`
-  repeated about 87,000 times, under `YamlMappingNode.ResolveAliases`, `DocumentLoadingState.ResolveAliases`,
-  `YamlDocument..ctor`. Found twice: through the YAML target and through the config target (the configuration schema
-  check loads the same way). Repro: `yaml/regression-forward-alias-key.seed`,
-  `config/regression-forward-alias-key.seed`.
-- **Stack overflow**: `YamlMappingNode.GetHashCode` recurses without end from `YamlMappingNode.Load` (`TryAdd`) when
-  a mapping key is an alias of a collection that contains itself (an alias of an anchor that is still open). Minimized
-  input (32 bytes, base64 `JmJhc2UKICA6ICoBICpiYXNlCiAgOiAqYmFzZQogIDo=`): `&base\n  : *\x01 *base\n  : *base\n  :`.
-  Repro: `yaml/regression-collection-alias-key.seed`, `config/regression-collection-alias-key.seed`.
+  which fails the file. Repro: `yaml/regression-argument-exception.seed`. Reported as YamlDotNet/YamlDotNet#1180.
+- Two **stack overflows** (the process ends, nothing can catch them) in alias handling when a mapping key is an alias.
+  Both are known upstream (YamlDotNet/YamlDotNet#375 and YamlDotNet/YamlDotNet#1170) and have been reported to the
+  maintainers privately with minimal reproductions; the inputs are deliberately not described here. Found through
+  the YAML and config targets; the regression seeds are under `yaml/` and `config/` with names starting
+  `regression-`.
 
 The two stack overflows are contained by `SafeYamlLoader` (Utilities), through which the YAML assert and the
 configuration check load: an alias inside a mapping key must refer to a scalar that is defined earlier, otherwise the
