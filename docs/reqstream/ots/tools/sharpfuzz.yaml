@@ -35,5 +35,5 @@ sections:
               - FuzzCorpus_Replay_Pdf_EveryInputIsHandled
               - FuzzCorpus_Replay_EnvironmentTemplate_EveryInputIsHandled
               - FuzzCorpus_Replay_Glob_EveryInputIsHandled
-              - FuzzCorpus_EveryTarget_HasAtLeastOneSeed
-              - FuzzCorpus_EveryTarget_IsRegistered
+              - FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
+              - FuzzCorpus_Registry_EveryTarget_IsRegistered

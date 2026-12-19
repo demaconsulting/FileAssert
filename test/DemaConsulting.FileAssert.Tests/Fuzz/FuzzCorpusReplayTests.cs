@@ -108,7 +108,7 @@ public class FuzzCorpusReplayTests
     ///     Verifies that every target has at least one seed, so that no target is replayed over nothing.
     /// </summary>
     [Fact]
-    public void FuzzCorpus_EveryTarget_HasAtLeastOneSeed()
+    public void FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed()
     {
         // Arrange - the targets without a seed
         var withoutSeed = FuzzTargets.Names.Where(name => Seeds(name).Count == 0).ToList();
@@ -122,7 +122,7 @@ public class FuzzCorpusReplayTests
     ///     a renamed target cannot silently leave its seeds out of the replay.
     /// </summary>
     [Fact]
-    public void FuzzCorpus_EveryTarget_IsRegistered()
+    public void FuzzCorpus_Registry_EveryTarget_IsRegistered()
     {
         // Arrange - the corpus folders that exist next to the tests
         var corpusRoot = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus");

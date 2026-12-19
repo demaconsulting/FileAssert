@@ -112,7 +112,7 @@ names.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
-#### FuzzCorpus_EveryTarget_HasAtLeastOneSeed
+#### FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
 
 **Scenario**: The seed files of every registered target are counted.
 
@@ -120,7 +120,7 @@ names.
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
-#### FuzzCorpus_EveryTarget_IsRegistered
+#### FuzzCorpus_Registry_EveryTarget_IsRegistered
 
 **Scenario**: The corpus folders next to the tests are compared with the registered target names.
 
