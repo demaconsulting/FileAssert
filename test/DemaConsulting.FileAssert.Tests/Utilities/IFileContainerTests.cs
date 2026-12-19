@@ -806,11 +806,11 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
-    ///     Verifies that a ZIP64 locator that points outside the archive is not followed: the 64-bit record it should
-    ///     lead to is not trusted, and the placeholders of the ordinary record are what is checked.
+    ///     Verifies that a ZIP64 locator that points outside the archive is refused as invalid data, as the archive
+    ///     reader refuses it, instead of being followed or ignored.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed()
+    public void ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData()
     {
         // Arrange - a ZIP64 conversion that announces 2^40 entries, with its locator changed to point past the end
         var bytes = ToZip64(CreateZipBytes([("a.txt", "one")]), 1UL << 40, null);
@@ -819,10 +819,61 @@ public sealed class IFileContainerTests
         using var stream = new MemoryStream(bytes);
 
         // Act
-        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Default));
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Default));
 
-        // Assert - the failure names the placeholder of the ordinary record (4 GiB), not the 2^40 entries it never read
-        Assert.Contains("a central directory of 4,294,967,295 bytes", ex.Message, StringComparison.Ordinal);
+        // Assert
+        Assert.Contains("does not lead to a record inside the archive", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that bytes in front of an ordinary end record that look like a ZIP64 locator and record claiming a
+    ///     huge count are never consulted, because the end record holds no placeholder: the archive reader does not
+    ///     consult them either, so the archive opens.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens()
+    {
+        // Arrange - a normal two-entry archive with a fake ZIP64 record and locator between the directory and the end
+        // record; the end record holds ordinary values
+        var zip = CreateZipBytes([("a.txt", "one"), ("b.txt", "two")]);
+        var end = FindEndRecord(zip);
+        var bytes = new byte[zip.Length + 76];
+        zip.AsSpan(0, end).CopyTo(bytes);
+        var wide = bytes.AsSpan(end, 56);
+        BinaryPrimitives.WriteUInt32LittleEndian(wide, 0x06064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[32..], 1UL << 40);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[40..], 1UL << 40);
+        BinaryPrimitives.WriteUInt64LittleEndian(wide[48..], 1UL << 40);
+        var locator = bytes.AsSpan(end + 56, 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(locator[8..], (ulong)end);
+        zip.AsSpan(end).CopyTo(bytes.AsSpan(end + 76));
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+
+        // Assert - the records were not consulted, so the real count of two entries is what was seen
+        Assert.Equal(["a.txt", "b.txt"], container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that a genuine ZIP64 archive (the end record holds the placeholders) whose ZIP64 record announces
+    ///     more entries than the limit is still rejected, and that the values of the ZIP64 record replace those of the
+    ///     end record rather than being combined with them.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected()
+    {
+        // Arrange - a ZIP64 archive that announces 100 entries while its ordinary end record holds only placeholders
+        var bytes = ToZip64(CreateZipBytes([("a.txt", "one")]), 100, null);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - 100, not the 65,535 of the placeholder
+        Assert.Equal("The zip archive holds 100 entries, more than the fixed limit of 8 entries", ex.Message);
     }
 
     /// <summary>

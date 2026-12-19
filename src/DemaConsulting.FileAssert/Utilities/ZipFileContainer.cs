@@ -258,7 +258,7 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///         (for example none). When no record is accepted (an archive with trailing bytes) the last signature is
     ///         checked as it stands, because the reader would use it. For each checked record it
     ///         reads the entry count and the size and offset of the directory, takes the 64-bit values of the ZIP64
-    ///         records where the 16/32-bit fields hold their "see ZIP64" placeholder, and rejects an archive that
+    ///         records only where the archive reader does (see <see cref="CheckEndRecord"/>), and rejects an archive that
     ///         announces more entries than <see cref="InputLimits.MaxArchiveEntries"/> or a directory larger than
     ///         <see cref="InputLimits.MaxArchiveDirectoryBytes"/>, or a directory that does not fit in the stream.
     ///         Every checked record counts for the limits, so the most demanding one decides before ambiguity is
@@ -359,6 +359,19 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <summary>
     ///     Checks the values that one accepted end record announces.
     /// </summary>
+    /// <remarks>
+    ///     The numbers checked are the ones <see cref="ZipArchive"/> will use, taken by the same rule (the .NET
+    ///     <c>ZipArchive.TryReadZip64EndOfCentralDirectory</c>, which follows the ZIP file format specification, sections 4.4.1.4 and 4.3.14 to 4.3.16:
+    ///     a field of the end record that is too small for its value holds all ones, 0xFFFF or 0xFFFFFFFF, and the ZIP64
+    ///     end record holds the real value). The ZIP64 records are consulted <b>only</b> when the number of this disk or
+    ///     the entry count is 0xFFFF, or the directory offset is 0xFFFFFFFF, which is when <see cref="ZipArchive"/>
+    ///     looks for them; otherwise bytes in front of the end record that happen to look like a ZIP64 locator are
+    ///     never read. When they are consulted and the locator signature is exactly 20 bytes before the end record,
+    ///     the entry count and directory offset of the ZIP64 record <b>replace</b> those of the end record (as
+    ///     <see cref="ZipArchive"/> does), and its directory size replaces the size. <see cref="ZipArchive"/> does not
+    ///     use the directory size at all; it is checked here only as a bound on the memory the directory can take. A
+    ///     size field of 0xFFFFFFFF that no ZIP64 record replaces is unknown and is not checked.
+    /// </remarks>
     /// <param name="stream">The seekable stream that holds the archive.</param>
     /// <param name="record">The bytes of the end record.</param>
     /// <param name="recordStart">The position of the end record in the stream.</param>
@@ -366,33 +379,41 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <param name="limits">The fixed limits.</param>
     private static void CheckEndRecord(Stream stream, ReadOnlySpan<byte> record, long recordStart, long length, InputLimits limits)
     {
+        var disk = BinaryPrimitives.ReadUInt16LittleEndian(record[4..]);
         var entries = (long)BinaryPrimitives.ReadUInt16LittleEndian(record[10..]);
         var size = (long)BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
         var offset = (long)BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
 
-        // Where the 16/32-bit fields hold their placeholder, the ZIP64 record holds the real value
-        var wide = ReadWideDirectory(stream, recordStart);
-        if (wide != null)
+        // The ZIP64 records are looked for in the same circumstances as the archive reader looks for them
+        if (disk == ushort.MaxValue || entries == ushort.MaxValue || offset == uint.MaxValue)
         {
-            entries = entries == ushort.MaxValue ? wide.Value.Entries : Math.Max(entries, wide.Value.Entries);
-            size = size == uint.MaxValue ? wide.Value.Size : Math.Max(size, wide.Value.Size);
-            offset = offset == uint.MaxValue ? wide.Value.Offset : Math.Max(offset, wide.Value.Offset);
+            var wide = ReadWideDirectory(stream, recordStart, length);
+            if (wide != null)
+            {
+                (entries, size, offset) = wide.Value;
+            }
         }
 
-        ApplyDirectoryLimits(entries, size, offset, length, limits);
+        // A size that is all ones and was not replaced is unknown, and the archive reader does not use it
+        ApplyDirectoryLimits(entries, size == uint.MaxValue ? 0 : size, offset, length, limits);
     }
 
     /// <summary>
-    ///     Reads the 64-bit entry count, directory size, and directory offset of the ZIP64 end record, when the
-    ///     archive has one.
+    ///     Reads the 64-bit entry count, directory size, and directory offset of the ZIP64 end record, when the locator
+    ///     that leads to it is where the archive reader looks for it.
     /// </summary>
     /// <param name="stream">The seekable stream that holds the archive.</param>
     /// <param name="recordStart">The position of the end-of-central-directory record.</param>
-    /// <returns>The announced values, or null when the archive has no valid ZIP64 end record.</returns>
-    private static (long Entries, long Size, long Offset)? ReadWideDirectory(Stream stream, long recordStart)
+    /// <param name="length">The length of the stream.</param>
+    /// <returns>The announced values, or null when no ZIP64 locator is directly before the end record.</returns>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when a locator is there but does not lead to a ZIP64 end record in the stream, which the archive reader
+    ///     rejects too.
+    /// </exception>
+    private static (long Entries, long Size, long Offset)? ReadWideDirectory(Stream stream, long recordStart, long length)
     {
-        // The locator sits directly before the end record and names the position of the ZIP64 end record
-        if (recordStart < LocatorSize + WideRecordSize)
+        // The locator sits directly before the end record; without one the archive reader uses the end record as it is
+        if (recordStart < LocatorSize)
         {
             return null;
         }
@@ -405,10 +426,12 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             return null;
         }
 
+        // The locator names where the ZIP64 end record is, which has to be a whole record inside the stream
         var wideStart = BinaryPrimitives.ReadUInt64LittleEndian(locator[8..]);
-        if (wideStart > (ulong)(recordStart - LocatorSize - WideRecordSize))
+        if (length < WideRecordSize || wideStart > (ulong)(length - WideRecordSize))
         {
-            return null;
+            throw new InvalidDataException(
+                "The zip archive has a ZIP64 end-of-central-directory locator that does not lead to a record inside the archive");
         }
 
         Span<byte> wide = stackalloc byte[WideRecordSize];
@@ -416,7 +439,8 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         stream.ReadExactly(wide);
         if (BinaryPrimitives.ReadUInt32LittleEndian(wide) != WideRecordSignature)
         {
-            return null;
+            throw new InvalidDataException(
+                "The zip archive has a ZIP64 end-of-central-directory locator that does not lead to a ZIP64 end record");
         }
 
         return (

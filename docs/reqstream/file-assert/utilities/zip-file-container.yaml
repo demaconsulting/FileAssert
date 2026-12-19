@@ -146,7 +146,9 @@ sections:
                   - ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked
                   - ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected
-                  - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed
+                  - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
+                  - ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens
+                  - ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected
                   - ZipFileContainer_Constructor_OrdinaryComment_Opens
                   - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
                   - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous

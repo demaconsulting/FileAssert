@@ -230,12 +230,32 @@ show no entries, so reading it would be a silent wrong result).
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 
-##### ZipFileContainer_Constructor_Zip64LocatorPointingOutside_RecordNotFollowed
+##### ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
 
-**Scenario**: A ZIP64 archive that announces 2^40 entries, whose locator points past the end of the archive.
+**Scenario**: A ZIP64 archive whose end record holds the placeholders and whose locator points past the end of the
+archive.
 
-**Expected**: The record is not followed: the failure names the 4 GiB directory placeholder of the ordinary record, not
-the 2^40 entries.
+**Expected**: `InvalidDataException` saying the locator does not lead to a record inside the archive, as the archive
+reader refuses it.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens
+
+**Scenario**: A normal two-entry archive with a fake ZIP64 record and locator (claiming 2^40 entries) between the
+directory and an end record that holds ordinary values.
+
+**Expected**: The archive opens and lists both entries: the ZIP64 records are consulted only when the end record holds a
+placeholder, as the archive reader does, so bytes that merely look like them are never read.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
+
+##### ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected
+
+**Scenario**: A ZIP64 archive whose end record holds the placeholders and whose ZIP64 record announces 100 entries.
+
+**Expected**: `InputLimitException` naming 100 entries: the ZIP64 value replaces the placeholder, it is not combined
+with it.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-EntryCountLimit`.
 

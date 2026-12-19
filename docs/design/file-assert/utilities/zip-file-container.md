@@ -36,10 +36,17 @@ limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Th
    as ambiguous, because the reader and the structure of the archive can disagree about where the directory is and
    reading it would silently show the wrong entries (for example none). When no record is accepted (an archive with
    trailing bytes) the last signature is checked as it stands, because the reader would use it. For each checked
-   record the constructor reads the announced entry count and the
-   size and offset of the directory, and, where the 16/32-bit fields hold their "see ZIP64" placeholder (or a ZIP64
-   locator directly before the record leads to a ZIP64 record with the right signature inside the stream), takes the
-   64-bit values from the ZIP64 end record. Only that tail and the ZIP64 records are read, so nothing proportional to
+   record the constructor reads the announced entry count and the size and offset of the directory. It uses the
+   numbers `ZipArchive` will use, by the same rule as .NET's `ZipArchive.TryReadZip64EndOfCentralDirectory` (ZIP file
+   format specification, sections 4.4.1.4 and 4.3.14 to 4.3.16: a field too small for its value holds all ones and the
+   ZIP64 record holds the real
+   value): the ZIP64 locator and record are consulted only when the disk number or the entry count is 0xFFFF or the
+   directory offset is 0xFFFFFFFF, so bytes before an ordinary end record that look like a ZIP64 locator are never read.
+   When they are consulted and the locator signature is exactly 20 bytes before the end record, the ZIP64 entry count
+   and offset replace those of the end record (and the ZIP64 size replaces the size); a locator that does not lead to a
+   ZIP64 record inside the stream throws `InvalidDataException`, as in `ZipArchive`. `ZipArchive` ignores the directory
+   size, so it is checked only as a bound on memory, and a size of 0xFFFFFFFF that no ZIP64 record replaces is
+   unknown and is not checked. Only that tail and the ZIP64 records are read, so nothing proportional to
    the claim is allocated. An archive that announces more than `MaxArchiveEntries` entries or a directory larger
    than `MaxArchiveDirectoryBytes` throws `InputLimitException`; a directory that does not fit in the stream throws
    `InvalidDataException`; when several records are checked the most demanding one decides; the stream position is
