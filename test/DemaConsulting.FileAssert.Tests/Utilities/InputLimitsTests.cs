@@ -259,8 +259,8 @@ public sealed class InputLimitsTests
     public void InputLimits_BoundedReadStream_Dispose_FollowsLeaveOpen()
     {
         // Arrange
-        var owned = new MemoryStream(new byte[2]);
-        var borrowed = new MemoryStream(new byte[2]);
+        using var owned = new MemoryStream(new byte[2]);
+        using var borrowed = new MemoryStream(new byte[2]);
         var budget = new InputLimits.ReadBudget(10, "The data");
 
         // Act
@@ -270,7 +270,6 @@ public sealed class InputLimitsTests
         // Assert
         Assert.False(owned.CanRead);
         Assert.True(borrowed.CanRead);
-        borrowed.Dispose();
     }
 
     /// <summary>
