@@ -286,7 +286,8 @@ file can therefore never stop the tool from checking everything else, and never 
 | -------------------------------------------------- | --------------------------------------------------------------- |
 | A file cannot be read (I/O error, access denied, damaged entry) | The test fails; the message names file and reason |
 | A file is not valid XML, HTML, JSON, YAML, PDF, or zip | The test fails with `could not be parsed as ...` |
-| A YAML file is nested too deeply for the YAML parser | The test fails for that file, with the parser's reason |
+| A YAML file is nested over 64 levels or expands too many aliases | The test fails for that file, with the reason |
+| A YAML file repeats a key or holds a control character | The test fails for that file, with the reason |
 | A file or archive is over a fixed limit (size, nesting, zip bomb) | The test fails; the message names the limit |
 | A query does not select elements or nodes, such as `count(//a)` | The test fails for that query; others run |
 | A regular expression rule takes longer than 10 seconds | The test fails for that rule; the other rules run |
@@ -320,7 +321,8 @@ protection off, and they are counted on the bytes actually read, never on a size
 | Expanded size of a zip archive | 8 GiB (8,589,934,592 bytes) | All the bytes read from the entries of one archive |
 | Nested zip archive | 256 MiB (268,435,456 bytes) | A zip inside a zip, which is held in memory |
 | JSON nesting | 64 levels | The limit of the JSON parser |
-| YAML nesting | The limit of the YAML parser | A deeper document fails the file |
+| YAML nesting | 64 levels | Mappings and sequences nested inside one another; a deeper document fails the file |
+| YAML alias expansion | 100,000 nodes | The nodes that aliases expand to; a document beyond it fails the file |
 | Regular expression rule | 10 seconds | The time one rule may take on one file |
 
 A file or archive over a limit fails only its own test, the run goes on, and the message names the limit and its
@@ -330,6 +332,13 @@ value, for example `could not be read as text: The text content exceeds the fixe
 entries`. A file is never cut short: no rule or query is evaluated on part of a file. For an archive, the 8 GiB
 budget counts the bytes that the checks read, so a check of an archive stops with `exceeds the fixed limit` once the
 archive has expanded that far.
+
+The two YAML limits apply to the configuration as well as to the files that a `yaml:` block checks, and a document
+beyond either fails with the reason and the position, for example `Error: The maximum nesting depth of 64 has been
+exceeded. (line 1, column 65)` for the configuration. In a configuration, a file entry costs 5 levels and each nested
+`zip` block 3 more (its mapping, its `files` list, and the entry), so a configuration can nest 19 `zip` blocks, and
+a 20th is refused. The aliases of a YAML file expand only within the bound: an *alias bomb*, a few kilobytes of aliases
+that refer to aliases and expand to billions of nodes, fails its file in milliseconds instead of using all the memory.
 
 The limits are far above any configuration, log, report, or package that is asserted in practice. The memory that a
 parser needs for a document near its limit (a tree is many times larger than the file) is not separately capped,
@@ -341,7 +350,8 @@ archive that announces more is refused without its list of entries being read; a
 # FileAssert YAML Format
 
 The tests file (`.fileassert.yaml` by default) defines one or more named tests. Each test specifies a
-set of files using a glob pattern, optional tags for filtering, and one or more acceptance criteria.
+set of files using a glob pattern, optional tags for filtering, and one or more acceptance criteria. The file is
+read as YAML 1.2 (see *YAML Version*).
 
 ```yaml
 # .fileassert.yaml
@@ -443,6 +453,49 @@ tests:
               text:
                 - contains: "MIT License"
 ```
+
+## YAML Version
+
+FileAssert reads the configuration file, and the files that a `yaml:` block checks, as **YAML 1.2** (the Core
+schema). Earlier versions of FileAssert read YAML 1.1, so a configuration that relied on a YAML 1.1 reading can now
+be an error. This is a **breaking change**; each difference below is either an error with a line and a column or a
+count that is the same as before, never a silent change of meaning.
+
+| Written | Earlier versions (YAML 1.1) | Now (YAML 1.2) |
+| ------- | --------------------------- | -------------- |
+| `tagged: yes` (or `no`, `on`, `off`, `y`, `n`) | A boolean | An error; write `true` or `false` |
+| `min: 010` | Octal 8 | The decimal number 10 (`0o17` is octal) |
+| `min: abc` or `min: 1.5` | A type error | An error that names the value |
+| `*a: value` as a key | The alias `a`, then a colon | The alias named `a:`; write `*a : value` |
+| A tag such as `!custom` in the configuration | An error | An error that names the tag |
+| A second document after `---` in the configuration | An error | An error at the second document |
+| A NUL or other control character in a YAML file | Accepted | The file fails to parse |
+| Nesting over 64 levels, or over 100,000 alias nodes | The limit of the parser | An error (see *Fixed Limits*) |
+
+The errors name the problem and its position, for example:
+
+```text
+Error: Invalid boolean scalar 'yes'. (line 6, column 19)
+Error: Invalid integer scalar 'abc'. (line 5, column 14)
+Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag
+Error: The configuration holds more than one YAML document (line 5, column 1)
+```
+
+What stays the same:
+
+- The tags of the YAML 1.2 Core schema (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`) are
+  accepted in the configuration, and `!!null` still makes an empty value. In a file that a `yaml:` block checks a tag
+  is data: a tagged node counts like an untagged one, and `yes` and `no` are ordinary text.
+- A key that a mapping repeats is an error with its position: `Error: Duplicate key name (line 3, column 5)` in the
+  configuration, and in a YAML file under test `could not be parsed as a YAML document: Duplicate key a (line 3,
+  column 1)`. Only the first document of a file with several documents is checked for repeated keys.
+- A `yaml:` query counts exactly as before: the first document of the file is queried, a later document must still
+  be valid YAML, and a sequence counts its items. The `yaml:` failure message now carries the reason and the position
+  of every kind of parse failure, not only of a document that is nested too deeply.
+- YAML merge keys (`<<`) are not supported; they are an ordinary key, and in the configuration an unknown key.
+
+To move a configuration to this version, write booleans as `true` and `false`, remove tags, keep one document in the
+file, and put a space before the colon after an alias key. The error of the first problem tells where it is.
 
 ## Glob Patterns
 
@@ -577,6 +630,15 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   it and run again for the next one. Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
   A key that is written for another tool, such as `description` on a test, is an unknown key: remove it or write it
   as a YAML comment. YAML merge keys (`<<`) are not supported.
+- **An unknown tag, or a key that is written twice.** A YAML tag that is not one of the seven tags of YAML 1.2
+  (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`) would be ignored and the value read as plain
+  text, and the first of two equal keys in a mapping would be lost, so both are errors with their position (see
+  *YAML Version*):
+
+  ```text
+  Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag
+  Error: Duplicate key name (line 3, column 5)
+  ```
 - **A text rule with more than one key.** An item of a `text` list (including `pdf.text` and the `text` list of a
   zip entry) must have exactly one of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`. The
   message names the keys, for example `Error: Rule must specify only one key, but specifies 'contains' and

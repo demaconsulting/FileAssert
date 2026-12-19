@@ -8,7 +8,9 @@ defines the test scenarios, dependency usage, and requirement coverage for
 
 `FileAssertYamlAssert` is verified with unit tests defined in `FileAssertYamlAssertTests.cs`. Tests
 create temporary YAML files with controlled content and assert on path query results and count
-constraints.
+constraints. SharpYaml is used through `YamlLoader` and is never mocked; hostile documents (nesting, an alias
+bomb) are built in the test. Four of the tests (`SequenceCount_Matches`, `ScalarValue_CountsAsOne`,
+`MinMaxCount_WithinBounds`, and `InvalidFile_WritesError`) are also the pipeline evidence of the SharpYaml OTS item.
 
 #### Test Environment
 
@@ -207,15 +209,148 @@ query follows the same implicit minimum as the other query kinds.
 
 **Scenario**: A file of 100,000 nested flow sequences is checked.
 
-**Expected**: One error, `could not be parsed as a YAML document: ` followed by the parser's reason (`maximum depth`);
-the `InvalidOperationException` of the parser is not thrown. The test also pins the parser's inherited depth limit.
+**Expected**: One error, `could not be parsed as a YAML document: ` followed by the reason
+(`maximum nesting depth of 64`) and the position; nothing is thrown to the caller. The test also pins the fixed nesting
+limit.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`, `FileAssert-OTS-SharpYaml-Limits`.
+
+##### FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
+
+**Scenario**: A file of six levels of flow sequences, each holding nine aliases of the level below, is checked.
+
+**Expected**: One error that starts with `could not be parsed as a YAML document: ` and names the bound of `100000`.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`, `FileAssert-OTS-SharpYaml-Limits`.
 
 ##### FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly
 
-**Scenario**: The five-character document `: [` newline `e`, reduced from an input found by fuzzing that made the
-YAML scanner throw an `InvalidOperationException`, is checked.
+**Scenario**: The five-character document `: [` newline `e`, reduced from an input found by fuzzing, is checked.
 
 **Expected**: One error, `could not be parsed as a YAML document`.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+
+##### FileAssertYamlAssert_Run_AliasAfterNulInScalar_FailsFileCleanly
+
+**Scenario**: A document with an alias after a NUL character in a plain scalar (found by fuzzing) is checked.
+
+**Expected**: One error with a reason; the NUL character is not allowed in YAML 1.2.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+
+##### FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly
+
+**Scenario**: A theory of documents whose mapping key is an alias of an anchor defined later, in the block, flow, and
+explicit-key forms (with the alias written `*b :`).
+
+**Expected**: One error `could not be parsed as a YAML document` for each; nothing is thrown.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+
+##### FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly
+
+**Scenario**: Documents with an alias inside a key that refers to a collection that contains it.
+
+**Expected**: One error `could not be parsed as a YAML document` for each.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+
+##### FileAssertYamlAssert_Run_CollectionAliasKeyThatLoads_IsQueriedWithoutCrash
+
+**Scenario**: A document whose key is an alias of an earlier sequence (which SharpYaml loads) is queried.
+
+**Expected**: No crash; the queries count as for any other document.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
+
+##### FileAssertYamlAssert_Run_NulAndControlCharacters_FailFileCleanly
+
+**Scenario**: Documents with a NUL character and with a C0 control character in a scalar.
+
+**Expected**: One error each, `could not be parsed as a YAML document: ` and a reason.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+
+##### FileAssertYamlAssert_Run_MalformedTag_FailsFileCleanly
+
+**Scenario**: The document `a: !! x`, a tag with no name.
+
+**Expected**: One clean parse failure with a reason.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+
+##### FileAssertYamlAssert_Run_InvalidUtf8Bytes_LoadsWithReplacementCharacters
+
+**Scenario**: The bytes `61 3A 20 FF 0A` (`a: ` and an invalid byte) are checked with a query for `a`.
+
+**Expected**: No error: the byte becomes U+FFFD and the document is queried.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TextDecoding`, `FileAssert-OTS-SharpYaml-FirstDocument`.
+
+##### FileAssertYamlAssert_Run_Utf16Bom_IsDecoded
+
+**Scenario**: A UTF-16 document with a byte order mark is checked.
+
+**Expected**: No error: the byte order mark is honored.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TextDecoding`.
+
+##### FileAssertYamlAssert_Run_DuplicateKey_FailsFileCleanly
+
+**Scenario**: A document with the key `a` written twice.
+
+**Expected**: One error that ends with `could not be parsed as a YAML document: Duplicate key a (line 3, column 1)`.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DuplicateKeys`.
+
+##### FileAssertYamlAssert_Run_NumericAndNullKeys_AreQueriedByText
+
+**Scenario**: A document with the keys `1` and `null` and a nested numeric key, queried by `1`, `null`, and `x.2`.
+
+**Expected**: Each query counts one match.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DuplicateKeys`.
+
+##### FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly
+
+**Scenario**: A stream of two documents is queried for the key of the first and for the key of the second.
+
+**Expected**: The first is found (count 1) and the second is not (count 0).
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-FirstDocument`, `FileAssert-OTS-SharpYaml-FirstDocument`.
+
+##### FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile
+
+**Scenario**: A valid first document followed by a malformed second document.
+
+**Expected**: One error, `could not be parsed as a YAML document: ` and a reason.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-FirstDocument`, `FileAssert-OTS-SharpYaml-FirstDocument`.
+
+##### FileAssertYamlAssert_Run_TagsAreData_CountAsToday
+
+**Scenario**: A tagged scalar, a custom-tagged mapping, a tagged sequence, and a tagged empty mapping are queried.
+
+**Expected**: Each counts as it does without the tag (1, 1, 2, and 1), with no error.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
+
+##### FileAssertYamlAssert_Run_YesNoOnOff_AreStrings
+
+**Scenario**: A document with the values `yes`, `no`, `on`, and `off` is queried for each key.
+
+**Expected**: Each counts one scalar.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
+
+##### FileAssertYamlAssert_Run_MergeKey_IsNotExpanded
+
+**Scenario**: A mapping that uses a merge key (`<<: *b`) is queried for `d.<<` and for `d.x`.
+
+**Expected**: `d.<<` counts 1 and `d.x` counts 0: the merge key is an ordinary key.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
 
 ##### FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason
 

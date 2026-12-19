@@ -119,7 +119,7 @@ text:
   - does-not-contain-regex: "FATAL|ERROR"
 ```
 
-The `FileAssertRuleData` data transfer object is deserialized by YamlDotNet and
+The `FileAssertRuleData` data transfer object is deserialized by SharpYaml and
 passed to `FileAssertRule.Create` to produce the concrete rule instance.
 
 #### Design Decisions

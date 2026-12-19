@@ -55,7 +55,7 @@ The following topics are out of scope:
 
 The following runtime OTS items are also covered:
 
-- **YamlDotNet** — YAML parsing and deserialization library
+- **SharpYaml** — YAML parsing and deserialization library
 - **PdfKit.Core** — PDF reading and writing library
 - **PdfKit.Layout** — PDF layout analysis library
 - **PdfKit.Signing** — PDF digital signature library
@@ -119,7 +119,7 @@ OTS items have parallel artifacts in:
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
 - Tests: FileAssert's own tests, plus pin tests in `test/{SystemName}.Tests/Ots/{OtsName}Tests.cs` for behavior
-  the pipeline tests cannot show (for example `FileScopeTests.cs`)
+  the pipeline tests cannot show (for example `FileScopeTests.cs` and `SharpYamlTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
 
 The fuzz harness (`fuzz/`) is not a software item. Its targets are the test code of the SharpFuzz and LibFuzzer OTS

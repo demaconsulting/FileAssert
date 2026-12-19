@@ -43,5 +43,5 @@ package FileAssert_FileAssertData {
     }
 
     // Maps the YAML test-suite keys onto the data transfer objects
-    dependency FileAssertData to OtsDependencies::YamlDotNet;
+    dependency FileAssertData to OtsDependencies::SharpYaml;
 }

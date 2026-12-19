@@ -106,6 +106,25 @@ sections:
               - Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_ContainerLists_KeepOwnMessages
 
+          - id: FileAssert-Configuration-Yaml12
+            title: |
+              The Configuration subsystem shall read the configuration file as YAML 1.2 (Core schema) and
+              reject, when the file is loaded, a value of the wrong type (yes for a boolean, a word for a
+              number), a tag that the schema does not know, a key that a mapping repeats, and a second
+              document, each with its reason and its line and column.
+            justification: |
+              The meaning of a configuration must not depend on the YAML version of the reader: yes, no, on, and
+              off are text in YAML 1.2, a leading zero does not make an integer octal, and a tag, a repeated
+              key, or a second document would change or silently drop part of the file. Rejecting each while
+              the file is loaded, with its position, reports the mistake before any test runs.
+            children:
+              - FileAssert-FileAssertConfig-Yaml12Scalars
+              - FileAssert-FileAssertConfigSchema-UnknownTags
+              - FileAssert-FileAssertConfigSchema-DuplicateKeys
+              - FileAssert-FileAssertConfigSchema-SingleDocument
+            tests:
+              - Configuration_LoadYaml_Yaml12Rules_ReportConfigurationErrors
+
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
             justification: |
@@ -191,15 +210,17 @@ sections:
 
           - id: FileAssert-Configuration-HostileConfiguration
             title: |
-              The Configuration subsystem shall report a configuration that is nested beyond the YAML
-              parser's limit, or that holds an unknown key of enormous length, as a short configuration
-              error, in bounded time and memory.
+              The Configuration subsystem shall report a configuration that is nested beyond the fixed
+              nesting limit of 64 levels, that expands YAML aliases beyond the fixed bound, or that holds an
+              unknown key of enormous length, as a short configuration error, in bounded time and memory.
             justification: |
-              The configuration file is written by the user, but it may be generated or damaged. A key or a
-              nesting depth that is out of proportion must produce a message the author can act on, not an
-              out-of-memory failure or a message that repeats the whole key.
+              The configuration file is written by the user, but it may be generated or damaged. A key, a
+              nesting depth, or an alias expansion that is out of proportion must produce a message the author
+              can act on, not an out-of-memory failure, a stack overflow, or a message that repeats the whole
+              key.
             children:
               - FileAssert-FileAssertConfigSchema-ExcessiveNesting
+              - FileAssert-FileAssertConfigSchema-AliasExpansionBound
               - FileAssert-FileAssertConfigSchema-LongKeySuggestion
             tests:
               - Configuration_HostileConfig_DeepNestingAndHugeKey_ReportConfigurationError

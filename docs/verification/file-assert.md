@@ -766,12 +766,53 @@ it very slow.
 ### IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
 
 **Scenario**: A configuration holds two tests: a `yaml:` check of a file whose mapping key is an alias of an anchor that
-is defined later in the document, and a healthy text file. YamlDotNet recurses without end on such a document and ends
-the process with a stack overflow that cannot be caught; the fuzz campaign found it.
+is defined later in the document, and a healthy text file. Such a document cannot be resolved; the fuzz campaign found
+the shape, which once ended the process with a stack overflow in another YAML library.
 
 **Expected**: Exit code 1; the run completes with none of `Stack overflow` or `failed unexpectedly`; the YAML file
 fails with `could not be parsed as a YAML document`; the results file records the first test as `Failed` and the
 healthy test as `Passed`.
+
+### IntegrationTest_ConfigBooleanSpelledYes_ReportsErrorWithLocation
+
+**Scenario**: A configuration writes the boolean key `tagged` of a `pdf:` block as `yes`.
+
+**Expected**: Exit code 1 and `Error: Invalid boolean scalar 'yes'. (line 6, column 19)`: YAML 1.2 reads `yes` as text.
+
+**Requirement coverage**: `FileAssert-System-YamlSyntax`.
+
+### IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
+
+**Scenario**: A configuration writes a test name with the tag `!custom`.
+
+**Expected**: Exit code 1 and `Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag`.
+
+**Requirement coverage**: `FileAssert-System-YamlSyntax`.
+
+### IntegrationTest_ConfigMultipleDocuments_ReportsErrorWithLocation
+
+**Scenario**: A configuration has a second YAML document after a `---` marker.
+
+**Expected**: Exit code 1 and `Error: The configuration holds more than one YAML document (line 5, column 1)`.
+
+**Requirement coverage**: `FileAssert-System-YamlSyntax`.
+
+### IntegrationTest_ConfigDuplicateKey_ReportsErrorWithLocation
+
+**Scenario**: A test in the configuration has the key `name` twice.
+
+**Expected**: Exit code 1 and `Error: Duplicate key name (line 3, column 5)`, the position of the second key.
+
+**Requirement coverage**: `FileAssert-System-YamlSyntax`.
+
+### IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
+
+**Scenario**: The configuration is 100,000 nested flow sequences.
+
+**Expected**: Exit code 1 and `Error: The maximum nesting depth of 64 has been exceeded. (line 1, column 65)`, in
+bounded time, with no stack overflow.
+
+**Requirement coverage**: `FileAssert-System-YamlSyntax`, `FileAssert-System-ResourceLimits`.
 
 ### IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
 

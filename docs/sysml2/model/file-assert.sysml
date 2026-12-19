@@ -31,7 +31,7 @@ package FileAssert {
         part utilities : UtilitiesSubsystem;
         part selfTest : SelfTestSubsystem;
 
-        part yamlDotNet : YamlDotNet;
+        part sharpYaml : SharpYaml;
         part pdfKitCore : PdfKitCore;
         part pdfKitLayout : PdfKitLayout;
         part pdfKitSigning : PdfKitSigning;

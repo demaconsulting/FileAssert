@@ -14,7 +14,10 @@ package FileAssert_FileAssertConfig {
     }
 
     // Deserializes the YAML test-suite configuration file
-    dependency FileAssertConfig to OtsDependencies::YamlDotNet;
+    dependency FileAssertConfig to OtsDependencies::SharpYaml;
+
+    // Loads the configuration text through the bounded loader
+    dependency FileAssertConfig to FileAssert_YamlLoader::YamlLoader;
 
     // Checks the configuration for unknown keys before it is deserialized
     dependency FileAssertConfig to FileAssert_FileAssertConfigSchema::FileAssertConfigSchema;

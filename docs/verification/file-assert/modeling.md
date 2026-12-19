@@ -235,6 +235,18 @@ name, and an HTML page queried with `count(//p)`.
 **Expected**: `Run` does not throw; exactly one error is written for each file, in order, each naming the file or
 query and its cause; none carries the unexpected-failure marker.
 
+#### Modeling_YamlContentSemantics_TagsDocumentsAndDuplicateKeys_BehaveAsDocumented
+
+**Scenario**: A `FileAssertTest` holds four `yaml:` file assertions: a file whose values carry the tags `!!str` and
+`!custom`, a file that repeats the key `a`, a file of two documents queried for the key of the first and (with `count:
+0`) for the key of the second, and a file with the value `yes`.
+
+**Expected**: `Run` does not throw; exactly one error is written, for the file that repeats the key, and it holds
+`could not be parsed as a YAML document` and `Duplicate key a (line 2, column 1)`; the tagged file, the two-document
+file, and the `yes` file are checked without error.
+
+**Requirement coverage**: `FileAssert-Modeling-YamlContentSemantics`.
+
 #### Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly
 
 **Scenario**: A `FileAssertTest` is created with small limits (1 KiB of document, 32 KiB of content, five levels of

@@ -5,7 +5,7 @@
 - **project-tagline**: File Testing Tool
 - **description**: A .NET command-line application for asserting file properties using YAML-defined test suites
 - **languages**: C#
-- **technologies**: .NET, YamlDotNet, HtmlAgilityPack, PdfKit, FileScope, System.Xml.Linq, System.Text.Json, xUnit
+- **technologies**: .NET, SharpYaml, HtmlAgilityPack, PdfKit, FileScope, System.Xml.Linq, System.Text.Json, xUnit
 - **packages**: `DemaConsulting.FileAssert` → `fileassert`
 - **dotnet**: `net10.0;net11.0`, .NET 10 or later (`RollForward` `LatestMajor`)
 - **tests**: `xUnit v3`, `Microsoft.Testing.Platform`, `{Subsystem}/{Unit}Tests.cs`, `ProgramTests.cs`,

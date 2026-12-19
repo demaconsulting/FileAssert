@@ -204,7 +204,7 @@ unbalanced bracket or a stray tab character that breaks the parser) is supplied 
 `FileAssertConfig.ReadFromFile`.
 
 **Expected**: `FileAssertConfig.ReadFromFile` does not return a partially-constructed configuration.
-A YAML deserialization exception (`YamlDotNet.Core.YamlException`, surfaced through the loader)
+A YAML deserialization exception (`SharpYaml.YamlException`, surfaced through the loader)
 propagates to the caller; no test hierarchy is constructed and no assertions are executed. The
 caller is responsible for translating the exception into the appropriate non-zero exit code.
 
@@ -213,5 +213,18 @@ caller is responsible for translating the exception into the appropriate non-zer
 **Scenario** (negative): `FileAssertConfig.Parse` is called with a configuration of 100,000 nested flow sequences,
 and with a configuration whose only key is an unknown key of one million characters.
 
-**Expected**: Each call throws an `InvalidOperationException`: the first names the YAML parser, the second starts
-with `Unknown key '` and is shorter than 200 characters, so the key is not echoed whole.
+**Expected**: The first call throws a `YamlException` whose description names `maximum nesting depth of 64`; the
+second throws an `InvalidOperationException` that starts with `Unknown key '` and is shorter than 200 characters, so
+the key is not echoed whole.
+
+#### Configuration_LoadYaml_Yaml12Rules_ReportConfigurationErrors
+
+**Scenario** (negative): `FileAssertConfig.Parse` is called with five configurations: a boolean `tagged` written as
+`yes`, a `min-size` written with the tag `!custom`, a file entry that repeats `pattern`, a second YAML document after
+a `---` marker, and 100 nested flow sequences.
+
+**Expected**: Each call throws with its reason and position: `Invalid boolean scalar 'yes'. (line 6, column 19)`;
+`Unknown tag '!custom'` at line 5, column 19; `Duplicate key pattern (line 5, column 9)`;
+`The configuration holds more than one YAML document (line 5, column 1)`; and `maximum nesting depth of 64`.
+
+**Requirement coverage**: `FileAssert-Configuration-Yaml12`.

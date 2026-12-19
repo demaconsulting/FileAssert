@@ -22,6 +22,7 @@ filtering.
 ```csharp
 internal static FileAssertConfig ReadFromFile(string path)
 internal static FileAssertConfig Parse(string text, string path, InputLimits? limits = null)
+internal static FileAssertConfigData? Deserialize(string text)
 ```
 
 `ReadFromFile` validates that `path` is not null, throws `FileNotFoundException` if the file does not exist (allowing
@@ -34,16 +35,21 @@ configuration can change them). The configuration text itself is not subject to 
 the user, not read from the files under test. `Parse`:
 
 1. Validates that `text` and `path` are not null.
-2. Calls `FileAssertConfigSchema.Validate` on the text, which throws an
-   `InvalidOperationException` for the first problem in document order: an unknown key
-   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a
-   section, key, or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
-   `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted
-   empty or blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
+2. Calls `FileAssertConfigSchema.Validate` on the text, which loads it through `YamlLoader` (a `YamlException` for
+   invalid YAML, a repeated key, a second document, nesting beyond 64 levels, or alias expansion beyond 100,000 nodes)
+   and throws an `InvalidOperationException` for the first problem in document order: an unknown tag
+   (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
+   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a section, key,
+   or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
+   `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted empty or
+   blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
    `Empty item in <path>[<i>] ...` for a tag).
-3. Deserializes the text using `YamlDotNet` with a strict deserializer (no
-   `IgnoreUnmatchedProperties()`), so a key that the schema check did not catch would still fail
-   the load instead of being dropped.
+3. Deserializes the text with `Deserialize`: SharpYaml's typed deserializer with the options of
+   `YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow)` (the YAML 1.2 Core schema, the fixed limits, and an
+   unmapped key refused), so a key that the schema check did not catch would still fail the load instead of being
+   dropped. The YAML key of each property is its `[JsonPropertyName]`. A value of the wrong type is a `YamlException`
+   with a reason and a position (`Invalid boolean scalar 'yes'.`, because `yes` and `no` are text in YAML 1.2), and a
+   decimal integer with a leading zero is read as decimal (`010` is 10).
 4. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
    when the text has no `tests` key, an empty list, or no content, because such a configuration
    would run nothing and pass. Steps 2 to 4 are the documented precedence: an unknown key or an empty
@@ -194,6 +200,9 @@ serialization.
 | Null `path` passed to `ReadFromFile` | `ArgumentNullException` propagated to caller. |
 | Configuration file does not exist | `FileNotFoundException` propagated to `Program.RunToolLogic`. |
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
+| Repeated key, second document, nesting or alias limit | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
+| Value of the wrong type (`yes` for a boolean) | `YamlException` from the typed deserialization, with position. |
+| Unknown tag anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
 | Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
 | Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `Parse` (`Error:`, exit 1). |
@@ -208,9 +217,9 @@ serialization.
 - **Creates**: `FileAssertTest` instances via `FileAssertTest.Create` during `ReadFromFile`.
 - **Calls**: `FileAssertConfigSchema.Validate` before deserializing; `FileAssertTest.MatchesFilter` and
   `FileAssertTest.Run` for each qualifying test.
-- **Uses**: `Context` for output and error reporting; `DemaConsulting.TestResults.IO.TrxSerializer`
-  and `JUnitSerializer` for results serialization; `YamlDotNet.Serialization.DeserializerBuilder`
-  for configuration parsing; `PathHelpers.WriteOutputFile` to write the results file.
+- **Uses**: `Context` for output and error reporting; `DemaConsulting.TestResults.IO.TrxSerializer` and
+  `JUnitSerializer` for results serialization; `SharpYaml.YamlSerializer` for configuration parsing (through
+  `YamlLoader.CreateOptions`); `PathHelpers.WriteOutputFile` to write the results file.
 
 #### Callers
 

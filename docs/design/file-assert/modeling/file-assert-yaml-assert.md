@@ -4,10 +4,11 @@
 
 #### Overview
 
-The `FileAssertYamlAssert` class attempts to parse a matched file as a YAML document using
-`YamlDotNet`. If parsing fails, an error is reported and no further assertions are evaluated.
-Otherwise it evaluates each dot-notation path against the YAML document tree and applies min,
-max, and exact count constraints to the number of matching nodes.
+The `FileAssertYamlAssert` class attempts to load a matched file as a YAML document through `YamlLoader` (SharpYaml). If
+loading fails, an error is reported and no further assertions are evaluated.
+Otherwise it evaluates each dot-notation path against the first YAML document tree and applies min,
+max, and exact count constraints to the number of matching nodes. The file is read as YAML 1.2 data: a tag does not
+change a count, and `yes`, `no`, `on`, and `off` are ordinary text.
 
 #### Class Structure
 
@@ -47,26 +48,39 @@ internal void Run(IContext context, IFileContainer container, string entryPath)
 
 Execution proceeds in the following steps:
 
-1. Parses the file using YamlDotNet's `YamlStream.Load`, through `SafeYamlLoader` (which refuses an alias inside a
-   mapping key that does not refer to an earlier scalar, because YamlDotNet overflows the stack on it), over a reader
-   from `InputLimits.OpenReader` with `MaxDocumentBytes` (16 MiB by default). A file with more bytes fails the read
-   with an `InputLimitException`.
-   The nesting depth is bounded by YamlDotNet's own limit, which fails the file as one that cannot be parsed (a test
-   pins this against a library upgrade); FileAssert adds no depth scan of its own.
+1. Opens the entry and decodes it with `InputLimits.OpenReader` (`MaxDocumentBytes`, 16 MiB by default; a byte order
+   mark is honored and an invalid byte becomes U+FFFD, so an invalid byte never fails the file), reads the whole text
+   with `ReadToEnd()`, and loads it with `YamlLoader.Load(text, singleDocument: false)`. A file with more bytes fails
+   the read with an `InputLimitException`. `YamlLoader` applies the fixed nesting limit (64 levels) and alias expansion
+   limit (100,000 nodes), checks the aliases and the syntax of every document, and refuses a key that a mapping repeats;
+   each is a `YamlException` that fails the file as one that cannot be parsed. FileAssert adds no depth scan of its own,
+   and no `Stream` overload of the library is used.
 2. If an `InputLimitException` is thrown, writes `could not be parsed as a YAML document: {limit message}` and
-   returns. If a `YamlException`, `IOException`, or `UnauthorizedAccessException` is thrown,
-   writes the error below and returns immediately.
-3. If the parsed stream contains no documents (empty file), evaluates all queries
+   returns. If a `YamlException` is thrown, writes `could not be parsed as a YAML document: {reason} (line L, column C)`
+   (`YamlLoader.Describe`) and returns. If an `IOException` or `UnauthorizedAccessException` is thrown, writes the plain
+   error below, and if an `InvalidDataException` (corrupt archive data) is thrown, writes it with the message of the
+   exception; each returns immediately. Any other exception is a defect and reaches the failure containment of
+   `FileAssertFile` (`failed unexpectedly`).
+3. If the loader returns no root (an empty or comment-only file), evaluates all queries
    with a count of 0 and applies constraints, then returns.
-4. For each query entry: traverses the YAML document tree following the dot-notation
-   path segments, counts the matched nodes, and applies `Count`, `Min`, and `Max`
-   constraints against the match count.
+4. For each query entry: follows the dot-notation path segments from the root of the first document, counts the matched
+   nodes, and applies `Count`, `Min`, and `Max` constraints against the match count. A segment is matched against the
+   text of the keys of the mapping reached so far by enumerating its pairs (never a keyed lookup, which throws for a
+   mapping that repeats a key), so `1` and `'1'` both match the segment `1`. At the end of the path a sequence
+   counts its items and any other node counts one; a path that does not exist counts zero. A tag on a node is data and
+   does not change the count, and a merge key (`<<`) is an ordinary key that is not expanded.
 
 ###### FileAssertYamlAssert Parse Error Message
 
 ```text
 File '<fileName>' could not be parsed as a YAML document
+File '<fileName>' could not be parsed as a YAML document: <reason> (line <L>, column <C>)
+File '<fileName>' could not be parsed as a YAML document: <limit or archive message>
 ```
+
+The first form is for a file that cannot be read; the second is for any YAML failure (a syntax error, nesting beyond
+64 levels, an alias bomb, a repeated key such as `Duplicate key a`, a control character, a malformed later document);
+the third is for the size limit or corrupt archive data.
 
 ###### FileAssertYamlAssert Implicit Minimum
 
@@ -101,8 +115,13 @@ files:
 
 #### Design Decisions
 
-- **YamlDotNet reuse**: YamlDotNet is already a project dependency for configuration
-  deserialization. Reusing it for YAML assertions avoids adding a new library.
+- **SharpYaml through one loader**: The file is loaded only through `YamlLoader`, the unit that bounds every YAML
+  load (see *YamlLoader Design*), so a hostile file fails its own test and cannot end the run.
+- **Files under test are data**: The assertion counts nodes of files that the tool does not control. A tag, a YAML 1.1
+  boolean spelling, or a merge key therefore does not change which nodes a path selects, so a count means what it meant
+  before the YAML library was replaced. A file that cannot be read unambiguously (a repeated key, a malformed later
+  document) fails its own test. Only the first document is queried, as before.
+- **Alias positions**: A node that comes from an alias keeps the position of its anchor; counts do not use positions.
 - **Immediate failure on parse error**: Attempting to traverse a YAML document tree against
   a file that is not valid YAML would produce meaningless or misleading results. Reporting
   the parse failure immediately gives users a clear, actionable error message.
@@ -120,7 +139,7 @@ files:
 #### Purpose
 
 `FileAssertYamlAssert` is responsible for validating one YAML file against a list of
-dot-notation path queries. It parses the file with YamlDotNet's `YamlStream` and enforces
+dot-notation path queries. It loads the file through `YamlLoader` (SharpYaml) and enforces
 min, max, and exact node-count constraints per path.
 
 #### Data Model
@@ -149,10 +168,11 @@ Each `YamlQuery` (private nested record) holds:
 
 | Scenario | Handling |
 | :--- | :--- |
-| `YamlException` or `IOException` | Error written via `context.WriteError`; `Run` returns immediately. |
-| Risky alias key (`SafeYamlLoader`) | A `YamlException`: as for any YAML syntax error. |
+| `YamlException` | `could not be parsed ...: {reason} (line L, column C)`; `Run` returns immediately. |
+| Nesting or alias limit, repeated key, malformed later document | A `YamlException` from `YamlLoader`, as above. |
+| `IOException` | Error written via `context.WriteError`; `Run` returns immediately. |
 | `UnauthorizedAccessException` | Error written via `context.WriteError`; `Run` returns immediately. |
-| `InvalidOperationException`, `InvalidDataException`, `ArgumentException` | `could not be parsed ...: {message}`. |
+| `InvalidDataException` | `could not be parsed ...: {message}`. |
 | More than `MaxDocumentBytes` bytes | `could not be parsed ...: {limit message}` error; `Run` returns. |
 | Query result below `Min` | Error written via `context.WriteError`; subsequent queries continue. |
 | Query result above `Max` | Error written via `context.WriteError`; subsequent queries continue. |
@@ -161,9 +181,11 @@ Each `YamlQuery` (private nested record) holds:
 
 #### Dependencies
 
-- **OTS dependency**: `YamlDotNet.RepresentationModel.YamlStream` for parsing and traversal.
+- **OTS dependency**: SharpYaml (`YamlElement`, `YamlValue`, `YamlMapping`, `YamlSequence`, `YamlException`) for the
+  node tree and traversal.
+- **Utilities dependency**: `YamlLoader` for the bounded load, and `InputLimits` for the bounded read (see *YamlLoader
+  Design* and *InputLimits Design*).
 - **Configuration dependency**: `FileAssertQueryData` DTOs from the Configuration subsystem.
-- **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
 
 #### Callers
 

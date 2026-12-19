@@ -82,7 +82,7 @@ plain error) or an unexpected one.
 
 **Algorithm**: Returns `true` for `ArgumentException`, `InvalidOperationException`, `IOException`
 (and its subclasses, such as `FileNotFoundException`), `UnauthorizedAccessException`,
-`FormatException`, `InvalidDataException`, `YamlException` (YamlDotNet), and
+`FormatException`, `InvalidDataException`, `YamlException` (SharpYaml), and
 `PdfException` (PdfKit); `false` otherwise. The listed failures are caused by what
 the user supplied (arguments, files, or data), so they are reported as a plain error rather than
 as a defect. `YamlException` is raised by `FileAssertConfig.ReadFromFile` for a configuration
@@ -188,8 +188,9 @@ Detection:
   that cannot be opened or a configuration entry that is incomplete
 - `IOException`, `UnauthorizedAccessException`: file-system failures
 - `FormatException`, `InvalidDataException`: bad data
-- `YamlException`: a configuration file that is not valid YAML; `DescribeError` appends the line and
-  column of `YamlException.Start` to the message, so the `Error:` line shows where the problem is
+- `YamlException`: a configuration file that is not valid YAML, is a wrong-typed value, a repeated key, a second
+  document, or beyond a fixed limit; `DescribeError` words it as the reason followed by the one-based line and column
+  of `YamlException.Start` (`YamlLoader.Describe`), so the `Error:` line shows what and where the problem is
 - `PdfException` (and its subtypes): a malformed PDF whose document information or pages cannot be read
 - All other exceptions: unexpected failure (a defect of the tool), reported with its type and message
 

@@ -13,9 +13,12 @@ package FileAssert_FileAssertConfigSchema {
         }
     }
 
-    // Parses the configuration into a node graph that keeps the position of every key
-    dependency FileAssertConfigSchema to OtsDependencies::YamlDotNet;
+    // Walks the node tree of the configuration, which keeps the position of every key
+    dependency FileAssertConfigSchema to OtsDependencies::SharpYaml;
 
-    // Reads the YAML key aliases of the data transfer objects, which are the schema of the file
+    // Loads the configuration text through the bounded loader
+    dependency FileAssertConfigSchema to FileAssert_YamlLoader::YamlLoader;
+
+    // Reads the YAML key names of the data transfer objects, which are the schema of the file
     dependency FileAssertConfigSchema to FileAssert_FileAssertData::FileAssertData;
 }

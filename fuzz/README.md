@@ -21,7 +21,7 @@ FileAssert reads files that it does not control. A *target* is one real code pat
   build enforce a time deadline of 30 seconds per seed (a hang fails the test and names the seed) but do not isolate
   memory exhaustion: that is caught by the scheduled libFuzzer runs, not by the normal test run.
 
-**SharpFuzz** instruments the assemblies under test (FileAssert, YamlDotNet, HtmlAgilityPack, PdfKit, FileScope), so
+**SharpFuzz** instruments the assemblies under test (FileAssert, SharpYaml, HtmlAgilityPack, PdfKit, FileScope), so
 that **libFuzzer** (`libfuzzer-dotnet`) can mutate inputs toward new branches. The assembly that holds the loop
 (`DemaConsulting.FileAssert.Fuzz`) must never be instrumented: that crashes the process at start-up. The target code is
 therefore in the harness and the code under test is in the instrumented libraries.
@@ -124,7 +124,13 @@ dotnet fuzz/bin/plain/DemaConsulting.FileAssert.Fuzz.dll replay xml fuzz/work/cr
 Defects of the libraries that FileAssert uses are not fixed here; FileAssert must contain them, and the repro is kept.
 With `FUZZ_REPORT_THIRD_PARTY=1`, the PDF target also prints what PdfKit threw, once per distinct kind. Every finding
 below is contained: its minimized input is a `regression-*.seed` that the replay tests run, and a named unit test
-asserts the clean failure of that file. No issue was filed.
+asserts the clean failure of that file. No issue was filed unless the entry says so.
+
+The YAML library of FileAssert was replaced: the findings of the YAML targets below were made with YamlDotNet 18.1.1,
+before FileAssert moved to SharpYaml, and are kept only as history. SharpYaml is instrumented like the other libraries
+(the script instruments every library except the harness, SharpFuzz, and the .NET framework assemblies), and every
+`regression-*` seed is still replayed against it. None of the YamlDotNet findings reproduces under SharpYaml: the
+inputs now load or fail as an ordinary YAML error.
 
 Found by the first smoke runs of the harness (the hardening of FileAssert has contained them):
 
@@ -134,13 +140,13 @@ Found by the first smoke runs of the harness (the hardening of FileAssert has co
 - .NET `System.Text.Json`: a property name that ends with an incomplete surrogate escape makes the property lookup
   throw `InvalidOperationException` from `JsonDocument.TryGetNamedPropertyValue`.
   Repro: `json/regression-escaped-lone-surrogate.seed` (46 bytes).
-- YamlDotNet 18.1.1: a plain scalar with an invalid sequence makes the scanner throw `InvalidOperationException` from
-  `Scanner.ScanPlainScalar`. Repro: `yaml/regression-malformed-plain-scalar.seed` (75 bytes). Reported on
-  YamlDotNet/YamlDotNet#541.
+- YamlDotNet 18.1.1 (history): a plain scalar with an invalid sequence makes the scanner throw
+  `InvalidOperationException` from `Scanner.ScanPlainScalar`. Repro: `yaml/regression-malformed-plain-scalar.seed` (75
+  bytes). Reported on YamlDotNet/YamlDotNet#541.
 - .NET `ZipArchive`: an entry with a corrupt local file header throws `InvalidDataException` when the entry is opened.
   Repro: `zip/regression-corrupt-local-header.seed` (391 bytes).
 
-Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`):
+Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`; history):
 
 - `ArgumentException` ("The current event is of an unsupported type", parameter `parser`) from
   `YamlNode.ParseNode`, reached through `YamlMappingNode.Load`: an alias after a NUL character in a plain scalar.
@@ -152,24 +158,30 @@ Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`):
   the YAML and config targets; the regression seeds are under `yaml/` and `config/` with names starting
   `regression-`.
 
-The two stack overflows are contained by `SafeYamlLoader` (Utilities), through which the YAML assert and the
-configuration check load: an alias inside a mapping key must refer to a scalar that is defined earlier, otherwise the
-document fails as a YAML error with the position of the alias. The rule is on the parser events, before the node
-loader sees the document, and needs no model of the library's internals.
+With SharpYaml the YAML text is contained by `YamlLoader` (Utilities), through which the YAML assert and the
+configuration load: a fixed nesting limit of 64 levels (a deeper document would overflow the stack), a fixed limit of
+100,000 nodes on alias expansion (the model loader of the library has no such limit and is never used), a pass over
+the whole text as events (a syntax error or an alias without an anchor in any document fails the file), and a refusal
+of a repeated key. Each is an ordinary YAML error with a position. The behavior of the library that FileAssert
+relies on is pinned by `Ots/SharpYamlTests.cs`, and the `yaml` and `config` targets are the fuzz evidence when the
+version is bumped (see `docs/design/ots/sharpyaml.md`).
 
 PdfKit: no finding in two runs of 30 minutes (3.5 million executions): every malformed PDF failed cleanly or passed.
 
 ## Campaign results
 
 The campaign ran in WSL (Ubuntu 24.04 on WSL2, 28 cores, .NET 10.0.116, a clone on the ext4 file system), with every
-library under test instrumented by SharpFuzz 2.3.0 (FileAssert, FileScope, PdfKit Core/Layout/Signing,
-HtmlAgilityPack, YamlDotNet) and libFuzzer from the pinned `libfuzzer-dotnet` release, each target as its own
-process, in parallel. The `cov:` counter of libFuzzer is the counter of the driver itself (2 or 3 in every run); the
-size of the covered feature set is `ft:`.
+library under test instrumented by SharpFuzz 2.3.0 (FileAssert, FileScope, PdfKit Core/Layout/Signing, HtmlAgilityPack,
+and the YAML library, YamlDotNet at the time) and libFuzzer from the pinned `libfuzzer-dotnet` release, each target as
+its own process, in parallel. The `cov:` counter of libFuzzer is the counter of the driver itself (2 or 3 in every run);
+the size of the covered feature set is `ft:`.
 
-The runs below are the runs on the final code; the runs before a fix are listed only where they found something. A
-target counts as clean when it ran for the whole time without an artifact. The second run of a target continues from
-the corpus of the first; the two yaml runs are independent processes.
+The runs below are the runs on the final code of that campaign; the runs before a fix are listed only where they found
+something. The `yaml` and `config` rows were measured on YamlDotNet 18.1.1, before the move to SharpYaml, and are
+history: the harness code of both targets is unchanged, and the campaign on SharpYaml is run and recorded with the bump
+procedure of the OTS item (`docs/design/ots/sharpyaml.md`). A target counts as clean when it ran for the whole time
+without an artifact. The second run of a target continues from the corpus of the first; the two yaml runs are
+independent processes.
 
 | Target | Run | Executions | Exec/s | ft | Corpus |
 | :----- | :-- | ---: | ---: | ---: | :----- |
@@ -201,12 +213,13 @@ FileAssert that they reach is small, and the parsers behind them (`System.Text.J
 expression engine, `ZipArchive`) are .NET framework assemblies that cannot be instrumented (they are ReadyToRun images,
 and SharpFuzz stops with "Cannot instrument mixed-mode assemblies"), so the fuzzer mutates without feedback from them.
 They are still worth their cost: they run millions of hostile inputs through the real containment code. The coverage
-feedback is real for config, yaml, html, zip, glob, and pdf (FileAssert, YamlDotNet, HtmlAgilityPack, FileScope, and
-PdfKit are instrumented), and the corpora of yaml, config, zip, and pdf were still growing at the end of the runs.
+feedback is real for config, yaml, html, zip, glob, and pdf (FileAssert, the YAML library, HtmlAgilityPack, FileScope,
+and PdfKit are instrumented), and the corpora of yaml, config, zip, and pdf were still growing at the end of the runs.
 
 Findings, by target:
 
-- yaml: three (the `ArgumentException`, and the two stack overflows of the previous section); fixed and re-run clean.
+- yaml: three with YamlDotNet (the `ArgumentException`, and the two stack overflows of the previous section); fixed and
+  re-run clean.
 - config: the first stack overflow, through the configuration schema check; fixed and re-run clean.
 - Every other target: no crash, hang, out-of-memory, or slow input in any run.
 
@@ -235,13 +248,20 @@ limit per run (peak resident set size and wall time of the whole process, includ
 | Zip, 500,001 entries | 230 MB | 1.0 s | failed with the entry limit |
 | Zip, one entry of 2 GiB of zeros (2 MB), as text | 181 MB | 0.5 s | failed with the content limit |
 
-No input needed more than 1.6 GB. The longest run, 43 seconds, was `//a[contains(.,'x')]` on the 999-level XML: an XPath
-that visits the 4.2 million siblings below each of 999 nested elements, a cost that the query of the user decides.
-No limit was lowered. HTML (about 550 bytes per element for the tree) and text (the content and its lines) use the most
-memory; a machine that runs FileAssert over files of such size needs a few gigabytes free.
+No input needed more than 1.6 GB. The YAML rows were measured with YamlDotNet, before the move to SharpYaml. SharpYaml
+builds a larger tree (in the migration spike its worst case, 16 MiB of empty flow sequences, needed about 1.8 GB), and
+it fails an alias bomb at the fixed bound of 100,000 expanded nodes instead of leaving it unexpanded. The longest run,
+43 seconds, was `//a[contains(.,'x')]` on the 999-level XML: an XPath that visits the 4.2 million siblings below each of
+999 nested elements, a cost that the query of the user decides. No limit was lowered. HTML (about 550 bytes per element
+for the tree) and text (the content and its lines) use the most memory; a machine that runs FileAssert over files of
+such size needs a few gigabytes free.
 
 ## Corpus
 
 The campaign added 60 small inputs (14 KB in total) as `found-*.seed` files, chosen from the merged corpora of the
 runs (`libFuzzer -merge`), spread over the sizes, and the seeds of the three crashes as `regression-*.seed` files.
-Both kinds are replayed by the normal tests and kept when the generated seeds are regenerated.
+Both kinds are replayed by the normal tests and kept when the generated seeds are regenerated. The move to SharpYaml
+added, for both the `yaml` and the `config` target, `regression-alias-expansion.seed` (an alias fan-out that the bound
+of 100,000 nodes refuses), `regression-nesting-limit.seed` (65 levels of flow sequences, one beyond the fixed limit),
+and `tags-and-yaml12.seed` (tags, YAML 1.1 booleans, an octal-looking number, a merge key, a repeated key, and a
+document marker), so the new rules are reached from the first execution.

@@ -23,7 +23,7 @@ meets the project minimum threshold.
 
 #### Dependencies
 
-`FileAssertData` depends only on YamlDotNet deserialization annotations. No mocking is needed.
+`FileAssertData` depends only on the `System.Text.Json` naming attribute that SharpYaml reads. No mocking is needed.
 
 #### Test Scenarios
 

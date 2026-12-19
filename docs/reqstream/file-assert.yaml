@@ -283,6 +283,28 @@ sections:
           - IntegrationTest_PdfWithoutChecks_ReportsError
           - IntegrationTest_EmptyRuleValue_ReportsError
 
+      - id: FileAssert-System-YamlSyntax
+        title: |
+          The FileAssert tool shall read the configuration file as YAML 1.2 (Core schema) and report a value
+          of the wrong type (for example yes for a boolean), a tag that the schema does not know, a key that a
+          mapping repeats, a second document, or nesting beyond the fixed limit of 64 levels as an error
+          that gives the reason and the line and column, and return exit code 1.
+        justification: |
+          A configuration that is read under a different YAML version than the author assumed can mean
+          something other than what was written: yes is a boolean in YAML 1.1 and text in YAML 1.2, and a tag,
+          a repeated key, or a second document would otherwise change or drop part of the file without a
+          word. Refusing each with its position keeps a CI/CD pipeline from running a configuration that is
+          not the one that was reviewed, and a fixed nesting limit keeps a damaged file from ending the run.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-Yaml12
+        tests:
+          - IntegrationTest_ConfigBooleanSpelledYes_ReportsErrorWithLocation
+          - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
+          - IntegrationTest_ConfigMultipleDocuments_ReportsErrorWithLocation
+          - IntegrationTest_ConfigDuplicateKey_ReportsErrorWithLocation
+          - IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
+
       - id: FileAssert-System-MinCountConstraint
         title: |
           The FileAssert tool shall return a non-zero exit code when the number of files
@@ -780,6 +802,7 @@ sections:
           - FileAssert-Modeling-FileTypeParsing
           - FileAssert-Modeling-FileTypeParseError
           - FileAssert-Modeling-QueryAssertions
+          - FileAssert-Modeling-YamlContentSemantics
         tests:
           - IntegrationTest_YamlAssert_PassingQuery_ReturnsZero
           - IntegrationTest_YamlAssert_InvalidFile_ReturnsNonZero
@@ -854,8 +877,9 @@ sections:
       - id: FileAssert-System-HostileInputSafety
         title: |
           The FileAssert tool shall check hostile or malformed files and configuration (a corrupt archive,
-          an entity-expansion document, content nested far too deeply, or an expression that selects no
-          elements) without crashing, hanging, or expanding resources, reporting each as a clear failure.
+          an entity-expansion document, a YAML alias bomb, content nested far too deeply, or an expression
+          that selects no elements) without crashing, hanging, or expanding resources, reporting each as a
+          clear failure.
         justification: |
           The tool is run over build outputs and downloaded packages that may be damaged or deliberately
           constructed. It must treat every such file as data to report on, never as a way to end the run,
@@ -864,7 +888,7 @@ sections:
         children:
           - FileAssert-Modeling-HostileContent
           - FileAssert-Configuration-HostileConfiguration
-          - FileAssert-Utilities-SafeYamlLoading
+          - FileAssert-Utilities-YamlLoading
         tests:
           - IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
           - IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
@@ -872,22 +896,25 @@ sections:
       - id: FileAssert-System-ResourceLimits
         title: |
           The FileAssert tool shall enforce fixed, non-configurable limits on the size of the content it
-          reads, the nesting depth of XML and HTML, and the entries, expanded bytes, and nested size of zip
-          archives, reporting a file beyond a limit as a failure of its test that names the limit and its
-          value, without crashing, hanging, or exhausting memory.
+          reads, the nesting depth of XML, HTML, and YAML, the number of nodes that YAML aliases expand to,
+          and the entries, expanded bytes, and nested size of zip archives, reporting a file beyond a limit
+          as a failure of its test that names the limit and its value, without crashing, hanging, or
+          exhausting memory.
         justification: |
           The tool is run over build outputs and downloaded packages that can hold files far larger, deeper,
           or more expanded than any real file (a zip bomb, an endless file, a document nested a hundred
-          thousand levels). Without fixed limits such a file exhausts memory or runs for minutes. Fixed
-          limits, which no configuration can raise or remove, keep the protection predictable and the exit
-          code a reliable signal for CI.
+          thousand levels, a YAML alias bomb). Without fixed limits such a file exhausts memory or runs for
+          minutes. Fixed limits, which no configuration can raise or remove, keep the protection predictable
+          and the exit code a reliable signal for CI.
         tags: [system]
         children:
           - FileAssert-Utilities-ResourceLimits
+          - FileAssert-Utilities-YamlLoading
           - FileAssert-Modeling-ContentLimits
         tests:
           - IntegrationTest_OversizeContent_FailsWithLimitMessage
           - IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
+          - IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
 
       - id: FileAssert-System-DefaultBehavior
         title: |

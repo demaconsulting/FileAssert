@@ -8,11 +8,15 @@ defines the test scenarios, dependency usage, and requirement coverage for
 
 `FileAssertConfigSchema` is verified with unit tests defined in `FileAssertConfigSchemaTests.cs`. The tests
 pass YAML text directly to `Validate`, and plain strings to `Suggest` and `EditDistance`, and assert on the
-thrown exception and its message. Nothing is mocked: the unit has no collaborators other than YamlDotNet. The
+thrown exception and its message. Nothing is mocked: the unit has no collaborators other than SharpYaml (through
+`YamlLoader`). The
 empty-section tests cover each way that YAML writes "nothing": a bare `key:`, `key: ~`, `key: null`, `Null`,
 `NULL`, and `!!null x` (all reported), the quoted `""`, `''`, `"null"`, and `'~'` (values, not reported), and
-`[]` and `{}` for lists and sections. The first tests of that group were written against YamlDotNet itself to
-confirm how it represents each form (a plain scalar with the text `""`, `~`, or `null`, or a quoted scalar).
+`[]` and `{}` for lists and sections. The first tests of that group were written against the YAML library itself to
+confirm how it represents each form (a plain scalar with the text `""`, `~`, or `null`, or a quoted scalar). The tag
+tests cover a tag on a value, a mapping, a key, a list item, and a sequence, and the verbatim and non-core standard
+forms. Hostile-input tests (nesting, an alias bomb, a very long key or tag) are built in the test, so no large file is
+committed.
 
 #### Test Environment
 
@@ -29,8 +33,9 @@ project minimum threshold.
 
 | Dependency | Usage in Tests |
 | :--------- | :------------- |
-| YamlDotNet | Used directly (not mocked) by the unit and by the tests that expect `YamlException`. |
-| `FileAssertConfigData` | The data classes are read by reflection; a test checks that each property has an alias. |
+| SharpYaml | Used directly (not mocked) by the unit and by the tests that expect `YamlException`. |
+| `YamlLoader` | Used directly (not mocked): the unit loads every text through it. |
+| `FileAssertConfigData` | The data classes are read by reflection; a test checks that each property has a name. |
 
 #### Test Scenarios
 
@@ -267,7 +272,7 @@ a key with no value before an empty section.
 ##### FileAssertConfigSchema_Validate_EveryDtoPropertyHasAlias
 
 **Scenario**: The data classes of the configuration namespace are inspected for properties without a
-`[YamlMember(Alias)]`.
+`[JsonPropertyName]`.
 
 **Expected**: None is found, so the reflection-derived schema cannot miss a key that a property reads.
 
@@ -325,10 +330,109 @@ the keys of a text rule.
 
 ##### FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError
 
-**Scenario**: `Validate` is called with 100,000 nested flow sequences, far beyond the YAML parser's depth limit.
+**Scenario**: `Validate` is called with 100,000 nested flow sequences, far beyond the fixed nesting limit of 64 levels.
 
-**Expected**: An `InvalidOperationException` whose message starts with `The configuration could not be read by the
-YAML parser` and carries the parser's reason (`maximum depth`).
+**Expected**: A `YamlException` whose reason holds `maximum nesting depth of 64` and whose position is line 1, column
+65, as `Program.DescribeError` words it.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ExcessiveNesting`.
+
+##### FileAssertConfigSchema_Validate_ZipNestedNineteenLevels_Loads
+
+**Scenario**: `Validate` is called with a configuration whose file entry nests 19 `zip` blocks, each with a `files`
+list and one entry. Each block costs 3 levels of the document on top of 5 for the file entry, so the document is 62
+levels deep.
+
+**Expected**: No exception: 19 nested `zip` blocks is the deepest configuration that fits the fixed limit of 64 levels.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ExcessiveNesting`.
+
+##### FileAssertConfigSchema_Validate_ZipNestedTwentyLevels_ThrowsYamlException
+
+**Scenario**: `Validate` is called with 20 nested `zip` blocks, a document of 65 levels.
+
+**Expected**: A `YamlException` whose reason holds `maximum nesting depth of 64`.
+
+**Boundary / error path**: One block more than the previous scenario; together they pin the arithmetic behind the nested
+archive limit that the user guide states.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ExcessiveNesting`.
+
+##### FileAssertConfigSchema_Validate_AliasExpansionBomb_ThrowsYamlException
+
+**Scenario**: `Validate` is called with a configuration whose aliases fan out over six levels of nine.
+
+**Expected**: A `YamlException` whose reason names the bound of 100,000 nodes, promptly.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AliasExpansionBound`.
+
+##### FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException
+
+**Scenario**: `Validate` is called with a configuration whose mapping key is an alias of an anchor that is defined
+later.
+
+**Expected**: A `YamlException` (the alias cannot be resolved).
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AliasExpansionBound`,
+`FileAssert-YamlLoader-AliasReferences`.
+
+##### FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn
+
+**Scenario**: A theory with one row for each place a tag can be written: a scalar value, a mapping (a list item), a
+top-level key, a tags list item, a verbatim tag, `!!binary`, `!!timestamp`, and a sequence.
+
+**Expected**: An `InvalidOperationException` that starts with `Unknown tag '<tag>' in <path> (line L, column C)` and
+ends with ` - remove the tag`; the position is that of the tag.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_CoreTags_AreAccepted
+
+**Scenario**: A theory with `!!str`, `!!int`, `!!seq`, `!!bool`, and `!!map`, and `!!null` on a value.
+
+**Expected**: No error, except that `!!null` still makes an empty value: `Key 'min-size' ... has no value`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
+
+**Scenario**: A verbatim tag of 100,000 characters.
+
+**Expected**: The message holds the first 64 characters of the tag followed by `...` and is shorter than 200 characters.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder
+
+**Scenario**: An unknown tag before an unknown key, and the reverse.
+
+**Expected**: The first of the two in the file is the one named.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey
+
+**Scenario**: A configuration that uses a merge key (`<<: *b`) and an anchor.
+
+**Expected**: The first key that is not known is reported as an unknown key; merge keys are not supported.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeys`.
+
+##### FileAssertConfigSchema_Validate_MultipleDocuments_ThrowsAtSecondDocument
+
+**Scenario**: A configuration with a second document after `---`.
+
+**Expected**: `The configuration holds more than one YAML document (line 2, column 1)`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-SingleDocument`.
+
+##### FileAssertConfigSchema_Validate_DuplicateKey_ThrowsWithPosition
+
+**Scenario**: A mapping of the configuration that repeats a key.
+
+**Expected**: `Duplicate key <key>` with the line and column of the second occurrence.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-DuplicateKeys`.
 
 ##### FileAssertConfigSchema_Suggest_KeyLongerThanCap_ReturnsNull
 
