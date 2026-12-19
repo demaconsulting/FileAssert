@@ -50,13 +50,14 @@ internal static class SeedGenerator
         var seeds = TextSeeds().Concat(PdfSeeds.All()).Concat(ArchiveSeeds.All()).ToList();
 
         // Replace the generated seeds of every target, so a renamed or removed seed does not linger. Seeds that
-        // were added by hand (regressions are named regression-*.seed) are kept.
+        // were added by hand are kept: regressions (regression-*.seed) and the inputs that the fuzz campaign found
+        // interesting (found-*.seed).
         foreach (var target in seeds.Select(seed => seed.Target).Distinct())
         {
             var targetFolder = Path.Combine(folder, target);
             Directory.CreateDirectory(targetFolder);
             Directory.EnumerateFiles(targetFolder, "*.seed")
-                .Where(path => !Path.GetFileName(path).StartsWith("regression-", StringComparison.Ordinal))
+                .Where(path => !IsKeptSeed(Path.GetFileName(path)))
                 .ToList()
                 .ForEach(File.Delete);
         }
@@ -64,6 +65,15 @@ internal static class SeedGenerator
         seeds.ForEach(seed => File.WriteAllBytes(Path.Combine(folder, seed.Target, seed.Name + ".seed"), seed.Data));
         return seeds.Count;
     }
+
+    /// <summary>
+    ///     Tells whether a seed file was added by hand and must survive the regeneration of the generated seeds.
+    /// </summary>
+    /// <param name="fileName">The file name of the seed.</param>
+    /// <returns>True for a regression seed and for a seed that the fuzz campaign found.</returns>
+    private static bool IsKeptSeed(string fileName) =>
+        fileName.StartsWith("regression-", StringComparison.Ordinal) ||
+        fileName.StartsWith("found-", StringComparison.Ordinal);
 
     /// <summary>
     ///     A seed: the target it belongs to, its file name without extension, and its bytes.
