@@ -31,18 +31,18 @@ internal static class TargetSupport
     ///     Reads the first file entry of the first test of a fixed configuration document.
     /// </summary>
     /// <remarks>
-    ///     The fixed configurations of the targets are constants of this harness, so they are deserialized with the
-    ///     strict deserialization that FileAssert itself uses (<see cref="FileAssertConfig.Deserialize"/>): a
-    ///     misspelled key in a fixed configuration fails the replay tests at once instead of silently fuzzing less
-    ///     than intended.
+    ///     The fixed configurations of the targets are constants of this harness, so they are loaded by the same
+    ///     path as every configuration of a user (<see cref="FileAssertConfig.LoadData"/>, which Parse also uses):
+    ///     a misspelled key, a repeated key, or a second document in a fixed configuration fails the replay tests
+    ///     at once instead of silently fuzzing less than intended.
     /// </remarks>
     /// <param name="yaml">The configuration document.</param>
     /// <returns>The data of the first file entry of the first test.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the document defines no test or file entry.</exception>
     internal static FileAssertFileData LoadFileData(string yaml)
     {
-        var data = FileAssertConfig.Deserialize(yaml);
-        var file = data?.Tests?.FirstOrDefault()?.Files?.FirstOrDefault();
+        var data = FileAssertConfig.LoadData(yaml);
+        var file = data.Tests?.FirstOrDefault()?.Files?.FirstOrDefault();
         return file ?? throw new InvalidOperationException("A fixed fuzz configuration must define a test with a file entry");
     }
 

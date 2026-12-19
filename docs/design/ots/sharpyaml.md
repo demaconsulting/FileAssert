@@ -46,7 +46,9 @@ through the `YamlLoader` unit; no other unit calls the library to read YAML text
   `File.ReadAllText`.
 - **First document only.** `Deserialize` reads the first document and ignores the rest, even a malformed one, so
   `YamlLoader` reads the whole text as events first; a defect in any later document fails the load, and a
-  configuration refuses a second document.
+  configuration refuses a second document. The configuration reaches `Deserialize` only through
+  `FileAssertConfig.LoadData`, after `FileAssertConfigSchema.Validate` has applied these rules; the typed
+  deserializer is private to that class, so no entry point (including the fuzz harness) can bypass them.
 - **Enumeration, never keyed lookup.** A mapping with a repeated key loads (its `Count` includes both), and every
   keyed lookup of it (`TryGetValue`, `ContainsKey`, the indexer), even of a missing key, throws `ArgumentException`.
   `YamlLoader` refuses a repeated key with its position; readers enumerate the key and value pairs.
@@ -56,7 +58,8 @@ through the `YamlLoader` unit; no other unit calls the library to read YAML text
 - **Tags.** An unknown tag (`!custom`, a verbatim tag, `!!binary`) is accepted silently and exposed on the node. The
   configuration schema check rejects every tag except the seven of the YAML 1.2 Core schema; for a file under test a
   tag is data and does not change a count.
-- **Typed configuration.** `FileAssertConfig` calls `YamlSerializer.Deserialize<FileAssertConfigData>` with
+- **Typed configuration.** `FileAssertConfig.LoadData` (after the schema check) calls
+  `YamlSerializer.Deserialize<FileAssertConfigData>` with
   `UnmappedMemberHandling.Disallow` (the second safety layer; the schema walk reports unknown keys first, with its own
   messages and suggestions). A value of the wrong type is a `YamlException` with a reason and a position: `yes` for a
   boolean is `Invalid boolean scalar 'yes'.`, because `yes`, `no`, `on`, and `off` are text in YAML 1.2; a leading zero

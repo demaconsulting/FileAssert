@@ -124,7 +124,9 @@ sections:
               - FileAssert-FileAssertConfigSchema-SingleDocument
             tests:
               - Configuration_LoadYaml_Yaml12Rules_ReportConfigurationErrors
-
+              - Configuration_EveryEntryPoint_UnsafeYaml_IsRefused
+              - Configuration_FuzzConfigTarget_UnsafeYaml_IsTheSameConfigurationError
+              - Configuration_FuzzLoadFileData_FixedConfiguration_UsesTheSafeLoadPath
           - id: FileAssert-Configuration-ResultsFiles
             title: The Configuration subsystem shall write per-test pass/fail results to a TRX or JUnit XML file when a results file path is provided.
             justification: |

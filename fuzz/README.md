@@ -29,7 +29,9 @@ therefore in the harness and the code under test is in the instrumented librarie
 ## Targets
 
 - `config`: `FileAssertConfig.Parse`, which is the schema check, the deserialization, and the creation of every test,
-  glob, and regular expression. Handled by design: the configuration errors that `Program.IsExpectedError` names.
+  glob, and regular expression, through the same single safe load path (`FileAssertConfig.LoadData`) that the other
+  targets use for their fixed configurations. Handled by design: the configuration errors that
+  `Program.IsExpectedError` names.
 - `text`: `FileAssertTextAssert` with one rule of each kind.
 - `xml`: `FileAssertXmlAssert` with XPath queries.
 - `html`: `FileAssertHtmlAssert` with XPath queries.

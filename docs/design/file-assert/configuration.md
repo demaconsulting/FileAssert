@@ -37,6 +37,7 @@ and runs the tests.
 | Member / Class | Description |
 | :--------------------------------------- | :------------------------------------------------------------------------ |
 | `FileAssertConfig.ReadFromFile(path)` | Reads the file, rejects unknown keys, deserializes it; returns the config. |
+| `FileAssertConfig.LoadData(text)` | The one safe path from text to DTOs (schema check, then strict deserialization). |
 | `FileAssertConfig.Run(context, filters)` | Executes filtered tests; writes results if `context.ResultsFile` is set. |
 | `FileAssertConfigSchema.Validate(yamlText)` | Throws for the first unknown key or empty section, with position. |
 | `FileAssertData` DTO classes | Intermediate data holders produced during deserialization; consumed by Modeling. |

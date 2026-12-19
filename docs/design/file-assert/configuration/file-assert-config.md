@@ -22,34 +22,38 @@ filtering.
 ```csharp
 internal static FileAssertConfig ReadFromFile(string path)
 internal static FileAssertConfig Parse(string text, string path, InputLimits? limits = null)
-internal static FileAssertConfigData? Deserialize(string text)
+internal static FileAssertConfigData LoadData(string text)
 ```
 
 `ReadFromFile` validates that `path` is not null, throws `FileNotFoundException` if the file does not exist (allowing
 the caller to distinguish between a missing default configuration and a missing explicitly specified file), reads the
 file, and calls `Parse` with its text and path. `Parse` is the load path after the file is read; it touches no file, so
 a configuration text is accepted or rejected in exactly the same way from memory as from a file, and the fuzz harness
-drives the real load path with in-memory text. The optional `limits` are the fixed resource limits given to every test
-(null means `InputLimits.Default`; `ReadFromFile` never passes a value, so a run always uses the defaults and no
-configuration can change them). The configuration text itself is not subject to the content limits: it is written by
+drives the real load path with in-memory text. `LoadData` is the single safe path from text to the data transfer
+objects: `Parse` calls it, and so does the fuzz harness (`TargetSupport.LoadFileData`) for its fixed configurations, so
+what is fuzzed is exactly what a user gets. It runs the schema check (step 2 below) and then the strict deserialization
+(step 3), which is a private method of the class that nothing else can reach, so no caller can skip the single document,
+later-document, and repeated-key rules of `YamlLoader`. The optional `limits` are the fixed resource limits given to
+every test (null means `InputLimits.Default`; `ReadFromFile` never passes a value, so a run always uses the defaults and
+no configuration can change them). The configuration text itself is not subject to the content limits: it is written by
 the user, not read from the files under test. `Parse`:
 
 1. Validates that `text` and `path` are not null.
-2. Calls `FileAssertConfigSchema.Validate` on the text, which loads it through `YamlLoader` (a `YamlException` for
-   invalid YAML, a repeated key, a second document, nesting beyond 64 levels, or alias expansion beyond 100,000 nodes)
-   and throws an `InvalidOperationException` for the first problem in document order: an unknown tag
-   (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
+2. Calls `LoadData`, which first calls `FileAssertConfigSchema.Validate` on the text. That loads it through `YamlLoader`
+   (a `YamlException` for invalid YAML, a repeated key, a second document, nesting beyond 64 levels, or alias expansion
+   beyond 100,000 nodes) and throws an `InvalidOperationException` for the first problem in document order: an unknown
+   tag (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
    (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a section, key,
    or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
    `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted empty or
    blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
    `Empty item in <path>[<i>] ...` for a tag).
-3. Deserializes the text with `Deserialize`: SharpYaml's typed deserializer with the options of
-   `YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow)` (the YAML 1.2 Core schema, the fixed limits, and an
-   unmapped key refused), so a key that the schema check did not catch would still fail the load instead of being
-   dropped. The YAML key of each property is its `[JsonPropertyName]`. A value of the wrong type is a `YamlException`
-   with a reason and a position (`Invalid boolean scalar 'yes'.`, because `yes` and `no` are text in YAML 1.2), and a
-   decimal integer with a leading zero is read as decimal (`010` is 10).
+3. Deserializes the text, still inside `LoadData`, with the private `Deserialize`: SharpYaml's typed deserializer with
+   the options of `YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow)` (the YAML 1.2 Core schema, the fixed
+   limits, and an unmapped key refused), so a key that the schema check did not catch would still fail the load instead
+   of being dropped. The YAML key of each property is its `[JsonPropertyName]`. A value of the wrong type is a
+   `YamlException` with a reason and a position (`Invalid boolean scalar 'yes'.`, because `yes` and `no` are text in
+   YAML 1.2), and a decimal integer with a leading zero is read as decimal (`010` is 10).
 4. Throws `InvalidOperationException` (`Configuration must specify at least one test under 'tests:'`)
    when the text has no `tests` key, an empty list, or no content, because such a configuration
    would run nothing and pass. Steps 2 to 4 are the documented precedence: an unknown key or an empty

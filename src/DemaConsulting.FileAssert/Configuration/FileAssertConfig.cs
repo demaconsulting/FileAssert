@@ -132,13 +132,8 @@ internal sealed class FileAssertConfig
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(path);
 
-        // Reject any key that is not part of the schema, and any section written with nothing in it, before
-        // anything else is judged, so that a misspelled key is reported as such (for example 'teests')
-        // rather than as a missing 'tests'
-        FileAssertConfigSchema.Validate(text);
-
-        // Deserialize the YAML into the data transfer object hierarchy with the strict options
-        var data = Deserialize(text) ?? new FileAssertConfigData();
+        // Load the text into the data transfer object hierarchy through the one safe path
+        var data = LoadData(text);
 
         // Convert the raw data objects into fully-validated domain objects; a configuration that
         // defines no test would run nothing and pass, so it is rejected
@@ -156,28 +151,48 @@ internal sealed class FileAssertConfig
     }
 
     /// <summary>
-    ///     Deserializes the text of a configuration into the data transfer objects with the strict options.
+    ///     Loads the text of a configuration into the data transfer objects, the one safe path for every load.
     /// </summary>
     /// <remarks>
-    ///     The options are those of <see cref="YamlLoader.CreateOptions"/> (YAML 1.2 Core schema, the fixed nesting
-    ///     and alias limits) and an unmapped key is an error, never ignored. The schema check that runs first reports
-    ///     an unknown key with its location; this is the second layer if a key were ever to slip past it. Only the
-    ///     first document is read: callers that must refuse more than one document check it first (see
-    ///     <see cref="FileAssertConfigSchema.Validate"/>).
+    ///     The text is first loaded by <see cref="FileAssertConfigSchema.Validate"/>, which applies every rule of
+    ///     <see cref="YamlLoader"/> (the whole stream is parsed, a second document, a repeated key, and excessive
+    ///     nesting or alias expansion are refused) and reports an unknown key or an empty section with its location.
+    ///     Only then is it deserialized with the options of <see cref="YamlLoader.CreateOptions"/> (YAML 1.2 Core
+    ///     schema, the fixed limits) and an unmapped key is an error, never ignored. The deserializer is private to
+    ///     this method, so no caller can reach it without the checks that run first. The structure checks (at least
+    ///     one test, each test valid) are not part of this method; <see cref="Parse"/> makes them.
     /// </remarks>
     /// <param name="text">The YAML text of the configuration.</param>
-    /// <returns>The data, or null for an empty document.</returns>
+    /// <returns>The data; an empty document gives an empty <see cref="FileAssertConfigData"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
-    /// <exception cref="SharpYaml.YamlException">
-    ///     Thrown when the text is not valid YAML or a value has the wrong type; the exception carries the position.
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the text contains an unknown key or an empty section, key, or list item.
     /// </exception>
-    internal static FileAssertConfigData? Deserialize(string text)
+    /// <exception cref="SharpYaml.YamlException">
+    ///     Thrown when the text is not valid YAML (in any document), is more than one document, repeats a key, is
+    ///     nested too deeply, or a value has the wrong type; the exception carries the position.
+    /// </exception>
+    internal static FileAssertConfigData LoadData(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        return YamlSerializer.Deserialize<FileAssertConfigData>(
-            text, YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow));
+        // Reject any key that is not part of the schema, and any section written with nothing in it, before
+        // anything else is judged, so that a misspelled key is reported as such (for example 'teests')
+        // rather than as a missing 'tests'
+        FileAssertConfigSchema.Validate(text);
+
+        // Deserialize the YAML with the strict options; the text has passed every rule of the loader
+        return Deserialize(text) ?? new FileAssertConfigData();
     }
+
+    /// <summary>
+    ///     Deserializes text that <see cref="FileAssertConfigSchema.Validate"/> has accepted.
+    /// </summary>
+    /// <param name="text">The validated YAML text of the configuration.</param>
+    /// <returns>The data, or null for an empty document.</returns>
+    private static FileAssertConfigData? Deserialize(string text) =>
+        YamlSerializer.Deserialize<FileAssertConfigData>(
+            text, YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow));
 
     /// <summary>
     ///     Runs all tests that match the provided filters, reporting results via the context.

@@ -228,3 +228,36 @@ a `---` marker, and 100 nested flow sequences.
 `The configuration holds more than one YAML document (line 5, column 1)`; and `maximum nesting depth of 64`.
 
 **Requirement coverage**: `FileAssert-Configuration-Yaml12`.
+
+#### Configuration_EveryEntryPoint_UnsafeYaml_IsRefused
+
+**Scenario** (negative): A valid configuration followed by a file entry that repeats `pattern`, by a second document
+that is valid, by a second document with a syntax error, and by a second document with an alias that has no anchor,
+is loaded with every way to load a configuration: `FileAssertConfig.ReadFromFile`, `Parse`, `LoadData`,
+`FileAssertConfigSchema.Validate`, and the fuzz harness's `TargetSupport.LoadFileData`.
+
+**Expected**: Every entry point throws a `YamlException` whose description starts with `Duplicate key pattern` for the
+repeated key and with `The configuration holds more than one YAML document` for the three others, so no entry point
+skips the safeguards of `YamlLoader`.
+
+**Requirement coverage**: `FileAssert-Configuration-Yaml12`.
+
+#### Configuration_FuzzConfigTarget_UnsafeYaml_IsTheSameConfigurationError
+
+**Scenario** (negative): The same three kinds of refused text (a repeated key, a second document, a syntax error in a
+second document) are loaded with `FileAssertConfig.Parse` and run through the fuzz configuration target.
+
+**Expected**: The failure of `Parse` is a documented configuration error (`Program.IsExpectedError`) and the target
+handles the text without reporting a crash, so the fuzzer sees the same errors that a user sees.
+
+**Requirement coverage**: `FileAssert-Configuration-Yaml12`.
+
+#### Configuration_FuzzLoadFileData_FixedConfiguration_UsesTheSafeLoadPath
+
+**Scenario**: The fuzz harness reads a valid fixed configuration and one that repeats `pattern` with
+`TargetSupport.LoadFileData`.
+
+**Expected**: The valid one gives its first file entry (`a.txt`); the other throws a `YamlException` that starts with
+`Duplicate key pattern`.
+
+**Requirement coverage**: `FileAssert-Configuration-Yaml12`.

@@ -1419,10 +1419,40 @@ public class FileAssertConfigTests
     public void FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal()
     {
         // Act
-        var data = FileAssertConfig.Deserialize("tests:\n  - name: t\n    files:\n      - pattern: a\n        min: 010\n");
+        var data = FileAssertConfig.LoadData("tests:\n  - name: t\n    files:\n      - pattern: a\n        min: 010\n");
 
         // Assert
-        Assert.Equal(10, data!.Tests![0].Files![0].Min);
+        Assert.Equal(10, data.Tests![0].Files![0].Min);
+    }
+
+    /// <summary>
+    ///     Verifies that loading the data of an empty or comment-only document gives empty data, and a null text is
+    ///     refused.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_EmptyDocument_ReturnsEmptyDataAndNullThrows()
+    {
+        // Act
+        var empty = FileAssertConfig.LoadData(string.Empty);
+        var comment = FileAssertConfig.LoadData("# nothing\n");
+
+        // Assert
+        Assert.Null(empty.Tests);
+        Assert.Null(comment.Tests);
+        Assert.Throws<ArgumentNullException>(() => FileAssertConfig.LoadData(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key is reported by the load of the data, before the deserializer sees it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation()
+    {
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.LoadData("teests: []\n"));
+
+        // Assert
+        Assert.Contains("Unknown key 'teests'", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

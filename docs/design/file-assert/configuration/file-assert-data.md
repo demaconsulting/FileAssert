@@ -243,8 +243,9 @@ the Modeling subsystem factory methods. An unknown key is reported before deseri
 
 #### Callers
 
-- **Populated by**: `SharpYaml.YamlSerializer.Deserialize<FileAssertConfigData>` in `FileAssertConfig.Deserialize`,
-  called by `FileAssertConfig.Parse` (strict: unmapped keys are errors).
+- **Populated by**: `SharpYaml.YamlSerializer.Deserialize<FileAssertConfigData>`, reached only through
+  `FileAssertConfig.LoadData` (after the schema check), called by `FileAssertConfig.Parse` (strict: unmapped keys are
+  errors).
 - **Read by reflection**: `FileAssertConfigSchema` reads the `[JsonPropertyName]` names of these classes.
 - **Consumed by**:
   - `FileAssertTest.Create(FileAssertTestData)` in the Modeling subsystem.

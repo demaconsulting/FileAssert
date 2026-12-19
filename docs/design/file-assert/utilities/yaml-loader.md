@@ -120,6 +120,7 @@ internal static class YamlLoader
 #### Callers
 
 - `FileAssertYamlAssert.Run`: the YAML file under test (`singleDocument: false`).
-- `FileAssertConfigSchema.Validate`: the configuration document (`singleDocument: true`), and `FileAssertConfig.Parse`
-  through `CreateOptions` for the strict typed deserialization.
+- `FileAssertConfigSchema.Validate`: the configuration document (`singleDocument: true`), and
+  `FileAssertConfig.LoadData` through `CreateOptions` for the strict typed deserialization, which it runs only after
+  `Validate` has accepted the text.
 - `Program.DescribeError` and `FileAssertYamlAssert.Run` use `Describe` to word a `YamlException`.

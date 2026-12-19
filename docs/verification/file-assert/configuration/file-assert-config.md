@@ -288,9 +288,28 @@ column 19)`: YAML 1.2 reads these as text.
 
 ##### FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal
 
-**Scenario**: `Deserialize` is called with `min: 010`.
+**Scenario**: `FileAssertConfig.LoadData` is called with `min: 010`.
 
 **Expected**: The value is 10, not 8.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_LoadData_EmptyDocument_ReturnsEmptyDataAndNullThrows
+
+**Scenario**: `LoadData` is called with an empty text, a comment-only text, and a null text.
+
+**Expected**: The first two return empty data (no `Tests`); the null text throws an `ArgumentNullException`.
+
+**Boundary / error path**: Empty document and null guard of the single safe load path.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+
+##### FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation
+
+**Scenario**: `LoadData` is called with the misspelled key `teests`.
+
+**Expected**: An `InvalidOperationException` that names `Unknown key 'teests'`, so the schema check runs before the
+deserializer.
 
 **Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
 
