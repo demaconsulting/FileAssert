@@ -9,7 +9,7 @@
       ]
     },
     "demaconsulting.pandoctool": {
-      "version": "3.14.0",
+      "version": "3.15.0",
       "commands": [
         "pandoc"
       ]
@@ -57,7 +57,7 @@
       ]
     },
     "demaconsulting.sbommark.tool": {
-      "version": "0.1.5",
+      "version": "0.1.6",
       "commands": [
         "sbommark"
       ]
