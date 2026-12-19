@@ -26,6 +26,15 @@ output with the `exit` and `expect` values of the example. The text files that t
 are test data in `TestData/HelpExamples/`; the PDF manual and the zip package are built by the
 test, so that no binary file is checked in.
 
+### Fuzz Testing
+
+Integration tests prove the behavior that the requirements name; they cannot show that a parser survives
+input that nobody thought of. The ten fuzz targets of `fuzz/DemaConsulting.FileAssert.Fuzz` drive the real code paths
+with generated input (configuration, text, XML, HTML, JSON, YAML, zip, PDF, environment templates, and glob patterns)
+in a scheduled campaign, and a defect that a campaign finds is kept as a regression seed in `fuzz/corpus`.
+The system-level evidence in the build is the replay of every committed seed through its target by the xUnit tests in
+`Fuzz/FuzzCorpusReplayTests.cs` on every build; the campaign is supplementary evidence outside the trace matrix.
+
 ## Test Environments
 
 Integration tests are executed across the following environments to satisfy multi-runtime and

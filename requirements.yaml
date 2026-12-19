@@ -51,6 +51,8 @@ includes:
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
   - docs/reqstream/ots/tools/sbommark.yaml
+  - docs/reqstream/ots/tools/sharpfuzz.yaml
+  - docs/reqstream/ots/tools/libfuzzer.yaml
   # cspell:ignore yamldotnet pdfkitcore pdfkitlayout pdfkitsigning htmlagilitypack filescope
   - docs/reqstream/ots/yamldotnet.yaml
   - docs/reqstream/ots/pdfkitcore.yaml

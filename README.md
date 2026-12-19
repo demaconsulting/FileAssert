@@ -134,7 +134,8 @@ Generated documentation includes:
 ## Contributing
 
 See [CONTRIBUTING.md][link-contributing] for guidelines on reporting bugs, suggesting features, and submitting pull
-requests.
+requests. The input parsers are also fuzz tested; see the [fuzz testing guide][link-fuzzing] for how to run the
+fuzzer and how to keep a finding as a regression test.
 
 ## Support
 
@@ -171,6 +172,7 @@ By contributing to this project, you agree that your contributions will be licen
 [link-security]: https://sonarcloud.io/dashboard?id=demaconsulting_FileAssert
 [link-nuget]: https://www.nuget.org/packages/DemaConsulting.FileAssert
 [link-contributing]: https://github.com/demaconsulting/FileAssert/blob/main/CONTRIBUTING.md
+[link-fuzzing]: https://github.com/demaconsulting/FileAssert/blob/main/fuzz/README.md
 [link-issues]: https://github.com/demaconsulting/FileAssert/issues
 [link-discussions]: https://github.com/demaconsulting/FileAssert/discussions
 [link-continuous-compliance]: https://github.com/demaconsulting/ContinuousCompliance
