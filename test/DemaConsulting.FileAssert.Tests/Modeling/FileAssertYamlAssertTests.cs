@@ -615,6 +615,24 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a document that makes the YAML parser throw <see cref="ArgumentException"/> (an alias after a
+    ///     NUL character in a plain scalar, found by fuzzing) fails that file cleanly and does not throw.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_AliasAfterNulInScalar_FailsFileCleanly()
+    {
+        // Arrange - the smallest document found that made the node loader throw ArgumentException
+        var query = new FileAssertQueryData { Query = "name" };
+
+        // Act
+        var errors = RunQuery(": a\0*b", query);
+
+        // Assert - one parse failure for the file
+        var error = Assert.Single(errors);
+        Assert.Contains("could not be parsed as a YAML document", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that an entry stream that fails with <see cref="InvalidDataException"/> (the exception that
     ///     corrupt archive data raises) fails that file with the reason and does not throw.
     /// </summary>

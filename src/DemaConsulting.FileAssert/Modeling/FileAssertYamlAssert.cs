@@ -146,11 +146,12 @@ internal sealed class FileAssertYamlAssert
             context.WriteError($"File '{displayPath}' could not be parsed as a YAML document");
             return;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or ArgumentException)
         {
             // The YAML parser reports a document nested beyond its depth limit, and some malformed scalars, as an
-            // InvalidOperationException rather than a YamlException; corrupt archive data is an InvalidDataException.
-            // Either one fails this file, with the reason.
+            // InvalidOperationException rather than a YamlException, and a node it cannot construct (for example an
+            // alias after an undecodable character) as an ArgumentException; corrupt archive data is an
+            // InvalidDataException. Each one fails this file, with the reason.
             context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
             return;
         }
