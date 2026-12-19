@@ -788,4 +788,25 @@ public class ConfigurationTests
         var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Contains("'attachments' has min greater than max", ex.Message);
     }
+
+    /// <summary>
+    ///     Verifies that hostile configuration text (nesting far beyond the YAML parser's limit, and an unknown
+    ///     key of enormous length) is reported as a configuration error, promptly and with a short message.
+    /// </summary>
+    [Fact]
+    public void Configuration_HostileConfig_DeepNestingAndHugeKey_ReportConfigurationError()
+    {
+        // Arrange - a deeply nested document, and a document with an unknown key of one million characters
+        var deep = new string('[', 100_000);
+        var hugeKey = $"? {new string('k', 1_000_000)}\n: 1\n";
+
+        // Act
+        var deepError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
+        var keyError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
+
+        // Assert - both are configuration errors; the second message does not echo the whole key
+        Assert.Contains("YAML parser", deepError.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key '", keyError.Message, StringComparison.Ordinal);
+        Assert.True(keyError.Message.Length < 200, keyError.Message.Length.ToString());
+    }
 }

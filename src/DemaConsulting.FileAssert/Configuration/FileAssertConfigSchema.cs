@@ -80,6 +80,17 @@ internal static class FileAssertConfigSchema
     private const int MinSegmentKeyLength = 3;
 
     /// <summary>
+    ///     The longest unknown key (in characters) for which a suggestion is attempted, and the longest key text
+    ///     echoed in a message.
+    /// </summary>
+    /// <remarks>
+    ///     The longest known key is far shorter than this and a suggestion is at most two edits away, so no known key
+    ///     can be close to a longer key. The cap also bounds the memory of the distance table, which grows with the
+    ///     product of the two lengths, so a key of any length is handled in constant space.
+    /// </remarks>
+    internal const int MaxSuggestKeyLength = 64;
+
+    /// <summary>
     ///     The explicit YAML tag that marks a scalar as null whatever its text (<c>!!null</c>).
     /// </summary>
     private const string NullTag = "tag:yaml.org,2002:null";
@@ -105,7 +116,9 @@ internal static class FileAssertConfigSchema
     ///     the position of the problem.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown for the first problem in document order: an unknown key (the message names the key, its
+    ///     Thrown when the YAML parser gives up on the document, for example because it is nested beyond the
+    ///     parser's depth limit (the message says so and carries the parser's reason); otherwise thrown for the
+    ///     first problem in document order: an unknown key (the message names the key, its
     ///     path, its line and column, and a suggestion when a known key is close), an empty section, a key
     ///     with no value, an empty value (a string key whose value is blank), or an empty list item (a null
     ///     item, or a blank tag). Each message names the key or item, its path, and its line and column.
@@ -118,7 +131,17 @@ internal static class FileAssertConfigSchema
         // Parse the text into a node graph that keeps the position of every key
         using var reader = new StringReader(yamlText);
         var stream = new YamlStream();
-        stream.Load(reader);
+        try
+        {
+            stream.Load(reader);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The parser reports a document nested beyond its depth limit (and some malformed scalars) as an
+            // InvalidOperationException; name the configuration so the one-line error makes sense on its own
+            throw new InvalidOperationException(
+                $"The configuration could not be read by the YAML parser (is it nested too deeply?): {ex.Message}", ex);
+        }
 
         // An empty or comment-only document has no node to check
         if (stream.Documents.Count == 0)
@@ -143,7 +166,10 @@ internal static class FileAssertConfigSchema
     /// </remarks>
     /// <param name="key">The unknown key as written in the configuration file.</param>
     /// <param name="known">The known keys of the mapping, in declaration order.</param>
-    /// <returns>The suggested known key, or null when no known key is close enough.</returns>
+    /// <returns>
+    ///     The suggested known key, or null when no known key is close enough or the key is longer than
+    ///     <see cref="MaxSuggestKeyLength"/>.
+    /// </returns>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="key"/> or <paramref name="known"/> is null.
     /// </exception>
@@ -152,6 +178,12 @@ internal static class FileAssertConfigSchema
         // Validate input before comparing
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(known);
+
+        // A key longer than any known key can be near none of them, so skip the comparison and its table
+        if (key.Length > MaxSuggestKeyLength)
+        {
+            return null;
+        }
 
         // Compare in one normal form so that case and underscore-for-hyphen slips are tolerated
         var normalized = key.ToLowerInvariant().Replace('_', '-');
@@ -583,6 +615,10 @@ internal static class FileAssertConfigSchema
     {
         // Name the key, where it is, and where it is written (full path, so it can be found in a long file)
         var shown = key ?? "<non-scalar key>";
+        if (shown.Length > MaxSuggestKeyLength)
+        {
+            shown = shown[..MaxSuggestKeyLength] + "...";
+        }
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
         var message = $"Unknown key '{shown}' {where} (line {keyNode.Start.Line}, column {keyNode.Start.Column})";
 

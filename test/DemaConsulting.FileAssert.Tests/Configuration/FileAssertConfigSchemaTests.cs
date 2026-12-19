@@ -1197,4 +1197,75 @@ public class FileAssertConfigSchemaTests
         Assert.Throws<ArgumentNullException>(() => FileAssertConfigSchema.EditDistance(null!, "a"));
         Assert.Throws<ArgumentNullException>(() => FileAssertConfigSchema.EditDistance("a", null!));
     }
+
+    /// <summary>
+    ///     Verifies that a configuration nested far beyond the YAML parser's depth limit is reported as a
+    ///     configuration error that names the parser, instead of a bare parser message.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError()
+    {
+        // Arrange - 100,000 nested flow sequences
+        var yaml = new string('[', 100_000);
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the message says it is the configuration and carries the parser's reason
+        Assert.StartsWith("The configuration could not be read by the YAML parser", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("maximum depth", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Suggest returns no suggestion for a key longer than the cap, without comparing it (a
+    ///     one-megabyte key must neither allocate a huge table nor take long).
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Suggest_KeyLongerThanCap_ReturnsNull()
+    {
+        // Arrange - a key of one million characters and a known key list
+        var key = new string('a', 1_000_000);
+
+        // Act
+        var suggestion = FileAssertConfigSchema.Suggest(key, ["tests", "files", "name"]);
+
+        // Assert
+        Assert.Null(suggestion);
+    }
+
+    /// <summary>
+    ///     Verifies that Suggest still finds a close key when the key is exactly at the cap.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Suggest_KeyAtCap_StillCompared()
+    {
+        // Arrange - a key at the cap that is not close to any known key
+        var key = new string('a', FileAssertConfigSchema.MaxSuggestKeyLength);
+
+        // Act
+        var suggestion = FileAssertConfigSchema.Suggest(key, ["tests", "files", "name"]);
+
+        // Assert - compared (no exception) and found nothing close
+        Assert.Null(suggestion);
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key of huge length is reported with the key cut to the cap and no
+    ///     suggestion, so the message stays short.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion()
+    {
+        // Arrange - an explicit key (an implicit YAML key is limited to 1,024 characters) of 200,000 characters
+        var key = new string('k', 200_000);
+        var yaml = $"? {key}\n: 1\n";
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the message holds the first 64 characters and "...", not the whole key
+        Assert.StartsWith($"Unknown key '{new string('k', 64)}...' at the top level", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("did you mean", ex.Message, StringComparison.Ordinal);
+        Assert.True(ex.Message.Length < 200, ex.Message.Length.ToString());
+    }
 }
