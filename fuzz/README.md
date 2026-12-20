@@ -17,11 +17,16 @@ FileAssert reads files that it does not control. A *target* is one real code pat
   contained surprise as a defect.
 - A hang, an out-of-memory condition, and a stack overflow cannot be caught. They are found by the limits of the
   driver (`-timeout=30` seconds, `-rss_limit_mb=4096`, and the .NET heap limit, all set by `run-fuzz.ps1`, which the
-  scheduled workflow runs) and are the main findings of the PDF, zip, and YAML targets. The replay tests in the normal
-  build enforce a time deadline of 30 seconds per seed (a hang fails the test and names the seed) but do not isolate
-  memory exhaustion: that is caught by the scheduled libFuzzer runs, not by the normal test run.
+  scheduled workflow runs) and are the main findings of the PDF, zip, and YAML targets. The managed memory of the
+  target is capped by the .NET heap limit (`DOTNET_GCHeapHardLimit`, 4 GiB): `libfuzzer-dotnet` runs the target as a
+  child process, so `-rss_limit_mb` measures the native driver and is only a backstop, and native memory of the
+  target is not capped. The replay (the `replay` command, and the replay tests in the normal build) enforces a time
+  deadline of 30 seconds per input through one shared mechanism (`Targets/SeedReplay.cs`): a hang fails the replay and
+  names the input, so a saved `timeout-*` artifact does not block it. Neither isolates memory exhaustion: that is
+  caught by the scheduled libFuzzer runs, not by the normal test run.
 
-**SharpFuzz** instruments the assemblies under test (FileAssert, SharpYaml, HtmlAgilityPack, PdfKit, FileScope), so
+**SharpFuzz** instruments the assemblies under test (FileAssert, SharpYaml, HtmlAgilityPack, PdfKit, FileScope,
+TestResults, HelpCards), so
 that **libFuzzer** (`libfuzzer-dotnet`) can mutate inputs toward new branches. The assembly that holds the loop
 (`DemaConsulting.FileAssert.Fuzz`) must never be instrumented: that crashes the process at start-up. The target code is
 therefore in the harness and the code under test is in the instrumented libraries.
@@ -43,7 +48,7 @@ therefore in the harness and the code under test is in the instrumented librarie
 - `environment-template`: `EnvironmentTemplate.Parse` and `TryResolve`; a canary proves that no message contains the
   template text. Handled by design: `FormatException`.
 - `glob`: `FileAssertFile.Create` and `Run` with the input as the pattern, against 25 odd entry names. Handled by
-  design: `InvalidOperationException` for an invalid pattern.
+  design: `InvalidOperationException` (exactly that type, not a subtype) for an invalid pattern.
 
 For the content and PDF targets, a failed assertion is written to the context and is handled by design.
 
@@ -85,9 +90,10 @@ Where to run it:
 - **macOS**: only `-Mode Replay` and `-Mode Build`; the driver has no macOS release.
 
 The libFuzzer limits are fixed in the script: an input that runs for 30 seconds is a hang (above the 10-second regular
-expression timeout of FileAssert), and the .NET heap is capped at 4 GiB so that a runaway allocation is an exception
-(a crash artifact) instead of a stalled machine. The longest input is 16 KiB for `config`, 256 KiB for `zip` and `pdf`,
-and 64 KiB for the others.
+expression timeout of FileAssert), and the .NET heap is capped at 4 GiB (`DOTNET_GCHeapHardLimit`, set for the target
+process) so that a runaway allocation is an exception (a crash artifact) instead of a stalled machine. The script also
+passes `-rss_limit_mb=4096`, which limits the native driver process and is only a backstop. The longest input is 16 KiB
+for `config`, 256 KiB for `zip` and `pdf`, and 64 KiB for the others.
 
 ## Without the script
 
@@ -110,7 +116,8 @@ dotnet fuzz/bin/plain/DemaConsulting.FileAssert.Fuzz.dll replay xml fuzz/work/cr
 ## Triage of a finding
 
 1. Reproduce it: `dotnet fuzz/bin/plain/DemaConsulting.FileAssert.Fuzz.dll replay {target} {artifact}` (the script
-   prints the command). The stack trace tells whether the defect is in FileAssert or in a third-party library.
+   prints the command). The replay stops an input after 30 seconds and reports it as a hang, so a `timeout-*` artifact
+   returns. The stack trace tells whether the defect is in FileAssert or in a third-party library.
 2. Minimize it: run libFuzzer with `-minimize_crash=1` on the artifact, or reduce it by hand.
 3. Fix it (a FileAssert defect), or contain it in FileAssert (a third-party defect: an input or depth cap, or a per-file
    failure) and record it in the log below.
@@ -147,6 +154,16 @@ Found by the first smoke runs of the harness (the hardening of FileAssert has co
   bytes). Reported on YamlDotNet/YamlDotNet#541.
 - .NET `ZipArchive`: an entry with a corrupt local file header throws `InvalidDataException` when the entry is opened.
   Repro: `zip/regression-corrupt-local-header.seed` (391 bytes).
+- .NET `ZipArchive`: an entry that is flagged as encrypted (or uses an unsupported compression method) makes
+  `ZipArchiveEntry.Open` throw `NotSupportedException` ("The entry's encryption method is not supported."). Found by
+  the scheduled workflow (run 50577914128, `zip` target), where the entry was itself an archive: the exception escaped
+  the archive checks and was only contained by the failure containment of the file loop, which the harness reports as
+  a crash. The entry is now reported as a clean failure of that file, with its reason, by `ZipFileContainer`. Not a
+  denial of service; no issue filed. Repro: `zip/regression-encrypted-entry.seed` (391 bytes).
+- FileAssert `YamlLoader` (found by the review of the YAML loader, not by a fuzz run): a key repeated in a YAML
+  document after the first was not refused, because only the first document was checked for repeated keys. The key
+  is now refused in every document, as an ordinary YAML error with a position.
+  Repro: `yaml/regression-duplicate-key-later-document.seed` (62 bytes).
 
 Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`; history):
 
@@ -227,7 +244,9 @@ Findings, by target:
   re-run clean. With SharpYaml: no crash, hang, out-of-memory, stack overflow, or slow input in 3.5 million executions.
 - config: the first stack overflow with YamlDotNet, through the configuration schema check; fixed and re-run clean.
   With SharpYaml: no finding in 3.3 million executions.
-- Every other target: no crash, hang, out-of-memory, or slow input in any run.
+- Every other target: no crash, hang, out-of-memory, or slow input in any run of the campaign. After the campaign, the
+  scheduled workflow (run 50577914128) found one crash in the `zip` target: the encrypted entry described in the
+  findings above, fixed and kept as a regression seed.
 
 ## Memory and time at the production limits
 

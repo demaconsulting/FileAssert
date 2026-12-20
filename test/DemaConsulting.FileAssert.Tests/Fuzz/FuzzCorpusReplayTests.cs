@@ -22,6 +22,7 @@ using System.IO.Compression;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Fuzz.Targets;
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Tests.Fuzz;
 
@@ -48,11 +49,20 @@ namespace DemaConsulting.FileAssert.Tests.Fuzz;
 public class FuzzCorpusReplayTests
 {
     /// <summary>
-    ///     How long one seed may take in a target before the replay reports a hang. A seed is a few kilobytes and a
-    ///     target handles it in milliseconds, so the deadline is generous (the fuzzer itself calls a hang after 30
-    ///     seconds) and only a real hang, never a slow machine, reaches it.
+    ///     The fixed configuration of the marker test: a text check that an entry whose content has no <c>a</c> fails.
     /// </summary>
-    private static readonly TimeSpan SeedDeadline = TimeSpan.FromSeconds(30);
+    private const string MarkerConfig = """
+        tests:
+          - name: marker-test
+            files:
+              - pattern: fuzz.zip
+                zip:
+                  files:
+                    - pattern: "**/*.txt"
+                      min: 0
+                      text:
+                        - contains: "a"
+        """;
 
     /// <summary>
     ///     Verifies that every input of the configuration corpus is handled by the configuration target.
@@ -189,30 +199,40 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
-    ///     Verifies that an archive whose entry is named with the marker text is not a crash when it is replayed
-    ///     through the zip target.
+    ///     Verifies that an archive whose entry is named with the marker text and fails a check is an ordinary
+    ///     failure, not a crash: the message that names the entry holds the marker text, and only the typed
+    ///     unexpected-failure call is a defect.
     /// </summary>
     [Fact]
     public void FuzzCorpus_Replay_ZipEntryNamedLikeMarker_IsNotACrash()
     {
-        // Arrange - an archive with one entry named like the marker, which the zip configuration does not match
+        // Arrange - an archive with one entry named like the marker whose content fails the text check (no 'a'), so
+        // that an ordinary error that names the entry, and therefore holds the marker text, is written
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             using var writer = new StreamWriter(archive.CreateEntry($"{FileAssertFile.UnexpectedFailureMarker}.txt").Open());
-            writer.Write("a text");
+            writer.Write("bcd");
         }
 
-        // Act and Assert - the target handles the input without a crash
-        FuzzTargets.Get("zip")(stream.ToArray());
+        var file = FileAssertFile.Create(TargetSupport.LoadFileData(MarkerConfig), "marker-test", InputLimits.Fuzz);
+        var context = new FuzzContext();
+
+        // Act
+        file.Run(context, new ByteArrayFileContainer("fuzz.zip", stream.ToArray()));
+
+        // Assert - the failure message holds the marker text (so a classification by text would call it a crash),
+        // and the context still reports no crash
+        Assert.Contains(context.Errors, error => error.Contains(FileAssertFile.UnexpectedFailureMarker, StringComparison.Ordinal));
+        context.AssertNoUnexpectedFailure();
     }
 
     /// <summary>
     ///     Verifies that the replay deadline reports a target that never returns as a failure that names the seed,
-    ///     and that a target that returns in time, or throws, is reported as before.
+    ///     and that a target that returns in time, or throws, is reported by its own outcome.
     /// </summary>
     [Fact]
-    public void FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure()
+    public void FuzzCorpus_SeedReplay_HangingTarget_ReportsFailureNamingSeed()
     {
         // Arrange - a seed file, a target that blocks until released, a quick target, and a throwing target
         using var release = new ManualResetEventSlim(false);
@@ -224,9 +244,9 @@ public class FuzzCorpusReplayTests
         try
         {
             // Act
-            var hangResult = Replay(hanging, seed, TimeSpan.FromMilliseconds(200));
-            var quickResult = Replay(quick, seed, TimeSpan.FromSeconds(30));
-            var throwResult = Replay(throwing, seed, TimeSpan.FromSeconds(30));
+            var hangResult = SeedReplay.Run(hanging, seed, TimeSpan.FromMilliseconds(200));
+            var quickResult = SeedReplay.Run(quick, seed, SeedReplay.DefaultDeadline);
+            var throwResult = SeedReplay.Run(throwing, seed, SeedReplay.DefaultDeadline);
 
             // Assert - the hang names the seed and the deadline; the other two behave as without a deadline
             Assert.NotNull(hangResult);
@@ -243,6 +263,52 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
+    ///     Verifies that the replay uses a deadline of 30 seconds by default, the one the fuzzer applies.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_SeedReplay_DefaultDeadline_IsThirtySeconds()
+    {
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(30), SeedReplay.DefaultDeadline);
+    }
+
+    /// <summary>
+    ///     Verifies that the replay describes an exception with its stack trace when asked, as the command line does.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_SeedReplay_IncludeStackTrace_DescribesExceptionWithStack()
+    {
+        // Arrange
+        var seed = Seeds("text")[0];
+        FuzzTargetAction throwing = _ => throw new InvalidOperationException("boom");
+
+        // Act
+        var result = SeedReplay.Run(throwing, seed, SeedReplay.DefaultDeadline, includeStackTrace: true);
+
+        // Assert - the type, the message, and a stack frame are present
+        Assert.NotNull(result);
+        Assert.StartsWith(Path.GetFileName(seed), result, StringComparison.Ordinal);
+        Assert.Contains("InvalidOperationException: boom", result, StringComparison.Ordinal);
+        Assert.Contains("   at ", result, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the replay throws an exception that signals resource exhaustion again, instead of
+    ///     reporting it as the failure of one seed.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_SeedReplay_ResourceFatalException_IsRethrown()
+    {
+        // Arrange
+        var seed = Seeds("text")[0];
+        FuzzTargetAction exhausting = _ => throw new OutOfMemoryException("exhausted");
+
+        // Act and Assert - the original exception type reaches the caller
+        var exception = Assert.Throws<OutOfMemoryException>(() => SeedReplay.Run(exhausting, seed, SeedReplay.DefaultDeadline));
+        Assert.Equal("exhausted", exception.Message);
+    }
+
+    /// <summary>
     ///     Replays every seed of a target and fails with the name of each seed that exposed a defect.
     /// </summary>
     /// <param name="target">The name of the target.</param>
@@ -254,7 +320,10 @@ public class FuzzCorpusReplayTests
         var action = FuzzTargets.Get(target);
 
         // Act - every seed is replayed so that all defects are reported at once
-        var failures = seeds.Select(seed => Replay(action, seed)).Where(failure => failure != null).ToList();
+        var failures = seeds
+            .Select(seed => SeedReplay.Run(action, seed, SeedReplay.DefaultDeadline))
+            .Where(failure => failure != null)
+            .ToList();
 
         // Assert
         Assert.True(failures.Count == 0, $"Seeds of target '{target}' that exposed a defect:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
@@ -271,46 +340,5 @@ public class FuzzCorpusReplayTests
         return Directory.Exists(folder)
             ? [.. Directory.EnumerateFiles(folder, "*.seed").Order(StringComparer.Ordinal)]
             : [];
-    }
-
-    /// <summary>
-    ///     Runs one seed through a target.
-    /// </summary>
-    /// <param name="action">The target.</param>
-    /// <param name="seed">The path of the seed file.</param>
-    /// <returns>A description of the defect the seed exposed, or null when the target handled it.</returns>
-    private static string? Replay(FuzzTargetAction action, string seed) => Replay(action, seed, SeedDeadline);
-
-    /// <summary>
-    ///     Runs one seed through a target on a background task and gives up on it after a deadline, so that a target
-    ///     that hangs fails the test instead of hanging the whole test run.
-    /// </summary>
-    /// <remarks>
-    ///     The task runs on a thread-pool thread, which is a background thread: a target that never returns keeps its
-    ///     thread, but cannot keep the test process alive. Only a time deadline is enforced here; memory exhaustion is
-    ///     found by the scheduled libFuzzer runs, which cap the memory of the process.
-    /// </remarks>
-    /// <param name="action">The target.</param>
-    /// <param name="seed">The path of the seed file.</param>
-    /// <param name="deadline">How long the target may take.</param>
-    /// <returns>A description of the defect the seed exposed, or null when the target handled it.</returns>
-    private static string? Replay(FuzzTargetAction action, string seed, TimeSpan deadline)
-    {
-        var name = Path.GetFileName(seed);
-        var data = File.ReadAllBytes(seed);
-        var task = Task.Run(() => action(data));
-        try
-        {
-            return task.Wait(deadline)
-                ? null
-                : $"{name}: did not finish within {deadline.TotalSeconds:0.###} seconds (a hang)";
-        }
-        // Generic catch is justified: any exception that escapes a target is the defect this test reports. The task
-        // wraps it in an AggregateException, whose base exception is the one the target threw.
-        catch (AggregateException ex)
-        {
-            var inner = ex.GetBaseException();
-            return $"{name}: {inner.GetType().Name}: {inner.Message}";
-        }
     }
 }

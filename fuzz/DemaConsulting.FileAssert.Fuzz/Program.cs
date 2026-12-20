@@ -20,7 +20,6 @@
 
 using DemaConsulting.FileAssert.Fuzz.Seeds;
 using DemaConsulting.FileAssert.Fuzz.Targets;
-using DemaConsulting.FileAssert.Utilities;
 using SharpFuzz;
 
 namespace DemaConsulting.FileAssert.Fuzz;
@@ -31,7 +30,8 @@ namespace DemaConsulting.FileAssert.Fuzz;
 /// <remarks>
 ///     <para>
 ///         Modes: <c>list</c> prints the target names; <c>replay {target} {file-or-folder}...</c> runs every input
-///         once, with no fuzzer, and exits 1 when any input exposes a defect; <c>fuzz {target}</c> (or no command
+///         once, with no fuzzer and with a deadline of 30 seconds per input (an input that does not finish is
+///         reported as a hang), and exits 1 when any input exposes a defect; <c>fuzz {target}</c> (or no command
 ///         with the <c>FILEASSERT_FUZZ_TARGET</c> environment variable set) runs the libFuzzer loop, in which the
 ///         instrumented code reports its coverage to the fuzzer; <c>seed {folder}</c> regenerates the seed corpora.
 ///     </para>
@@ -88,7 +88,7 @@ internal static class Program
             """
             Usage: DemaConsulting.FileAssert.Fuzz <command>
               list                              Print the fuzz target names.
-              replay <target> <path>...         Run every file (or every file under a folder) once; exit 1 on a defect.
+              replay <target> <path>...         Run every file (or every file under a folder) once, 30 seconds at most each; exit 1 on a defect or hang.
               fuzz <target>                     Run the libFuzzer loop (or set FILEASSERT_FUZZ_TARGET and give no command).
               seed <folder>                     Regenerate the seed corpora under <folder>/<target>/.
             Use fuzz/run-fuzz.ps1 for the complete workflow (build, instrument, fuzz, replay).
@@ -155,26 +155,26 @@ internal static class Program
     }
 
     /// <summary>
-    ///     Runs one input through a target and reports a defect.
+    ///     Runs one input through a target, with the replay deadline, and reports a defect.
     /// </summary>
+    /// <remarks>
+    ///     An input that does not finish within <see cref="SeedReplay.DefaultDeadline"/> is reported as a hang, so a
+    ///     saved <c>timeout-*</c> artifact does not block the replay. An exception that signals resource exhaustion
+    ///     ends the replay instead of being reported for the input: continuing under memory pressure would hide it.
+    /// </remarks>
     /// <param name="target">The target.</param>
     /// <param name="path">The path of the input file.</param>
     /// <returns>True when the input was handled; false when it exposed a defect.</returns>
     private static bool TryReplay(FuzzTargetAction target, string path)
     {
-        try
+        var failure = SeedReplay.Run(target, path, SeedReplay.DefaultDeadline, includeStackTrace: true);
+        if (failure == null)
         {
-            target(File.ReadAllBytes(path));
             return true;
         }
-        // Generic catch is justified: every exception that escapes a target is a finding, and the replay must
-        // report it for each input instead of stopping at the first. Resource exhaustion ends the replay instead:
-        // continuing under memory pressure would hide it
-        catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
-        {
-            Console.Error.WriteLine($"FAIL {path}: {ex}");
-            return false;
-        }
+
+        Console.Error.WriteLine($"FAIL {path}{Environment.NewLine}{failure}");
+        return false;
     }
 
     /// <summary>
