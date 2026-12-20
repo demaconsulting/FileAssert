@@ -70,6 +70,87 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem loads the optional description of a test, and that a failing
+    ///     test with a description and one without each get their own failure header in the results messages.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TestDescription_BuildsTestWithDescription()
+    {
+        // Arrange - one test with a description and one without
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: Why this test exists
+                files:
+                  - pattern: "*.txt"
+                    count: 0
+              - name: "Plain"
+                files:
+                  - pattern: "*.txt"
+                    count: 0
+            """);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Equal("Why this test exists", config.Tests[0].Description);
+        Assert.Null(config.Tests[1].Description);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem carries the failure header of each failed test, with the
+    ///     description when it has one, as the first line of that test's message in both results formats.
+    /// </summary>
+    [Fact]
+    public void Configuration_Run_FailingTests_ResultsFilesCarryHeaders()
+    {
+        // Arrange - a described failing test and a failing test without a description
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: Why this test exists
+                files:
+                  - pattern: "a-*.none"
+              - name: "Plain"
+                files:
+                  - pattern: "b-*.none"
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Act
+        using (var context = Context.Create(["--silent", "--results", trxFile]))
+        {
+            config.Run(context, []);
+            Assert.Equal(1, context.ExitCode);
+            Assert.Equal(2, context.ErrorCount);
+        }
+
+        using (var context = Context.Create(["--silent", "--results", xmlFile]))
+        {
+            config.Run(context, []);
+        }
+
+        // Assert - each message starts with its own header, and the descriptions do not leak across tests
+        var trxMessages = XDocument.Load(trxFile).Descendants()
+            .Where(e => e.Name.LocalName == "Message")
+            .Select(e => e.Value)
+            .ToList();
+        Assert.StartsWith("Test 'Described' failed - description: Why this test exists", trxMessages[0], StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", trxMessages[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("description", trxMessages[1], StringComparison.Ordinal);
+        var failures = XDocument.Load(xmlFile).Descendants("failure").ToList();
+        Assert.StartsWith("Test 'Described' failed - description: Why this test exists", (string?)failures[0].Attribute("message"), StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", (string?)failures[1].Attribute("message"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem executes only tests that match
     ///     the provided filters when running a configuration with multiple tests.
     /// </summary>

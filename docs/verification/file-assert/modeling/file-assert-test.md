@@ -183,3 +183,82 @@ context throws on its first error write, so the first entry fails with an except
 InvalidOperationException: context broke`, and the second entry still runs and reports its own error.
 
 **Boundary / error path**: The outermost guard of the failure containment.
+
+##### FileAssertTest_Create_Description_IsKeptTrimmed
+
+**Scenario**: `FileAssertTest.Create` is called with a description that has blanks at both ends.
+
+**Expected**: `Description` holds the text without the blanks.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-Description`.
+
+##### FileAssertTest_Create_NoDescription_IsNull
+
+**Scenario**: `FileAssertTest.Create` is called with no description.
+
+**Expected**: `Description` is `null`.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-Description`.
+
+##### FileAssertTest_Create_BlankDescription_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertTest.Create` is called with a description that is empty, only blanks, or only a tab and a line
+break.
+
+**Expected**: An `InvalidOperationException` with `Test 'Alpha' has an empty description - give it a value or remove
+it`.
+
+**Boundary / error path**: The backstop for a blank description in data not read from a configuration file.
+
+##### FileAssertTest_Run_DescribedTestFails_WritesHeaderOnceBeforeFirstError
+
+**Scenario**: A test with a description holds two entries that match nothing; it is run against a context that records
+each call in order.
+
+**Expected**: Three calls: one error note, `Test 'Docs' failed - description: The docs are generated`, then the two
+errors, each with its own `matched no files` text.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+
+##### FileAssertTest_Run_TestWithoutDescriptionFails_WritesNameOnlyHeader
+
+**Scenario**: A test without a description holds one entry that matches nothing.
+
+**Expected**: Two calls: the error note `Test 'Docs' failed` exactly, then the error. No call mentions a description or
+is empty.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+
+##### FileAssertTest_Run_PassingTest_WritesNoHeader
+
+**Scenario**: A test with a description, and a test without one, each hold an entry that passes when nothing matches.
+
+**Expected**: The context receives no call at all.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+
+##### FileAssertTest_Run_MultiLineDescription_HeaderIsOneLine
+
+**Scenario**: A failing test has a description with line breaks, indentation, and repeated blanks.
+
+**Expected**: The header is `Test 'Docs' failed - description: First line second line third line`, on one line.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+
+##### FileAssertTest_Run_FailingTest_HeaderIsNotAnError
+
+**Scenario**: A described test with two failing entries is run on a real silent `Context`.
+
+**Expected**: `ErrorCount` is 2, three messages are recorded with the header first, `OutputLines` is empty, and the
+exit code is 1.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+
+##### FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError
+
+**Scenario**: A context whose first ordinary error write throws is used with a failing test.
+
+**Expected**: The header is written first, then the failure arrives through the unexpected-error member with the
+`failed unexpectedly` text.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.

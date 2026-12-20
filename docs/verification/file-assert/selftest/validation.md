@@ -231,6 +231,14 @@ only one key, but specifies 'contains' and 'matches'`.
 with no value and `pdf: {}` each failed with exit code 1 and `Empty section '<key>' in tests[0].files[0] (line 5,
 column 9)`.
 
+##### Validation_Run_WithSilentContext_LogContainsFileAssertTestDescription
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_TestDescription` self-validation test as passed, which means a failing
+test with a description was introduced by `Test '<name>' failed - description: <description>`, a failing test without
+one by `Test '<name>' failed` on a line of its own, and a passing test wrote no `failed` text and exited with code 0.
+
 ##### Validation_Run_WithDepth_UsesSpecifiedHeadingDepth
 
 **Scenario**: `Validation.Run` is called with a context created with `["--depth", "3"]`.

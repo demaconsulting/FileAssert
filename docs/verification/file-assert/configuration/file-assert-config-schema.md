@@ -265,9 +265,11 @@ a key with no value before an empty section.
 
 ##### FileAssertConfigSchema_Validate_AllKnownKeys_NoError
 
-**Scenario**: `Validate` is called with a document that uses every key of the schema in its block.
+**Scenario**: `Validate` is called with a document that uses every key of the schema in its block, including the
+`description` of a test.
 
-**Expected**: Nothing is thrown, so the check never rejects a key that the format defines.
+**Expected**: Nothing is thrown, so the check never rejects a key that the format defines, and `description` is a
+known key of a test.
 
 ##### FileAssertConfigSchema_Validate_EveryDtoPropertyHasAlias
 
@@ -453,3 +455,39 @@ known key.
 
 **Expected**: An `InvalidOperationException` whose message starts with `Unknown key '` followed by the first 64
 characters and `...`, has no suggestion, and is shorter than 200 characters.
+
+##### FileAssertConfigSchema_Validate_TestDescription_IsAccepted
+
+**Scenario**: `Validate` is called with a test whose `description` is a plain string, a double-quoted string, a
+double-quoted string folded over two lines, a plain multi-line string, a `|` block scalar, and a `>` block scalar.
+
+**Expected**: No exception is thrown for any form.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
+
+##### FileAssertConfigSchema_Validate_DescriptionOnFileEntry_IsUnknownKey
+
+**Scenario**: `Validate` is called with a `description` key inside a file entry.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Unknown key 'description' in
+tests[0].files[0] (line 5, column 9)`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
+
+##### FileAssertConfigSchema_Validate_BlankDescription_ThrowsEmptyValueWithLocation
+
+**Scenario**: `Validate` is called with `description: ""` and with a description of only blanks on a test.
+
+**Expected**: An `InvalidOperationException` with `Empty value for 'description' in tests[0] (line 3, column 5) - give
+it a value or remove it`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
+
+##### FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue
+
+**Scenario**: `Validate` is called with `description:` and with `description: ~` on a test.
+
+**Expected**: An `InvalidOperationException` with `Key 'description' in tests[0] has no value (line 3, column 5) - give
+it a value or remove it`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.

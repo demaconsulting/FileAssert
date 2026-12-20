@@ -126,6 +126,11 @@ internal static class SeedGenerator
         yield return FromText("config", "empty-section", "tests:\n  - name: empty\n    files:\n      - pattern: \"*.txt\"\n        text:\n");
         yield return FromText(
             "config",
+            "description",
+            "tests:\n  - name: folded\n    description: \"A description that\n      continues on a second line\"\n    files:\n      - pattern: \"*.txt\"\n  - name: block\n    description: |\n      Literal block\n      with two lines\n    files:\n      - pattern: \"*.md\"\n");
+        yield return FromText("config", "description-blank", "tests:\n  - name: blank\n    description: \"   \"\n    files:\n      - pattern: \"*.txt\"\n");
+        yield return FromText(
+            "config",
             "yaml-features",
             "# a comment\nanchors:\n  base: &base\n    pattern: \"*.md\"\ntests:\n  - name: \"quoted: name\"\n    files:\n      - <<: *base\n        text:\n          - does-not-contain-regex: 'TODO|FIXME'\n");
     }

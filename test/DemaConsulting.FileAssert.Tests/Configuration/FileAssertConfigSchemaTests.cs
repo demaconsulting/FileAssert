@@ -471,6 +471,80 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
+    ///     Verifies that Validate accepts the optional description of a test in every YAML string form, including
+    ///     multi-line ones.
+    /// </summary>
+    /// <param name="descriptionLines">The lines that declare the description, placed under the test name.</param>
+    [Theory]
+    [InlineData("description: Plain text")]
+    [InlineData("description: \"Quoted text\"")]
+    [InlineData("description: \"Folded double-quoted text that\n      continues on a second line\"")]
+    [InlineData("description: Plain text that\n      continues on a second line")]
+    [InlineData("description: |\n      Literal block\n      with two lines")]
+    [InlineData("description: >\n      Folded block\n      with two lines")]
+    public void FileAssertConfigSchema_Validate_TestDescription_IsAccepted(string descriptionLines)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: a\n    {descriptionLines}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert - no exception
+        FileAssertConfigSchema.Validate(yaml);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a description on a file entry as an unknown key, because only a test
+    ///     has a description.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_DescriptionOnFileEntry_IsUnknownKey()
+    {
+        // Arrange
+        const string Yaml = "tests:\n  - name: a\n    files:\n      - pattern: a\n        description: Why\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        Assert.StartsWith(
+            "Unknown key 'description' in tests[0].files[0] (line 5, column 9)",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a blank description with its location, the same as any blank value.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: a\n    description: \"\"\n    files:\n      - pattern: a\n")]
+    [InlineData("tests:\n  - name: a\n    description: '   '\n    files:\n      - pattern: a\n")]
+    public void FileAssertConfigSchema_Validate_BlankDescription_ThrowsEmptyValueWithLocation(string yaml)
+    {
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(
+            "Empty value for 'description' in tests[0] (line 3, column 5) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a description written with no value, with its location.
+    /// </summary>
+    /// <param name="valueText">What follows the key: nothing or a null.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ~")]
+    public void FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue(string valueText)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: a\n    description:{valueText}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(
+            "Key 'description' in tests[0] has no value (line 3, column 5) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that Validate reports a test entry written with no name value.
     /// </summary>
     [Fact]
@@ -890,6 +964,7 @@ public class FileAssertConfigSchemaTests
         const string Yaml = """
             tests:
               - name: all
+                description: Every key of the schema is accepted
                 tags: [a, b]
                 files:
                   - pattern: "*.x"

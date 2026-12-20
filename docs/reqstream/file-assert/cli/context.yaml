@@ -175,6 +175,24 @@ sections:
                   - Context_Messages_Silent_AreRecordedInOrder
                   - Context_Messages_Warning_IsNotRecorded
 
+              - id: FileAssert-Context-ErrorNote
+                title: |
+                  The Context class shall write an error note to the error console unless the silent flag
+                  is set and to the log file, and record it with the error messages, without marking the
+                  context as having errors, counting it as an error, or recording it as output.
+                justification: |
+                  A failed test is introduced by a header that is part of the failure report but is not
+                  a failure itself. The header must follow the silent flag and the log file like the
+                  errors it introduces, and be recorded with them so the results file carries it, yet it
+                  must not change the exit code or the per-test outcome, which are derived from the
+                  error count.
+                tests:
+                  - Context_WriteErrorNote_NotSilent_WritesToErrorConsole
+                  - Context_WriteErrorNote_Silent_DoesNotWriteToConsole
+                  - Context_WriteErrorNote_WritesToLogFile
+                  - Context_WriteErrorNote_DoesNotChangeExitCodeOrErrorCount
+                  - Context_WriteErrorNote_IsRecordedInErrorMessagesAndNotOutputLines
+
               - id: FileAssert-Context-Depth
                 title: The Context class shall parse a --depth argument between 1 and 6 for markdown heading depth.
                 justification: |

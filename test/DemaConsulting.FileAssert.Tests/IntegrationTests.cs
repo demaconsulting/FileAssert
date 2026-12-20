@@ -1588,6 +1588,273 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Reads the lines of a log file written by the tool.
+    /// </summary>
+    /// <param name="logFile">The log file.</param>
+    /// <returns>The lines of the log, without line terminators.</returns>
+    private static string[] ReadLogLines(string logFile) => File.ReadAllLines(logFile);
+
+    /// <summary>
+    ///     Test that a failing test with a description is introduced by one header line that carries the description,
+    ///     on the console and in the log file, once for the test and directly before its first error line.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog()
+    {
+        // Arrange - a described test with two failing entries
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: The documentation files are generated
+                files:
+                  - pattern: "a-*.none"
+                  - pattern: "b-*.none"
+            """);
+        const string Header = "Test 'Docs' failed - description: The documentation files are generated";
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+
+        // Assert - exit code 1, the header on the console, and in the log once, directly before the first error
+        Assert.Equal(1, exitCode);
+        Assert.Contains(Header, output);
+        var lines = ReadLogLines(logFile);
+        var headerIndex = Array.IndexOf(lines, Header);
+        Assert.True(headerIndex >= 0, "The header is missing from the log");
+        Assert.Equal(1, lines.Count(l => l == Header));
+        Assert.Contains("pattern 'a-*.none' in test 'Docs' matched no files", lines[headerIndex + 1], StringComparison.Ordinal);
+        Assert.Contains("pattern 'b-*.none' in test 'Docs' matched no files", lines[headerIndex + 2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a failing test without a description is introduced by a header that names only the test, with no
+    ///     separator, placeholder, or empty line.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader()
+    {
+        // Arrange - a test without a description whose only entry fails
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                files:
+                  - pattern: "a-*.none"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+
+        // Assert - the header line is exactly the name-only text and the error line follows it directly
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Test 'Docs' failed", output);
+        Assert.DoesNotContain("description", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("(none)", output);
+        var lines = ReadLogLines(logFile);
+        var headerIndex = Array.IndexOf(lines, "Test 'Docs' failed");
+        Assert.True(headerIndex >= 0, "The name-only header is missing from the log");
+        Assert.Contains("pattern 'a-*.none' in test 'Docs' matched no files", lines[headerIndex + 1], StringComparison.Ordinal);
+        Assert.DoesNotContain(lines.Skip(headerIndex), string.IsNullOrWhiteSpace);
+    }
+
+    /// <summary>
+    ///     Test that a passing test writes no header, with or without a description.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PassingTest_ShowsNoHeader()
+    {
+        // Arrange - a described test and a test without a description that both pass
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: The present file exists
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+              - name: "Plain"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert - nothing mentions a failure or the description
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("failed", output);
+        Assert.DoesNotContain("The present file exists", output);
+    }
+
+    /// <summary>
+    ///     Test that with <c>--silent</c> the failure header is not written to the console but is in the log file.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingDescribedTest_Silent_LogOnly()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: The documentation files are generated
+                files:
+                  - pattern: "a-*.none"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output, "dotnet", _dllPath, "--silent", "--config", configPath, "--log", logFile);
+
+        // Assert - the console is silent, the log has the header, and the exit code is the same as without it
+        Assert.Equal(1, exitCode);
+        Assert.Equal(string.Empty, output);
+        Assert.Contains(
+            "Test 'Docs' failed - description: The documentation files are generated",
+            ReadLogLines(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a failing test records its header first in the failure message of the TRX and JUnit results
+    ///     files, and that the passing test beside it carries no message.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader()
+    {
+        // Arrange - a failing described test, a failing test without a description, and a passing test
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: The documentation files are generated
+                files:
+                  - pattern: "a-*.none"
+              - name: "Plain"
+                files:
+                  - pattern: "b-*.none"
+              - name: "Passing"
+                description: The present file exists
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var trxExit = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", trxFile);
+        var xmlExit = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", xmlFile);
+
+        // Assert - exit codes are unchanged and each failure message begins with its header
+        Assert.Equal(1, trxExit);
+        Assert.Equal(1, xmlExit);
+        var trxMessages = System.Xml.Linq.XDocument.Load(trxFile).Descendants()
+            .Where(e => e.Name.LocalName == "Message")
+            .Select(e => e.Value)
+            .ToList();
+        Assert.Equal(2, trxMessages.Count);
+        Assert.StartsWith("Test 'Described' failed - description: The documentation files are generated", trxMessages[0], StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", trxMessages[1], StringComparison.Ordinal);
+        var failures = System.Xml.Linq.XDocument.Load(xmlFile).Descendants("failure").ToList();
+        Assert.Equal(2, failures.Count);
+        Assert.StartsWith("Test 'Described' failed - description: The documentation files are generated", (string?)failures[0].Attribute("message"), StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", (string?)failures[1].Attribute("message"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a multi-line description is shown as one line with its whitespace collapsed.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MultiLineDescription_HeaderIsOneLine()
+    {
+        // Arrange - a folded double-quoted description over two lines, and a failing entry
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: "The documentation is generated and
+                  contains the dependency report"
+                files:
+                  - pattern: "a-*.none"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--log", logFile);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Test 'Docs' failed - description: The documentation is generated and contains the dependency report",
+            ReadLogLines(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a blank description is reported as a configuration error with its location.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_BlankDescription_ReportsLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: ""
+                files:
+                  - pattern: "*.txt"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Empty value for 'description' in tests[0] (line 3, column 5) - give it a value or remove it",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that a description on a file entry is reported as an unknown key, because only a test has one.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                files:
+                  - pattern: "*.txt"
+                    description: Why
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Unknown key 'description' in tests[0].files[0] (line 5, column 9)", output);
+    }
+
+    /// <summary>
     ///     Test that a minimum file count constraint returns a non-zero exit code when too few files are found.
     /// </summary>
     [Fact]

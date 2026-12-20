@@ -375,7 +375,8 @@ temporary `.xml` path, and at least one assertion fails.
 **Scenario**: `FileAssertConfig.Run` is called with a silent context whose `ResultsFile` is a `.trx`
 path, for one test whose text assertion fails.
 
-**Expected**: The exit code is 1, and the `<Message>` of the TRX `<Output>` contains the error message
+**Expected**: The exit code is 1, and the `<Message>` of the TRX `<Output>` starts with the failure header
+(`Test 'LicenseCheck' failed`) and contains the error message
 the context recorded for the test, which names the missing text.
 
 **Boundary / error path**: The silent flag does not remove the message from the file.
@@ -385,7 +386,27 @@ the context recorded for the test, which names the missing text.
 **Scenario**: The same failing test is run with a `.xml` results path.
 
 **Expected**: The exit code is 1, and the single `<failure>` element has a non-empty `message`
-attribute that contains the error message the context recorded for the test.
+attribute that contains the failure header and the error message the context recorded for the test.
+
+##### FileAssertConfig_Run_FailingDescribedTest_TrxMessageStartsWithDescriptionHeader
+
+**Scenario**: `FileAssertConfig.Run` is called with a silent context whose `ResultsFile` is a `.trx` path, for a
+failing test with a description and a passing test with a description.
+
+**Expected**: The exit code is 1 and one error is counted (the header is not an error). The `<Message>` of the failing
+result starts with `Test 'Failing' failed - description: The license header is present` on its own line followed by the
+error text; the passing result has no `<Message>`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsFailureMessages`.
+
+##### FileAssertConfig_Run_FailingDescribedTest_JUnitMessageCarriesDescriptionHeader
+
+**Scenario**: The failing described test is run with a `.xml` results path.
+
+**Expected**: The exit code is 1, and the `<failure>` element's message (and text) contains `Test 'Failing' failed -
+description: The license header is present`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsFailureMessages`.
 
 ##### FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
 
@@ -436,3 +457,20 @@ of an existing file.
 assertion configuration (pages, metadata, text rules).
 
 **Expected**: The PDF assertion config is correctly deserialized with all fields populated.
+
+##### FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText
+
+**Scenario**: `FileAssertConfig.ReadFromFile` is called with a YAML file whose first test has a folded double-quoted
+description over two lines and whose second test has a `|` block scalar description.
+
+**Expected**: The first description is `First part and second part`, and the second holds its two lines.
+
+**Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.
+
+##### FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull
+
+**Scenario**: `FileAssertConfig.Parse` is called with a configuration whose tests have no `description`.
+
+**Expected**: Every test has a `null` description.
+
+**Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.

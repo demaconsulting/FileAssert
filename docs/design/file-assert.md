@@ -104,11 +104,17 @@ The following sequence describes the normal execution path:
        `System.IO.Compression.ZipFile`; reports an immediate error if the archive cannot be
        opened, otherwise matches entry names against each configured glob pattern and enforces
        the declared count constraints.
-8. Rule violations and parse failures are recorded via `context.WriteError`. A condition that does
+8. Rule violations and parse failures are recorded via `context.WriteError`. The first error of a failed test is
+   preceded by one failure header, written by `FileAssertTest.Run` through `context.WriteErrorNote`: `Test '<name>'
+   failed`, followed by ` - description: <description>` (collapsed to one line) when the test has a description. The
+   header is not an error, so it does not count and does not change the exit code; it is written once per failed test
+   and never for a passing test. A condition that does
    not fail the file, such as a PDF page with too much text to analyze fully, is reported via
    `context.WriteWarning`, which does not change the exit code.
 9. After all tests complete, if `context.ResultsFile` is set, `FileAssertConfig.Run` writes
-   TRX or JUnit XML results (format determined by the file extension) to the specified path.
+   TRX or JUnit XML results (format determined by the file extension) to the specified path. A configuration that
+   cannot be loaded never reaches this step: no results file is written, the error is printed, and the exit code is 1,
+   with no pseudo test result.
    `context.ExitCode` reflects whether any errors occurred.
 10. When `--validate` is used with `--results`, `Validation.Run` writes TRX or JUnit XML
     results to the file specified by `context.ResultsFile`.
@@ -198,7 +204,9 @@ a log file that cannot be opened, are found while the `Context` is being created
 `--silent` and `--log` take effect, so they are always printed to stderr and never logged. Every
 error found after that (a rule violation, a parse failure, a results file that cannot be written)
 is reported through `Context.WriteError`: `--silent` hides it from the console, `--log` records
-it, and the exit code is 1 either way. An expected failure that escapes to `Program.Main` instead
+it, and the exit code is 1 either way. The failure header that introduces a failed test is reported through
+`Context.WriteErrorNote`, which follows `--silent` and `--log` in the same way but is not an error and does not
+change the exit code. An expected failure that escapes to `Program.Main` instead
 of being reported through the context (such as a configuration file that is not valid YAML) is
 printed to stderr as `Error: {message}` like an argument error: it is always printed, never
 logged, and gives exit code 1.
@@ -410,6 +418,12 @@ Outputs:
   public API surface to what is strictly necessary.
 - **Error accumulation**: Failures are accumulated via `Context.WriteError` rather than
   exceptions, so all assertions in a run are reported in a single pass.
+- **One header per failed test**: A failed test is introduced by a single header line that names it and carries its
+  optional description (see *FileAssertTest Design*), so the failure output explains itself. The header is an error
+  note, not an error, so it cannot change the exit code or the outcome of a test.
+- **No results file without a loadable configuration**: When the configuration cannot be loaded no test has run, so
+  the tool prints the error and exits 1 and writes neither a results file nor a pseudo test result. The exit code and
+  the console error are the failure signal; a pipeline that continues after a failed step handles the missing file.
 - **Lazy file-type parsing**: A file is only parsed as a structured document (PDF, XML, HTML,
   YAML, JSON, or zip archive) if the corresponding assertion block is declared in the YAML configuration.
   This avoids unnecessary I/O and third-party library invocations for files that are only

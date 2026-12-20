@@ -128,8 +128,14 @@ fileassert --results results.xml
 
 A failed test carries the reason it failed in the results file: the message of the failed assertion
 appears in the `<Output>` of the TRX result and in the `message` of the JUnit `<failure>`, so a CI test
-report shows the cause without the log. The messages are recorded even with `--silent`, and the exit code
-is the same as without a results file.
+report shows the cause without the log. The message begins with the failure header of the test (see
+*Test Descriptions*), which carries the description of the test when it has one. The messages are recorded even
+with `--silent`, and the exit code is the same as without a results file.
+
+FileAssert writes no results file when the configuration cannot be loaded (a missing file, invalid YAML, an unknown
+key, or an empty section, for example): it prints the error to the console and exits with code 1, and it does not
+add a pseudo test result in its place. The exit code and the console error are the failure signal, so a pipeline
+that continues after a failed step, to publish the results for example, has to handle a missing results file.
 
 ## Self-Validation
 
@@ -191,9 +197,10 @@ Example validation report:
 ✓ FileAssert_UnknownKey - Passed
 ✓ FileAssert_MultiKeyRule - Passed
 ✓ FileAssert_EmptySection - Passed
+✓ FileAssert_TestDescription - Passed
 
-Total Tests: 19
-Passed: 19
+Total Tests: 20
+Passed: 20
 Failed: 0
 ```
 
@@ -225,6 +232,9 @@ Each test proves specific functionality works correctly:
 - **`FileAssert_MultiKeyRule`** - a text rule with more than one key is reported as an error that names the keys.
 - **`FileAssert_EmptySection`** - a section written with no value, such as `text:`, or as `{}`, such as `pdf: {}`,
   is reported as an error with its path, its line and column.
+- **`FileAssert_TestDescription`** - a failed test is introduced by one header line,
+  `Test '<name>' failed - description: <description>` when it has a description and `Test '<name>' failed` when it has
+  none, and a passing test has no header.
 
 ## Silent Mode
 
@@ -274,7 +284,11 @@ reported the same way. Errors found later, such as a failed assertion, a pattern
 (`Error: no test matches '<filter>'`), a missing default configuration file
 (`Error: No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be
 written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
-the log file by `--log`, and still give exit code 1.
+the log file by `--log`, and still give exit code 1. The failure header of a failed test (see *Test Descriptions*)
+follows `--silent` and `--log` in the same way, and it is not an error: it does not change the exit code.
+
+When the configuration cannot be loaded, no `--results` file is written (see *Running Tests*): the error on the
+console and exit code 1 are the signal.
 
 A warning, such as a PDF page with too much text to analyze fully, is printed to standard error
 with a `Warning:` prefix. It follows `--silent` and `--log` too, and it never changes the exit code.
@@ -353,14 +367,14 @@ archive that announces more is refused without its list of entries being read; a
 # FileAssert YAML Format
 
 The tests file (`.fileassert.yaml` by default) defines one or more named tests. Each test specifies a
-set of files using a glob pattern, optional tags for filtering, and one or more acceptance criteria. The file is
-read as YAML 1.2 (see *YAML Version*).
+set of files using a glob pattern, an optional description, optional tags for filtering, and one or more acceptance
+criteria. The file is read as YAML 1.2 (see *YAML Version*).
 
 ```yaml
 # .fileassert.yaml
 tests:
   - name: TestProject_BinariesExist
-    # Application binaries exist
+    description: "Application binaries exist"
     tags: [smoke, release]
     files:
       - pattern: "bin/**/*.exe"
@@ -369,7 +383,7 @@ tests:
         min: 1
 
   - name: TestProject_ConfigValid
-    # Config file size is reasonable
+    description: "Config file size is reasonable"
     tags: [config]
     files:
       - pattern: "config/settings.json"
@@ -380,7 +394,7 @@ tests:
           - does-not-contain: "password123"
 
   - name: TestProject_LogsValid
-    # Log files match expected pattern
+    description: "Log files match expected pattern"
     tags: [logs]
     files:
       - pattern: "logs/*.log"
@@ -389,7 +403,7 @@ tests:
           - does-not-contain-regex: "FATAL|CRITICAL"
 
   - name: TestProject_ReportValid
-    # PDF report meets requirements
+    description: "PDF report meets requirements"
     tags: [report]
     files:
       - pattern: "output/report.pdf"
@@ -404,7 +418,7 @@ tests:
             - contains: "Executive Summary"
 
   - name: TestProject_XmlConfigValid
-    # XML configuration has required elements
+    description: "XML configuration has required elements"
     tags: [config]
     files:
       - pattern: "config/settings.xml"
@@ -413,7 +427,7 @@ tests:
             min: 1
 
   - name: TestProject_HtmlValid
-    # HTML document has required structure
+    description: "HTML document has required structure"
     tags: [web]
     files:
       - pattern: "docs/index.html"
@@ -422,7 +436,7 @@ tests:
             count: 1
 
   - name: TestProject_AppYamlConfigValid
-    # Application YAML config has required keys
+    description: "Application YAML config has required keys"
     tags: [config]
     files:
       - pattern: "config/appsettings.yaml"
@@ -431,7 +445,7 @@ tests:
             count: 1
 
   - name: TestProject_AppJsonConfigValid
-    # Application JSON config has required keys
+    description: "Application JSON config has required keys"
     tags: [config]
     files:
       - pattern: "config/appsettings.json"
@@ -440,7 +454,7 @@ tests:
             count: 1
 
   - name: TestProject_PackageValid
-    # Distribution zip contains required entries with full assertion suite
+    description: "Distribution zip contains required entries with full assertion suite"
     tags: [package]
     files:
       - pattern: "output/package.zip"
@@ -456,6 +470,44 @@ tests:
               text:
                 - contains: "MIT License"
 ```
+
+## Test Descriptions
+
+A test can have an optional `description`: a string that says what the test shows or why it exists. Only a test has
+one; on a file entry or any other block it is an unknown key (see *Unknown Keys, Empty Sections, and Rules with
+Several Keys*). The description can be written in any YAML string form, plain, quoted, or as a `|` or `>` block
+scalar, and can span several lines. A blank description (`description: ""` or only blanks) is an error with its
+position, like any blank value, and `description:` with no value is an error too:
+
+```text
+Error: Empty value for 'description' in tests[0] (line 3, column 5) - give it a value or remove it
+Error: Key 'description' in tests[0] has no value (line 3, column 5) - give it a value or remove it
+```
+
+Every test that fails is introduced by one header line, written once for the test and before its first error line.
+The header names the test and, when the test has a description, the description. The error lines themselves are
+reported as usual. A test with a description:
+
+```text
+Test 'Pandoc_BuildNotesHtml' failed - description: Build Notes HTML was generated by Pandoc
+File 'docs/build_notes/generated/build_notes.html' does not contain expected text 'Dependency Report'
+File 'docs/build_notes/generated/build_notes.html' does not contain expected text 'DemaConsulting.TestResults'
+```
+
+A failed test without a description is introduced by its name alone: no separator, no placeholder, and no empty line:
+
+```text
+Test 'Pandoc_BuildNotesHtml' failed
+File 'docs/build_notes/generated/build_notes.html' does not contain expected text 'Dependency Report'
+```
+
+A passing test prints no header. Every run of whitespace in a description, including its line breaks, is collapsed
+to a single space, so the header is always one line, however the description is written.
+
+The header is not an error: it is not counted as one and never changes the exit code. It follows `--silent` and
+`--log` like the failed assertions it introduces (hidden from the console by `--silent`, written to the log file by
+`--log`). It is the first line of the failure message of the test in the `--results` file; the format of the TRX
+and JUnit files does not change. The description does not select tests: use `tags` for that.
 
 ## YAML Version
 
@@ -631,8 +683,9 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   The check covers every block of the format: tests, file entries, `text` rules, `pdf` and its sub-blocks, `xml`,
   `html`, `json`, `yaml`, and `zip` blocks at any nesting depth. Only the first unknown key is reported, so fix
   it and run again for the next one. Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
-  A key that is written for another tool, such as `description` on a test, is an unknown key: remove it or write it
-  as a YAML comment. YAML merge keys (`<<`) are not supported.
+  A key that is written for another tool is an unknown key: remove it or write it as a YAML comment. A test accepts
+  a `description` (see *Test Descriptions*), but a file entry or any other block does not. YAML merge keys (`<<`)
+  are not supported.
 - **An unknown tag, or a key that is written twice.** A YAML tag that is not one of the seven tags of YAML 1.2
   (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`) would be ignored and the value read as plain
   text, and the first of two equal keys in a mapping would be lost, so both are errors with their position (see

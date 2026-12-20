@@ -92,7 +92,9 @@ Execution proceeds as follows:
    c. If results serialization is active, a `TestResult` is appended, built by `CreateResult`, with outcome
       `Passed` when no new errors were recorded, or `Failed` when
       `context.ErrorCount` increased during the test's execution. Its `ErrorMessage` is
-      the error messages recorded during the test joined with line breaks, and its
+      the error messages recorded during the test joined with line breaks (the first of them is the failure header
+      of the test, `Test '<name>' failed`, with ` - description: <description>` when the test has one, which
+      `FileAssertTest.Run` records as an error note; a passing test records none), and its
       `SystemOutput` is the output lines recorded during the test joined the same way;
       each is empty when the test recorded none.
 6. When results serialization is active, the results file is written in TRX format
@@ -117,8 +119,10 @@ The serializers write `ErrorMessage` and `SystemOutput` into the results: the TR
 attribute and text. A failed test therefore shows the reason for the failure in a CI test report
 without opening the log. The messages are recorded whether or not `--silent` is set, because
 `--silent` only hides the console. They are the messages the assertion units report, which never
-contain a secret such as a PDF password, so the results file holds none. The exit code is
-unaffected.
+contain a secret such as a PDF password, so the results file holds none. The failure header is the first line of a
+failed test's message, so a CI test report shows the name and the description of the test without a change to the
+format of either file; the header is an error note, not an error, so the outcome and the exit code are unaffected. The
+exit code is unaffected.
 
 #### YAML Configuration Format
 
@@ -127,6 +131,7 @@ The top-level YAML structure is:
 ```yaml
 tests:
   - name: "Test Name"
+    description: "What the test shows"
     tags:
       - tag1
       - tag2

@@ -533,6 +533,12 @@ internal sealed class FileAssertTestData
     public string? Name { get; set; }
 
     /// <summary>
+    ///     Gets or sets the optional description of this test, shown when the test fails.
+    /// </summary>
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
+
+    /// <summary>
     ///     Gets or sets the optional list of tags used for test filtering.
     /// </summary>
     [JsonPropertyName("tags")]

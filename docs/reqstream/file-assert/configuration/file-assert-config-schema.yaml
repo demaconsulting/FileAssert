@@ -120,6 +120,24 @@ sections:
                   - FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem
                   - FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt
 
+              - id: FileAssert-FileAssertConfigSchema-TestDescription
+                title: |
+                  The FileAssertConfigSchema class shall accept the optional description of a test in any
+                  YAML string form, including a multi-line one, report a blank description or one written
+                  with no value with its key, path, line, and column, and keep a description anywhere but
+                  on a test an unknown key.
+                justification: |
+                  The description is documentation of a test, so a block scalar or a folded quoted string
+                  that spans lines must be accepted. A blank description adds nothing and is reported like
+                  every other blank value, and a description on a file entry or another block would never
+                  be shown, so it stays an unknown key that the user can fix.
+                tests:
+                  - FileAssertConfigSchema_Validate_TestDescription_IsAccepted
+                  - FileAssertConfigSchema_Validate_DescriptionOnFileEntry_IsUnknownKey
+                  - FileAssertConfigSchema_Validate_BlankDescription_ThrowsEmptyValueWithLocation
+                  - FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_AllKnownKeys_NoError
+
               - id: FileAssert-FileAssertConfigSchema-ExcessiveNesting
                 title: |
                   The FileAssertConfigSchema class shall report a configuration nested beyond the fixed nesting

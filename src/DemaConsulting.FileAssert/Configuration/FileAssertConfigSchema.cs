@@ -69,7 +69,10 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         default an empty or whitespace-only string is rejected; for the text rule keys and the PDF
 ///         metadata <c>contains</c> and <c>matches</c> only the empty string is rejected, because a
 ///         whitespace-only text is something to look for; the PDF <c>password</c> accepts any string,
-///         because an empty password is the empty user password. The modeling classes keep their own checks
+///         because an empty password is the empty user password. The optional <c>description</c> of a test
+///         follows the default policy, so a blank one (<c>description: ""</c>) is reported as an empty value and
+///         one with no value (<c>description:</c>) as a key with no value; on any block other than a test it is an
+///         unknown key. The modeling classes keep their own checks
 ///         as a backstop for objects that are built without a configuration file.
 ///     </para>
 /// </remarks>

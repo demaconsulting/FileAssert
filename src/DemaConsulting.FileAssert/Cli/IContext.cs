@@ -56,6 +56,19 @@ internal interface IContext
     void WriteUnexpectedError(string message) => WriteError(message);
 
     /// <summary>
+    ///     Writes a line of failure output that is part of the report of a failure but is not an error itself,
+    ///     such as the header that introduces the error lines of a failed test.
+    /// </summary>
+    /// <remarks>
+    ///     A context that implements it reports the line like an error (the error console unless silent, the log
+    ///     file, and the recorded error messages) but does not mark the context as having errors and does not
+    ///     count it, so it cannot change the exit code or the outcome of a run. The default implementation
+    ///     writes an ordinary line of output, so a context that does not distinguish the two keeps working.
+    /// </remarks>
+    /// <param name="message">The line to write.</param>
+    void WriteErrorNote(string message) => WriteLine(message);
+
+    /// <summary>
     ///     Writes a warning message. A warning does not mark the context as having errors.
     /// </summary>
     /// <param name="message">The warning message to write.</param>

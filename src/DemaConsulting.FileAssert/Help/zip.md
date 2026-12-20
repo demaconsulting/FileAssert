@@ -6,7 +6,7 @@ aliases:
   - nupkg
 tags:
   - reference
-order: 8
+order: 9
 see-also:
   - configuration
 examples:

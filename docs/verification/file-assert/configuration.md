@@ -151,6 +151,22 @@ context, once with a `.trx` results path and once with an `.xml` results path.
 **Expected**: The `<Message>` of the TRX file and the `message` attribute of the JUnit `<failure>`
 element both contain the text that the failed assertion names.
 
+#### Configuration_Run_FailingTests_ResultsFilesCarryHeaders
+
+**Scenario**: A configuration file with a failing test that has a description and a failing test without one is run
+twice with a silent context, once with a `.trx` results path and once with an `.xml` results path.
+
+**Expected**: The exit code is 1 and two errors are counted. In both files the message of the first test starts with
+`Test 'Described' failed - description: Why this test exists`, and the message of the second starts with `Test 'Plain'
+failed` and does not mention a description, so each test carries only its own header.
+
+#### Configuration_LoadYaml_TestDescription_BuildsTestWithDescription
+
+**Scenario**: A configuration file with one test that has a `description` and one that has none is loaded with
+`FileAssertConfig.ReadFromFile`.
+
+**Expected**: The first test has the description, and the second has none (`null`).
+
 #### Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
 
 **Scenario**: A YAML file with a `pdf:` block whose `password` refers to a unique environment

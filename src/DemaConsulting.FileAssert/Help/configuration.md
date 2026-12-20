@@ -131,6 +131,7 @@ a `pattern` and the checks that the matching files must pass (full file:
 ## Keys
 
 - name: Required. The name of the test, which a filter can select.
+- description: Optional. Why the test exists; shown when it fails ([[descriptions]]). Tests only.
 - tags: A list of tags, which a filter can also select.
 - files: The list of file entries of the test.
 - pattern: Required in a file entry. A glob, such as `docs/**/*.md`.
@@ -200,13 +201,12 @@ Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean
 
 A top-level key is reported as `Unknown key 'teests' at the top level
 (line 1, column 1) - did you mean 'tests'?`. The check covers every
-block of the file, including `pdf`, `xml`, `html`, `json`, `yaml`, and
-nested `zip` blocks, and it runs before the checks for nothing to run
+block of the file, and it runs before the checks for nothing to run
 (above), so a misspelled `tests` is reported as an unknown key. Only the
 first unknown key is reported; fix it and run again for the next
 (example: [[#unknown-key-run]]). A text rule with more than one key is an error as well ([[text]]).
-When a suite fails after an upgrade because of an unused key, such as
-`description`, remove the key or write it as a YAML comment.
+When a suite fails because of a key that was written for another tool,
+remove it or write it as a YAML comment.
 
 ## Empty sections
 

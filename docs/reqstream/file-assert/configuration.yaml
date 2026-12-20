@@ -151,6 +151,24 @@ sections:
               - FileAssert-FileAssertConfig-ResultsFailureMessages
             tests:
               - Configuration_Run_FailingTest_ResultsFilesCarryFailureMessage
+              - Configuration_Run_FailingTests_ResultsFilesCarryHeaders
+
+          - id: FileAssert-Configuration-TestDescription
+            title: |
+              The Configuration subsystem shall accept an optional description on each test of the
+              configuration file, build the test with it, and reject a blank description, or a
+              description anywhere but on a test, when the file is loaded.
+            justification: |
+              A description says why a test exists and is shown when the test fails, so it must be
+              part of the test suite configuration. Rejecting a blank description, or one on an entry
+              that would never show it, while the file is loaded keeps the key strict like the rest of
+              the file.
+            children:
+              - FileAssert-FileAssertData-TestDescription
+              - FileAssert-FileAssertConfigSchema-TestDescription
+              - FileAssert-FileAssertTest-Description
+            tests:
+              - Configuration_LoadYaml_TestDescription_BuildsTestWithDescription
 
           - id: FileAssert-Configuration-PdfDocumentChecksOptions
             title: |

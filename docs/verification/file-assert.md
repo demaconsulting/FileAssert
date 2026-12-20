@@ -431,6 +431,64 @@ contain the text that the failed assertion names. The password scenario
 `IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults` shows that the messages in the
 results hold no secret.
 
+### IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
+
+**Scenario**: A test with a description and two failing file entries is run with `--config` and `--log`.
+
+**Expected**: Exit code 1; the console and the log both contain `Test 'Docs' failed - description: The documentation
+files are generated`; the log holds it exactly once, directly before the first error line, and the second error line
+follows the first.
+
+### IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader
+
+**Scenario**: A test without a description and one failing file entry is run with `--config` and `--log`.
+
+**Expected**: Exit code 1; the log has the line `Test 'Docs' failed` exactly, the error line follows it directly, no
+line from the header to the end is empty, and neither the output nor the header mentions a description or a placeholder
+such as `(none)`.
+
+### IntegrationTest_PassingTest_ShowsNoHeader
+
+**Scenario**: A test with a description and a test without one, both passing, are run with `--config`.
+
+**Expected**: Exit code 0; the output contains neither `failed` nor the description.
+
+### IntegrationTest_FailingDescribedTest_Silent_LogOnly
+
+**Scenario**: A failing described test is run with `--silent`, `--config`, and `--log`.
+
+**Expected**: Exit code 1; the console output is empty; the log contains the header.
+
+### IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader
+
+**Scenario**: A failing described test, a failing test without a description, and a passing described test are run twice
+with `--silent`, once with `--results <path>.trx` and once with `--results <path>.xml`.
+
+**Expected**: Exit code 1 both times; each file holds two failure messages, which start with
+`Test 'Described' failed - description: The documentation files are generated` and `Test 'Plain' failed`; the passing
+test has no message.
+
+### IntegrationTest_MultiLineDescription_HeaderIsOneLine
+
+**Scenario**: A test whose description is a double-quoted string folded over two lines fails, with `--silent` and
+`--log`.
+
+**Expected**: The log holds the header on one line with the two lines of the description joined by a single space.
+
+### IntegrationTest_BlankDescription_ReportsLocation
+
+**Scenario**: A test with `description: ""` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty value for 'description' in tests[0] (line 3, column 5) -
+give it a value or remove it`.
+
+### IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
+
+**Scenario**: A file entry with a `description` key is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Unknown key 'description' in tests[0].files[0] (line 5, column
+9)`.
+
 ### IntegrationTest_MinCountConstraint_TooFewFiles_ReturnsNonZero
 
 **Scenario**: A `min` constraint is configured but fewer than the required number of files exist.

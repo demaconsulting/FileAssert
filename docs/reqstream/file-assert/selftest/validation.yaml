@@ -222,6 +222,18 @@ sections:
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertEmptySection
 
+              - id: FileAssert-Validation-TestDescriptionTest
+                title: |
+                  The Validation class shall include a self-test that verifies a failed test is introduced
+                  by a header line that carries its description when it has one, and that a passing test
+                  has no header.
+                justification: |
+                  Demonstrates in the deployment environment that a failed test names itself, with its
+                  description, before its error lines, with and without a description, and that a passing
+                  test stays quiet.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertTestDescription
+
               - id: FileAssert-Validation-NullContext
                 title: The Validation class shall reject a null context argument.
                 justification: |

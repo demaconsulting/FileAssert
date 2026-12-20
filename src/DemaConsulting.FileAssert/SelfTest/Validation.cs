@@ -76,6 +76,9 @@ internal static partial class Validation
         RunMultiKeyRuleTest(context, testResults);
         RunEmptySectionTest(context, testResults);
 
+        // Run the test for the failure header and the description of a test
+        RunTestDescriptionTest(context, testResults);
+
         // Calculate totals
         var totalTests = testResults.Results.Count;
         var passedTests = testResults.Results.Count(t => t.Outcome == DemaConsulting.TestResults.TestOutcome.Passed);

@@ -11,14 +11,16 @@ file.
 
 #### Class Structure
 
-`Validation` is implemented as a `partial class` spread across 11 source files:
+`Validation` is implemented as a `partial class` spread across 12 source files:
 `Validation.cs`, `ValidationFile.cs`, `ValidationText.cs`, `ValidationHtml.cs`,
 `ValidationXml.cs`, `ValidationYaml.cs`, `ValidationJson.cs`, `ValidationPdf.cs`,
-`ValidationZip.cs`, `ValidationNothingChecked.cs`, and `ValidationInvalidConfig.cs`. The orchestrating
+`ValidationZip.cs`, `ValidationNothingChecked.cs`, `ValidationInvalidConfig.cs`, and `ValidationDescription.cs`. The
+orchestrating
 `Run()` method and shared utilities remain in `Validation.cs`; each per-type test method lives in its own
 file, the five tests for runs that must fail because nothing was checked share
-`ValidationNothingChecked.cs`, and the three tests for configuration that must be rejected share
-`ValidationInvalidConfig.cs`.
+`ValidationNothingChecked.cs`, the three tests for configuration that must be rejected share
+`ValidationInvalidConfig.cs`, and the test for the failure header and the description of a test is in
+`ValidationDescription.cs`.
 
 ##### Run Method
 
@@ -59,7 +61,7 @@ Entry point for self-validation. Executes the following steps:
 | `FileAssert_UnknownKey` |
 | `FileAssert_MultiKeyRule` |
 | `FileAssert_EmptySection` |
-
+| `FileAssert_TestDescription` |
 The first eleven tests exercise success paths. The next five expect the run to fail with exit code 1 and to
 write a specific message, which proves that a run that checks nothing is not reported as a pass:
 
@@ -86,6 +88,13 @@ The last three expect the run to fail for configuration that the tool would othe
 - `FileAssert_EmptySection`: `text:` with no value fails with
   `Empty section 'text' in tests[0].files[0] (line 5, column 9)`, and `pdf: {}` fails with
   `Empty section 'pdf' in tests[0].files[0] (line 5, column 9)`.
+
+One more test checks the failure header of a test (`ValidationDescription.cs`):
+
+- `FileAssert_TestDescription`: a failing test with a `description` fails with
+  `Test 'FileAssert_TestDescription_Described' failed - description: The present file is at least 1000 bytes`, a failing
+  test without one fails with `Test 'FileAssert_TestDescription_Plain' failed` on a line of its own, and a passing test
+  writes no `failed` text and exits 0.
 
 Each test is dispatched via `RunValidationTest`, which handles the common boilerplate:
 
@@ -211,6 +220,8 @@ width of the value column of the information table.
 | `RunUnknownKeyTest(Context, TestResults)` *(private)* |
 | `RunMultiKeyRuleTest(Context, TestResults)` *(private)* |
 | `RunEmptySectionTest(Context, TestResults)` *(private)* |
+| `RunTestDescriptionTest(Context, TestResults)` *(private)* |
+| `RunExpectingNoHeader(string, string)` *(private)* |
 | `RunCapturing(string[])` *(private)* |
 | `RunExpectingFailure(string[], string, string)` *(private)* |
 | `RunValidationTest(Context, TestResults, string, Func<string?>)` *(private)* |

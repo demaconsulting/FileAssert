@@ -222,7 +222,8 @@ log file contains both the zip filename and the entry name as breadcrumbs.
 **Scenario**: A `FileAssertTest` holds two file assertions: the first checks an archive whose only entry has a
 damaged local file header, the second checks a healthy file with a rule it does not satisfy.
 
-**Expected**: `Run` does not throw; exactly two errors are written: the damaged entry could not be read as text
+**Expected**: `Run` does not throw; the test's failure header (`Test 'Mixed' failed`) is written first, then exactly two
+errors: the damaged entry could not be read as text
 (with the reason), then the healthy file's own rule failure, proving the later file was still checked; no message
 carries the unexpected-failure marker.
 
@@ -232,7 +233,8 @@ carries the unexpected-failure marker.
 queried with `count(//a)`, a YAML file of 100,000 nested sequences, JSON with an escaped lone surrogate in a property
 name, and an HTML page queried with `count(//p)`.
 
-**Expected**: `Run` does not throw; exactly one error is written for each file, in order, each naming the file or
+**Expected**: `Run` does not throw; the failure header (`Test 'Hostile' failed`) is written first, then exactly one
+error for each file, in order, each naming the file or
 query and its cause; none carries the unexpected-failure marker.
 
 #### Modeling_YamlContentSemantics_TagsDocumentsAndDuplicateKeys_BehaveAsDocumented
@@ -241,7 +243,8 @@ query and its cause; none carries the unexpected-failure marker.
 `!custom`, a file that repeats the key `a`, a file of two documents queried for the key of the first and (with `count:
 0`) for the key of the second, and a file with the value `yes`.
 
-**Expected**: `Run` does not throw; exactly one error is written, for the file that repeats the key, and it holds
+**Expected**: `Run` does not throw; the failure header (`Test 'YamlContent' failed`) is written first, then exactly one
+error, for the file that repeats the key, and it holds
 `could not be parsed as a YAML document` and `Duplicate key a (line 2, column 1)`; the tagged file, the two-document
 file, and the `yes` file are checked without error.
 
@@ -254,7 +257,19 @@ nesting, eight entries, 16 KiB expanded) and holds six file assertions: a 40,000
 an XML document nested 20 levels deep, an archive of nine entries, an archive of three 10 KiB text entries, and a
 healthy file that does not satisfy its rule.
 
-**Expected**: `Run` does not throw; seven errors are written in order, each naming its limit and its value: the text
+**Expected**: `Run` does not throw; the failure header (`Test 'Limits' failed`) is written first, then seven errors in
+order, each naming its limit and its value: the text
 content, the XML document size, the XML nesting, the entry count, the second and third entry of the bomb archive (the
 expanded-bytes budget is spent after the first), and the rule failure of the healthy file, proving the file after the
 limits was still checked; none carries the unexpected-failure marker.
+
+#### Modeling_FailingTest_ReportsHeaderOnce_WithOrWithoutDescription
+
+**Scenario**: A described test with two failing entries, a test without a description with one failing entry, and a
+described test that passes are run one after another on one context.
+
+**Expected**: Three errors are counted but five messages are recorded: `Test 'Described' failed - description: Why this
+test exists` is the first message, `Test 'Plain' failed` is the fourth (each directly before the errors of its own
+test), and nothing mentions the passing test.
+
+**Requirement coverage**: `FileAssert-Modeling-FailureHeader`.

@@ -5,7 +5,7 @@ aliases:
   - metadata
 tags:
   - reference
-order: 7
+order: 8
 see-also:
   - text
   - configuration

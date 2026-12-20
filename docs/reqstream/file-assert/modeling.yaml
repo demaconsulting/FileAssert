@@ -54,6 +54,21 @@ sections:
             tests:
               - Modeling_ExecuteChain_ReportsFailuresThroughContext
 
+          - id: FileAssert-Modeling-FailureHeader
+            title: |
+              The Modeling subsystem shall introduce each failed test with one header line, naming the
+              test and carrying its description when it has one, and shall not report a header for a
+              passing test.
+            justification: |
+              A reader of the failure output needs to know which test failed and why it exists before
+              reading the error lines. Verifying the header at the subsystem level proves that a header
+              reaches the context once per failed test, with and without a description, beside the
+              unchanged errors of the file and rule layers.
+            children:
+              - FileAssert-FileAssertTest-FailureHeader
+            tests:
+              - Modeling_FailingTest_ReportsHeaderOnce_WithOrWithoutDescription
+
           - id: FileAssert-Modeling-NoMatchingFiles
             title: |
               The Modeling subsystem shall report a file pattern that matches no file, including a pattern

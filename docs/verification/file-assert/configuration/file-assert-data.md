@@ -78,6 +78,11 @@ The following named scenarios exercise the `FileAssertData` schema indirectly vi
   `FileAssertConfig.ReadFromFile` throw `InvalidOperationException`.
   Covered by: `FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException`.
 
+- **A test description is mapped** — The `description` key of a test maps to `FileAssertTestData.Description`, absent
+  when not written, and a folded or block scalar arrives as one text.
+  Covered by: `FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText` and
+  `FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull`.
+
 #### Coverage
 
 `FileAssertData` objects are verified indirectly by every `FileAssertConfig_ReadFromFile_*` test

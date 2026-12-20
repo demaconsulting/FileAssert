@@ -120,6 +120,52 @@ sections:
           - IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
           - IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults
 
+      - id: FileAssert-System-TestDescription
+        title: |
+          The FileAssert tool shall accept an optional description on each test of the configuration
+          file, including a multi-line one, and shall report a blank description, or a description
+          anywhere but on a test, as a configuration error that names its location.
+        justification: |
+          A test is easier to maintain and its failure easier to read when it says why it exists. The
+          description belongs to the test, so a file entry or another block that carries one would
+          never show it, and a blank one adds nothing; both are mistakes that the strict configuration
+          reports like every other.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-TestDescription
+        tests:
+          - IntegrationTest_PassingTest_ShowsNoHeader
+          - IntegrationTest_MultiLineDescription_HeaderIsOneLine
+          - IntegrationTest_BlankDescription_ReportsLocation
+          - IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
+
+      - id: FileAssert-System-FailureHeader
+        title: |
+          The FileAssert tool shall introduce each failed test, once and before its first error line,
+          with a header line on the console and in the log file, `Test '<name>' failed` when the test
+          has no description and `Test '<name>' failed - description: <description>` on one line when
+          it has one; it shall not write a header for a passing test, and the header shall not change
+          the exit code, the number of errors, the error messages, or the format of the results
+          files, in which it is the first line of the failure message of the test.
+        justification: |
+          Many failure lines do not say which test they belong to, and none says why the test exists.
+          A header per failed test gives the reader the name and the purpose before the details. It is
+          written for every failed test, with no placeholder, so the output is uniform; it is not an
+          error, so a pipeline sees the same exit code; it follows the silent flag and the log file
+          like the failure it introduces; and the results files carry it as the start of the failure
+          message, so a CI test report shows it too.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-FailureHeader
+          - FileAssert-Cli-ErrorNotes
+          - FileAssert-Configuration-ResultsFailureMessages
+        tests:
+          - IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
+          - IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader
+          - IntegrationTest_PassingTest_ShowsNoHeader
+          - IntegrationTest_FailingDescribedTest_Silent_LogOnly
+          - IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader
+
       - id: FileAssert-System-TestFiltering
         title: |
           The FileAssert tool shall run only the tests whose name or tags match any of the

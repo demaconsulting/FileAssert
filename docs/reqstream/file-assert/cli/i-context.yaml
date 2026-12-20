@@ -22,3 +22,15 @@ sections:
                   - Context_WriteLine_NotSilent_WritesToConsole
                   - Context_WriteError_SetsErrorExitCode
                   - Context_WriteWarning_DoesNotChangeExitCodeOrErrorCount
+
+              - id: FileAssert-IContext-ErrorNote
+                title: |
+                  The IContext interface shall define a WriteErrorNote member for a line of failure output
+                  that is not an error, with a default implementation that writes an ordinary line of
+                  output.
+                justification: |
+                  Test code and the fuzz harness implement the contract with only the members they need.
+                  A default implementation keeps them compiling and working, while Context overrides it
+                  to report the note like failure output without counting an error.
+                tests:
+                  - IContext_WriteErrorNote_DefaultImplementation_WritesLine

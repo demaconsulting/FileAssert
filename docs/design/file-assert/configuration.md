@@ -92,6 +92,7 @@ The top-level YAML structure is:
 ```yaml
 tests:
   - name: "Test Name"
+    description: "What the test shows"
     tags:
       - tag1
     files:

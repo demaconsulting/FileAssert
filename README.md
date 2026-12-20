@@ -37,6 +37,8 @@ FileAssert provides:
 - 🗂️ **JSON and YAML Queries**: Count the nodes a dot-notation path selects in JSON and YAML files
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips
 - 🏷️ **Tag Filtering**: Run a subset of the tests by name or tag, such as `smoke` or `release`
+- 💬 **Test Descriptions**: An optional `description` says why a test exists, and a failed test is introduced by one
+  header line (`Test 'NAME' failed - description: ...`) so the output explains itself
 - 📊 **TRX and JUnit Results**: Saves test results for CI test reports with `--results`, written in one step so a
   reader never sees a partial file
 - 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, or when a run checks nothing, so it can gate a
@@ -67,6 +69,7 @@ Describe the files to check in `.fileassert.yaml`:
 ```yaml
 tests:
   - name: Release_OutputsValid
+    description: The release package and the user guide are built
     tags: [release]
     files:
       - pattern: "output/*.nupkg"

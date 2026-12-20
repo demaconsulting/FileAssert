@@ -273,7 +273,10 @@ internal sealed class FileAssertConfig
     /// <param name="outputLinesBefore">The number of <see cref="Context.OutputLines"/> before the test ran.</param>
     /// <returns>
     ///     A result that is failed when an error was recorded, with the error messages joined as its message and the
-    ///     output lines joined as its standard output; each is empty when the test recorded none.
+    ///     output lines joined as its standard output; each is empty when the test recorded none. The message of a
+    ///     failed test begins with the failure header (<c>Test '{name}' failed</c>, followed by
+    ///     <c> - description: {description}</c> when the test has a description), because the header is recorded with
+    ///     the error messages; a passing test has no header, so its message stays empty.
     /// </returns>
     internal static DemaConsulting.TestResults.TestResult CreateResult(
         Context context,

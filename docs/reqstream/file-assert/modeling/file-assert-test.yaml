@@ -99,3 +99,41 @@ sections:
                   everything else.
                 tests:
                   - FileAssertTest_Run_FileEntryThrows_FailsAndRunsNextEntry
+
+              - id: FileAssert-FileAssertTest-Description
+                title: |
+                  The FileAssertTest class shall keep the optional description of a test, trimmed at both
+                  ends, expose none when the test has none, and reject an empty or whitespace description
+                  when it is created, naming the test.
+                justification: |
+                  The description is shown when the test fails, so a blank one would add nothing and is a
+                  mistake to report. Rejecting it when the test is created, with a message that names the
+                  test, keeps the description a usable value even when the data does not come from the
+                  configuration schema check, in the same way as the tags and the name.
+                tests:
+                  - FileAssertTest_Create_Description_IsKeptTrimmed
+                  - FileAssertTest_Create_NoDescription_IsNull
+                  - FileAssertTest_Create_BlankDescription_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertTest-FailureHeader
+                title: |
+                  The FileAssertTest class shall, when a test fails, report one header line before the
+                  first error of the test, `Test '<name>' failed` when the test has no description and
+                  `Test '<name>' failed - description: <description>` when it has one, with every run of
+                  whitespace in the description collapsed to one space; the header shall be reported as
+                  an error note, not as an error, shall not be reported for a passing test, and shall
+                  leave every error message of the test unchanged.
+                justification: |
+                  A line of failure output rarely says why its test exists, and many do not name the test.
+                  One header per failed test names the test and carries its description, so a reader of a
+                  long log finds the purpose beside the failure. A header that does not depend on the
+                  description keeps the output uniform, and a test without a description needs no
+                  placeholder. The header is a note, so it cannot change the outcome or the exit code, and
+                  the error messages stay exactly as the results files and the tests already expect them.
+                tests:
+                  - FileAssertTest_Run_DescribedTestFails_WritesHeaderOnceBeforeFirstError
+                  - FileAssertTest_Run_TestWithoutDescriptionFails_WritesNameOnlyHeader
+                  - FileAssertTest_Run_PassingTest_WritesNoHeader
+                  - FileAssertTest_Run_MultiLineDescription_HeaderIsOneLine
+                  - FileAssertTest_Run_FailingTest_HeaderIsNotAnError
+                  - FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError

@@ -1103,6 +1103,44 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem reports one failure header for a failing test, before its first
+    ///     error, with the description when it has one and without it otherwise, and none for a passing test.
+    /// </summary>
+    [Fact]
+    public void Modeling_FailingTest_ReportsHeaderOnce_WithOrWithoutDescription()
+    {
+        // Arrange - a described failing test, a failing test without a description, and a described passing test
+        using var tempDir = new TemporaryDirectory();
+        var failing = new FileAssertFileData { Pattern = "a-*.none" };
+        var described = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Described",
+            Description = "Why this test exists",
+            Files = [failing, new FileAssertFileData { Pattern = "b-*.none" }]
+        });
+        var plain = FileAssertTest.Create(new FileAssertTestData { Name = "Plain", Files = [failing] });
+        var passing = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Passing",
+            Description = "Passes without checking files",
+            Files = [new FileAssertFileData { Pattern = "*.none", Count = 0 }]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        described.Run(context, tempDir.DirectoryPath);
+        plain.Run(context, tempDir.DirectoryPath);
+        passing.Run(context, tempDir.DirectoryPath);
+
+        // Assert - headers are not errors: 3 errors, 5 messages, each header before its test's first error
+        Assert.Equal(3, context.ErrorCount);
+        Assert.Equal(5, context.ErrorMessages.Count);
+        Assert.Equal("Test 'Described' failed - description: Why this test exists", context.ErrorMessages[0]);
+        Assert.Equal("Test 'Plain' failed", context.ErrorMessages[3]);
+        Assert.DoesNotContain(context.ErrorMessages, m => m.Contains("Passing", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Verifies that a damaged entry in an archive fails only that file: its failure is reported with the
     ///     reason, and the other file assertions of the test are still checked afterwards.
     /// </summary>
@@ -1154,10 +1192,12 @@ public class ModelingTests
         // Act - nothing may be thrown to the caller
         test.Run(context, tempDir.DirectoryPath);
 
-        // Assert - the damaged entry failed with a reason, and the later file was still checked
-        Assert.Equal(2, context.ErrorMessages.Count);
-        Assert.Contains("a-archive.zip > inner.txt' could not be read as text: ", context.ErrorMessages[0], StringComparison.Ordinal);
-        Assert.Contains("b-plain.txt' does not contain expected text 'absent-text'", context.ErrorMessages[1], StringComparison.Ordinal);
+        // Assert - the header introduces the failures, the damaged entry failed with a reason, and the later file
+        // was still checked
+        Assert.Equal(3, context.ErrorMessages.Count);
+        Assert.Equal("Test 'Mixed' failed", context.ErrorMessages[0]);
+        Assert.Contains("a-archive.zip > inner.txt' could not be read as text: ", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("b-plain.txt' does not contain expected text 'absent-text'", context.ErrorMessages[2], StringComparison.Ordinal);
         Assert.All(
             context.ErrorMessages,
             message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
@@ -1199,13 +1239,14 @@ public class ModelingTests
         // Act - nothing may be thrown to the caller
         test.Run(context, tempDir.DirectoryPath);
 
-        // Assert - exactly one failure per file, in order, and none is an unexpected failure
-        Assert.Equal(5, context.ErrorMessages.Count);
-        Assert.Contains("a-bomb.xml' could not be parsed as an XML document", context.ErrorMessages[0], StringComparison.Ordinal);
-        Assert.Contains("query 'count(//a)' must select elements", context.ErrorMessages[1], StringComparison.Ordinal);
-        Assert.Contains("c-deep.yaml' could not be parsed as a YAML document", context.ErrorMessages[2], StringComparison.Ordinal);
-        Assert.Contains("d-surrogate.json' query 'name' could not be evaluated", context.ErrorMessages[3], StringComparison.Ordinal);
-        Assert.Contains("is not a valid XPath expression that selects nodes", context.ErrorMessages[4], StringComparison.Ordinal);
+        // Assert - the header, then exactly one failure per file, in order, and none is an unexpected failure
+        Assert.Equal(6, context.ErrorMessages.Count);
+        Assert.Equal("Test 'Hostile' failed", context.ErrorMessages[0]);
+        Assert.Contains("a-bomb.xml' could not be parsed as an XML document", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("query 'count(//a)' must select elements", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Contains("c-deep.yaml' could not be parsed as a YAML document", context.ErrorMessages[3], StringComparison.Ordinal);
+        Assert.Contains("d-surrogate.json' query 'name' could not be evaluated", context.ErrorMessages[4], StringComparison.Ordinal);
+        Assert.Contains("is not a valid XPath expression that selects nodes", context.ErrorMessages[5], StringComparison.Ordinal);
         Assert.All(
             context.ErrorMessages,
             message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
@@ -1250,7 +1291,9 @@ public class ModelingTests
         test.Run(context, tempDir.DirectoryPath);
 
         // Assert - only the file with the repeated key fails, and it names the key and its position
-        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal("Test 'YamlContent' failed", context.ErrorMessages[0]);
+        var message = context.ErrorMessages[1];
         Assert.Contains("b-dup.yaml' could not be parsed as a YAML document", message, StringComparison.Ordinal);
         Assert.Contains("Duplicate key a (line 2, column 1)", message, StringComparison.Ordinal);
     }
@@ -1312,14 +1355,15 @@ public class ModelingTests
 
         // Assert - one failure per file, in order, each naming its limit; the entries of the bomb after the budget
         // fail one by one; the healthy file was still checked
-        Assert.Equal(7, context.ErrorMessages.Count);
-        Assert.Contains("a-big.txt' could not be read as text: The text content exceeds the fixed limit of 32,768 bytes", context.ErrorMessages[0], StringComparison.Ordinal);
-        Assert.Contains("b-big.xml' could not be parsed as an XML document: The XML document exceeds the fixed limit of 1,024 bytes", context.ErrorMessages[1], StringComparison.Ordinal);
-        Assert.Contains("c-deep.xml' could not be parsed as an XML document: The XML document is nested deeper than the fixed limit of 5 levels", context.ErrorMessages[2], StringComparison.Ordinal);
-        Assert.Contains("d-many.zip' could not be read as a zip archive: The zip archive holds 9 entries, more than the fixed limit of 8 entries", context.ErrorMessages[3], StringComparison.Ordinal);
-        Assert.Contains("e-bomb.zip > x2.txt' could not be read as text: The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes", context.ErrorMessages[4], StringComparison.Ordinal);
-        Assert.Contains("e-bomb.zip > x3.txt' could not be read as text: ", context.ErrorMessages[5], StringComparison.Ordinal);
-        Assert.Contains("f-good.txt' does not contain expected text 'absent-text'", context.ErrorMessages[6], StringComparison.Ordinal);
+        Assert.Equal(8, context.ErrorMessages.Count);
+        Assert.Equal("Test 'Limits' failed", context.ErrorMessages[0]);
+        Assert.Contains("a-big.txt' could not be read as text: The text content exceeds the fixed limit of 32,768 bytes", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("b-big.xml' could not be parsed as an XML document: The XML document exceeds the fixed limit of 1,024 bytes", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Contains("c-deep.xml' could not be parsed as an XML document: The XML document is nested deeper than the fixed limit of 5 levels", context.ErrorMessages[3], StringComparison.Ordinal);
+        Assert.Contains("d-many.zip' could not be read as a zip archive: The zip archive holds 9 entries, more than the fixed limit of 8 entries", context.ErrorMessages[4], StringComparison.Ordinal);
+        Assert.Contains("e-bomb.zip > x2.txt' could not be read as text: The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes", context.ErrorMessages[5], StringComparison.Ordinal);
+        Assert.Contains("e-bomb.zip > x3.txt' could not be read as text: ", context.ErrorMessages[6], StringComparison.Ordinal);
+        Assert.Contains("f-good.txt' does not contain expected text 'absent-text'", context.ErrorMessages[7], StringComparison.Ordinal);
         Assert.All(
             context.ErrorMessages,
             message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));

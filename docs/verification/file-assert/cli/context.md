@@ -364,3 +364,39 @@ each in the order written and unchanged, although nothing reached the console.
 **Scenario**: `Context.Create` is called with `["--config"]` (value missing).
 
 **Expected**: An `ArgumentException` is thrown.
+
+##### Context_WriteErrorNote_NotSilent_WritesToErrorConsole
+
+**Scenario**: `WriteErrorNote("Test 'A' failed")` is called on a context created without `--silent`, with the error
+stream redirected.
+
+**Expected**: The error stream contains the line.
+
+##### Context_WriteErrorNote_Silent_DoesNotWriteToConsole
+
+**Scenario**: `WriteErrorNote` is called on a context created with `--silent`, with the output and error streams
+redirected.
+
+**Expected**: Neither stream contains the line.
+
+##### Context_WriteErrorNote_WritesToLogFile
+
+**Scenario**: `WriteErrorNote` is called on a silent context that has a log file.
+
+**Expected**: The log file contains the line.
+
+##### Context_WriteErrorNote_DoesNotChangeExitCodeOrErrorCount
+
+**Scenario**: `WriteErrorNote` is called on a fresh silent context.
+
+**Expected**: `ExitCode` is 0 and `ErrorCount` is 0.
+
+##### Context_WriteErrorNote_IsRecordedInErrorMessagesAndNotOutputLines
+
+**Scenario**: `WriteErrorNote("Test 'A' failed")` and then `WriteError("File 'x' is missing")` are called on a silent
+context.
+
+**Expected**: `ErrorMessages` holds both lines in that order, `ErrorCount` is 1 (only the error), and `OutputLines`
+is empty.
+
+**Requirement coverage**: `FileAssert-Context-ErrorNote`.

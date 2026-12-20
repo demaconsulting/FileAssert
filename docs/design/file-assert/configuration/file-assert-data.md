@@ -51,6 +51,7 @@ Represents a named test within the configuration.
 | Property | YAML alias | Type | Description |
 | :------- | :--------- | :-------------------------- | :------------------------------------------- |
 | `Name` | `name` | `string?` | Human-readable name for the test. |
+| `Description` | `description` | `string?` | Optional description, shown when the test fails. |
 | `Tags` | `tags` | `List<string>?` | Tags used for command-line filter selection. |
 | `Files` | `files` | `List<FileAssertFileData>?` | File assertions belonging to this test. |
 
@@ -201,7 +202,7 @@ by SharpYaml.
 | DTO Class | Fields |
 | :------------------------------ | :-------------------------------------------------------------------------- |
 | `FileAssertConfigData` | `Tests: List<FileAssertTestData>?` |
-| `FileAssertTestData` | `Name?, Tags (list)?, Files (list)?` |
+| `FileAssertTestData` | `Name?, Description?, Tags (list)?, Files (list)?` |
 | `FileAssertFileData` | Pattern, Min, Max, Count, MinSize, MaxSize; Text/Pdf/Xml/Html/Yaml/Json/Zip |
 | `FileAssertRuleData` | `Contains?, DoesNotContain?, Matches?, DoesNotContainRegex?` |
 | `FileAssertPdfData` | `Metadata (list)?, Pages?, Text (list)?, Password?`, and the document-check properties above |

@@ -128,6 +128,30 @@ public class CliTests
     }
 
     /// <summary>
+    ///     Verifies that the Cli subsystem routes an error note through the same pipeline as an error (the log file
+    ///     even when silent) without failing the run.
+    /// </summary>
+    [Fact]
+    public void Cli_ErrorNote_FollowsSilentAndLog_AndDoesNotFailRun()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("out.log");
+
+        // Act - a silent context with logging writes an error note
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            context.WriteErrorNote("Test 'A' failed - description: Why");
+            exitCode = context.ExitCode;
+        }
+
+        // Assert - the note is in the log and the exit code is unchanged
+        Assert.Contains("Test 'A' failed - description: Why", File.ReadAllText(logPath));
+        Assert.Equal(0, exitCode);
+    }
+
+    /// <summary>
     ///     Verifies that WriteLine and WriteError messages reach the console when --silent is absent.
     /// </summary>
     [Fact]

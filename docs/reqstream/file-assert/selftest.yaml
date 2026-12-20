@@ -37,6 +37,7 @@ sections:
               - FileAssert-Validation-UnknownKeyTest
               - FileAssert-Validation-MultiKeyRuleTest
               - FileAssert-Validation-EmptySectionTest
+              - FileAssert-Validation-TestDescriptionTest
               - FileAssert-Validation-NullContext
               - FileAssert-Validation-Depth
               - FileAssert-Utilities-TemporaryDirectory

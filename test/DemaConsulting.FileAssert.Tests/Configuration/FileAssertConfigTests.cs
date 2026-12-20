@@ -86,6 +86,51 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that ReadFromFile keeps the description of a test, folding a multi-line quoted one into one line.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText()
+    {
+        // Arrange - one test with a folded double-quoted multi-line description and one with a block scalar
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Folded"
+                description: "First part
+                  and second part"
+                files:
+                  - pattern: "*.txt"
+              - name: "Block"
+                description: |
+                  Line one
+                  Line two
+                files:
+                  - pattern: "*.txt"
+            """);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Equal("First part and second part", config.Tests[0].Description);
+        Assert.Equal("Line one\nLine two", config.Tests[1].Description?.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
+    ///     Verifies that a test without a description has a null description.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull()
+    {
+        // Act
+        var config = FileAssertConfig.Parse(SimpleYaml, "config.yaml");
+
+        // Assert
+        Assert.All(config.Tests, test => Assert.Null(test.Description));
+    }
+
+    /// <summary>
     ///     Verifies that ReadFromFile throws <see cref="FileNotFoundException"/> for a missing file.
     /// </summary>
     [Fact]
@@ -811,13 +856,63 @@ public class FileAssertConfigTests
         // Act
         config.Run(context, []);
 
-        // Assert - the failure message is in the TRX output and the exit code is unchanged
+        // Assert - the failure message (header first, then the error) is in the TRX output and the exit code is unchanged
         Assert.Equal(1, context.ExitCode);
-        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal("Test 'LicenseCheck' failed", context.ErrorMessages[0]);
+        var message = context.ErrorMessages[1];
         Assert.Contains("Copyright", message);
         var trx = XDocument.Load(trxFile);
         var output = trx.Descendants().First(e => e.Name.LocalName == "Output");
-        Assert.Contains(message, output.Descendants().First(e => e.Name.LocalName == "Message").Value);
+        var trxMessage = output.Descendants().First(e => e.Name.LocalName == "Message").Value;
+        Assert.StartsWith("Test 'LicenseCheck' failed\n", trxMessage.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains(message, trxMessage);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test with a description carries the description in the header that starts its
+    ///     failure message in the TRX results file, and that a passing described test carries no message.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FailingDescribedTest_TrxMessageStartsWithDescriptionHeader()
+    {
+        // Arrange - a described failing test and a described passing test
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Failing"
+                description: The license header is present
+                files:
+                  - pattern: "sample.txt"
+                    text:
+                      - contains: "Copyright"
+              - name: "Passing"
+                description: The sample exists
+                files:
+                  - pattern: "sample.txt"
+            """);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", trxFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failing result begins with the header and the passing result has no message
+        Assert.Equal(1, context.ExitCode);
+        Assert.Equal(1, context.ErrorCount);
+        var results = XDocument.Load(trxFile).Descendants().Where(e => e.Name.LocalName == "UnitTestResult").ToList();
+        Assert.Equal(2, results.Count);
+        var failingMessage = results[0].Descendants().First(e => e.Name.LocalName == "Message").Value;
+        Assert.StartsWith(
+            "Test 'Failing' failed - description: The license header is present\n",
+            failingMessage.ReplaceLineEndings("\n"),
+            StringComparison.Ordinal);
+        Assert.Contains("Copyright", failingMessage);
+        Assert.DoesNotContain(results[1].Descendants(), e => e.Name.LocalName == "Message");
     }
 
     /// <summary>
@@ -839,12 +934,51 @@ public class FileAssertConfigTests
         // Act
         config.Run(context, []);
 
-        // Assert - the failure element carries a non-empty message
+        // Assert - the failure element carries a non-empty message that starts with the header
         Assert.Equal(1, context.ExitCode);
-        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal("Test 'LicenseCheck' failed", context.ErrorMessages[0]);
+        var message = context.ErrorMessages[1];
         var failure = XDocument.Load(xmlFile).Descendants("failure").Single();
+        var failureText = (string?)failure.Attribute("message") + failure.Value;
         Assert.False(string.IsNullOrWhiteSpace((string?)failure.Attribute("message")));
-        Assert.Contains(message, (string?)failure.Attribute("message") + failure.Value);
+        Assert.Contains("Test 'LicenseCheck' failed", failureText);
+        Assert.Contains(message, failureText);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test with a description carries the description header in the JUnit results file.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FailingDescribedTest_JUnitMessageCarriesDescriptionHeader()
+    {
+        // Arrange - a described failing test
+        using var tempDir = new TemporaryDirectory();
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Failing"
+                description: The license header is present
+                files:
+                  - pattern: "sample.txt"
+                    text:
+                      - contains: "Copyright"
+            """);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", xmlFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failure message carries the header with the description, and the exit code is unchanged
+        Assert.Equal(1, context.ExitCode);
+        var failure = XDocument.Load(xmlFile).Descendants("failure").Single();
+        Assert.Contains(
+            "Test 'Failing' failed - description: The license header is present",
+            (string?)failure.Attribute("message") + failure.Value);
     }
 
     /// <summary>
