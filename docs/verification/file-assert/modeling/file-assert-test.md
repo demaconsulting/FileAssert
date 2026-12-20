@@ -144,7 +144,7 @@ from a test tag.
 
 **Expected**: Returns `false` and does not throw: the comparison is null-tolerant.
 
-##### FileAssertTest_Create_NullFilters_ThrowsArgumentNullException
+##### FileAssertTest_MatchesFilter_NullFilters_ThrowsArgumentNullException
 
 **Scenario**: `FileAssertTest.MatchesFilter` is called with a `null` filters argument.
 
