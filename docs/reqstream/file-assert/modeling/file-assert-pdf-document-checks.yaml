@@ -311,14 +311,18 @@ sections:
                   The FileAssertPdfDocumentChecks class shall report an error when hidden text, as the
                   PDF library defines it, is present and forbidden (naming the pages and the reasons)
                   or absent and required, and shall report that it could not be fully determined when
-                  no hidden text was found but a page was only partly analyzed.
+                  no hidden text was found but a page was only partly analyzed. Text whose visibility
+                  the PDF library calls undetermined (a soft mask, a blend mode it cannot evaluate)
+                  shall not be counted as hidden text.
                 justification: |
                   Invisible text is used for legitimate OCR layers and also to hide content, so users
                   assert either way. A page analyzed only in part cannot prove that it has no hidden
-                  text, so the absence is not reported as established.
+                  text, so the absence is not reported as established. Undetermined text may well be
+                  visible, so it is kept and flagged by the library rather than failing the check.
                 tests:
                   - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
                   - FileAssertPdfDocumentChecks_Apply_HiddenTextTruncatedPage_ReportsCouldNotBeDetermined
+                  - FileAssertPdfDocumentChecks_Apply_UndeterminedText_IsNotCountedAsHidden
 
               - id: FileAssert-FileAssertPdfDocumentChecks-FailureReporting
                 title: |

@@ -63,9 +63,9 @@ text that was read, because failing or skipping would make documents with a very
 `text-complete` and `hidden-text` checks read the same flag and never treat a truncated page as complete or as free of
 hidden text. The limit itself is not changed.
 
-PdfKit is pre-1.0 and its API can change in any pre-release. The package reference names one fixed version with no
-floating range, the same version as PdfKit.Core, with a comment in the project file; the version is a NuGet minimum
-version that resolves to exactly that version unless another package raises it. The packages are bumped together.
+PdfKit is pre-1.0 and its API can change in any minor release. The package reference pins one exact stable
+version, the same as PdfKit.Core, written as the bracketed range `[x.y.z]` so that no other package can raise it,
+with a comment in the project file. The packages are bumped together.
 
 ### Pin Tests
 

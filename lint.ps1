@@ -63,14 +63,15 @@ Import-Module (Join-Path $PSScriptRoot 'scripts/ProjectScripts.psm1') -Force
 # ==============================================================================
 
 $checks = [ordered]@{
-    yamllint    = @{ Title = 'YAML';             Skip = 'no YAML files changed' }
-    textlint    = @{ Title = 'spelling';         Skip = 'no spell-checked files changed' }
-    lintmark    = @{ Title = 'markdown';         Skip = 'no Markdown files changed' }
-    reqstream   = @{ Title = 'reqstream';        Skip = 'no requirements files changed' }
-    versionmark = @{ Title = 'versionmark';      Skip = '.versionmark.yaml not changed' }
-    reviewmark  = @{ Title = 'reviewmark';       Skip = 'no reviewed files changed' }
-    sysml2tools = @{ Title = 'sysml2tools';      Skip = 'no SysML2 model files changed' }
-    format      = @{ Title = 'dotnet format';    Skip = 'no C# or project files changed' }
+    yamllint      = @{ Title = 'YAML';                Skip = 'no YAML files changed' }
+    textlint      = @{ Title = 'spelling';            Skip = 'no spell-checked files changed' }
+    lintmark      = @{ Title = 'markdown';            Skip = 'no Markdown files changed' }
+    reqstream     = @{ Title = 'reqstream';           Skip = 'no requirements files changed' }
+    versionmark   = @{ Title = 'versionmark';         Skip = '.versionmark.yaml not changed' }
+    reviewmark    = @{ Title = 'reviewmark';          Skip = 'no reviewed files changed' }
+    sysml2tools   = @{ Title = 'sysml2tools';         Skip = 'no SysML2 model files changed' }
+    format        = @{ Title = 'dotnet format';       Skip = 'no C# or project files changed' }
+    'stable-deps' = @{ Title = 'stable dependencies'; Skip = 'no project or props files under src changed' }
 }
 
 # ==============================================================================
@@ -160,6 +161,10 @@ if ($Changed) {
 
         # [PROJECT-SPECIFIC] Add input filters for repository-specific checks here.
 
+        # Stable dependencies: the project and props files of the shipped projects under src, and the
+        # Directory.Build / Directory.Packages files anywhere above them that can supply a version
+        $inputsChanged['stable-deps'] = Test-AnyMatch $files '^src/.*\.(csproj|props|targets)$|(^|/)Directory\.(Build|Packages)\.(props|targets)$'
+
         # A change to this script or the shared module changes the selection logic itself, so every selected
         # check runs over the whole repository (no input filter could say what it affects)
         if (Test-AnyMatch $files '^(lint\.ps1|scripts/ProjectScripts\.psm1)$') {
@@ -246,6 +251,79 @@ if ($run.lintmark) {
 }
 
 # [PROJECT-SPECIFIC] Add additional lint checks here.
+
+# --- STABLE DEPENDENCIES SECTION ---
+# A shipped project (every project under src) must not link a pre-release package into the released tool: a
+# PackageReference that is not PrivateAssets="all" is a runtime dependency, and its version must not contain '-'.
+# Build-only packages (PrivateAssets="all") and the test and fuzz projects are not checked: they may use pre-releases.
+# The items are not read from the XML: MSBuild evaluates each project (once per target framework, because items can
+# be conditional) and reports the PackageReference items with their final metadata, so Include and Update items,
+# properties, Directory.Build.props, and central package management (PackageVersion items, VersionOverride) are all
+# honored. An evaluation that fails is reported as an error, never skipped.
+function Get-PrereleaseRuntimePackage {
+    param([string]$Root)
+
+    $rootFull = (Resolve-Path $Root).Path.TrimEnd('\', '/')
+    $srcDir = Join-Path $rootFull 'src'
+    if (-not (Test-Path $srcDir)) { return }
+
+    $projects = Get-ChildItem -Path $srcDir -Recurse -Filter '*.csproj' -File |
+        Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
+    foreach ($project in $projects) {
+        $display = $project.FullName.Substring($rootFull.Length + 1).Replace('\', '/')
+
+        # The target frameworks to evaluate (a project without TargetFrameworks is evaluated once)
+        $json = & dotnet msbuild $project.FullName -getProperty:TargetFrameworks -getProperty:TargetFramework 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            [pscustomobject]@{ Project = $display; Package = '(project)'; Version = ''; Problem = "MSBuild could not evaluate it: $($json -join ' ')" }
+            continue
+        }
+        $properties = ($json -join "`n" | ConvertFrom-Json).Properties
+        $frameworks = @(([string]$properties.TargetFrameworks -split ';') | Where-Object { $_ })
+        if ($frameworks.Count -eq 0) { $frameworks = @([string]$properties.TargetFramework) }
+
+        $seen = @{}
+        foreach ($framework in $frameworks) {
+            $arguments = @($project.FullName, '-getItem:PackageReference', '-getItem:PackageVersion')
+            if ($framework) { $arguments += "-p:TargetFramework=$framework" }
+            $json = & dotnet msbuild @arguments 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                [pscustomobject]@{ Project = $display; Package = '(project)'; Version = ''; Problem = "MSBuild could not evaluate it for '$framework': $($json -join ' ')" }
+                continue
+            }
+            $items = ($json -join "`n" | ConvertFrom-Json).Items
+            $central = @{}
+            foreach ($item in @($items.PackageVersion)) { if ($item.Identity -and $item.Version) { $central[$item.Identity] = $item.Version } }
+
+            foreach ($reference in @($items.PackageReference)) {
+                if (-not $reference.Identity) { continue }
+                $private = [string]$reference.PrivateAssets
+                if (@($private -split ';' | ForEach-Object { $_.Trim() }) -contains 'all') { continue }
+                $version = [string]$reference.VersionOverride
+                if (-not $version) { $version = [string]$reference.Version }
+                if (-not $version -and $central.ContainsKey($reference.Identity)) { $version = $central[$reference.Identity] }
+                if (-not $version -or $version -notmatch '-' -or $seen.ContainsKey("$($reference.Identity)|$version")) { continue }
+                $seen["$($reference.Identity)|$version"] = $true
+                [pscustomobject]@{ Project = $display; Package = $reference.Identity; Version = $version; Problem = 'it is a pre-release' }
+            }
+        }
+    }
+}
+
+if ($run['stable-deps']) {
+    Write-Host "Linting: stable dependencies..."
+    foreach ($finding in @(Get-PrereleaseRuntimePackage -Root $PSScriptRoot)) {
+        if ($finding.Package -eq '(project)') {
+            Write-Host ("Error: project '{0}': {1}" -f $finding.Project, $finding.Problem)
+        } else {
+            Write-Host ("Error: project '{0}' links package '{1}' version '{2}' as a runtime dependency, but {3}; " -f $finding.Project, $finding.Package, $finding.Version, $finding.Problem) -NoNewline
+            Write-Host 'a shipped dependency must be a stable version (mark a build-only package PrivateAssets="all").'
+        }
+        $lintError = $true
+    }
+} else {
+    Write-Skipped 'stable-deps'
+}
 
 # --- DOTNET LINTING SECTION ---
 # Runs compliance tools: reqstream, versionmark, reviewmark, sysml2tools.

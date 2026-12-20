@@ -180,10 +180,13 @@ The nouns are `attachment(s)`, `bookmark(s)`, and `form field(s)`.
 
 The check relies on PdfKit's own definition of hidden text, taken per page whether or not the text is
 kept in the extracted text. FileAssert pins `MinimumContrast` to 1, so the low-contrast heuristic is
-off; the other heuristics (invisible render mode, same color as the background, occluded, soft masked,
-clipped, outside the crop box, hidden by optional content, zero size, below the minimum size) are active
-and can in principle flag legitimate text. When hidden text is found and forbidden, the message names the
-pages and the reasons summed over them:
+off; the other definite heuristics (invisible render mode, same color as the background, occluded,
+clipped, outside the crop box, hidden by optional content, zero size, below the minimum size, which
+also measures text squeezed by a small horizontal scaling) are active and can in principle flag
+legitimate text. Text whose visibility PdfKit can only call undetermined (a soft mask, a blend mode it
+cannot evaluate, white or black text over a backdrop it cannot see) is not counted: only
+`HiddenGlyphCount` is read, never `UndeterminedGlyphCount`, so the check does not fail for it. When
+hidden text is found and forbidden, the message names the pages and the reasons summed over them:
 
 ```text
 File '<path>' PDF contains hidden text on page(s) 1, 3 (invisible render mode: 6)

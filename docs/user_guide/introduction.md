@@ -935,12 +935,12 @@ tests:
   found an error in its pages, and the message quotes at most five of them. Warnings do not fail.
 - **`text-complete`**: only `true`. The check fails for a page that has too much text to analyze fully
   or characters that cannot be mapped to text, and the message names the pages.
-- **`hidden-text`**: `false` fails when the document has hidden text, and the message names the pages
-  and the reasons; `true` fails when it has none. Hidden text is text that the PDF library finds
-  invisible, for example text drawn in the invisible render mode (as in the text layer of a scan), in the
-  color of the background, covered by other content, or too small to read. Text with low contrast is not
-  counted. A page with too much text to analyze fully cannot show that there is no hidden text, so the
-  check fails for it.
+- **`hidden-text`**: `false` fails when the document has hidden text, and the message names the pages and the reasons;
+  `true` fails when it has none. Hidden text is text that the PDF library finds invisible, for example text drawn in the
+  invisible render mode (as in the text layer of a scan), in the color of the background, covered by other content, or
+  too small to read (also when squeezed narrow). Text with low contrast is not counted, and neither is text whose
+  visibility the PDF library cannot decide from the content alone (for example text under a soft mask). A page with too
+  much text to analyze fully cannot show that there is no hidden text, so the check fails for it.
 
 A failure while one file is checked, such as an unexpected error in the PDF library, or a metadata
 `matches` expression that takes too long, fails only the test of that file: the message says that the

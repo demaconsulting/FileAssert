@@ -1465,6 +1465,79 @@ public sealed class FileAssertPdfDocumentChecksTests
         Assert.Contains("hidden text could not be fully determined", log, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Builds a document whose only text is drawn under a graphics state that the PDF library cannot
+    ///     evaluate, so the visibility of the text is undetermined (it is neither shown nor known hidden).
+    /// </summary>
+    /// <param name="graphicsState">The entries of the graphics state that is applied before the text.</param>
+    /// <returns>The bytes of the PDF document.</returns>
+    private static byte[] BuildWithUndeterminedText(PdfDictionary graphicsState)
+    {
+        return Build((document, page) =>
+        {
+            var font = new PdfDictionary
+            {
+                { "Type", new PdfName("Font") },
+                { "Subtype", new PdfName("Type1") },
+                { "BaseFont", new PdfName("Helvetica") }
+            };
+            page.Resources["Font"] = new PdfDictionary { { "F1", document.AddObject(font) } };
+            page.Resources["ExtGState"] = new PdfDictionary { { "G1", graphicsState } };
+            page.SetContent(Encoding.ASCII.GetBytes("/G1 gs BT /F1 12 Tf 50 700 Td (Undetermined text) Tj ET"));
+        });
+    }
+
+    /// <summary>
+    ///     Gets the graphics states that leave the visibility of the text drawn under them undetermined.
+    /// </summary>
+    /// <returns>The theory data: a name and the graphics state.</returns>
+    public static TheoryData<string, Func<PdfDictionary>> UndeterminedGraphicsStates() => new()
+    {
+        { "unrecognized blend mode", () => new PdfDictionary { { "BM", new PdfName("NotABlendMode") } } },
+        {
+            "soft mask",
+            () => new PdfDictionary
+            {
+                {
+                    "SMask", new PdfDictionary
+                    {
+                        { "Type", new PdfName("Mask") },
+                        { "S", new PdfName("Luminosity") }
+                    }
+                }
+            }
+        }
+    };
+
+    /// <summary>
+    ///     Verifies that text whose visibility the PDF library cannot determine (a soft mask, a blend mode it
+    ///     cannot evaluate) is not counted as hidden: the check passes when hidden text is forbidden and fails
+    ///     when it is required. The statistics prove that the document really has undetermined text.
+    /// </summary>
+    /// <param name="name">The kind of graphics state, for the test display name.</param>
+    /// <param name="graphicsState">Creates the graphics state applied before the text.</param>
+    [Theory]
+    [MemberData(nameof(UndeterminedGraphicsStates))]
+    public void FileAssertPdfDocumentChecks_Apply_UndeterminedText_IsNotCountedAsHidden(
+        string name,
+        Func<PdfDictionary> graphicsState)
+    {
+        // Arrange
+        var bytes = BuildWithUndeterminedText(graphicsState());
+
+        // Act
+        var forbidden = Apply(bytes, new FileAssertPdfData { HiddenText = false });
+        var required = Apply(bytes, new FileAssertPdfData { HiddenText = true });
+
+        // Assert - the document does have undetermined text, and none of it is hidden
+        var statistics = forbidden.Layout.Value.Pages[0].Statistics;
+        Assert.True(statistics.UndeterminedGlyphCount > 0, $"The {name} fixture has no undetermined glyph.");
+        Assert.Equal(0, statistics.HiddenGlyphCount);
+        Assert.Equal(0, forbidden.ExitCode);
+        Assert.Equal(1, required.ExitCode);
+        Assert.Contains("contains no hidden text but is required to", required.Log, StringComparison.Ordinal);
+    }
+
     // ----- pdfa-clean and pdfua-clean -----
 
     /// <summary>

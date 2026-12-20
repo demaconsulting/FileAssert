@@ -55,22 +55,23 @@
 
   <!-- Runtime Dependencies -->
   <ItemGroup>
-    <!-- FileScope is pre-1.0: its API may change in any minor release, so the reference is an exact pin and is
+    <!-- FileScope is pre-1.0: its API may change in any minor release, so the reference is an exact pin (a [x.y.z] range, not a minimum) and is
          bumped deliberately, in the same change as its OTS requirements, design, and verification evidence.
          Its FileScopeBannedApis analyzer option is intentionally not enabled. -->
-    <PackageReference Include="DemaConsulting.FileScope" Version="0.2.0" />
+    <PackageReference Include="DemaConsulting.FileScope" Version="[0.2.0]" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
-    <!-- PdfKit is pre-1.0: its API may change in any pre-release, so all three packages are pinned to the same
-         exact version (a floating reference could substitute an incompatible API) and are bumped together. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.11" />
-    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.11" />
-    <PackageReference Include="DemaConsulting.PdfKit.Signing" Version="0.1.0-beta.11" />
+    <!-- PdfKit is pre-1.0: its API may change in any minor release, so all three packages are pinned to the same
+         exact stable version ([x.y.z] ranges, not minimums; a floating reference could substitute an incompatible API) and are bumped together.
+         A shipped dependency is always a stable version: the stable-deps lint check fails on a pre-release. -->
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="[0.1.0]" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0]" />
+    <PackageReference Include="DemaConsulting.PdfKit.Signing" Version="[0.1.0]" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <!-- SharpYaml 3.x changes behavior between minor releases (nesting limit, merge keys, flow indentation): the
          reference is an exact pin and is bumped deliberately, in the same change as its OTS requirements, design,
          and verification evidence, with the yaml and config fuzz targets re-run. -->
-    <PackageReference Include="SharpYaml" Version="3.19.1" />
+    <PackageReference Include="SharpYaml" Version="[3.19.1]" />
   </ItemGroup>
 
   <ItemGroup Label="Reviewed license conclusions (license register 2026-12-18)">
@@ -82,12 +83,12 @@
                       License="MIT" Reason="nuspec MIT expression and upstream LICENSE at v1.13.1 (MIT text) reviewed 2026-12-13" />
     <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.2.0, 0.3.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression at 0.2.0; upstream LICENSE (MIT, Copyright 2026 DEMA Consulting); no runtime dependencies reviewed 2026-12-19" />
-    <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"
-                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; third-party Adobe Glyph List is BSD-3-Clause; the package also carries the Adobe core-14 AFM font metrics notice (licenses/thirdparty/MustRead.html), which has no SPDX identifier reviewed 2026-12-17" />
-    <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.10, 0.2.0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-17" />
-    <SbomMarkConclude Include="DemaConsulting.PdfKit.Signing" Version="[0.1.0-beta.11, 0.2.0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0, 0.2.0)" Declared="MIT"
+                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; third-party Adobe Glyph List is BSD-3-Clause; the package also carries the Adobe core-14 AFM font metrics notice (licenses/thirdparty/adobe-core14-afm/MustRead.html), which has no SPDX identifier; re-verified at 0.1.0 2026-12-20" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0, 0.2.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package; re-verified at 0.1.0 2026-12-20" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Signing" Version="[0.1.0, 0.2.0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package; re-verified at 0.1.0 2026-12-20" />
     <SbomMarkConclude Include="Polyfill" Version="[12.0.0, 13.0.0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream license.txt at 12.0.0 (MIT text); source-only reviewed 2026-12-17" />
     <SbomMarkConclude Include="SharpYaml" Version="[3.19.1, 3.20.0)" Declared="MIT"
@@ -96,7 +97,7 @@
 
   <!-- Build Tool Dependencies -->
   <ItemGroup>
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.5" PrivateAssets="all" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
     <PackageReference Include="Polyfill" Version="12.0.0" PrivateAssets="All" />
   </ItemGroup>

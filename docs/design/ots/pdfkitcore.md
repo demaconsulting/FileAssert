@@ -68,11 +68,10 @@ read the document, is caught around the assertions and reported as a failure of 
 run continues. PdfKit messages describe the file and never carry the password FileAssert passed to
 it.
 
-PdfKit is pre-1.0 and its API can change in any pre-release. The package reference therefore names
-one fixed version with no floating range, with a comment in the project file; the version is a
-NuGet minimum version that resolves to exactly that version unless another package raises it. It is
-bumped together with PdfKit.Layout and PdfKit.Signing, which depend on the same version of
-PdfKit.Core.
+PdfKit is pre-1.0 and its API can change in any minor release. The package reference therefore pins
+one exact stable version, written as the bracketed range `[x.y.z]` so that no other package can raise it,
+with a comment in the project file. It is bumped together with PdfKit.Layout and PdfKit.Signing, which
+depend on the same version of PdfKit.Core.
 
 ### Pin Tests
 

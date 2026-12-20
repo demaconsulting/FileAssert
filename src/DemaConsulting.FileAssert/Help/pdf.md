@@ -70,14 +70,13 @@ matching PDF document (full file: [[#manual]]). It has these parts, all optional
 {{tool}} --config pdf.yaml
 ```
 
-A `pdf` block needs at least one check; a `password` alone checks nothing
-and is an error, as is an empty `pages`, `metadata`, or `text`
-([[configuration]]).
+A `pdf` block needs at least one check; a `password` alone, or an empty
+`pages`, `metadata`, or `text`, is an error ([[configuration]]).
 
 Every matching file must be a PDF document, or it fails with
-`could not be parsed as a PDF document`. A PDF document that needs a password
-that is not given fails the same way, and the message says so. A PDF document
-with only an owner password is read normally.
+`could not be parsed as a PDF document`. A document that needs a password that
+is not given fails the same way, and the message says it requires a password.
+A document with only an owner password is read normally.
 
 ## Password
 
@@ -99,8 +98,8 @@ results files. Use a reference to keep a secret out of the configuration file.
 ## Metadata
 
 Each rule has a `field`, one of Title, Author, Subject, Keywords, Creator,
-Producer, or Language (the case matters; the language is the one the document
-declares, for example `en-US`), and `contains` (text, compared exactly) or
+Producer, or Language (the case matters; Language is the one the document
+declares, such as `en-US`), and `contains` (text, compared exactly) or
 `matches` (a .NET regular expression), or both; with both, the field must
 satisfy both. A field that is not set, or not in that list, fails every
 rule.
@@ -131,6 +130,7 @@ error.
   or with characters that cannot be mapped to text.
 - `hidden-text`: `false` fails when the PDF library finds hidden text (for
   example invisible or too small), and names the pages. `true` requires some.
+  Text of undetermined visibility (such as under a soft mask) is not counted.
 - `signatures`: `count` (`min` and `max`) and `valid`, `trusted`, and
   `covers-whole-file` (each `true`) check the digital signatures. A document
   without a signature fails the three. The check is offline: the operating
@@ -154,5 +154,5 @@ Only text that the PDF stores as text is found: a scanned page has none, unless
 the scan has an invisible text layer.
 
 A page with more text than the tool can analyze fully gives a warning that names
-the page. The text rules still run, on the text that was read, so their results
-may be partial. The warning does not change the exit code.
+the page; the text rules run on the text that was read, so their results may be
+partial. The exit code does not change.

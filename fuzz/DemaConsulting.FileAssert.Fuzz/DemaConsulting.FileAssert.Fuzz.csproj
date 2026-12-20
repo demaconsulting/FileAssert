@@ -28,7 +28,7 @@
     <!-- SharpFuzz is pinned to an exact version: it must match the pinned sharpfuzz.commandline tool that instruments
          the assemblies, and is bumped together with it. Only this executable references it; the code under test and
          the replay tests do not. -->
-    <PackageReference Include="SharpFuzz" Version="2.3.0" />
+    <PackageReference Include="SharpFuzz" Version="[2.3.0]" />
   </ItemGroup>
 
   <!-- Code Analysis Dependencies -->
