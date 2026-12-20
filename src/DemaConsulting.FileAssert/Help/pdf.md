@@ -70,14 +70,13 @@ matching PDF document (full file: [[#manual]]). It has these parts, all optional
 {{tool}} --config pdf.yaml
 ```
 
-A `pdf` block needs at least one check; a `password` alone checks nothing
-and is an error, as is an empty `pages`, `metadata`, or `text`
-([[configuration]]).
+A `pdf` block needs at least one check; a `password` alone, or an empty
+`pages`, `metadata`, or `text`, is an error ([[configuration]]).
 
 Every matching file must be a PDF document, or it fails with
-`could not be parsed as a PDF document`. A PDF document that needs a password
-that is not given fails the same way. A PDF document
-with only an owner password is read normally.
+`could not be parsed as a PDF document`. A document that needs a password that
+is not given fails the same way, and the message says it requires a password.
+A document with only an owner password is read normally.
 
 ## Password
 
@@ -99,8 +98,8 @@ results files. Use a reference to keep a secret out of the configuration file.
 ## Metadata
 
 Each rule has a `field`, one of Title, Author, Subject, Keywords, Creator,
-Producer, or Language (the case matters; the language is the one the document
-declares, for example `en-US`), and `contains` (text, compared exactly) or
+Producer, or Language (the case matters; Language is the one the document
+declares, such as `en-US`), and `contains` (text, compared exactly) or
 `matches` (a .NET regular expression), or both; with both, the field must
 satisfy both. A field that is not set, or not in that list, fails every
 rule.
