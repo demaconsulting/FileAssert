@@ -55,39 +55,47 @@ sections:
               - id: FileAssert-FileAssertConfigSchema-AllErrors
                 title: |
                   The FileAssertConfigSchema class shall collect every problem that its walk finds (unknown
-                  tag, unknown key, empty section, key with no value, empty value, empty item), in document
-                  order, and throw one InvalidOperationException whose message has one line for each; it shall
-                  continue past a problem to the next key or item, and shall leave a YAML syntax error to be
-                  reported alone.
+                  tag, unknown key, empty section, key with no value, empty value, empty item, test name that
+                  is not a single line), in document order (by line, then column, so a key is reported before
+                  the tag of its own value), and throw one InvalidOperationException whose message has one line
+                  for each; it shall continue past a problem to the next key or item, and shall leave a YAML
+                  syntax error to be reported alone.
                 justification: |
                   Stopping at the first problem makes the user run the tool once for each mistake. The walk is
                   driven by the node graph, which survives a schema problem, so it can go on and list them all.
-                  A syntax error is thrown by the loader before the walk starts, because the parser cannot
-                  continue past it. The exception type stays the same, so every caller that already handles it
-                  keeps working, and a single problem gives the same one-line message as before.
+                  The findings are ordered by their position and not by the order in which the walk happens to
+                  find them, so the report reads like the file. A syntax error is thrown by the loader before
+                  the walk starts, because the parser cannot continue past it. The exception type stays the
+                  same, so every caller that already handles it keeps working, and a single problem gives the
+                  same one-line message as before.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder
                   - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
+                  - FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder
+                  - FileAssertConfigSchema_Validate_BlankValueWithTag_ReportsValueBeforeTag
                   - FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError
                   - FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine
 
               - id: FileAssert-FileAssertConfigSchema-ErrorCap
                 title: |
-                  The FileAssertConfigSchema class shall list at most 20 problems in its message and add the
-                  last line '... and N more' that counts the others when there are more than 20, and shall
-                  build the message of a problem only when it is listed.
+                  The FileAssertConfigSchema class shall list at most 20 problems in its message, the first 20
+                  in document order, and add the last line '... and N more' that counts the others when there
+                  are more than 20, and shall build the message of a problem only when it is listed.
                 justification: |
                   A file that is wrong throughout, such as one written for another tool, would otherwise print
                   hundreds of lines. The count tells the user that more remain. Building a message can cost a
                   suggestion search, so a hostile file with a huge number of problems is held to one counter
-                  increment for each problem beyond the cap.
+                  increment for each problem beyond the cap, and only the 20 first findings are kept, so the
+                  memory stays bounded however many problems the file has.
                 tests:
                   - FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder
                   - FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
                   - FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore
                   - FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
+                  - FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
+                  - FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
 
               - id: FileAssert-FileAssertConfigSchema-Suggestion
                 title: |
@@ -191,6 +199,26 @@ sections:
                   - FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue
                   - FileAssertConfigSchema_Validate_AllKnownKeys_NoError
 
+              - id: FileAssert-FileAssertConfigSchema-TestName
+                title: |
+                  The FileAssertConfigSchema class shall report a test name that holds a line break or another
+                  control character (including tab and the Unicode line and paragraph separators), however the
+                  YAML writes it, as 'Test name in tests[N] (line L, column C) must be a single line without
+                  control characters', in document order with the other findings, and shall accept a name on
+                  one line, including a block scalar written without a trailing line break.
+                justification: |
+                  The test name is echoed in the failure header, the error lines, the results files, and the
+                  test filters, all of which are one line each, so a name with a line break would break them.
+                  A block scalar or an escape in a quoted string can write such a name without the author
+                  noticing, so the schema walk, which knows the position, rejects it with the other
+                  configuration errors instead of letting the output break. The rule is declared on the data
+                  transfer object, like the blank-value policy, and a blank name keeps the empty value message.
+                tests:
+                  - FileAssertConfigSchema_Validate_TestNameWithLineBreakOrControl_ThrowsWithLocation
+                  - FileAssertConfigSchema_Validate_SingleLineTestName_IsAccepted
+                  - FileAssertConfigSchema_Validate_TestNameWithLineBreak_ReportedWithOtherFindingsInOrder
+                  - FileAssertConfigSchema_Validate_BlankNameWithLineBreak_ReportsEmptyValue_OtherStringsAreFree
+
               - id: FileAssert-FileAssertConfigSchema-ExcessiveNesting
                 title: |
                   The FileAssertConfigSchema class shall report a configuration nested beyond the fixed nesting
@@ -228,13 +256,16 @@ sections:
                   carries a tag other than the seven YAML 1.2 Core schema tags (null, bool, int, float, str,
                   seq, and map), on a key, a value, a list item, a mapping, or a sequence, with the tag, its
                   path, and its line and column, in document order, showing no more than the first 64
-                  characters of the tag, and shall accept the Core tags and an untagged node.
+                  characters of the tag, and shall accept the Core tags and an untagged node. The value of an
+                  unknown key has no schema, so nothing else in it is checked, but it shall still be scanned and
+                  every tag in it reported.
                 justification: |
                   SharpYaml accepts any tag silently, so a tag such as !custom or !!binary would be ignored and
                   the value it decorates read as plain text, which is not what the author wrote. Rejecting every
                   tag the schema does not know reports the mistake where it is written. The Core tags stay valid
                   because a value written with !!null is an empty value that the schema check must still
-                  recognize.
+                  recognize. A tag is wrong wherever it stands, so the value of an unknown key is scanned for
+                  tags and the user is not told about them one run later, after removing the key.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
@@ -242,6 +273,9 @@ sections:
                   - FileAssertConfigSchema_Validate_CoreTags_AreAccepted
                   - FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
                   - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithTaggedValue_ReportsKeyAndEveryTag
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithUntaggedValue_ReportsOnlyTheKey
+                  - FileAssertConfigSchema_Validate_HugeKeyBelowUnknownKey_PathIsTruncated
                   - FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
                   - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
 

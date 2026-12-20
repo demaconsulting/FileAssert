@@ -132,6 +132,14 @@ internal static class SeedGenerator
         yield return FromText("config", "description-blank", "tests:\n  - name: blank\n    description: \"   \"\n    files:\n      - pattern: \"*.txt\"\n");
         yield return FromText(
             "config",
+            "unknown-key-tagged-value",
+            "bogus: !custom\n  inner: !other x\n  list:\n    - !third y\ntests:\n  - name: tagged\n    files:\n      - pattern: \"*.txt\"\n        pdf: !custom {}\n");
+        yield return FromText(
+            "config",
+            "name-multi-line",
+            "tests:\n  - name: |\n      first line\n      second line\n    files:\n      - pattern: \"*.txt\"\n  - name: \"tab\\there\\u2028and separator\"\n    files:\n      - pattern: \"*.md\"\n");
+        yield return FromText(
+            "config",
             "yaml-features",
             "# a comment\nanchors:\n  base: &base\n    pattern: \"*.md\"\ntests:\n  - name: \"quoted: name\"\n    files:\n      - <<: *base\n        text:\n          - does-not-contain-regex: 'TODO|FIXME'\n");
     }

@@ -433,6 +433,73 @@ ends with ` - remove the tag`; the position is that of the tag.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
+##### FileAssertConfigSchema_Validate_UnknownKeyWithTaggedValue_ReportsKeyAndEveryTag
+
+**Scenario**: A theory of an unknown key whose value is a tagged scalar, a tagged mapping, a nested structure with
+tagged values at two depths (one in a list), and a mapping with a tagged key.
+
+**Expected**: One line for the unknown key and one line for each tag below it, in the order of the file, with the path
+`<path>.<key>...` and the position of each tag, and no other line.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyWithUntaggedValue_ReportsOnlyTheKey
+
+**Scenario**: An unknown key whose value holds an unknown key, an empty section, a blank string, and an empty list.
+
+**Expected**: One line, for the unknown key only; no schema rule is applied below it.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_HugeKeyBelowUnknownKey_PathIsTruncated
+
+**Scenario**: A tagged value below a key of 10,000 characters that is itself below an unknown key.
+
+**Expected**: Two lines; the tag line names the first 64 characters of the long key followed by `...` in its path, and
+the message is shorter than 400 characters.
+
+**Boundary / error path**: A hostile key length.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder
+
+**Scenario**: A theory of `pdf:` with the value `!custom {}`, `!custom` (no value), and the same on the following line.
+
+**Expected**: Two lines: the `Empty section 'pdf'` line (the key, which comes first in the file) and then the
+`Unknown tag '!custom'` line at its own later position.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
+
+##### FileAssertConfigSchema_Validate_BlankValueWithTag_ReportsValueBeforeTag
+
+**Scenario**: `pattern: !custom ""` in a file entry.
+
+**Expected**: The `Empty value for 'pattern'` line first (the key), then the `Unknown tag` line.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
+
+##### FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
+
+**Scenario**: 19 unknown keys followed by `pdf: !custom {}`, which makes 21 findings; the walk finds the tag of `pdf`
+before its empty-section finding.
+
+**Expected**: 21 lines: the 19 unknown keys, then `Empty section 'pdf'` as the 20th line (it comes first in the file),
+and `... and 1 more` (the tag is the one that is counted, not the key).
+
+**Boundary / error path**: The cap boundary with out-of-order discovery.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
+##### FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
+
+**Scenario**: Eleven file entries, each with `pdf: !custom {}` (22 findings).
+
+**Expected**: 21 lines: ten pairs, each an `Empty section 'pdf'` line followed by its `Unknown tag` line, and
+`... and 2 more`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
 ##### FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey
 
 **Scenario**: A configuration that uses a merge key (`<<: *b`) and an anchor.
@@ -511,7 +578,8 @@ than 250 characters.
 **Scenario**: `Validate` is called with a file entry that has 50,000 unknown keys.
 
 **Expected**: The call finishes well within 20 seconds and the message has 20 findings and `... and 49980 more`, which
-shows that the messages (and their suggestion searches) are built only for the findings that are listed.
+shows that the messages (and their suggestion searches) are built only for the findings that are listed, and that the
+collector keeps only the 20 findings that are listed.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
 
@@ -559,6 +627,8 @@ it a value or remove it`.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
 
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
+
 ##### FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue
 
 **Scenario**: `Validate` is called with `description:` and with `description: ~` on a test.
@@ -567,3 +637,44 @@ it a value or remove it`.
 it a value or remove it`.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
+
+##### FileAssertConfigSchema_Validate_TestNameWithLineBreakOrControl_ThrowsWithLocation
+
+**Scenario**: A theory of test names that hold a line feed, a carriage return and line feed, a tab, a null character,
+an escape character, the next-line character, the line and paragraph separators, a `|` block scalar of two lines, a `|`
+and a `>` block scalar of one line (which keep their final line break), and a double-quoted string folded over several
+lines with a blank line.
+
+**Expected**: An `InvalidOperationException` whose message is exactly
+`Test name in tests[0] (line 2, column 5) must be a single line without control characters`; the name is not echoed.
+
+**Boundary / error path**: Every kind of control character and line break that YAML can write.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.
+
+##### FileAssertConfigSchema_Validate_SingleLineTestName_IsAccepted
+
+**Scenario**: A theory of names written on one line: a plain string, a quoted string with punctuation and non-ASCII
+letters, `|-` and `>-` block scalars (one line with no final line break, and folded to one line), and a name with a
+no-break space.
+
+**Expected**: No exception is thrown.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.
+
+##### FileAssertConfigSchema_Validate_TestNameWithLineBreak_ReportedWithOtherFindingsInOrder
+
+**Scenario**: Two tests; the second has a name with a line feed and, after it, an unknown key.
+
+**Expected**: Two lines: the name problem at `tests[1]` (line 5, column 5), then the unknown key at line 6.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.
+
+##### FileAssertConfigSchema_Validate_BlankNameWithLineBreak_ReportsEmptyValue_OtherStringsAreFree
+
+**Scenario**: A name of only a line break (`"\n"`), and a test whose `description` is a two-line block scalar.
+
+**Expected**: The blank name is reported as `Empty value for 'name'` (the blank rule comes first); the multi-line
+description is accepted, so the single-line rule applies to the name only.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.

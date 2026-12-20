@@ -210,6 +210,27 @@ it`.
 
 **Boundary / error path**: The backstop for a blank description in data not read from a configuration file.
 
+##### FileAssertTest_Create_NameWithLineBreakOrControl_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertTest.Create` is called with a name that holds a line feed, a carriage return, a tab, a null
+character, an escape character, the next-line character, or a line or paragraph separator.
+
+**Expected**: An `InvalidOperationException` with `Test name must be a single line without control characters`, which
+does not echo the name.
+
+**Boundary / error path**: The backstop for a name in data not read from a configuration file.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-NameSingleLine`.
+
+##### FileAssertTest_Create_SingleLineName_IsKept
+
+**Scenario**: `FileAssertTest.Create` is called with a one-line name that holds spaces, punctuation, and non-ASCII
+letters.
+
+**Expected**: `Name` is the name as written.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-NameSingleLine`.
+
 ##### FileAssertTest_Run_DescribedTestFails_WritesHeaderOnceBeforeFirstError
 
 **Scenario**: A test with a description holds two entries that match nothing; it is run against a context that records

@@ -112,6 +112,22 @@ sections:
               - FileAssert-FileAssertConfig-StrictRead
             tests:
               - Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
+              - Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
+          - id: FileAssert-Configuration-TestName
+            title: |
+              The Configuration subsystem shall reject, when the file is loaded, a test name that holds a
+              line break or another control character, naming the test and the line and column of the
+              name, together with the other errors of the file.
+            justification: |
+              The test name is echoed on one line in the failure header, the error lines, and the results
+              files, and is matched by the test filters, so a name that spans lines (a block scalar, for
+              example) would break all of them. Rejecting it while the file is loaded, with its position,
+              tells the author what to change before any test runs.
+            children:
+              - FileAssert-FileAssertConfigSchema-TestName
+              - FileAssert-FileAssertTest-NameSingleLine
+            tests:
+              - Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation
           - id: FileAssert-Configuration-EmptySection
             title: |
               The Configuration subsystem shall reject, when the file is loaded, a section, key, or list

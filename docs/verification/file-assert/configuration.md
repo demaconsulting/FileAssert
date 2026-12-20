@@ -112,6 +112,26 @@ positions, in the order of the file, across file entries and tests and across ki
 
 **Requirement coverage**: `FileAssert-Configuration-AllErrors`.
 
+#### Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
+
+**Scenario** (negative): A configuration file with an unknown key whose value carries an unsupported tag, and a file
+entry whose `pdf:` value is `!other {}`, is loaded.
+
+**Expected**: One `InvalidOperationException` of four lines in the order of the file: the unknown key, the tag below
+it, the empty section `pdf` (the key comes first), and the tag of its value.
+
+**Requirement coverage**: `FileAssert-Configuration-AllErrors`.
+
+#### Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation
+
+**Scenario** (negative): A configuration file whose first test has a two-line block scalar as its name, followed by an
+unknown key, is loaded.
+
+**Expected**: One `InvalidOperationException` of two lines: `Test name in tests[0] (line 2, column 5) must be a single
+line without control characters`, then the unknown key, in the order of the file.
+
+**Requirement coverage**: `FileAssert-Configuration-TestName`.
+
 #### Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
 
 **Scenario** (negative): A configuration file whose file entry has a `description` key, which no file entry key is

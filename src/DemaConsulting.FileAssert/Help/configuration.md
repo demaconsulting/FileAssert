@@ -130,7 +130,7 @@ a `pattern` and the checks that the matching files must pass (full file:
 
 ## Keys
 
-- name: Required. The name of the test, which a filter can select.
+- name: Required. The name of the test, which a filter can select. One line, with no control characters.
 - description: Optional. Why the test exists; shown when it fails ([[descriptions]]). Tests only.
 - tags: A list of tags, which a filter can also select.
 - files: The list of file entries of the test.

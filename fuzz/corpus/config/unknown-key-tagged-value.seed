@@ -1,0 +1,9 @@
+bogus: !custom
+  inner: !other x
+  list:
+    - !third y
+tests:
+  - name: tagged
+    files:
+      - pattern: "*.txt"
+        pdf: !custom {}

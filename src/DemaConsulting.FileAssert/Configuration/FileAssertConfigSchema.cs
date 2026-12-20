@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using DemaConsulting.FileAssert.Utilities;
@@ -41,10 +42,12 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///     <para>
 ///         The check walks the YAML node graph rather than a deserialized object because only the node graph
 ///         keeps the line and column of each key and the path to it, which the error message reports.
-///         Every problem is collected in document order, so one run shows all of them; the report lists the
+///         Every problem is collected and reported in document order (by line, then column), so one run shows all of
+///         them; the report lists the
 ///         first <see cref="MaxReportedErrors"/> and counts the rest (<c>... and N more</c>), and the message of
 ///         a finding is built only when it is among those listed, so a file with a huge number of problems
-///         costs one counter increment for each of the rest. The text is loaded by <see cref="YamlLoader"/>,
+///         costs one counter increment for each of the rest. The value of an unknown key is not checked against
+///         the schema, but it is still scanned for unsupported YAML tags, so they are reported as well. The text is loaded by <see cref="YamlLoader"/>,
 ///         so the walk is bounded by its fixed nesting limit; a YAML syntax error is thrown by the loader before
 ///         the walk and is reported alone, because the parser cannot continue past it. The class holds no
 ///         state and is safe for concurrent use.
@@ -76,7 +79,10 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         because an empty password is the empty user password. The optional <c>description</c> of a test
 ///         follows the default policy, so a blank one (<c>description: ""</c>) is reported as an empty value and
 ///         one with no value (<c>description:</c>) as a key with no value; on any block other than a test it is an
-///         unknown key. The modeling classes keep their own checks
+///         unknown key. The test <c>name</c> must also stay on one line: a name that holds a line break or another
+///         control character (a block scalar or an escape such as <c>"a\nb"</c> can write one) is reported as
+///         <c>Test name in tests[N] (line L, column C) must be a single line without control characters</c>, because
+///         the name is echoed in the failure header and in the results. The modeling classes keep their own checks
 ///         as a backstop for objects that are built without a configuration file.
 ///     </para>
 /// </remarks>
@@ -334,7 +340,7 @@ internal static class FileAssertConfigSchema
                 CheckTag(item, itemPath, findings);
                 if (IsEmptyItem(item, itemType))
                 {
-                    findings.Report(() => EmptyItem(item, itemPath, IsSchemaType(itemType)));
+                    findings.Report(item, () => EmptyItem(item, itemPath, IsSchemaType(itemType)));
                     continue;
                 }
 
@@ -366,7 +372,8 @@ internal static class FileAssertConfigSchema
             .Select(property => (
                 Alias: property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name,
                 property.PropertyType,
-                Policy: property.GetCustomAttribute<BlankValueAttribute>()?.Policy ?? BlankValuePolicy.Reject))
+                Policy: property.GetCustomAttribute<BlankValueAttribute>()?.Policy ?? BlankValuePolicy.Reject,
+                SingleLineSubject: property.GetCustomAttribute<SingleLineValueAttribute>()?.Subject))
             .Where(property => property.Alias != null)
             .ToList();
         var known = properties.Select(p => p.Alias!).ToList();
@@ -379,20 +386,22 @@ internal static class FileAssertConfigSchema
             var property = properties.FirstOrDefault(p => p.Alias == key);
             if (key == null || property.Alias == null)
             {
-                // The value of an unknown key has no schema, so it is not descended into
-                findings.Report(() => UnknownKey(keyNode, key, known, path));
+                // The value of an unknown key has no schema, so its keys are not checked against one; the checks
+                // that apply everywhere (the tags) still cover the whole value
+                findings.Report(keyNode, () => UnknownKey(keyNode, key, known, path));
+                CheckTagsInValue(valueNode, ChildPath(path, key == null ? null : Shorten(key)), findings);
                 continue;
             }
 
             // The value may carry a tag only when it is a tag of the Core schema
-            var childPath = path.Length == 0 ? key : $"{path}.{key}";
+            var childPath = ChildPath(path, key);
             CheckTag(valueNode, childPath, findings);
 
             // A section or key written with nothing in it would check nothing, so it is reported here
             if (IsEmptyValue(valueNode, property.PropertyType))
             {
                 var isSection = IsSchemaType(property.PropertyType) || IsListOfSchemaType(property.PropertyType);
-                findings.Report(() => isSection
+                findings.Report(keyNode, () => isSection
                     ? EmptySection(keyNode, key, path)
                     : NoValue(keyNode, key, path));
                 continue;
@@ -401,7 +410,16 @@ internal static class FileAssertConfigSchema
             // A quoted string with no usable text is a value to the deserializer but not to the checks
             if (property.PropertyType == typeof(string) && IsBlankScalar(valueNode, property.Policy))
             {
-                findings.Report(() => EmptyValue(keyNode, key, path));
+                findings.Report(keyNode, () => EmptyValue(keyNode, key, path));
+                continue;
+            }
+
+            // A value that must stay on one line (the test name) is rejected when it holds a line break or another
+            // control character
+            if (property.SingleLineSubject != null && HasLineBreakOrControl(valueNode))
+            {
+                var subject = property.SingleLineSubject;
+                findings.Report(keyNode, () => NotSingleLine(keyNode, subject, path));
                 continue;
             }
 
@@ -428,9 +446,96 @@ internal static class FileAssertConfigSchema
         if (node != null && IsUnknownTag(node.Tag))
         {
             var tag = node.Tag;
-            findings.Report(() => UnknownTag(node, tag, path));
+            findings.Report(node, () => UnknownTag(node, tag, path));
         }
     }
+
+    /// <summary>
+    ///     Checks the value of an unknown key for unsupported YAML tags, which are the only problem that is found
+    ///     wherever a node stands.
+    /// </summary>
+    /// <remarks>
+    ///     An unknown key has no schema, so its value is not checked for empty values, unknown keys, or the
+    ///     like; a tag that FileAssert does not understand is a problem anywhere, so it is still reported. The
+    ///     descent is bounded by the nesting limit of <see cref="YamlLoader"/>.
+    /// </remarks>
+    /// <param name="value">The value node of the unknown key; may be null.</param>
+    /// <param name="path">The path of the value from the document root.</param>
+    /// <param name="findings">The collector that receives every tag problem in the value.</param>
+    private static void CheckTagsInValue(YamlElement? value, string path, FindingCollector findings)
+    {
+        // The value itself first, then everything below it
+        CheckTag(value, path, findings);
+        CheckTagsBelow(value, path, findings);
+    }
+
+    /// <summary>
+    ///     Checks every node below a node for unsupported YAML tags, whatever the schema says about it.
+    /// </summary>
+    /// <param name="node">The node whose descendants are checked; may be null.</param>
+    /// <param name="path">The path of the node from the document root.</param>
+    /// <param name="findings">The collector that receives every tag problem below the node.</param>
+    private static void CheckTagsBelow(YamlElement? node, string path, FindingCollector findings)
+    {
+        if (node is YamlMapping mapping)
+        {
+            foreach (var (keyNode, valueNode) in mapping)
+            {
+                CheckTag(keyNode, path, findings);
+                var childPath = ChildPath(path, (keyNode as YamlValue)?.Value is { } key ? Shorten(key) : null);
+                CheckTagsInValue(valueNode, childPath, findings);
+            }
+        }
+        else if (node is YamlSequence sequence)
+        {
+            for (var index = 0; index < sequence.Count; index++)
+            {
+                CheckTagsInValue(sequence[index], $"{path}[{index}]", findings);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Builds the path of a child key from the path of its mapping.
+    /// </summary>
+    /// <param name="path">The path of the mapping; empty for the document root.</param>
+    /// <param name="key">The key text, or null when the key is not a plain scalar.</param>
+    /// <returns>The path of the child, with <c>&lt;non-scalar key&gt;</c> standing for a key without text.</returns>
+    private static string ChildPath(string path, string? key)
+    {
+        var segment = key ?? "<non-scalar key>";
+        return path.Length == 0 ? segment : $"{path}.{segment}";
+    }
+
+    /// <summary>
+    ///     Caps a key that is echoed in a message, so that a very long key cannot flood it.
+    /// </summary>
+    /// <param name="key">The key text.</param>
+    /// <returns>The key, cut to <see cref="MaxSuggestKeyLength"/> characters and followed by <c>...</c> when longer.</returns>
+    private static string Shorten(string key) =>
+        key.Length > MaxSuggestKeyLength ? key[..MaxSuggestKeyLength] + "..." : key;
+
+    /// <summary>
+    ///     Determines whether a node is a scalar whose text holds a line break or another control character.
+    /// </summary>
+    /// <remarks>
+    ///     A control character is one of the Unicode category Cc (which includes carriage return, line feed, tab, and
+    ///     next line); the line separator and the paragraph separator are line breaks as well. A node that is not a
+    ///     scalar is a value of the wrong shape, which the deserializer reports.
+    /// </remarks>
+    /// <param name="node">The node to test.</param>
+    /// <returns>True when the scalar text holds such a character.</returns>
+    private static bool HasLineBreakOrControl(YamlElement? node) =>
+        node is YamlValue { Value: { } text } && text.Any(IsLineBreakOrControl);
+
+    /// <summary>
+    ///     Determines whether a character is a control character or a Unicode line or paragraph separator.
+    /// </summary>
+    /// <param name="character">The character to test.</param>
+    /// <returns>True when the character must not appear in a single-line value.</returns>
+    internal static bool IsLineBreakOrControl(char character) =>
+        char.IsControl(character)
+        || char.GetUnicodeCategory(character) is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
     /// <summary>
     ///     Determines whether a tag is present and is not a tag of the YAML 1.2 Core schema.
@@ -664,6 +769,23 @@ internal static class FileAssertConfigSchema
     }
 
     /// <summary>
+    ///     Builds the message that reports a value that must be a single line but holds a line break or another
+    ///     control character.
+    /// </summary>
+    /// <param name="keyNode">The key node, which carries the line and column.</param>
+    /// <param name="subject">What the value is, as the message names it (for example <c>Test name</c>).</param>
+    /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
+    /// <returns>The message shown to the user.</returns>
+    private static string NotSingleLine(YamlElement keyNode, string subject, string path)
+    {
+        var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        var (line, column) = YamlLoader.PositionOf(keyNode);
+        return
+            $"{subject} {where} (line {line}, column {column})" +
+            " must be a single line without control characters";
+    }
+
+    /// <summary>
     ///     Builds the message that reports a list item that is null or <c>{}</c>.
     /// </summary>
     /// <param name="itemNode">The item node, which carries the line and column.</param>
@@ -728,15 +850,24 @@ internal static class FileAssertConfigSchema
     ///     Collects the findings of one schema walk and reports them as a single error.
     /// </summary>
     /// <remarks>
-    ///     Only the first <see cref="MaxReportedErrors"/> messages are built and kept; every later finding is only
-    ///     counted, so the cost of a file with a huge number of problems stays small.
+    ///     <para>
+    ///         The report lists the findings in document order, by line and then column, whatever the order in
+    ///         which the walk found them (the tag of a value is found before the empty-section problem of its key,
+    ///         for example); findings at the same position keep the order in which they were found.
+    ///     </para>
+    ///     <para>
+    ///         Only the <see cref="MaxReportedErrors"/> first findings of the document are kept, each as its position and
+    ///         a delegate that builds its message, and a message is built only when the report is thrown; every
+    ///         other finding is only counted. The memory and the cost of a file with a huge number of problems
+    ///         therefore stay small.
+    ///     </para>
     /// </remarks>
     private sealed class FindingCollector
     {
         /// <summary>
-        ///     The messages of the findings that are listed in the report, in document order.
+        ///     The findings that are listed in the report, in document order.
         /// </summary>
-        private readonly List<string> _messages = [];
+        private readonly List<Finding> _kept = [];
 
         /// <summary>
         ///     The number of findings reported so far, listed or not.
@@ -746,13 +877,31 @@ internal static class FileAssertConfigSchema
         /// <summary>
         ///     Records one finding.
         /// </summary>
-        /// <param name="describe">Builds the message; called only while the report still has room.</param>
-        public void Report(Func<string> describe)
+        /// <param name="at">The node whose position places the finding in the document.</param>
+        /// <param name="describe">Builds the message; called only for a finding that the report lists.</param>
+        public void Report(YamlElement at, Func<string> describe)
         {
             _total++;
-            if (_messages.Count < MaxReportedErrors)
+
+            // Find where the finding belongs among those kept: after every finding that is not later than it
+            var (line, column) = YamlLoader.PositionOf(at);
+            var index = _kept.Count;
+            while (index > 0 && (line, column).CompareTo((_kept[index - 1].Line, _kept[index - 1].Column)) < 0)
             {
-                _messages.Add(describe());
+                index--;
+            }
+
+            // A finding that falls beyond the last listed place is only counted
+            if (index >= MaxReportedErrors)
+            {
+                return;
+            }
+
+            // Keep it, and drop the finding that it pushes out of the listed places
+            _kept.Insert(index, new Finding(line, column, describe));
+            if (_kept.Count > MaxReportedErrors)
+            {
+                _kept.RemoveAt(MaxReportedErrors);
             }
         }
 
@@ -770,13 +919,22 @@ internal static class FileAssertConfigSchema
                 return;
             }
 
-            var lines = new List<string>(_messages);
-            if (_total > _messages.Count)
+            // Build the messages of the listed findings only, then count the rest
+            var lines = _kept.Select(finding => finding.Describe()).ToList();
+            if (_total > _kept.Count)
             {
-                lines.Add($"... and {_total - _messages.Count} more");
+                lines.Add($"... and {_total - _kept.Count} more");
             }
 
             throw new InvalidOperationException(string.Join(Environment.NewLine, lines));
         }
+
+        /// <summary>
+        ///     One kept finding: where it is and how to describe it.
+        /// </summary>
+        /// <param name="Line">The line of the finding, counting from one.</param>
+        /// <param name="Column">The column of the finding, counting from one.</param>
+        /// <param name="Describe">Builds the message of the finding.</param>
+        private readonly record struct Finding(int Line, int Column, Func<string> Describe);
     }
 }

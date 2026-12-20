@@ -83,7 +83,8 @@ internal sealed class FileAssertTest
     /// <returns>A new <see cref="FileAssertTest"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the test name is not specified, the description is blank, the test declares no entry under
+    ///     Thrown when the test name is not specified or holds a line break or another control character, the
+    ///     description is blank, the test declares no entry under
     ///     <c>files:</c> or an empty one, or a tag is null or blank.
     /// </exception>
     internal static FileAssertTest Create(FileAssertTestData data, InputLimits? limits = null)
@@ -95,6 +96,14 @@ internal sealed class FileAssertTest
         if (string.IsNullOrWhiteSpace(data.Name))
         {
             throw new InvalidOperationException("Test must specify a name");
+        }
+
+        // Reject a name with a line break or another control character: it would break the single-line failure
+        // header and the results (a configuration file is already rejected for it with the position of the name)
+        if (data.Name.Any(FileAssertConfigSchema.IsLineBreakOrControl))
+        {
+            throw new InvalidOperationException(
+                "Test name must be a single line without control characters");
         }
 
         // Reject a blank description: it would add nothing to the failure header (an absent one is null)

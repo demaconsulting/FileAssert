@@ -49,7 +49,8 @@ the user, not read from the files under test. `Parse`:
    or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
    `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted empty or
    blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
-   `Empty item in <path>[<i>] ...` for a tag).
+   `Empty item in <path>[<i>] ...` for a tag), or a test name that holds a line break or another control character
+   (`Test name in <path> ... must be a single line without control characters`).
 3. Deserializes the text, still inside `LoadData`, with the private `Deserialize`: SharpYaml's typed deserializer with
    the options of `YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow)` (the YAML 1.2 Core schema, the fixed
    limits, and an unmapped key refused), so a key that the schema check did not catch would still fail the load instead

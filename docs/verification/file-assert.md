@@ -365,6 +365,14 @@ and `Error: ... and 5 more`; `bogus21` is not named.
 
 **Expected**: Exit code 1; the output has a single `Error:` line, from the YAML parser, and no `Unknown key`.
 
+### IntegrationTest_UnknownKeyWithTag_ReportsKeyAndTagInDocumentOrder
+
+**Scenario**: A configuration with a top-level unknown key whose value carries an unsupported tag, and a file entry
+whose `pdf:` value is `!other {}`, is run with `--config`.
+
+**Expected**: Exit code 1; four `Error:` lines in the order of the file: the unknown key, the tag below it, the empty
+section `pdf` (the key), and the tag of its value.
+
 ### IntegrationTest_MultiKeyRule_ReportsKeys
 
 **Scenario**: A configuration whose `text` rule item sets both `contains` (which the file satisfies) and
@@ -505,6 +513,13 @@ test has no message.
 
 **Expected**: Exit code 1; the output contains `Error: Empty value for 'description' in tests[0] (line 3, column 5) -
 give it a value or remove it`.
+
+### IntegrationTest_MultiLineTestName_ReportsLocation
+
+**Scenario**: A test whose `name` is a two-line block scalar is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Test name in tests[0] (line 2, column 5) must be a single line
+without control characters`.
 
 ### IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
 

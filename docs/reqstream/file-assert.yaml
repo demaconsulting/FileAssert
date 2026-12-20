@@ -298,6 +298,23 @@ sections:
           - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
           - IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder
           - IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError
+          - IntegrationTest_UnknownKeyWithTag_ReportsKeyAndTagInDocumentOrder
+
+      - id: FileAssert-System-TestName
+        title: |
+          The FileAssert tool shall report a test name that holds a line break or another control
+          character as a configuration error that names the test and the line and column of the name,
+          and return exit code 1.
+        justification: |
+          The name of a test appears on one line in the failure header, the error lines, and the results
+          files, so a name written over several lines, such as a block scalar, would break the output
+          that the pipeline reads. Reporting it with its position like every other configuration
+          mistake lets the author fix it before the tests run.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-TestName
+        tests:
+          - IntegrationTest_MultiLineTestName_ReportsLocation
 
       - id: FileAssert-System-MultiKeyRule
         title: |

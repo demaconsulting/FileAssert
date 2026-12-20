@@ -506,7 +506,15 @@ File 'docs/build_notes/generated/build_notes.html' does not contain expected tex
 ```
 
 A passing test prints no header. Every run of whitespace in a description, including its line breaks, is collapsed
-to a single space, so the header is always one line, however the description is written.
+to a single space, so the header is always one line, however the description is written. The name of a test is not
+collapsed; it must already be one line, so a name with a line break or another control character (a `|` block scalar,
+or `"a\nb"`) is an error with its position, and the name is not echoed:
+
+```text
+Error: Test name in tests[0] (line 2, column 5) must be a single line without control characters
+```
+
+Write the name on one line (`|-` and `>-` write a block scalar without its final line break).
 
 The header is not an error: it is not counted as one and never changes the exit code. It follows `--silent` and
 `--log` like the failed assertions it introduces (hidden from the console by `--silent`, written to the log file by
@@ -702,6 +710,8 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag
   Error: Duplicate key name (line 3, column 5)
   ```
+
+  An unknown key does not hide a tag in its value: both are reported.
 - **A text rule with more than one key.** An item of a `text` list (including `pdf.text` and the `text` list of a
   zip entry) must have exactly one of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`. The
   message names the keys, for example `Error: Rule must specify only one key, but specifies 'contains' and
@@ -737,6 +747,7 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   value (`contains`, `does-not-contain`, `matches`, `does-not-contain-regex`) and the `contains` and `matches` of
   a `pdf.metadata[]` rule are rejected only when empty, because a value of only blanks (`contains: " "`) is a text
   to look for. The `pdf.password` accepts any value, including an empty one, which is the empty user password.
+  A test `name` must also be a single line without control characters (see *Test Descriptions*).
 - **A `pdf` block that checks nothing.** A `pdf` block needs at least one check: `metadata`, `pages`, `text`,
   `signatures`, or one of the document checks. A block with only a `password` opens the file but checks nothing, so
   it is an error, `Error: PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or

@@ -447,6 +447,59 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a test name that holds a line break or another control
+    ///     character when the file is loaded, naming the test and the position of the name, and reports it in document
+    ///     order with the other findings of the file.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation()
+    {
+        // Arrange - a block scalar name that spans two lines, and an unknown key after it
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: |\n      one\n      two\n    bogus: 1\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(
+            "Test name in tests[0] (line 2, column 5) must be a single line without control characters",
+            lines[0]);
+        Assert.StartsWith("Unknown key 'bogus' in tests[0] (line 5, column 5)", lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem reports an unknown key and the unsupported tags in its value
+    ///     together, and a key before the tag of its own value, in the order of the file.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder()
+    {
+        // Arrange - an unknown key with a tagged value, then an empty section with a tagged value
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    bogus: !custom x\n    files:\n      - pattern: a\n        pdf: !other {}\n");
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus' in tests[0] (line 3, column 5)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in tests[0].bogus (line 3, column 12)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 6, column 9)", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!other' in tests[0].files[0].pdf (line 6, column 14)", lines[3], StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem leaves an absent or empty <c>tests</c> or <c>files</c>
     ///     list to the messages that those lists already have.
     /// </summary>

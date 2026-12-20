@@ -26,7 +26,10 @@ from the command line.
 internal static FileAssertTest Create(FileAssertTestData data, InputLimits? limits = null)
 ```
 
-The factory validates that `Name` is not null or whitespace, that `Description` is either null (absent) or has text,
+The factory validates that `Name` is not null or whitespace and is a single line without control characters (a name
+with a line break, tab, or another control character, or a Unicode line or paragraph separator, throws
+`InvalidOperationException` with `Test name must be a single line without control characters`, which does not echo the
+name), that `Description` is either null (absent) or has text,
 and that `Files` holds at least one entry: a description that is empty or whitespace throws
 `InvalidOperationException` with `Test '<name>' has an empty description - give it a value or remove it`, and a
 missing or
@@ -112,6 +115,9 @@ tests:
   error is the first moment the test is known to have failed; the wrapper holds no resource and is not a software item.
 - **Whitespace collapsed in the header**: A description may be a block scalar with line breaks; collapsing every run
   of whitespace keeps the header to one line, so it is one line in the console, the log, and a results file.
+- **A name is rejected, not collapsed**: The name is also the key of the test filters and of the results files, so
+  changing it silently would make the output disagree with the file; a name with a line break or control character is
+  rejected instead, by the schema walk with its position and by `Create` as a backstop.
 
 #### Purpose
 

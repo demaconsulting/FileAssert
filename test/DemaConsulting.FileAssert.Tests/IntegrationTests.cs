@@ -1925,6 +1925,57 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a test name written over several lines is reported with its location, so the failure header
+    ///     and the results can never be broken by a line break in the name.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MultiLineTestName_ReportsLocation()
+    {
+        // Arrange - a block scalar name with two lines
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: |\n      Docs\n      more\n    files:\n      - pattern: \"*.txt\"\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Test name in tests[0] (line 2, column 5) must be a single line without control characters",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that an unknown key and the unsupported tag in its value are both reported, and that a key is
+    ///     reported before the tag of its own value, in the order of the file.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownKeyWithTag_ReportsKeyAndTagInDocumentOrder()
+    {
+        // Arrange - an unknown key with a tagged value, then an empty section with a tagged value
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(
+            configPath,
+            "bogus: !custom x\ntests:\n  - name: Docs\n    files:\n      - pattern: \"*.txt\"\n        pdf: !other {}\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Error: Unknown key 'bogus' at the top level (line 1, column 1)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Unknown tag '!custom' in bogus (line 1, column 8)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Empty section 'pdf' in tests[0].files[0] (line 6, column 9)", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Unknown tag '!other' in tests[0].files[0].pdf (line 6, column 14)", lines[3], StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Test that a description on a file entry is reported as an unknown key, because only a test has one.
     /// </summary>
     [Fact]

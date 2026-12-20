@@ -1,0 +1,9 @@
+tests:
+  - name: |
+      first line
+      second line
+    files:
+      - pattern: "*.txt"
+  - name: "tab\there\u2028and separator"
+    files:
+      - pattern: "*.md"

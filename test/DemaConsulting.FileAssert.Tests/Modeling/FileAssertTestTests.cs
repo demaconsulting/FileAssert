@@ -457,6 +457,47 @@ public class FileAssertTestTests
     }
 
     /// <summary>
+    ///     Verifies that Create rejects a name that holds a line break or another control character, which would
+    ///     break the single-line failure header, and accepts a name on one line.
+    /// </summary>
+    /// <param name="name">The name to try.</param>
+    [Theory]
+    [InlineData("Alpha\nBeta")]
+    [InlineData("Alpha\r\nBeta")]
+    [InlineData("Alpha\rBeta")]
+    [InlineData("Alpha\tBeta")]
+    [InlineData("Alpha\u0000Beta")]
+    [InlineData("Alpha\u001bBeta")]
+    [InlineData("Alpha\u0085Beta")]
+    [InlineData("Alpha\u2028Beta")]
+    [InlineData("Alpha\u2029Beta")]
+    public void FileAssertTest_Create_NameWithLineBreakOrControl_ThrowsInvalidOperationException(string name)
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = name, Files = AnyFiles() };
+
+        // Act & Assert - the message does not echo the name
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal("Test name must be a single line without control characters", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create keeps a name on one line, with spaces and punctuation, as it is written.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_SingleLineName_IsKept()
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = "Alpha: the 'first' test \u2013 \u00e9", Files = AnyFiles() };
+
+        // Act
+        var test = FileAssertTest.Create(data);
+
+        // Assert
+        Assert.Equal("Alpha: the 'first' test \u2013 \u00e9", test.Name);
+    }
+
+    /// <summary>
     ///     Verifies that a failing test with a description reports its header once, before its first error, however
     ///     many errors it has.
     /// </summary>

@@ -24,6 +24,20 @@ sections:
                   - FileAssertTest_Create_WhitespaceName_ThrowsInvalidOperationException
                   - FileAssertTest_Create_ValidData_PassesTestNameToFiles
 
+              - id: FileAssert-FileAssertTest-NameSingleLine
+                title: |
+                  The FileAssertTest class shall reject a test name that holds a line break or another
+                  control character when it is created, with a message that does not echo the name, and shall
+                  keep a name on one line as it is written.
+                justification: |
+                  The name is echoed in the single-line failure header and in the error lines and results of
+                  the test, so a name with a line break or a control character would break them. The
+                  configuration schema check already rejects such a name with its position; the same rule at
+                  construction keeps the header safe for objects that are built without a configuration file.
+                tests:
+                  - FileAssertTest_Create_NameWithLineBreakOrControl_ThrowsInvalidOperationException
+                  - FileAssertTest_Create_SingleLineName_IsKept
+
               - id: FileAssert-FileAssertTest-NoFiles
                 title: |
                   The FileAssertTest class shall reject a test that declares no files entry, or an empty
