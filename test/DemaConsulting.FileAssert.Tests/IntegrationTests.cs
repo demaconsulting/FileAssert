@@ -1659,7 +1659,7 @@ public partial class IntegrationTests
 
             // Assert: exit code 1 and an error that keeps the guidance
             Assert.Equal(1, exitCode);
-            Assert.Contains("Error: No configuration file found at '.fileassert.yaml'", output);
+            Assert.Contains("No configuration file found at '.fileassert.yaml'", output);
             Assert.Contains("specify one with '--config <file>'", output);
         }
         finally

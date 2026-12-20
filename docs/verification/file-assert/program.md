@@ -81,7 +81,7 @@ current working directory holds a `.fileassert.yaml` whose only assertion passes
 **Scenario**: `Program.Run` is called with a context created from an empty argument array while the
 current working directory contains no `.fileassert.yaml`.
 
-**Expected**: Standard error contains "Error: No configuration file found at '.fileassert.yaml'" and the
+**Expected**: Standard error contains "No configuration file found at '.fileassert.yaml'" and the
 guidance "specify one with '--config <file>'"; exit code is 1.
 
 #### Program_Run_ExplicitConfigMissing_WritesError
@@ -123,7 +123,7 @@ closed.
 **Expected**: The return value is 1 and the `Error:` line ends with `(line 4, column 1)`, the position where
 the YAML parser found the problem.
 
-#### Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine
+#### Program_Main_SeveralConfigurationErrors_PrefixesEveryLine
 
 **Scenario**: `Program.Main` is invoked with `--config` naming a file whose file entry has 22 unknown keys.
 

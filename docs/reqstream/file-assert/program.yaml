@@ -79,6 +79,7 @@ sections:
               still learn how to create a configuration file or name one with `--config`.
             tests:
               - Program_Run_NoArguments_MissingDefaultConfig_ReportsErrorWithGuidance
+              - Program_Run_MissingDefaultConfig_MessageHasNoErrorPrefix
 
           - id: FileAssert-Program-MissingExplicitConfig
             title: |
@@ -112,7 +113,8 @@ sections:
               Prefixing each line, the count line included, keeps the output uniform. A one-line message is
               unchanged.
             tests:
-              - Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine
+              - Program_Main_SeveralConfigurationErrors_PrefixesEveryLine
+              - Program_Execute_ExpectedErrorMultiLineMessage_PrefixesEveryLine
               - Program_FormatError_SingleLine_IsErrorPrefixed
               - Program_FormatError_CrLfMessage_PrefixesEachLine
 
@@ -164,3 +166,5 @@ sections:
               the outcome usable and keeps the defect visible, so it can be reported.
             tests:
               - Program_Execute_UnexpectedFailure_ReportsErrorAndReturnsOneWithoutRethrow
+              - Program_Execute_UnexpectedErrorMultiLineMessage_PrintsOneEscapedLine
+              - Program_Execute_UnexpectedErrorLongMessage_IsBounded

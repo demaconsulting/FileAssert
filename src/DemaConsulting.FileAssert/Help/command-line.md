@@ -108,7 +108,7 @@ filters select still run.
 ## Configuration file
 
 When .fileassert.yaml is missing and --config is not given, the tool
-reports `Error: No configuration file found at '.fileassert.yaml'`, with a
+reports `No configuration file found at '.fileassert.yaml'`, with a
 hint to create one or to use --config, and exits 1. A file that --config
 names must exist as well, or the run fails with exit code 1. A suite with
 no test is an error too ([[configuration]]).

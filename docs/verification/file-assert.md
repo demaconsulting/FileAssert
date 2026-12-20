@@ -373,7 +373,7 @@ test (it runs and fails with the same header) and reports no `no test matches` e
 **Scenario**: The tool is invoked with no arguments from a working directory that has no
 `.fileassert.yaml`.
 
-**Expected**: Exit code 1; the output contains `Error: No configuration file found at '.fileassert.yaml'`
+**Expected**: Exit code 1; the output contains `No configuration file found at '.fileassert.yaml'`
 and the guidance to specify a file with `--config`.
 
 ### IntegrationTest_UnknownKey_ReportsLocationAndSuggestion

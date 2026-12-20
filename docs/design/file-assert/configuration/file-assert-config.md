@@ -151,7 +151,7 @@ tests:
 `Program.RunToolLogic` loads the configuration from the path stored in
 `context.ConfigFile` (defaulting to `.fileassert.yaml`) and passes
 `context.Filters` to `Run`. When the default configuration file is absent,
-the tool writes `Error: No configuration file found at '<file>'. Create a configuration file or
+the tool writes `No configuration file found at '<file>'. Create a configuration file or
 specify one with '--config <file>'.` and exits with a non-zero code, so a CI step run from the wrong
 folder cannot pass without checking anything. When an explicitly specified
 file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code. The path

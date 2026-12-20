@@ -124,14 +124,91 @@ public sealed class MessageTextTests
     [Fact]
     public void MessageText_Escape_CharactersAdjacentToEscapedRanges_AreKept()
     {
-        // Arrange - U+0020 (space), U+00A0, U+2027, U+202F, U+2065, U+206A are all outside the escaped sets
-        const string Text = " \u00A0\u2027\u202F\u2065\u206A";
+        // Arrange - U+0020 (space), U+00A0, U+2027, U+202F, U+2065 are all outside the escaped sets (none is a
+        // format character); U+206A is a format character and is escaped, see the invisible format character test
+        const string Text = " \u00A0\u2027\u202F\u2065";
 
         // Act
         var escaped = MessageText.Escape(Text);
 
         // Assert
         Assert.Equal(Text, escaped);
+    }
+
+    /// <summary>
+    ///     Verifies that the invisible format characters (Unicode category Cf) of the basic plane, and the
+    ///     noncharacters U+FFFE and U+FFFF, are written as <c>\uXXXX</c>, whatever their position in the text.
+    /// </summary>
+    /// <param name="code">The code point of the character.</param>
+    [Theory]
+    [InlineData(0x00AD)]
+    [InlineData(0x180E)]
+    [InlineData(0x200B)]
+    [InlineData(0x200C)]
+    [InlineData(0x200D)]
+    [InlineData(0x2060)]
+    [InlineData(0x2064)]
+    [InlineData(0x206A)]
+    [InlineData(0x206F)]
+    [InlineData(0xFEFF)]
+    [InlineData(0xFFF9)]
+    [InlineData(0xFFFB)]
+    [InlineData(0xFFFE)]
+    [InlineData(0xFFFF)]
+    public void MessageText_Escape_InvisibleFormatCharacters_UsesUnicodeEscapes(int code)
+    {
+        // Arrange - the character built from its code point, in the middle of a word
+        var character = (char)code;
+
+        // Act
+        var escaped = MessageText.Escape($"pay{character}load");
+
+        // Assert - the character is visible as its code and no raw character is left
+        Assert.Equal($"pay\\u{code:X4}load", escaped);
+        Assert.DoesNotContain(character, escaped);
+    }
+
+    /// <summary>
+    ///     Verifies that the tag characters (supplementary format characters, which can hide text) are written as
+    ///     <c>\U</c> followed by eight hex digits, and that the bound counts the ten characters of the escape.
+    /// </summary>
+    /// <param name="code">The code point of the tag character.</param>
+    /// <param name="expected">The expected escape.</param>
+    [Theory]
+    [InlineData(0xE0001, "\\U000E0001")]
+    [InlineData(0xE0041, "\\U000E0041")]
+    [InlineData(0xE007F, "\\U000E007F")]
+    public void MessageText_Escape_TagCharacters_UsesSupplementaryEscape(int code, string expected)
+    {
+        // Arrange - the tag character as a surrogate pair between two letters
+        var tag = char.ConvertFromUtf32(code);
+
+        // Act
+        var escaped = MessageText.Escape($"a{tag}b");
+
+        // Assert
+        Assert.Equal($"a{expected}b", escaped);
+        Assert.Equal(12, escaped.Length);
+    }
+
+    /// <summary>
+    ///     Verifies that a plain emoji (a surrogate pair that is not a format character) is kept, while the
+    ///     zero-width joiner of an emoji sequence is escaped.
+    /// </summary>
+    [Fact]
+    public void MessageText_Escape_EmojiWithoutFormatCharacters_IsUnchanged()
+    {
+        // Arrange - two emoji side by side, then the same two joined by a zero-width joiner
+        const string Plain = "\U0001F468\U0001F469";
+        const string Joined = "\U0001F468\u200D\U0001F469";
+
+        // Act
+        var plain = MessageText.Escape(Plain);
+        var joined = MessageText.Escape(Joined);
+
+        // Assert - the emoji stay and only the joiner is made visible
+        Assert.Equal(Plain, plain);
+        Assert.Equal("\U0001F468\\u200D\U0001F469", joined);
     }
 
     /// <summary>
@@ -214,6 +291,20 @@ public sealed class MessageTextTests
     }
 
     /// <summary>
+    ///     Verifies that the four bounds have their documented values.
+    /// </summary>
+    [Fact]
+    public void MessageText_Constants_HaveDocumentedValues()
+    {
+        // Arrange / Act / Assert
+        Assert.Multiple(
+            () => Assert.Equal(80, MessageText.MaxNameLength),
+            () => Assert.Equal(200, MessageText.MaxTextLength),
+            () => Assert.Equal(512, MessageText.MaxPathLength),
+            () => Assert.Equal(5, MessageText.MaxListedItems));
+    }
+
+    /// <summary>
     ///     Verifies that the default bound is <see cref="MessageText.MaxTextLength"/> characters and that the bounds
     ///     have their documented values.
     /// </summary>
@@ -269,6 +360,24 @@ public sealed class MessageTextTests
         // Assert
         Assert.Equal("a...", cutInsidePair);
         Assert.Equal("a\U0001F600...", keepsPair);
+    }
+
+    /// <summary>
+    ///     Verifies that a cut never falls inside the ten-character escape of a supplementary format character.
+    /// </summary>
+    [Fact]
+    public void MessageText_Sanitize_SupplementaryEscapeAtBoundary_IsNotSplit()
+    {
+        // Arrange - "a", the tag character U+E0041 (escaped to ten characters), and "b"
+        var text = "a" + char.ConvertFromUtf32(0xE0041) + "b";
+
+        // Act
+        var tooSmall = MessageText.Sanitize(text, 10);
+        var fits = MessageText.Sanitize(text, 11);
+
+        // Assert - the escape is kept whole or left out whole
+        Assert.Equal("a...", tooSmall);
+        Assert.Equal("a\\U000E0041...", fits);
     }
 
     /// <summary>
@@ -354,10 +463,26 @@ public sealed class MessageTextTests
     }
 
     /// <summary>
-    ///     Verifies that the count of a long list uses the invariant culture, whatever the current culture.
+    ///     Verifies that a maximum of zero lists nothing and gives only the count, without a leading separator.
     /// </summary>
     [Fact]
-    public void MessageText_DescribeList_ManyItems_CountUsesInvariantCulture()
+    public void MessageText_DescribeList_ZeroMaxItems_ReturnsOnlyCount()
+    {
+        // Arrange / Act
+        var described = MessageText.DescribeList(["a", "b", "c"], 0);
+        var empty = MessageText.DescribeList([], 0);
+
+        // Assert
+        Assert.Equal("and 3 more", described);
+        Assert.Equal(string.Empty, empty);
+    }
+
+    /// <summary>
+    ///     Verifies that the count of a long list is written as plain decimal digits without grouping, whatever the
+    ///     current culture.
+    /// </summary>
+    [Fact]
+    public void MessageText_DescribeList_ManyItems_CountIsPlainDigitsInEveryCulture()
     {
         // Arrange - a culture other than the invariant one as the current culture
         var original = CultureInfo.CurrentCulture;

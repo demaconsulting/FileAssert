@@ -73,7 +73,7 @@ order mark (one per case) is escaped.
 
 ##### MessageText_Escape_CharactersAdjacentToEscapedRanges_AreKept
 
-**Scenario**: A text made of the space, U+00A0, U+2027, U+202F, U+2065, and U+206A (each just outside an escaped
+**Scenario**: A text made of the space, U+00A0, U+2027, U+202F, and U+2065 (each just outside an escaped
 range) is escaped.
 
 **Expected**: The text is returned unchanged.
@@ -197,7 +197,7 @@ does not), and `ab\nc` (everything fits).
 
 **Requirement coverage**: `FileAssert-MessageText-BoundedList`.
 
-##### MessageText_DescribeList_ManyItems_CountUsesInvariantCulture
+##### MessageText_DescribeList_ManyItems_CountIsPlainDigitsInEveryCulture
 
 **Scenario**: A list of 12,345 items is described while the current culture is French.
 

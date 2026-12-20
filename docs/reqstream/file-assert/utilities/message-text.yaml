@@ -66,7 +66,7 @@ sections:
                   - MessageText_DescribeList_EmptyAndSingleItem_ListsWithoutSeparator
                   - MessageText_DescribeList_ExactlyMaxItems_ListsAllWithoutCount
                   - MessageText_DescribeList_OneMoreThanMax_CountsTheRest
-                  - MessageText_DescribeList_ManyItems_CountUsesInvariantCulture
+                  - MessageText_DescribeList_ManyItems_CountIsPlainDigitsInEveryCulture
                   - MessageText_DescribeList_HostileItemsAndCustomLimits_AreSanitizedAndBounded
 
               - id: FileAssert-MessageText-NullSafe

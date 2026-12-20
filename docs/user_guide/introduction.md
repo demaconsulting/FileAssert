@@ -112,7 +112,7 @@ fileassert smoke release
 A name or tag that matches no test is an error (`Error: no test matches 'smoke'`) with exit code 1, so a
 misspelled filter cannot pass without running anything. The tests that the other filters select still run. When
 `.fileassert.yaml` does not exist and `--config` is not given, the tool reports
-`Error: No configuration file found at '.fileassert.yaml'` and exits with code 1.
+`No configuration file found at '.fileassert.yaml'` and exits with code 1.
 
 Write results to a TRX file:
 
@@ -287,7 +287,7 @@ and ended with `...`, so each problem is exactly one short `Error:` line. A malf
 a PDF `password` (see *PDF Passwords*) is reported the same way. Errors found later, such as a failed assertion, a
 pattern that matches no file (`Error: pattern '<pattern>' in test '<name>' matched no files`), a filter that selects no
 test (`Error: no test matches '<filter>'`), a missing default configuration file
-(`Error: No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be written, follow
+(`No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be written, follow
 `--silent` and `--log`: they are hidden from the console by `--silent`, written to the log file by `--log`, and still
 give exit code 1. The failure header of a failed test (see *Test Descriptions*) follows `--silent` and `--log` in the
 same way, and it is not an error: it does not change the exit code.
@@ -663,7 +663,7 @@ A run that checks nothing is an error, not a pass. The tool reports these cases 
 | A section, key, or item with nothing in it | `Error: Empty section '<key>' in <path> (line <n>, column <n>) ...` |
 | A `pdf` block with no check | `Error: PDF assertion must specify at least one check, such as 'pages' ...` |
 | A text rule with an empty string as value | `Error: Empty value for '<key>' in <path> (line <n>, column <n>) ...` |
-| No `--config` and no `.fileassert.yaml` | `Error: No configuration file found at '.fileassert.yaml'. ...` |
+| No `--config` and no `.fileassert.yaml` | `No configuration file found at '.fileassert.yaml'. ...` |
 
 A file entry that declares none of `count`, `min`, and `max` means `min: 1`. Declaring any of the three
 replaces that default, so an expected absence is written as `count: 0` or `max: 0`, and `min: 0` accepts any
