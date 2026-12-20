@@ -43,10 +43,10 @@ FileAssert provides:
   reader never sees a partial file
 - 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, or when a run checks nothing, so it can gate a
   build
-- 🧐 **Strict Configuration**: An unknown or misspelled key, a text rule with several keys, or a section written with
-  nothing in it is an error with its location and a suggestion or a hint, never silently ignored; every problem of the
-  file is reported in one run (the first 20, then a count); the file is read as YAML 1.2,
-  so `yes` is not a boolean, and a tag, a repeated key, or a second document is an error too
+- 🧐 **Strict Configuration**: An unknown or misspelled key, or a section written with nothing in it, is an error
+  with its location and a suggestion or a hint, never silently ignored, and so is a text rule with several keys;
+  every unknown key and empty section of the file is reported in one run (the first 20, then a count); the file is
+  read as YAML 1.2, so `yes` is not a boolean, and a tag, a repeated key, or a second document is an error too
 - 🛡️ **Damaged Files Fail One Test**: A corrupt archive, a malformed or hostile file, or a runaway regular expression
   fails only the test that checks it, never the run; fixed limits on file size, nesting, YAML alias expansion, and zip
   expansion stop a zip bomb or an oversize file from exhausting the machine
@@ -101,10 +101,15 @@ The exit code is `0` when every assertion passes and non-zero otherwise, so the 
 that checks nothing is an error too: a pattern that matches no file, a query that matches nothing, a configuration
 without tests, a filter that selects no test, and a missing `.fileassert.yaml` all exit with code `1`. So does
 configuration that would otherwise be ignored: an unknown key such as `szie` (`Unknown key 'szie' in
-tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?`), a text rule that has more than one key, or a
-section such as `text:` that is written with nothing in it (`Empty section 'text' in tests[0].files[0] (line 6,
-column 9)`). A run reports every such problem of the file at once, in file order, up to 20, followed by a count of the
-rest (`... and N more`).
+tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?`), a section such as `text:` that is written with
+nothing in it (`Empty section 'text' in tests[0].files[0] (line 6, column 9)`), or a text rule that has more than one
+key (`Rule must specify only one key, but specifies 'contains' and 'matches'`, which carries no position). A run
+reports every unknown key, empty section, and empty value of the file at once, in file order, up to 20, followed by a
+count of the rest (`... and N more`); a text rule with several keys is reported alone, after those are fixed.
+
+If you upgrade from release 0.6.1, read the [breaking changes since 0.6.1][link-guide-breaking]: a configuration that
+passed before can now fail, for example because a pattern matches no file, a key is unknown, `yes` is read as text, or
+`?` and `[` in a glob are wildcards. Each change has the edit that fixes it.
 
 ## Learn More
 
@@ -116,13 +121,15 @@ The [User Guide][link-guide] covers everything else:
 - [Self-validation and the validation report][link-guide-validation]
 - [Silent mode][link-guide-silent] and [logging][link-guide-logging]
 - [Error handling and exit codes][link-guide-errors]
+- [Breaking changes since 0.6.1][link-guide-breaking]
 - [Examples][link-guide-examples]
 
 ## Self-Validation
 
 Run the built-in validation tests, and optionally save the results as TRX (`.trx`) or JUnit (`.xml`). The tests
-check `--version`, `--help`, `--results`, and the file, text, PDF, XML, HTML, JSON, YAML, and zip assertions, so a
-passing run is evidence that the installed tool works:
+check `--version`, `--help`, `--results`, the file, text, PDF, XML, HTML, JSON, YAML, and zip assertions, the checks
+that fail a run that checks nothing or has an invalid configuration, and the failure header of a failed test (20 tests
+in all), so a passing run is evidence that the installed tool works:
 
 ```bash
 fileassert --validate
@@ -195,4 +202,5 @@ By contributing to this project, you agree that your contributions will be licen
 [link-guide-silent]: https://github.com/demaconsulting/FileAssert/blob/main/docs/user_guide/introduction.md#silent-mode
 [link-guide-logging]: https://github.com/demaconsulting/FileAssert/blob/main/docs/user_guide/introduction.md#logging
 [link-guide-errors]: https://github.com/demaconsulting/FileAssert/blob/main/docs/user_guide/introduction.md#error-handling
+[link-guide-breaking]: https://github.com/demaconsulting/FileAssert/blob/main/docs/user_guide/introduction.md#breaking-changes-since-061
 [link-guide-examples]: https://github.com/demaconsulting/FileAssert/blob/main/docs/user_guide/introduction.md#examples

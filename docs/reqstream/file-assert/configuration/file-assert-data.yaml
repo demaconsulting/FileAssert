@@ -24,6 +24,7 @@ sections:
                 tests:
                   - FileAssertConfig_ReadFromFile_ValidFile_ReturnsConfig
                   - FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
+                  - FileAssertConfig_LoadData_FullConfiguration_MapsEveryProperty
 
               - id: FileAssert-FileAssertData-PdfDocumentChecks
                 title: |
@@ -37,6 +38,7 @@ sections:
                   kebab-case names follow the existing keys.
                 tests:
                   - FileAssertConfig_ReadFromFile_PdfDocumentChecks_ParsesAllKeys_NoError
+                  - FileAssertConfig_LoadData_PdfDocumentChecks_MapsEveryKey
                   - FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException
                   - FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException
 
@@ -49,6 +51,7 @@ sections:
                   from `false`, and the kebab-case names follow the existing keys.
                 tests:
                   - FileAssertConfig_ReadFromFile_PdfConformanceChecks_ParsesKeys_NoError
+                  - FileAssertConfig_LoadData_PdfConformanceChecks_MapsEveryKey
 
               - id: FileAssert-FileAssertData-PdfSignatureChecks
                 title: |
@@ -60,6 +63,7 @@ sections:
                   existing keys.
                 tests:
                   - FileAssertConfig_ReadFromFile_PdfSignatureChecks_ParsesAllKeys_ReportsOnlyUntrusted
+                  - FileAssertConfig_LoadData_PdfSignatureChecks_MapsEveryKey
                   - FileAssertConfig_ReadFromFile_PdfSignatureChecksEmpty_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertData-PdfPassword
@@ -85,4 +89,4 @@ sections:
                   arrives as one text, and the test, not the data class, decides how to show it.
                 tests:
                   - FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText
-                  - FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull
+                  - FileAssertConfig_Parse_NoDescription_DescriptionIsNull

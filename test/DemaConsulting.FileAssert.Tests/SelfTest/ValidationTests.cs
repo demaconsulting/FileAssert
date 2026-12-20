@@ -20,6 +20,7 @@
 
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.SelfTest;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.FileScope;
 
 namespace DemaConsulting.FileAssert.Tests.SelfTest;
@@ -243,6 +244,70 @@ public class ValidationTests
             {
                 File.Delete(logFile);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Test that Run escapes and bounds the extension of an unsupported results file in the error.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_UnsupportedResultsExtensionWithControlCharacters_IsEscaped()
+    {
+        // Arrange: a results path whose extension holds a control character, a bidi override and far more
+        // characters than the name bound allows
+        var resultsPath = Path.Combine(Path.GetTempPath(), $"validation_test_{Guid.NewGuid()}.\u0001\u202E" +
+                                                           new string('e', 300));
+        try
+        {
+            using var context = Context.Create(["--silent", "--results", resultsPath]);
+
+            // Act
+            Validation.Run(context);
+
+            // Assert: one error line names the extension escaped and cut at the name bound
+            var message = Assert.Single(context.ErrorMessages, m => m.Contains("Unsupported results file format"));
+            Assert.Contains("\\u0001\\u202E", message);
+            Assert.DoesNotContain('\u0001', message);
+            Assert.DoesNotContain('\u202E', message);
+            Assert.Contains("...", message);
+            Assert.True(message.Length < 200, $"message length {message.Length}");
+        }
+        finally
+        {
+            if (File.Exists(resultsPath))
+            {
+                File.Delete(resultsPath);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Test that Run bounds the text of a results write failure that embeds a very long path.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_ResultsWriteFailure_IsBounded()
+    {
+        // Arrange: a results path below a file, with a very long folder name
+        var blockingFile = Path.Combine(Path.GetTempPath(), $"validation_test_{Guid.NewGuid()}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            var trxFile = Path.Combine(blockingFile, new string('d', 700), "validation.trx");
+            using var context = Context.Create(["--silent", "--results", trxFile]);
+
+            // Act
+            Validation.Run(context);
+
+            // Assert: the failure is one line whose exception text stays within the path bound
+            Assert.Equal(1, context.ExitCode);
+            const string prefix = "Error: Failed to write results file: ";
+            var message = Assert.Single(context.ErrorMessages, m => m.StartsWith(prefix, StringComparison.Ordinal));
+            Assert.DoesNotContain('\n', message);
+            Assert.True(message.Length <= prefix.Length + MessageText.MaxPathLength + 3, $"length {message.Length}");
+        }
+        finally
+        {
+            File.Delete(blockingFile);
         }
     }
 

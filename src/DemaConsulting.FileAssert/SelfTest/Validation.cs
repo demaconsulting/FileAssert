@@ -398,13 +398,17 @@ internal static partial class Validation
             }
             else
             {
-                context.WriteError($"Error: Unsupported results file format '{extension}'. Use .trx or .xml extension.");
+                // The extension comes from the command line: escape and bound it before echoing it
+                var shownExtension = MessageText.Sanitize(extension, MessageText.MaxNameLength);
+                context.WriteError(
+                    $"Error: Unsupported results file format '{shownExtension}'. Use .trx or .xml extension.");
                 return;
             }
 
             // Write the results file in one step (creating missing folders), so it is never left partial
             PathHelpers.WriteOutputFile(context.ResultsFile, content);
-            context.WriteLine($"Results written to {context.ResultsFile}");
+            var shownResultsFile = MessageText.Sanitize(context.ResultsFile, MessageText.MaxPathLength);
+            context.WriteLine($"Results written to {shownResultsFile}");
         }
         // Generic catch is justified here as a top-level handler to log file write errors. Expected exceptions
         // include IOException, UnauthorizedAccessException, and the FileScope path exceptions from
@@ -412,7 +416,9 @@ internal static partial class Validation
         // exhaustion is not reported here: it reaches the top-level handler of Program as an unexpected error.
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            context.WriteError($"Error: Failed to write results file: {ex.Message}");
+            // The exception text can embed the results path (any length, any characters): escape and bound it
+            context.WriteError(
+                $"Error: Failed to write results file: {MessageText.Sanitize(ex.Message, MessageText.MaxPathLength)}");
         }
     }
 

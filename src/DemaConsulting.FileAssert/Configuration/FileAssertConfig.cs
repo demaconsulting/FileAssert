@@ -331,8 +331,10 @@ internal sealed class FileAssertConfig
             }
             else
             {
+                // The extension comes from the command line: escape and bound it before echoing it
+                var shownExtension = MessageText.Sanitize(extension, MessageText.MaxNameLength);
                 context.WriteError(
-                    $"Error: Unsupported results file format '{extension}'. Use .trx or .xml extension.");
+                    $"Error: Unsupported results file format '{shownExtension}'. Use .trx or .xml extension.");
                 return;
             }
 
@@ -345,7 +347,9 @@ internal sealed class FileAssertConfig
         // exhaustion is not reported here: it reaches the top-level handler of Program as an unexpected error.
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            context.WriteError($"Error: Failed to write results file: {ex.Message}");
+            // The exception text can embed the results path (any length, any characters): escape and bound it
+            context.WriteError(
+                $"Error: Failed to write results file: {MessageText.Sanitize(ex.Message, MessageText.MaxPathLength)}");
         }
     }
 }

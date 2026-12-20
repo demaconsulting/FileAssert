@@ -906,6 +906,21 @@ public class ContextTests
     }
 
     /// <summary>
+    ///     Test that the lowest and the highest allowed --depth values are accepted.
+    /// </summary>
+    /// <param name="value">The value of the --depth option.</param>
+    [Theory]
+    [InlineData("1")]
+    [InlineData("6")]
+    public void Context_Create_DepthBoundaries_AreAccepted(string value)
+    {
+        // Act
+        using var context = Context.Create(["--depth", value]);
+
+        // Assert
+        Assert.Equal(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture), context.Depth);
+    }
+    /// <summary>
     ///     Test that --log creates the folder of the log file when it does not exist.
     /// </summary>
     [Fact]
@@ -956,6 +971,68 @@ public class ContextTests
         }
     }
 
+    /// <summary>
+    ///     Test that the error for a log file that cannot be opened escapes the control characters of the path and
+    ///     bounds its length, so a path that comes from the command line cannot forge a line or flood the output.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFileCannotBeOpened_EscapesAndBoundsPath()
+    {
+        // Arrange: a path below a file, with a control character, a bidirectional control, and a very long name
+        var blockingFile = Path.Combine(Path.GetTempPath(), $"context_test_{Guid.NewGuid()}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            var logPath = Path.Combine(blockingFile, "\u0001\u202E" + new string('l', 600), "output.log");
+
+            // Act
+            var exception = Assert.Throws<InvalidOperationException>(() => Context.Create(["--log", logPath]));
+
+            // Assert: the path is escaped and cut at the path bound
+            var message = exception.Message;
+            Assert.StartsWith("Failed to open log file '", message, StringComparison.Ordinal);
+            Assert.DoesNotContain('\u0001', message);
+            Assert.DoesNotContain('\u202E', message);
+            Assert.DoesNotContain('\n', message);
+            Assert.DoesNotContain(new string('l', 600), message, StringComparison.Ordinal);
+            Assert.Contains("...'", message, StringComparison.Ordinal);
+            Assert.True(
+                message.Length <= "Failed to open log file ''".Length + MessageText.MaxPathLength + 3 + 2 + MessageText.MaxTextLength + 3,
+                $"message length {message.Length}");
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an unexpected error is counted, recorded with the other error messages, and sets the exit code,
+    ///     and that it follows the log file like any error.
+    /// </summary>
+    [Fact]
+    public void Context_WriteUnexpectedError_CountsRecordsAndSetsExitCode()
+    {
+        // Arrange: a silent context with a log file, used through the interface that declares the member
+        using var scratch = ScratchDirectory.Create();
+        var logFile = Path.Combine(scratch.Path, "output.log");
+        using (var context = Context.Create(["--silent", "--log", logFile]))
+        {
+            IContext reporter = context;
+
+            // Act
+            reporter.WriteUnexpectedError("unexpected failure");
+
+            // Assert: counted, recorded in order with the other errors, and failing the run
+            Assert.Equal(1, context.ErrorCount);
+            Assert.Equal("unexpected failure", Assert.Single(context.ErrorMessages));
+            Assert.Equal(1, context.ExitCode);
+            Assert.Empty(context.OutputLines);
+        }
+
+        // Assert: the log carries the line
+        Assert.Contains("unexpected failure", File.ReadAllText(logFile), StringComparison.Ordinal);
+    }
     /// <summary>
     ///     Test that --log replaces the log from an earlier run when the log is opened, instead of appending.
     /// </summary>

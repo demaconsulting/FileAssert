@@ -21,9 +21,10 @@ problem of the walk, so one run reports all of them (up to a cap, then a count).
 
 | Method | Description |
 | :----- | :---------- |
-| `Validate(string yamlText)` | Loads the text; throws one error that lists every unknown tag, key, or empty value. |
+| `Validate(string yamlText)` | Loads the text; throws one error that lists every problem found. |
 | `Suggest(string key, IReadOnlyList<string> known)` | Returns the closest known key, or `null`. |
 | `EditDistance(string first, string second)` | Optimal string alignment distance of two strings. |
+| `IsLineBreakOrControl(char character)` | True for a control character or a line or paragraph separator. |
 
 Two private nested classes do the work: `TagScan` looks at every node of the document for an unsupported tag (see
 *Tags*), and `FindingCollector` collects the findings of the tag scan and of the schema walk (see *Reporting Every
@@ -76,7 +77,10 @@ there is no such line, and a single problem gives a one-line message with no sum
 
 The path is the full path from the top of the document: `.` joins mapping keys and `[n]` is the
 zero-based index of a list item, so a user can find the key even in a long file. Line and column are
-one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) and are those of the key.
+one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) and are those of the key. A node that
+is reached through an alias reports the position of its anchor, because the content lives there and the path is
+correct: `tags: [*n]` on line 4, with the anchor `&n` on line 1, reports line 1; two findings for an anchored node and
+its alias are two findings at one position. The order of the findings follows that position.
 
 ##### Escaping Echoed Text
 
@@ -156,11 +160,10 @@ huge number of problems costs a counter increment and a bounded insertion for ea
 that is not listed. `ThrowIfAny()` ends the walk: with no finding it returns; otherwise it builds the message of each
 kept finding and throws one `ConfigurationFindingsException` that carries those messages as its items and the count of
 the findings that were only counted (`... and N more` is a line of `Lines`, not a part of an item). The exception
-derives from `InvalidOperationException`, so every caller that binds `InvalidOperationException` still works, and a
-single problem gives the same one-line message as before (plus the advice that an unknown key now carries).
+derives from `InvalidOperationException`, so every caller that binds `InvalidOperationException` still works.
 
 What either pass reports about a node does not depend on the other findings, so the lines are exactly the findings of
-the first, single-problem design, in document order. A YAML syntax error is the exception: it is thrown by
+each node taken alone, in document order. A YAML syntax error is the exception: it is thrown by
 `YamlLoader.Load` in step 1, before any walk, because the parser cannot continue past it, so it is reported alone.
 
 The value of an unknown key has no schema, so no key, section, or value rule applies to it, but a tag is wrong wherever
@@ -335,9 +338,9 @@ The class has no instance data.
   schema problems are, so it simply goes on after a finding. The report is capped at 20 lines, with a count of the
   rest, because a file written for another tool can be wrong in hundreds of places, and the messages are built lazily
   so a hostile file stays cheap. A YAML syntax error cannot be reported with the others, because the parser stops there.
-  The exception type stays `InvalidOperationException` (about 165 existing tests and the callers bind it exactly), and
+  The exception type is an `InvalidOperationException` (the callers bind it), and
   the lines are in document order, so the report is predictable.
-- **Advice for a key with no close match**: A key without a suggestion used to end the message with nothing to act on.
+- **Advice for a key with no close match**: A key without a suggestion would end the message with nothing to act on.
   ` - remove it or turn it into a comment` names the two ways out; it has the same ` - ... or ...` imperative form as
   ` - give it a value or remove it`, and a key with a close match keeps the suggestion instead, never both.
 - **The walk owns what is explicit and syntactic**: A key with no value, `[]`, `{}`, or a blank string can be seen only
@@ -364,5 +367,6 @@ The class has no instance data.
 
 #### Callers
 
-- **Caller**: `FileAssertConfig.ReadFromFile` calls `Validate` with the text of the file before it
-  deserializes, so every unknown key and empty section is reported before a missing or empty `tests` list.
+- **Caller**: `FileAssertConfig.LoadData` (reached from `ReadFromFile` and `Parse`) calls `Validate` with the text of
+  the file before it deserializes, so every unknown key and empty section is reported before a missing or empty
+  `tests` list.

@@ -527,6 +527,49 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that Run hands the matched file to the assert unit of every file-type block that is declared:
+    ///     each block is given a check that the file fails, so an error shows that the block was evaluated.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_EachFileTypeBlock_IsEvaluatedForTheMatchedFile()
+    {
+        // Arrange - one small file of each kind, and an archive that holds one markdown file
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("a.xml"), "<root/>");
+        File.WriteAllText(tempDir.GetFilePath("a.html"), "<p>text</p>");
+        File.WriteAllText(tempDir.GetFilePath("a.yaml"), "key: value");
+        File.WriteAllText(tempDir.GetFilePath("a.json"), "{\"key\": 1}");
+        using (var archive = System.IO.Compression.ZipFile.Open(
+                   tempDir.GetFilePath("a.zip"), System.IO.Compression.ZipArchiveMode.Create))
+        {
+            archive.CreateEntry("readme.md");
+        }
+
+        var failing = new[] { new FileAssertQueryData { Query = "missing" } };
+        FileAssertFileData[] entries =
+        [
+            new() { Pattern = "a.xml", Xml = [new FileAssertQueryData { Query = "//missing" }] },
+            new() { Pattern = "a.html", Html = [new FileAssertQueryData { Query = "//missing" }] },
+            new() { Pattern = "a.yaml", Yaml = [.. failing] },
+            new() { Pattern = "a.json", Json = [.. failing] },
+            new()
+            {
+                Pattern = "a.zip",
+                Zip = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "*.txt" }] }
+            }
+        ];
+
+        // Act & Assert - every declared block was evaluated, so every entry reports its own failure
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+        foreach (var entry in entries)
+        {
+            using var context = Context.Create(["--silent"]);
+            FileAssertFile.Create(entry).Run(context, container);
+            Assert.True(context.ErrorCount > 0, $"the block of '{entry.Pattern}' was not evaluated");
+        }
+    }
+
+    /// <summary>
     ///     Verifies that Run reports an error when the file count does not match the exact count constraint.
     /// </summary>
     [Fact]

@@ -68,6 +68,20 @@ public class ContextNewPropertiesTests
     }
 
     /// <summary>
+    ///     Verifies that the context tells an explicitly named configuration file from the default one.
+    /// </summary>
+    [Fact]
+    public void Context_Create_IsConfigFileExplicit_ReflectsConfigOption()
+    {
+        // Act
+        using var explicitContext = Context.Create(["--config", "my-tests.yaml"]);
+        using var defaultContext = Context.Create([]);
+
+        // Assert
+        Assert.True(explicitContext.IsConfigFileExplicit);
+        Assert.False(defaultContext.IsConfigFileExplicit);
+    }
+    /// <summary>
     ///     Verifies that positional arguments are collected into the Filters list.
     /// </summary>
     [Fact]

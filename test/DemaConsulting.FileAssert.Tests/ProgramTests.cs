@@ -20,6 +20,7 @@
 
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Tests;
 
@@ -218,9 +219,47 @@ public class ProgramTests
 
             // Assert: an error with the guidance, written to stderr, and exit code 1
             var error = errWriter.ToString();
-            Assert.Contains("Error: No configuration file found at '.fileassert.yaml'", error);
+            Assert.Contains("No configuration file found at '.fileassert.yaml'", error);
             Assert.Contains("specify one with '--config <file>'", error);
             Assert.Equal(1, context.ExitCode);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalErr);
+            Directory.SetCurrentDirectory(originalCwd);
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Test that the message for a missing default configuration file does not repeat an <c>Error:</c> prefix,
+    ///     like the message for a missing explicit configuration file.
+    /// </summary>
+    [Fact]
+    public void Program_Run_MissingDefaultConfig_MessageHasNoErrorPrefix()
+    {
+        // Arrange: an empty working directory, so the default configuration file does not exist
+        var originalOut = Console.Out;
+        var originalErr = Console.Error;
+        var originalCwd = Directory.GetCurrentDirectory();
+        var tempDir = Directory.CreateTempSubdirectory("FileAssertProgramTests-");
+        try
+        {
+            Directory.SetCurrentDirectory(tempDir.FullName);
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+            using var context = Context.Create([]);
+
+            // Act
+            Program.Run(context);
+
+            // Assert: the recorded message starts with the text itself, not with a second prefix
+            var message = Assert.Single(context.ErrorMessages);
+            Assert.StartsWith("No configuration file found at '.fileassert.yaml'. ", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Error:", message);
         }
         finally
         {
@@ -427,7 +466,7 @@ public class ProgramTests
     ///     of the message, so each line stands alone, and returns exit code 1.
     /// </summary>
     [Fact]
-    public void Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine()
+    public void Program_Main_SeveralConfigurationErrors_PrefixesEveryLine()
     {
         // Arrange: a configuration with 22 unknown keys, two more than a report lists; capture stderr
         var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
@@ -652,6 +691,99 @@ public class ProgramTests
             Assert.Equal(
                 $"Error: Unexpected error: NotSupportedException: boom{Environment.NewLine}",
                 errorWriter.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an unexpected failure whose message holds line breaks and an escape character is reported as
+    ///     exactly one line, with the controls written as escape sequences, so the message cannot forge a line.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_UnexpectedErrorMultiLineMessage_PrintsOneEscapedLine()
+    {
+        // Arrange: capture stderr and inject program logic that throws with a message that tries to forge a line
+        var originalError = Console.Error;
+        try
+        {
+            using var errorWriter = new StringWriter();
+            Console.SetError(errorWriter);
+
+            // Act
+            var result = Program.Execute(
+                ["--silent"],
+                _ => throw new NotSupportedException("a\nError: forged\u001b[31m"));
+
+            // Assert: one line, escaped, with no raw line break or escape character inside
+            var lines = errorWriter.ToString().TrimEnd().Split(["\r\n", "\n"], StringSplitOptions.None);
+            Assert.Equal(1, result);
+            Assert.Single(lines);
+            Assert.Equal("Error: Unexpected error: NotSupportedException: a\\nError: forged\\u001B[31m", lines[0]);
+            Assert.DoesNotContain('\u001b', lines[0]);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an unexpected failure with a very long message is reported with the message cut at the
+    ///     text bound.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_UnexpectedErrorLongMessage_IsBounded()
+    {
+        // Arrange: capture stderr and inject program logic that throws with a message far over the bound
+        var originalError = Console.Error;
+        try
+        {
+            using var errorWriter = new StringWriter();
+            Console.SetError(errorWriter);
+            var message = new string('x', 10_000);
+
+            // Act
+            var result = Program.Execute(["--silent"], _ => throw new NotSupportedException(message));
+
+            // Assert: the message is shortened to the bound and marked with an ellipsis
+            var expected =
+                "Error: Unexpected error: NotSupportedException: " +
+                new string('x', MessageText.MaxTextLength) + "..." + Environment.NewLine;
+            Assert.Equal(1, result);
+            Assert.Equal(expected, errorWriter.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an expected failure whose message has several lines is reported with <c>Error: </c> in front of
+    ///     every line.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_ExpectedErrorMultiLineMessage_PrefixesEveryLine()
+    {
+        // Arrange: capture stderr and inject program logic that throws an expected failure with three lines
+        var originalError = Console.Error;
+        try
+        {
+            using var errorWriter = new StringWriter();
+            Console.SetError(errorWriter);
+
+            // Act
+            var result = Program.Execute(
+                ["--silent"],
+                _ => throw new InvalidDataException("first\nsecond\r\nthird"));
+
+            // Assert: each line has its own prefix
+            var lines = errorWriter.ToString().TrimEnd().Split(["\r\n", "\n"], StringSplitOptions.None);
+            Assert.Equal(1, result);
+            Assert.Equal(["Error: first", "Error: second", "Error: third"], lines);
         }
         finally
         {

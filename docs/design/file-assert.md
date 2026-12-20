@@ -40,7 +40,8 @@ one or more units:
 | Cli | Subsystem | IContext, Context, HelpCommand |
 | Configuration | Subsystem | FileAssertConfig, FileAssertConfigSchema, FileAssertData |
 | Modeling | Subsystem | FileAssertTest, FileAssertFile, FileAssertRule, |
-| | | FileAssertTextAssert, FileAssertPdfAssert, FileAssertXmlAssert, |
+| | | FileAssertTextAssert, FileAssertPdfAssert, FileAssertPdfDocumentChecks, |
+| | | FileAssertPdfSignatureChecks, FileAssertXmlAssert, |
 | | | FileAssertHtmlAssert, FileAssertYamlAssert, FileAssertJsonAssert, |
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
@@ -102,10 +103,10 @@ The following sequence describes the normal execution path:
       immediate error if parsing fails, otherwise applies dot-notation path count assertions.
    g. If a `json:` block is defined, attempts to parse the file using `System.Text.Json`; reports
       an immediate error if parsing fails, otherwise applies dot-notation path count assertions.
-    h. If a `zip:` block is defined, attempts to open the file as a zip archive using
-       `System.IO.Compression.ZipFile`; reports an immediate error if the archive cannot be
-       opened, otherwise matches entry names against each configured glob pattern and enforces
-       the declared count constraints.
+   h. If a `zip:` block is defined, attempts to open the file as a zip archive using
+      `System.IO.Compression.ZipFile`; reports an immediate error if the archive cannot be
+      opened, otherwise matches entry names against each configured glob pattern and enforces
+      the declared count constraints.
 8. Rule violations and parse failures are recorded via `context.WriteError`. The first error of a failed test is
    preceded by one failure header, written by `FileAssertTest.Run` through `context.WriteErrorNote`: `Test '<name>'
    failed`, followed by ` - description: <description>` (collapsed to one line) when the test has a description. The
@@ -186,7 +187,8 @@ system-level code; the system boundary is defined by the combination of its part
 | Configuration | Subsystem | Contains `FileAssertConfig`, `FileAssertConfigSchema`, `FileAssertData`; reads YAML. |
 | Modeling | Subsystem | Contains assertion classes; pure domain objects evaluating file rules. |
 | Utilities | Subsystem | Contains `IFileContainer`, `DirectoryFileContainer`, `ZipFileContainer`, |
-| | | `PathHelpers`, `TemporaryDirectory`, and `EnvironmentTemplate`; shared utilities. |
+| | | `PathHelpers`, `TemporaryDirectory`, `EnvironmentTemplate`, `InputLimits`, |
+| | | `YamlLoader`, and `MessageText`; shared utilities. |
 | SelfTest | Subsystem | Contains `Validation`; runs built-in assertions when `--validate` passed. |
 
 All subsystems receive a `Context` instance (created by `Program`) rather than reading
@@ -201,10 +203,18 @@ subsystem and makes error recording consistent — all violations flow through `
 | Help command | Input/Output | `fileassert help [topic]`; prints help cards to stdout; see Help Command. |
 | YAML configuration file | Input | YAML matching `FileAssertData` schema; default `.fileassert.yaml`. |
 | File system (asserted files) | Input | Any file type; glob patterns relative to config file. Read-only. |
+| Environment variables | Input | Read on demand, only for a `${VAR}` reference in a `pdf.password`; never echoed. |
 | Results file | Output | TRX or JUnit XML with `--results`; written in one step; folders created. |
 | Standard output | Output | UTF-8 text; one line per test pass or summary. |
 | Standard error | Output | UTF-8 text; one line per error or warning; see *Error reporting* below. |
 | Log file | Output | Copy of stdout/stderr with `--log`; replaces the old log; folders created. |
+
+*Environment variables*: the only environment input is the reference `${VAR}` in the `password` of a `pdf:`
+block. A syntax error in the reference is a configuration error, reported when the configuration is loaded. The
+variables are read through `EnvironmentTemplate` only when the file with the block is checked, never at start-up
+and never for a configuration without such a reference. An undefined variable fails that file with a message that
+names the variable (cut at 80 characters), and the other tests still run. The value is a secret: it is never
+echoed or logged, written to the results files, or placed in an exception message (see *Secret handling*).
 
 *Error reporting and `--silent`/`--log`*: argument errors (an unknown option, an option without
 its value or with another option of the tool in place of its value, a `--depth` outside 1-6), and
@@ -244,16 +254,19 @@ Runtime library dependencies used by the FileAssert system:
   `YamlLoader` (see *SharpYaml*, the OTS integration design).
 - **PdfKit.Core**: PDF document parsing (with an optional password) for metadata, page count, version,
   language, tagging, XMP conformance identification, encryption, attachments, bookmarks, form fields, and
-  repair status, and PDF creation for the self-test.
+  repair status, and PDF creation for the self-test (see *PdfKit.Core*, the OTS integration design).
 - **PdfKit.Layout**: reading-order body text extraction and text statistics (unmapped and hidden text) from
-  PDF documents.
+  PDF documents (see *PdfKit.Layout*, the OTS integration design).
 - **PdfKit.Signing**: verification of the digital signatures of PDF documents (integrity, later changes,
-  and signer trust under an offline chain policy); it also signs the documents of the test fixtures.
-- **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions.
+  and signer trust under an offline chain policy); it also signs the documents of the test fixtures (see
+  *PdfKit.Signing*, the OTS integration design).
+- **HtmlAgilityPack**: lenient HTML document parsing for XPath node-count assertions (see *HtmlAgilityPack*,
+  the OTS integration design).
 - **FileScope**: in-memory glob pattern matching for file selection (directory and zip entries) and atomic
   writing of the results and log files (see *FileScope*, the OTS integration design).
-- **DemaConsulting.TestResults**: serialization of test results to TRX and JUnit XML formats.
-- **DemaConsulting.HelpCards**: loads, validates, and serves the built-in help cards for the
+- **TestResults**: serialization of test results to TRX and JUnit XML formats (see *TestResults*, the OTS
+  integration design).
+- **HelpCards**: loads, validates, and serves the built-in help cards for the
   `help` command (see *HelpCards*, the OTS integration design).
 - **System.Xml.Linq / System.Xml.XPath** (.NET BCL): XML document parsing and XPath node-count assertions.
 - **System.Text.Json** (.NET BCL): JSON document parsing for dot-notation path assertions.
@@ -288,6 +301,7 @@ exhausting the machine. No configuration key or option changes them.
 | :---- | :---- | :--------- |
 | Text and JSON content | 64 MiB | Bytes read for a `text:` or `json:` check. |
 | XML, HTML, YAML content | 16 MiB | Bytes read for an `xml:`, `html:`, or `yaml:` check. |
+| PDF file | 256 MiB | Bytes buffered for a `pdf:` check, on disk or an archive entry, each time the file is read. |
 | Nested archive | 256 MiB | Bytes buffered for a zip inside a zip (no seeking). |
 | Expanded bytes per archive | 8 GiB | Bytes read from all entries of one archive. |
 | Entries per archive | 500,000 | Checked on the announced count before the directory is read, and again after. |
@@ -311,10 +325,16 @@ overflow, an out-of-memory kill) is found by the fuzz campaign, not prevented he
 ## Data Flow
 
 ```text
+Inputs:
+  Command-line arguments ─────────────────────────────────► Context
+  .fileassert.yaml (or --config) ──────────────────────────► FileAssertConfig
+  Asserted files (read-only, glob selected) ───────────────► FileAssertFile
+  Environment variables (only for a pdf.password ${VAR}) ──► EnvironmentTemplate (read on demand)
+
 Command-line arguments
-  ├─► help [topic] (first argument) ─► HelpCommand ──────────► stdout/stderr → exit 0 or 2
+  ├─► help [topic] (first argument) ─► HelpCommand ──────────► stdout/stderr → exit 0, 2 or 70
   │
-  └─► Context (parsed flags, filter list, ResultsFile path)
+  └─► Context (parsed flags, filter list, ResultsFile path, optional --log file opened here)
         │
         ├─► --version / --help ──────────────────────────────► stdout → exit 0
         │
@@ -335,6 +355,8 @@ Command-line arguments
                     └─► FileAssertConfig.Run (filtered by Context.Filters)
                           │
                           └─► per test: FileAssertTest.Run
+                                │   (wraps the context: the failure header is built lazily and
+                                │    written once, through WriteErrorNote, before the first error)
                                 │
                                 └─► per file pattern: FileAssertFile.Run
                                       │
@@ -345,11 +367,17 @@ Command-line arguments
                                       ├─► size check ──────► Context.WriteError (on violation)
                                       └─► content assertion (text / pdf / xml / html / yaml /
                                           json / zip) ──────► Context.WriteError (on violation)
+                                                              Context.WriteWarning (no violation)
 
-Outputs:
-  Context.WriteError ─────────────────────────────────────► stderr (per violation)
-  pass/fail lines ─────────────────────────────────────────► stdout
-  Context.ResultsFile (optional) ──────────────────────────► TRX or JUnit XML file
+Outputs (every channel follows --silent on the console; --log records stderr and stdout lines alike):
+  Context.WriteError ─────────────────────────────────────► stderr (per violation); exit code 1
+  Context.WriteErrorNote (failure header) ────────────────► stderr; not an error, exit code unchanged
+  Context.WriteWarning ───────────────────────────────────► stderr with "Warning: "; exit code unchanged
+  pass/fail lines (Context.WriteLine) ────────────────────► stdout
+  --log file ─────────────────────────────────────────────► copy of all of the above, replaced per run
+  Context.ResultsFile (optional) ──────────────────────────► TRX or JUnit XML file (outcomes and the
+                                                              failure messages, header first; no warnings)
+  Program.Execute (expected or unexpected failure) ───────► stderr as "Error: ..."; never logged; exit code 1
   Context.ExitCode ────────────────────────────────────────► process exit code (0 = pass, 1 = fail)
 ```
 
@@ -385,10 +413,11 @@ Outputs:
 - **Performance**: selecting files costs a directory listing plus one in-memory comparison per name, measured at
   the cost of the previous engine for a 5,000-file tree (see the *FileAssertFile* design, *Performance*).
 - **Memory**: the content read for each file is bounded by the fixed limits (see *Fixed Resource Limits*): 64 MiB
-  of text or JSON and 16 MiB of XML, HTML, or YAML, with the nesting of XML and HTML bounded at 1,000 levels and
+  of text or JSON, 16 MiB of XML, HTML, or YAML, and 256 MiB of a PDF file, with the nesting of XML and HTML bounded
+  at 1,000 levels and
   every archive bounded in entries and expanded bytes. The limits are fixed and not configurable. The memory
-  that a parser uses for a document near its limit is not separately capped, and PDF files are read in full by
-  PdfKit within its own input limits; both are accepted limitations, to be measured in the fuzz campaign.
+  that a parser uses for a document near its limit is not separately capped, and the PDF library also applies its
+  own input limits to a file within the limit; both are accepted limitations, to be measured in the fuzz campaign.
 - **Exit code contract**: `0` when all assertions pass or `--help`/`--version` is used; `1` when at
   least one assertion violation or self-validation failure is recorded, or when a run checked
   nothing (see Nothing-checked policy below). The `help` command has its

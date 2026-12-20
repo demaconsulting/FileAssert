@@ -73,14 +73,19 @@ once with the failure header: `Test '<name>' failed` when `Description` is null,
 `Test '<name>' failed - description: <description>` when it is not, where every run of whitespace in the description,
 including line breaks, is collapsed to one space (split on whitespace and joined with single spaces, with no regular
 expression). The name and the collapsed description are then passed through `MessageText.Sanitize`, each bounded to 200
-characters after the fold (so the bound counts the one-line text that is shown, and a longer text ends with `...`):
-whitespace has already folded, so what remains are the other control characters (an ANSI escape sequence, a null), the
-line and paragraph separators that are not whitespace, and the bidirectional controls, each written as `\uXXXX`. The
-header is therefore always one line that is safe for a terminal and a log. (The name check of the configuration refuses
-line breaks and control characters of the C0 and C1 ranges but not bidirectional controls, so the name is escaped as
-well.) The messages that name the test or its entries (`Test '<name>' pattern '<pattern>' failed unexpectedly` and the
-messages of `Create`) escape and bound the name and the pattern in the same way; the name, the description, and the
-pattern keep their full value for filtering and matching, and only what is displayed is bounded. The wrapper is needed
+characters after the fold (so the bound counts the one-line text that is shown, and a longer text ends with `...`).
+Whitespace (`char.IsWhiteSpace`, which includes the line and paragraph separators U+2028 and U+2029 and the next-line
+character U+0085) has already folded, so what remains to escape are the other control characters (an ANSI escape
+sequence, a null) and the format characters (the bidirectional controls and the zero-width characters), each written as
+`\uXXXX`. The header is therefore always one line that is safe for a terminal and a log. The fold is **lazy and
+bounded**: the header is built only when the first error arrives (a passing test never pays for it), and `FoldPrefix`
+reads at most 202 characters of the description (the 200-character bound plus two, so that a surrogate pair at the cut
+is never half-read), which gives exactly the text that folding the whole description and then bounding it would give, at
+a cost that does not grow with the length of the description. (The name check of the configuration refuses line breaks
+and control characters of the C0 and C1 ranges but not bidirectional controls, so the name is escaped as well.) The
+messages that name the test or its entries (`Test '<name>' pattern '<pattern>' failed unexpectedly` and the messages of
+`Create`) escape and bound the name and the pattern in the same way; the name, the description, and the pattern keep
+their full value for filtering and matching, and only what is displayed is bounded. The wrapper is needed
 because the test cannot know that it has failed before its first error is reported. A passing test writes no header, the
 header does not depend on the description (only its text does), and every error message is forwarded unchanged. Errors
 reported by individual file assertions accumulate in the context and do not stop subsequent assertions from running. An
@@ -149,6 +154,8 @@ filter criteria for selective execution, and drive execution of its assertions.
 | `Create(data, limits)` | Validates `Name`, `Description`, and `Files`; builds the `FileAssertFile` list. |
 | `MatchesFilter(IEnumerable<string> filters)` | Returns `true` if filters empty or any matches name or tag. |
 | `Run(IContext context, string basePath)` | Runs each file; writes the failure header before the first error. |
+| `FormatFailureHeader()` (private) | Builds the one-line, escaped, bounded header; called once, by the first error. |
+| `FoldPrefix(text, limit)` (private) | Collapses whitespace runs to one space and stops after `limit + 2` characters. |
 
 #### Error Handling
 
@@ -168,8 +175,15 @@ filter criteria for selective execution, and drive execution of its assertions.
 
 - **Creates and owns**: `FileAssertFile` instances via `FileAssertFile.Create`.
 - **Calls**: `FileAssertFile.Run(context, container)` for each file assertion, where `container`
-  is a `DirectoryFileContainer` wrapping `basePath`.
-- **OTS dependency**: `DirectoryFileContainer` (Utilities subsystem) for wrapping the base path.
+  is a `DirectoryFileContainer` wrapping `basePath`; `FileAssertFile.Describe` and
+  `FileAssertFile.UnexpectedFailureMarker` to word the unexpected-failure line.
+- **Utilities units**: `DirectoryFileContainer` for wrapping the base path, `MessageText` to escape and bound the name,
+  the description, and the pattern that a message echoes, and `InputLimits` (the fixed limits passed to the file
+  entries).
+- **Configuration unit**: `FileAssertConfigSchema.IsLineBreakOrControl`, the one definition of a line break or control
+  character that the name check shares with the schema walk.
+- **Cli interface**: `IContext` (`WriteError`, `WriteUnexpectedError`, `WriteErrorNote`) for every report, through the
+  private `FailureHeaderContext` wrapper.
 
 #### Callers
 

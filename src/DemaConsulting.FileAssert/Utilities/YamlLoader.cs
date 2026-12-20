@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Globalization;
 using System.Text.Json.Serialization;
 using SharpYaml;
 using SharpYaml.Events;
@@ -26,12 +27,13 @@ using SharpYaml.Model;
 namespace DemaConsulting.FileAssert.Utilities;
 
 /// <summary>
-///     Loads YAML text into the SharpYaml node tree through bounded APIs only, as an ordinary parse error for every
-///     construct that cannot be loaded safely.
+///     Loads YAML text into the SharpYaml node tree with fixed limits and with its own validation first, as an
+///     ordinary parse error for every construct that cannot be loaded safely.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         The rule of this unit is that untrusted YAML is loaded only with
+///         The rule of this unit is that every load of untrusted YAML passes through <see cref="Load"/>, which
+///         validates the events of the whole stream first and then builds the tree with
 ///         <c>YamlSerializer.Deserialize&lt;YamlElement&gt;</c> and the explicit <see cref="CreateOptions"/>: a
 ///         nesting limit of <see cref="MaxNestingDepth"/> levels (a deeper document would overflow the stack, which
 ///         ends the process and cannot be caught) and an alias expansion limit of <see cref="MaxAliasExpansion"/>
@@ -50,7 +52,7 @@ namespace DemaConsulting.FileAssert.Utilities;
 ///         load, and a second document is counted so that a caller can refuse it. The node tree accepts a mapping
 ///         with a repeated key and throws for every keyed lookup of such a mapping, so a duplicate key in any
 ///         document is refused in the same events pass, without recursion, and callers read mappings by enumeration
-///         only.
+///         only. The same pass refuses a collection that contains an alias of itself, in every document.
 ///     </para>
 ///     <para>
 ///         A key or an alias name that a message echoes passes through <see cref="MessageText"/>, so it is escaped
@@ -106,7 +108,8 @@ internal static class YamlLoader
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
     /// <exception cref="YamlException">
     ///     Thrown when the text is not valid YAML, is nested beyond <see cref="MaxNestingDepth"/> levels, expands
-    ///     aliases beyond <see cref="MaxAliasExpansion"/> nodes, repeats a key within one mapping (in any document), or (when
+    ///     aliases beyond <see cref="MaxAliasExpansion"/> nodes, holds a collection that contains an alias of itself,
+    ///     repeats a key within one mapping (in any document), or (when
     ///     <paramref name="singleDocument"/> is true) holds more than one document; the exception carries the
     ///     position of the problem.
     /// </exception>
@@ -115,13 +118,32 @@ internal static class YamlLoader
         // Validate input before parsing
         ArgumentNullException.ThrowIfNull(text);
 
-        // Parse the whole stream to events: a syntax error, an unknown alias, or a repeated key in any document
-        // fails the load
+        // Parse the whole stream to events: a syntax error, an unknown alias, a self-referencing alias, or a
+        // repeated key in any document fails the load
         CheckEvents(text, singleDocument);
 
         // Build the tree of the first document with the bounded deserializer
-        return YamlSerializer.Deserialize<YamlElement>(text, CreateOptions());
+        try
+        {
+            return YamlSerializer.Deserialize<YamlElement>(text, CreateOptions());
+        }
+        catch (YamlException ex) when (IsAliasExpansionFailure(ex))
+        {
+            // Say it in the words of FileAssert, not in the words of the library's option names
+            throw new YamlException(
+                ex.Start,
+                ex.End,
+                $"The aliases of the document expand to more than {MaxAliasExpansion.ToString("N0", CultureInfo.InvariantCulture)} nodes");
+        }
     }
+
+    /// <summary>
+    ///     Tells whether a failure of the deserializer is the alias expansion limit being exceeded.
+    /// </summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns>True when the reason of the failure names the alias expansion limit.</returns>
+    private static bool IsAliasExpansionFailure(YamlException exception) =>
+        exception.Reason?.Contains("MaxAliasExpansion", StringComparison.Ordinal) == true;
 
     /// <summary>
     ///     Describes a YAML failure for a message shown to the user: the reason, then the position.
@@ -182,13 +204,16 @@ internal static class YamlLoader
 
     /// <summary>
     ///     Parses the whole text to events, counting the documents, checking that every alias names an anchor that its
-    ///     document defined earlier, and refusing a mapping that repeats a scalar key.
+    ///     document defined earlier and is not inside the collection it names, and refusing a mapping that repeats a
+    ///     scalar key.
     /// </summary>
     /// <remarks>
     ///     <para>
     ///         The deserializer checks the aliases of the first document only, so this pass checks the aliases of
     ///         every document (anchors belong to one document), which keeps a defect in a later document a failure
-    ///         of the load.
+    ///         of the load. An alias is a self-reference when the latest definition of its name is a collection that
+    ///         is still open, so <c>&amp;a [*a]</c> is refused while <c>&amp;a [&amp;a x, *a]</c>, whose inner anchor
+    ///         is a scalar, is not.
     ///     </para>
     ///     <para>
     ///         Keys are compared by their text with an ordinal comparison, whether they are plain or quoted, so
@@ -205,8 +230,8 @@ internal static class YamlLoader
         using var reader = new StringReader(text);
         var parser = Parser.CreateParser(reader, MaxNestingDepth);
 
-        // The scalar text of every anchor of the document so far (null for an anchored collection)
-        var anchors = new Dictionary<string, string?>(StringComparer.Ordinal);
+        // The latest definition of every anchor of the document so far
+        var anchors = new Dictionary<string, AnchorDefinition>(StringComparer.Ordinal);
         var frames = new Stack<KeyFrame>();
         var documents = 0;
         while (parser.MoveNext())
@@ -226,18 +251,37 @@ internal static class YamlLoader
                     break;
 
                 case NodeEvent { Anchor: { Length: > 0 } anchor }:
-                    anchors[anchor] = (current as Scalar)?.Value;
+                    anchors[anchor] = new AnchorDefinition((current as Scalar)?.Value);
                     break;
 
-                case AnchorAlias alias when !anchors.ContainsKey(alias.Value):
-                    throw new YamlException(
-                        alias.Start,
-                        alias.End,
-                        $"Alias '*{MessageText.Sanitize(alias.Value, MessageText.MaxNameLength)}' " +
-                        "references an unknown anchor");
+                case AnchorAlias alias:
+                    CheckAlias(anchors, alias);
+                    break;
             }
 
             TrackKeys(frames, anchors, current);
+        }
+    }
+
+    /// <summary>
+    ///     Checks that an alias names an anchor defined earlier in its document and does not name a collection that
+    ///     is still open, that is, one that contains the alias.
+    /// </summary>
+    /// <param name="anchors">The latest definition of every anchor of the document so far.</param>
+    /// <param name="alias">The alias event.</param>
+    /// <exception cref="YamlException">The anchor is unknown, or the alias is inside the collection it names.</exception>
+    private static void CheckAlias(Dictionary<string, AnchorDefinition> anchors, AnchorAlias alias)
+    {
+        var shownName = MessageText.Sanitize(alias.Value, MessageText.MaxNameLength);
+        if (!anchors.TryGetValue(alias.Value, out var definition))
+        {
+            throw new YamlException(alias.Start, alias.End, $"Alias '*{shownName}' references an unknown anchor");
+        }
+
+        if (definition.Collection is { IsOpen: true })
+        {
+            throw new YamlException(
+                alias.Start, alias.End, $"Alias '*{shownName}' refers to the collection that contains it");
         }
     }
 
@@ -246,10 +290,10 @@ internal static class YamlLoader
     ///     of its mapping.
     /// </summary>
     /// <param name="frames">The open collections, innermost on top.</param>
-    /// <param name="anchors">The scalar text of the anchors of the document so far.</param>
+    /// <param name="anchors">The latest definition of every anchor of the document so far.</param>
     /// <param name="current">The event just read, if any.</param>
     private static void TrackKeys(
-        Stack<KeyFrame> frames, Dictionary<string, string?> anchors, ParsingEvent? current)
+        Stack<KeyFrame> frames, Dictionary<string, AnchorDefinition> anchors, ParsingEvent? current)
     {
         switch (current)
         {
@@ -258,22 +302,54 @@ internal static class YamlLoader
                 break;
 
             case AnchorAlias alias:
-                ReadNode(frames, alias, anchors.GetValueOrDefault(alias.Value));
+                ReadNode(frames, alias, anchors.GetValueOrDefault(alias.Value)?.Text);
                 break;
 
             case MappingStart mapping:
                 ReadNode(frames, mapping, null);
-                frames.Push(new KeyFrame(isMapping: true));
+                PushFrame(frames, anchors, mapping.Anchor, isMapping: true);
                 break;
 
             case SequenceStart sequence:
                 ReadNode(frames, sequence, null);
-                frames.Push(new KeyFrame(isMapping: false));
+                PushFrame(frames, anchors, sequence.Anchor, isMapping: false);
                 break;
 
             case MappingEnd or SequenceEnd:
-                frames.TryPop(out _);
+                CloseFrame(frames);
                 break;
+        }
+    }
+
+    /// <summary>
+    ///     Opens a collection and links it to its anchor, if it has one.
+    /// </summary>
+    /// <param name="frames">The open collections, innermost on top.</param>
+    /// <param name="anchors">The latest definition of every anchor of the document so far.</param>
+    /// <param name="anchor">The anchor name of the collection, or null or empty when it has none.</param>
+    /// <param name="isMapping">True for a mapping; false for a sequence.</param>
+    private static void PushFrame(
+        Stack<KeyFrame> frames, Dictionary<string, AnchorDefinition> anchors, string? anchor, bool isMapping)
+    {
+        var frame = new KeyFrame(isMapping);
+        frames.Push(frame);
+
+        // The anchor was recorded when the event was read; it now names this collection
+        if (!string.IsNullOrEmpty(anchor) && anchors.TryGetValue(anchor, out var definition))
+        {
+            definition.Collection = frame;
+        }
+    }
+
+    /// <summary>
+    ///     Closes the innermost open collection, so an alias that follows is no longer inside it.
+    /// </summary>
+    /// <param name="frames">The open collections, innermost on top.</param>
+    private static void CloseFrame(Stack<KeyFrame> frames)
+    {
+        if (frames.TryPop(out var closed))
+        {
+            closed.IsOpen = false;
         }
     }
 
@@ -316,7 +392,23 @@ internal static class YamlLoader
         /// <summary>Gets or sets a value indicating whether the next node of a mapping is a key.</summary>
         public bool NextIsKey { get; set; } = true;
 
+        /// <summary>Gets or sets a value indicating whether the collection has started and not yet ended.</summary>
+        public bool IsOpen { get; set; } = true;
+
         /// <summary>Gets the ordinal texts of the scalar keys of a mapping seen so far.</summary>
         public HashSet<string> Keys { get; } = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    ///     The latest definition of an anchor name in a document.
+    /// </summary>
+    /// <param name="text">The scalar text of an anchored scalar; null for an anchored collection.</param>
+    private sealed class AnchorDefinition(string? text)
+    {
+        /// <summary>Gets the scalar text of the anchored node; null for a collection.</summary>
+        public string? Text { get; } = text;
+
+        /// <summary>Gets or sets the anchored collection; null for a scalar.</summary>
+        public KeyFrame? Collection { get; set; }
     }
 }

@@ -319,6 +319,34 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Verifies that an entry name with a control character, a bidirectional control, and far more characters than
+    ///     the text bound allows is escaped and bounded in the duplicate-name warning and in the error about an entry.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_UnsafeEntryName_MessageIsEscapedAndBounded()
+    {
+        // Arrange / Act - one unsafe, oversized name stored twice; only the first copy holds the required text
+        var unsafeName = "\u0001\u202E" + new string('n', 300);
+        var (context, archive) = RunRequiringGood("*", 2, [(unsafeName, "good"), (unsafeName, "bad")]);
+
+        // Assert - the warning names the entry escaped and cut at the text bound
+        var warning = Assert.Single(context.Warnings);
+        Assert.Contains("2 entries named '\\u0001\\u202E" + new string('n', 100), warning);
+        Assert.DoesNotContain(new string('n', 200), warning);
+        Assert.Contains("...", warning);
+        Assert.DoesNotContain('\u0001', warning);
+        Assert.DoesNotContain('\u202E', warning);
+
+        // Assert - the error names the entry the same way, with its occurrence kept, within the path bound
+        var error = Assert.Single(context.Errors);
+        Assert.Contains($"{archive} > \\u0001\\u202E", error);
+        Assert.Contains("... (occurrence 2 of 2)", error);
+        Assert.DoesNotContain(new string('n', 200), error);
+        Assert.DoesNotContain('\u0001', error);
+        Assert.DoesNotContain('\u202E', error);
+    }
+
+    /// <summary>
     ///     Verifies that Create succeeds given valid data.
     /// </summary>
     [Fact]
@@ -1856,7 +1884,8 @@ public sealed class FileAssertZipAssertTests
     [Fact]
     public void FileAssertZipAssert_Run_PdfEntryOverBudget_FailsNamingLimit()
     {
-        // Arrange - a 20 KiB entry (not a PDF) against a 16 KiB budget: the read fails before any parse
+        // Arrange - a 20 KiB entry (not a PDF) against a 16 KiB archive budget, with the PDF limit raised above the
+        // entry so that the budget is the limit that is reached: the read fails before any parse
         var entry = new FileAssertFileData
         {
             Pattern = "doc.pdf",
@@ -1865,7 +1894,9 @@ public sealed class FileAssertZipAssertTests
 
         // Act
         var (context, path) = RunLimited(
-            file => CreateZipFileWithBinaryEntry(file, "doc.pdf", new byte[20 * 1024]), entry, InputLimits.Small);
+            file => CreateZipFileWithBinaryEntry(file, "doc.pdf", new byte[20 * 1024]),
+            entry,
+            InputLimits.Small with { MaxPdfBytes = 64 * 1024 });
 
         // Assert
         var error = Assert.Single(context.Errors);

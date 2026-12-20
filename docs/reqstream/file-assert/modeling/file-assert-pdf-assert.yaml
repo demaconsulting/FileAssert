@@ -408,6 +408,26 @@ sections:
                 tests:
                   - FileAssertPdfAssert_Run_MetadataMatchesRule_RegexTimesOut_WritesErrorAndContinues
 
+              - id: FileAssert-FileAssertPdfAssert-SizeLimit
+                title: |
+                  The FileAssertPdfAssert class shall read a PDF file, whether it is a file on disk or an entry of a
+                  zip archive, only up to the fixed limit of 256 MiB (268,435,456 bytes), counted on the bytes
+                  actually read for the document and again for the signature checks, and shall fail a file that
+                  exceeds the limit with a message that names the limit and its value, without checking that file
+                  further.
+                justification: |
+                  The PDF library needs the whole file in memory, and a size that a file system or an archive
+                  entry reports can be wrong, so a limit that trusts it can be bypassed. Counting the bytes
+                  actually read, for the signature verification's second read as well, makes the limit hold for
+                  any source, keeps the failure to the one file, and lets the run continue and the exit code
+                  report the failure.
+                tests:
+                  - FileAssertPdfAssert_Run_FileOverSizeLimit_WritesLimitErrorOnce
+                  - FileAssertPdfAssert_Run_ZipEntryOverSizeLimit_WritesLimitError
+                  - FileAssertPdfAssert_Run_FileAtSizeLimit_IsAcceptedAndOneByteLessIsRejected
+                  - FileAssertPdfAssert_RunSignatureChecks_OverSizeLimit_WritesLimitError
+                  - FileAssertPdfAssert_Run_SignatureChecks_FileAtSizeLimit_NoError
+
               - id: FileAssert-FileAssertPdfAssert-CheckErrorIsolation
                 title: |
                   The FileAssertPdfAssert class shall report a parse or runtime error that occurs

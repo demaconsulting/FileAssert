@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Text;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Utilities;
@@ -197,7 +198,8 @@ internal sealed class FileAssertTest
     ///     error line: <c>Test '{name}' failed</c> when the test has no description, and
     ///     <c>Test '{name}' failed - description: {description}</c> when it has one (see
     ///     <see cref="FormatFailureHeader"/>). The header is written once per failed test, is not an error, and is
-    ///     never written for a passing test; every error line is reported exactly as it would be without it.
+    ///     never written for a passing test (nor even formatted: it is built when the first error arrives); every
+    ///     error line is reported exactly as it would be without it.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="basePath">The base directory path against which file patterns are evaluated.</param>
@@ -209,8 +211,9 @@ internal sealed class FileAssertTest
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(basePath);
 
-        // Report through a context that introduces the first error of this test with the failure header
-        var reporter = new FailureHeaderContext(context, FormatFailureHeader());
+        // Report through a context that introduces the first error of this test with the failure header; the header
+        // is formatted only when that first error arrives, so a passing test never pays for it
+        var reporter = new FailureHeaderContext(context, FormatFailureHeader);
 
         // Wrap the base directory in a container to provide uniform file-access semantics
         using var container = new DirectoryFileContainer(basePath);
@@ -247,7 +250,8 @@ internal sealed class FileAssertTest
     ///     and the folded one-line description are each cut at <see cref="MessageText.MaxTextLength"/> characters
     ///     (followed by <c>...</c>) by <see cref="MessageText.Sanitize"/>, so the header is always one bounded line
     ///     that is safe for a terminal or a log. Only the displayed text is bounded; the name and the description
-    ///     keep their full value for matching and for the results.
+    ///     keep their full value for matching and for the results. Only a bounded prefix of the description is folded
+    ///     (see <see cref="FoldPrefix"/>), so the work does not grow with the length of the description.
     /// </returns>
     private string FormatFailureHeader()
     {
@@ -260,8 +264,52 @@ internal sealed class FileAssertTest
 
         // Collapse every run of whitespace so a multi-line description stays on one line, then escape what remains
         // that could disguise or forge output (an escape sequence, a bidirectional control) and bound the folded text
-        var oneLine = string.Join(' ', Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var oneLine = FoldPrefix(Description, MessageText.MaxTextLength);
         return $"Test '{shownName}' failed - description: {MessageText.Sanitize(oneLine)}";
+    }
+
+    /// <summary>
+    ///     Collapses every run of whitespace in a text to one space, and stops reading once the folded text is
+    ///     certain to be cut by <see cref="MessageText.Sanitize"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The folded prefix is read up to <paramref name="limit"/> plus two characters. Escaping never shortens a
+    ///     character, so the escaped prefix is longer than <paramref name="limit"/> and is cut at the same place as the
+    ///     escaped full text; the extra characters ensure that a surrogate pair that ends at the cut is never
+    ///     half-read in a way that changes the shown text. A text that is shorter is folded completely. Leading and
+    ///     trailing whitespace is dropped, like the split-and-join that this replaces. Pure function.
+    /// </remarks>
+    /// <param name="text">The text to fold.</param>
+    /// <param name="limit">The length bound that the caller applies to the folded text.</param>
+    /// <returns>The folded text, or a prefix of it that is longer than <paramref name="limit"/>.</returns>
+    private static string FoldPrefix(string text, int limit)
+    {
+        var readLimit = limit + 2;
+        var folded = new StringBuilder(Math.Min(text.Length, readLimit));
+        var pendingSpace = false;
+        foreach (var c in text)
+        {
+            // A whitespace character only marks a gap; the gap becomes one space before the next other character
+            if (char.IsWhiteSpace(c))
+            {
+                pendingSpace = folded.Length > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                folded.Append(' ');
+                pendingSpace = false;
+            }
+
+            folded.Append(c);
+            if (folded.Length >= readLimit)
+            {
+                break;
+            }
+        }
+
+        return folded.ToString();
     }
 
     /// <summary>
@@ -281,9 +329,9 @@ internal sealed class FileAssertTest
         private readonly IContext _inner;
 
         /// <summary>
-        ///     The header to write before the first error.
+        ///     Builds the header to write before the first error; called at most once.
         /// </summary>
-        private readonly string _header;
+        private readonly Func<string> _formatHeader;
 
         /// <summary>
         ///     Indicates whether the header has been written.
@@ -294,11 +342,11 @@ internal sealed class FileAssertTest
         ///     Initializes a new instance of the <see cref="FailureHeaderContext"/> class.
         /// </summary>
         /// <param name="inner">The context that receives everything written through this one.</param>
-        /// <param name="header">The header to write before the first error.</param>
-        internal FailureHeaderContext(IContext inner, string header)
+        /// <param name="formatHeader">Builds the header to write before the first error.</param>
+        internal FailureHeaderContext(IContext inner, Func<string> formatHeader)
         {
             _inner = inner;
-            _header = header;
+            _formatHeader = formatHeader;
         }
 
         /// <inheritdoc />
@@ -335,7 +383,7 @@ internal sealed class FileAssertTest
             }
 
             _headerWritten = true;
-            _inner.WriteErrorNote(_header);
+            _inner.WriteErrorNote(_formatHeader());
         }
     }
 }

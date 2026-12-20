@@ -133,8 +133,8 @@ Find the message you see, then apply the fix below it.
   Write `$${` for the literal text `${`.
 
 The messages above that start with `Error:` are printed even with --silent
-and are not written to the --log file, except `Error: pattern`, `Error: no
-test matches`, and `Error: No configuration file found`: they follow
+and are not written to the --log file, except `Error: pattern` and `Error: no
+test matches`: they follow
 --silent and --log like a failed assertion. Every message above comes with
 exit code 1.
 

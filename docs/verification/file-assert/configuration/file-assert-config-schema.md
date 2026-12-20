@@ -1,7 +1,7 @@
 ### FileAssertConfigSchema Verification
 
 This document describes the unit-level verification design for the `FileAssertConfigSchema` unit. It
-defines the test scenarios, dependency usage, and requirement coverage for
+defines the test scenarios and dependency usage for
 `Configuration/FileAssertConfigSchema.cs`.
 
 #### Verification Approach
@@ -37,6 +37,8 @@ project minimum threshold.
 | SharpYaml | Used directly (not mocked) by the unit and by the tests that expect `YamlException`. |
 | `YamlLoader` | Used directly (not mocked): the unit loads every text through it. |
 | `FileAssertConfigData` | The data classes are read by reflection; a test checks that each property has a name. |
+| `MessageText` | Used directly (not mocked) to escape and bound every echoed text. |
+| `Program.DescribeError` (Cli) | Test-only: words a `YamlException` as a user reads it (reason, line, column). |
 
 #### Test Scenarios
 
@@ -54,18 +56,13 @@ column 9) - did you mean 'min-size'?`. This also shows that the issue's example 
 **Expected**: The message has the path and the position, no suggestion, and ends with ` - remove it or turn it into a
 comment`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeyHint`.
-
 ##### FileAssertConfigSchema_Validate_UnknownKeyWithCloseMatch_HasSuggestionAndNoHint
 
 **Scenario**: `Validate` is called with a file entry that has `szie` (close to `min-size`) and `description` (close to
 no key of a file entry).
 
-**Expected**: Two lines. The first ends with ` - did you mean 'min-size'?` and has no advice; the second ends with `
-
-- remove it or turn it into a comment` and has no suggestion.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeyHint`.
+**Expected**: Two lines. The first ends with ` - did you mean 'min-size'?` and has no advice; the second ends with
+` - remove it or turn it into a comment` and has no suggestion.
 
 ##### FileAssertConfigSchema_Validate_TopLevelUnknownKey_ThrowsAtTheTopLevel
 
@@ -180,8 +177,8 @@ remove it` for a list of sections and `give it a value or remove it` for the lis
 **Scenario**: `Validate` is called with a document that anchors a null (`tags: &none ~`) and reads it through an
 alias (`pattern: *none`).
 
-**Expected**: The aliased null is a null scalar at the alias: `Key 'pattern' in tests[0].files[0] has no value
-(line 5`.
+**Expected**: The aliased null is a null scalar, reported at the key that holds the alias, not at the anchor:
+`Key 'pattern' in tests[0].files[0] has no value (line 5`.
 
 ##### FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
 
@@ -359,8 +356,6 @@ the keys of a text rule.
 **Expected**: A `YamlException` whose reason holds `maximum nesting depth of 64` and whose position is line 1, column
 65, as `Program.DescribeError` words it.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ExcessiveNesting`.
-
 ##### FileAssertConfigSchema_Validate_ZipNestedNineteenLevels_Loads
 
 **Scenario**: `Validate` is called with a configuration whose file entry nests 19 `zip` blocks, each with a `files`
@@ -368,8 +363,6 @@ list and one entry. Each block costs 3 levels of the document on top of 5 for th
 levels deep.
 
 **Expected**: No exception: 19 nested `zip` blocks is the deepest configuration that fits the fixed limit of 64 levels.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ExcessiveNesting`.
 
 ##### FileAssertConfigSchema_Validate_ZipNestedTwentyLevels_ThrowsYamlException
 
@@ -380,15 +373,11 @@ levels deep.
 **Boundary / error path**: One block more than the previous scenario; together they pin the arithmetic behind the nested
 archive limit that the user guide states.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ExcessiveNesting`.
-
 ##### FileAssertConfigSchema_Validate_AliasExpansionBomb_ThrowsYamlException
 
 **Scenario**: `Validate` is called with a configuration whose aliases fan out over six levels of nine.
 
 **Expected**: A `YamlException` whose reason names the bound of 100,000 nodes, promptly.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AliasExpansionBound`.
 
 ##### FileAssertConfigSchema_Validate_ForwardAliasKey_ThrowsYamlException
 
@@ -396,9 +385,6 @@ archive limit that the user guide states.
 later.
 
 **Expected**: A `YamlException` (the alias cannot be resolved).
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AliasExpansionBound`,
-`FileAssert-YamlLoader-AliasReferences`.
 
 ##### FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn
 
@@ -408,15 +394,11 @@ top-level key, a tags list item, a verbatim tag, `!!binary`, `!!timestamp`, and 
 **Expected**: An `InvalidOperationException` that starts with `Unknown tag '<tag>' in <path> (line L, column C)` and
 ends with ` - remove the tag`; the position is that of the tag.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_CoreTags_AreAccepted
 
 **Scenario**: A theory with `!!str`, `!!int`, `!!seq`, `!!bool`, and `!!map`, and `!!null` on a value.
 
 **Expected**: No error, except that `!!null` still makes an empty value: `Key 'min-size' ... has no value`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
 ##### FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
 
@@ -424,15 +406,11 @@ ends with ` - remove the tag`; the position is that of the tag.
 
 **Expected**: The message holds the first 64 characters of the tag followed by `...` and is shorter than 200 characters.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
 
 **Scenario**: An unknown tag before an unknown key, and the reverse.
 
 **Expected**: Both are reported, one line each, in the order of the file.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
 ##### FileAssertConfigSchema_Validate_UnknownKeyWithTaggedValue_ReportsKeyAndEveryTag
 
@@ -442,15 +420,11 @@ tagged values at two depths (one in a list), and a mapping with a tagged key.
 **Expected**: One line for the unknown key and one line for each tag below it, in the order of the file, with the path
 `<path>.<key>...` and the position of each tag, and no other line.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_UnknownKeyWithUntaggedValue_ReportsOnlyTheKey
 
 **Scenario**: An unknown key whose value holds an unknown key, an empty section, a blank string, and an empty list.
 
 **Expected**: One line, for the unknown key only; no schema rule is applied below it.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
 ##### FileAssertConfigSchema_Validate_HugeKeyBelowUnknownKey_PathIsTruncated
 
@@ -461,8 +435,6 @@ the message is shorter than 400 characters.
 
 **Boundary / error path**: A hostile key length.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_TagInMismatchedShape_IsReported
 
 **Scenario**: A theory of one unsupported tag in a subtree whose shape the schema does not expect: a sequence inside the
@@ -472,17 +444,15 @@ and of the test `name`, and a sequence of sequences in place of the `tests` list
 **Expected**: Exactly one `Unknown tag` line, with the path of the nested node (for example `tests[0].tags[0][0]`) and
 the position of the tag; the shape error itself is left to the deserializer.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_TagInComplexKey_IsReported
 
 **Scenario**: A theory of a tag inside a mapping key that is a collection (`? [!custom a]`, `? {k: !custom a}`), at the
 top level and below a test, and a tag on the key collection itself (`? !custom [a]`).
 
 **Expected**: The `Unknown key '<non-scalar key>'` line and the `Unknown tag` line, each once, the tag with the path
-`<non-scalar key>[0]` (or `.k`) below the mapping path, and the position of the tag.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+`<non-scalar key>[0]` (or `.k`) below the mapping path, and the position of the tag. The key line comes first, except
+when the tag is written on the key collection itself (`? !custom [a]`): the key and the tag then have the same
+position and the tag line comes first.
 
 ##### FileAssertConfigSchema_Validate_DeeplyNestedKeyAndValue_ReportsTagsWithFullPath
 
@@ -494,8 +464,6 @@ at the bottom.
 
 **Boundary / error path**: Deep nesting inside the limit of the loader.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_KeyNestedBeyondTheLimit_ThrowsYamlException
 
 **Scenario**: A complex key nested one level beyond `YamlLoader.MaxNestingDepth`.
@@ -504,15 +472,11 @@ at the bottom.
 
 **Boundary / error path**: Nesting beyond the limit inside a key.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce
 
 **Scenario**: A tagged anchor that is repeated by an alias as a value, twice in a list, and as a mapping key.
 
 **Expected**: One `Unknown tag` line, at the anchor.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
 ##### FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
 
@@ -520,8 +484,6 @@ at the bottom.
 a flow mapping, a complex key, and an entry key.
 
 **Expected**: The twelve tags, each once, in the order of their positions.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
 ##### FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
 
@@ -532,8 +494,6 @@ capped collector as the walk.
 
 **Boundary / error path**: A huge number of findings from the tag scan.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
-
 ##### FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder
 
 **Scenario**: A theory of `pdf:` with the value `!custom {}`, `!custom` (no value), and the same on the following line.
@@ -541,15 +501,11 @@ capped collector as the walk.
 **Expected**: Two lines: the `Empty section 'pdf'` line (the key, which comes first in the file) and then the
 `Unknown tag '!custom'` line at its own later position.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
-
 ##### FileAssertConfigSchema_Validate_BlankValueWithTag_ReportsValueBeforeTag
 
 **Scenario**: `pattern: !custom ""` in a file entry.
 
 **Expected**: The `Empty value for 'pattern'` line first (the key), then the `Unknown tag` line.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
 
 ##### FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
 
@@ -561,8 +517,6 @@ and `... and 1 more` (the tag is the one that is counted, not the key).
 
 **Boundary / error path**: The cap boundary with out-of-order discovery.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
-
 ##### FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
 
 **Scenario**: Eleven file entries, each with `pdf: !custom {}` (22 findings).
@@ -570,15 +524,11 @@ and `... and 1 more` (the tag is the one that is counted, not the key).
 **Expected**: 21 lines: ten pairs, each an `Empty section 'pdf'` line followed by its `Unknown tag` line, and
 `... and 2 more`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
-
 ##### FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey
 
 **Scenario**: A configuration that uses a merge key (`<<: *b`) and an anchor.
 
 **Expected**: The first key that is not known is reported as an unknown key; merge keys are not supported.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeys`.
 
 ##### FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacters_IsEscapedInOneFinding
 
@@ -592,16 +542,12 @@ escape sequences (`bad\nkey`, `esc\u001B-key`, ...); the finding holds no contro
 
 **Boundary / error path**: Every kind of character that `MessageText` escapes, as a key.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
-
 ##### FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacterAndTaggedValue_PathIsEscaped
 
 **Scenario**: The unknown key `"x\ny"` with the value `!custom 1`.
 
 **Expected**: Two findings, each one line without a control character: the unknown key `x\ny`, and the unknown tag
 `!custom` in the path `x\ny`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
 
 ##### FileAssertConfigSchema_Validate_UnknownKeyOfLineBreaks_EscapedTextIsBounded
 
@@ -612,16 +558,12 @@ never inside an escape sequence.
 
 **Boundary / error path**: The length bound applies to the escaped text, not to the key as written.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
-
 ##### FileAssertConfigSchema_Validate_TwentyFiveErrors_CarriesTwentyItemsAndCountOfRest
 
 **Scenario**: A file entry with 25 unknown keys.
 
 **Expected**: `Findings` holds 20 items (`bogus1` first), `OmittedCount` is 5, `Lines` holds 21 lines ending with
 `... and 5 more`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
 
 ##### ConfigurationFindingsException_Constructor_CarriesFindingsAndCount
 
@@ -630,15 +572,11 @@ never inside an escape sequence.
 **Expected**: It is an `InvalidOperationException`; `Findings` holds the two items, `OmittedCount` is 3, `Lines` adds
 `... and 3 more`, and `Message` joins the lines with the platform line break.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
-
 ##### ConfigurationFindingsException_Constructor_NothingOmitted_HasNoCountLine
 
 **Scenario**: The exception is built with one finding and a count of zero.
 
 **Expected**: `Lines` and `Message` hold the finding only.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
 
 ##### ConfigurationFindingsException_Constructor_ItemWithControlCharacters_IsEscaped
 
@@ -649,8 +587,6 @@ override.
 
 **Boundary / error path**: The one-line invariant holds for any caller of the constructor.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
-
 ##### ConfigurationFindingsException_Constructor_InvalidArguments_Throws
 
 **Scenario**: The exception is built with no list of findings, and with a negative count.
@@ -659,23 +595,17 @@ override.
 
 **Boundary / error path**: Invalid arguments of the carrier.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
-
 ##### FileAssertConfigSchema_Validate_MultipleDocuments_ThrowsAtSecondDocument
 
 **Scenario**: A configuration with a second document after `---`.
 
 **Expected**: `The configuration holds more than one YAML document (line 2, column 1)`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-SingleDocument`.
-
 ##### FileAssertConfigSchema_Validate_DuplicateKey_ThrowsWithPosition
 
 **Scenario**: A mapping of the configuration that repeats a key.
 
 **Expected**: `Duplicate key <key>` with the line and column of the second occurrence.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-DuplicateKeys`.
 
 ##### FileAssertConfigSchema_Suggest_KeyLongerThanCap_ReturnsNull
 
@@ -704,8 +634,6 @@ than 250 characters.
 
 **Expected**: 21 lines: the first 20 findings in document order (`bogus1` first, `bogus20` last) and `... and 5 more`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
-
 ##### FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
 
 **Scenario**: `Validate` is called with exactly 20 unknown keys.
@@ -713,8 +641,6 @@ than 250 characters.
 **Expected**: 20 lines, each an unknown key, and no `... and N more` line.
 
 **Boundary / error path**: The cap boundary.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
 
 ##### FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore
 
@@ -724,17 +650,13 @@ than 250 characters.
 
 **Boundary / error path**: The cap boundary.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
-
-##### FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
+##### FileAssertConfigSchema_Validate_ManyErrors_ReportsFirstTwentyAndCount
 
 **Scenario**: `Validate` is called with a file entry that has 50,000 unknown keys.
 
 **Expected**: The message has 20 findings and `... and 49980 more`, which shows that the count of the findings that
 are not listed is exact and that the message stays bounded. The test asserts the output only and states no time
 budget, because a wall-clock limit would make it depend on the machine.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
 
 ##### FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError
 
@@ -743,15 +665,11 @@ budget, because a wall-clock limit would make it depend on the machine.
 **Expected**: A `YamlException` (not an `InvalidOperationException`), so the syntax error is reported alone, because
 the loader fails before the walk starts.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
-
 ##### FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine
 
 **Scenario**: `Validate` is called with one unknown key.
 
 **Expected**: A message of exactly one line, with no `... and N more` line.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
 
 ##### FileAssertConfigSchema_Validate_TestDescription_IsAccepted
 
@@ -760,16 +678,12 @@ double-quoted string folded over two lines, a plain multi-line string, a `|` blo
 
 **Expected**: No exception is thrown for any form.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
-
 ##### FileAssertConfigSchema_Validate_DescriptionOnFileEntry_IsUnknownKey
 
 **Scenario**: `Validate` is called with a `description` key inside a file entry.
 
 **Expected**: An `InvalidOperationException` whose message starts with `Unknown key 'description' in
 tests[0].files[0] (line 5, column 9)`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
 
 ##### FileAssertConfigSchema_Validate_BlankDescription_ThrowsEmptyValueWithLocation
 
@@ -778,18 +692,12 @@ tests[0].files[0] (line 5, column 9)`.
 **Expected**: An `InvalidOperationException` with `Empty value for 'description' in tests[0] (line 3, column 5) - give
 it a value or remove it`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
-
 ##### FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue
 
 **Scenario**: `Validate` is called with `description:` and with `description: ~` on a test.
 
 **Expected**: An `InvalidOperationException` with `Key 'description' in tests[0] has no value (line 3, column 5) - give
 it a value or remove it`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestDescription`.
 
 ##### FileAssertConfigSchema_Validate_TestNameWithLineBreakOrControl_ThrowsWithLocation
 
@@ -803,8 +711,6 @@ lines with a blank line.
 
 **Boundary / error path**: Every kind of control character and line break that YAML can write.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.
-
 ##### FileAssertConfigSchema_Validate_SingleLineTestName_IsAccepted
 
 **Scenario**: A theory of names written on one line: a plain string, a quoted string with punctuation and non-ASCII
@@ -813,15 +719,11 @@ no-break space.
 
 **Expected**: No exception is thrown.
 
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.
-
 ##### FileAssertConfigSchema_Validate_TestNameWithLineBreak_ReportedWithOtherFindingsInOrder
 
 **Scenario**: Two tests; the second has a name with a line feed and, after it, an unknown key.
 
 **Expected**: Two lines: the name problem at `tests[1]` (line 5, column 5), then the unknown key at line 6.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.
 
 ##### FileAssertConfigSchema_Validate_BlankNameWithLineBreak_ReportsEmptyValue_OtherStringsAreFree
 
@@ -829,5 +731,3 @@ no-break space.
 
 **Expected**: The blank name is reported as `Empty value for 'name'` (the blank rule comes first); the multi-line
 description is accepted, so the single-line rule applies to the name only.
-
-**Requirement coverage**: `FileAssert-FileAssertConfigSchema-TestName`.

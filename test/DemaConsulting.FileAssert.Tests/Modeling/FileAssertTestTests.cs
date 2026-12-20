@@ -337,7 +337,7 @@ public class FileAssertTestTests
     ///     Verifies that MatchesFilter throws <see cref="ArgumentNullException"/> when filters is null.
     /// </summary>
     [Fact]
-    public void FileAssertTest_Create_NullFilters_ThrowsArgumentNullException()
+    public void FileAssertTest_MatchesFilter_NullFilters_ThrowsArgumentNullException()
     {
         // Arrange
         var test = FileAssertTest.Create(new FileAssertTestData { Name = "Test", Files = AnyFiles() });
@@ -820,6 +820,128 @@ public class FileAssertTestTests
         Assert.StartsWith("Test 'Docs' pattern 'a-*.none' failed unexpectedly", context.Events[1].Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Gets descriptions that exercise the fold of the failure header around the bound: whitespace runs of every
+    ///     kind, a text just below, at, and just above the bound, and surrogate pairs and format characters at the
+    ///     place where the text is cut.
+    /// </summary>
+    /// <returns>The descriptions, one per theory case.</returns>
+    public static TheoryData<string> HeaderDescriptions() =>
+    [
+        string.Join("\n\n  \t", Enumerable.Repeat("word", 400)),
+        new string('a', MessageText.MaxTextLength - 1),
+        new string('a', MessageText.MaxTextLength),
+        new string('a', MessageText.MaxTextLength + 1),
+        new string('a', MessageText.MaxTextLength - 1) + " b",
+        new string('a', MessageText.MaxTextLength - 1) + " \U0001F600 tail",
+        new string('a', MessageText.MaxTextLength - 2) + "\U0001F600 tail",
+        new string('a', MessageText.MaxTextLength - 1) + "\U0001F600 tail",
+        new string('a', MessageText.MaxTextLength) + "\U0001F600 tail",
+        new string('a', MessageText.MaxTextLength + 1) + "\U0001F600 tail",
+        new string('a', MessageText.MaxTextLength - 3) + "\u202E\u202E\u202E tail",
+        new string('a', MessageText.MaxTextLength - 7) + "\u0001\u0001\u0001 tail",
+        "first\u2028second\u2029third\u00A0fourth\u3000fifth",
+        "one" + new string(' ', 50_000) + "two" + new string('\n', 50_000) + new string('x', 400),
+        "single"
+    ];
+
+    /// <summary>
+    ///     Verifies that the header of a failing test is the same one bounded line as the fold of the full
+    ///     description would give, for descriptions around the bound, with whitespace runs, and with characters that
+    ///     are cut or escaped at the bound. Only a bounded prefix of the description is folded, so this proves that the
+    ///     shortcut changes nothing that can be seen.
+    /// </summary>
+    /// <param name="description">The description of the test.</param>
+    [Theory]
+    [MemberData(nameof(HeaderDescriptions))]
+    public void FileAssertTest_Run_LongMultiLineDescription_HeaderIsBoundedFoldedLine(string description)
+    {
+        // Arrange - the header that folding the whole description and then bounding it gives
+        var expectedFold = string.Join(' ', description.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var expectedHeader = $"Test 'Docs' failed - description: {MessageText.Sanitize(expectedFold)}";
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = description,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - one note equal to the expected header, on one line, within the bound
+        var note = Assert.Single(context.Events, e => e.Kind == "note");
+        Assert.Equal(expectedHeader, note.Message);
+        Assert.DoesNotContain('\n', note.Message);
+        Assert.True(
+            note.Message.Length <= "Test 'Docs' failed - description: ".Length + MessageText.MaxTextLength + 3,
+            $"header length {note.Message.Length}");
+    }
+
+    /// <summary>
+    ///     Verifies that a test with several failing entries of different kinds writes the failure header once, before
+    ///     the first error only.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_SeveralFailures_WriteOneHeader()
+    {
+        // Arrange - three entries that match nothing and one that does not fail
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Files =
+            [
+                new FileAssertFileData { Pattern = "a-*.none" },
+                new FileAssertFileData { Pattern = "*.txt", Count = 0 },
+                new FileAssertFileData { Pattern = "b-*.none" },
+                new FileAssertFileData { Pattern = "c-*.none", Min = 1 }
+            ]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the first event is the header, there is exactly one, and the three errors follow it
+        Assert.Equal(("note", "Test 'Docs' failed"), context.Events[0]);
+        Assert.Single(context.Events, e => e.Kind == "note");
+        Assert.Equal(3, context.Events.Count(e => e.Kind == "error"));
+    }
+
+    /// <summary>
+    ///     Verifies that the line about an unexpected failure escapes and bounds the test name and the pattern, which
+    ///     are configuration text: a bidirectional control in the name is shown as an escape and neither text can
+    ///     make the line very long.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_UnexpectedFailureWithUnsafeAndOversizedNameAndPattern_MessageIsEscapedAndBounded()
+    {
+        // Arrange - a name with a bidirectional control (accepted by Create) and 300 characters, a pattern of 300
+        // characters, and a context whose first error write throws so the guard reports the failure
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "\u202E" + new string('n', 300),
+            Files = [new FileAssertFileData { Pattern = new string('p', 300) + "*.none" }]
+        });
+        var context = new RecordingContext { ThrowOnFirstError = true };
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the failure arrived as one unexpected error with both texts escaped and cut at the text bound
+        var unexpected = Assert.Single(context.Events, e => e.Kind == "unexpected").Message;
+        Assert.Contains("failed unexpectedly", unexpected, StringComparison.Ordinal);
+        Assert.StartsWith("Test '\\u202E" + new string('n', 100), unexpected, StringComparison.Ordinal);
+        Assert.Contains("pattern '" + new string('p', 100), unexpected, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('n', 200), unexpected, StringComparison.Ordinal);
+        Assert.Contains("pattern '" + new string('p', MessageText.MaxTextLength) + "...'", unexpected, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('p', MessageText.MaxTextLength + 1), unexpected, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u202E', unexpected);
+    }
     /// <summary>
     ///     A context that records, in order, every error, unexpected error, and error note written to it.
     /// </summary>

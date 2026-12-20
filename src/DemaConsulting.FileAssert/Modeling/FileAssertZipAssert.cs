@@ -188,7 +188,7 @@ internal sealed class FileAssertZipAssert
             foreach (var (name, count) in zipContainer.DuplicateNames.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 context.WriteWarning(
-                    $"Zip archive '{displayPath}' holds {count} entries named '{MessageText.Escape(name)}'; " +
+                    $"Zip archive '{displayPath}' holds {count} entries named '{MessageText.Sanitize(name)}'; " +
                     "every one is counted and checked");
             }
 

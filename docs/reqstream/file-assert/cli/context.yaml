@@ -48,8 +48,8 @@ sections:
 
               - id: FileAssert-Context-EscapedArgument
                 title: |
-                  The Context class shall escape and bound, with the shared MessageText class, the unsupported
-                  argument and the log file path that it names in an error.
+                  The Context class shall echo the unsupported argument and the log file path that it names in
+                  an error with control characters and bidirectional controls escaped and long text bounded.
                 justification: |
                   An argument and a path come from the command line, where a line break or an escape sequence
                   can be written, and that can be very long. Escaping and bounding them keeps the error one short
@@ -57,6 +57,7 @@ sections:
                 tests:
                   - Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
                   - Context_Create_OversizedUnknownArgument_MessageIsBounded
+                  - Context_Create_LogFileCannotBeOpened_EscapesAndBoundsPath
 
               - id: FileAssert-Context-Output
                 title: The Context class shall write output to the console and optionally to a log file.
@@ -69,29 +70,42 @@ sections:
                   - Context_WriteError_WritesToLogFile
 
               - id: FileAssert-Context-LogFolder
-                title: >-
-                  The Context class shall create the missing folder of the log file, and report a log file
-                  whose folder cannot be created as an error.
+                title: The Context class shall create the missing folder of the log file.
                 justification: |
                   Users and CI pipelines commonly direct the log into a folder that a later step collects;
-                  creating the folder lets that work without a separate step. A folder that cannot be
-                  created must surface as an error so the run does not silently lose its log.
+                  creating the folder lets that work without a separate step.
                 tests:
                   - Context_Create_LogFlag_MissingFolder_CreatesLogFile
+
+              - id: FileAssert-Context-LogFolderError
+                title: The Context class shall report a log file whose folder cannot be created as an error.
+                justification: |
+                  A folder that cannot be created must surface as an error so the run does not silently lose
+                  its log.
+                tests:
                   - Context_Create_LogFlag_FolderCannotBeCreated_ThrowsInvalidOperationException
 
               - id: FileAssert-Context-LogReplaced
-                title: >-
-                  The Context class shall replace a log file from an earlier run when it opens the log file,
-                  write every message to the file as soon as it is written, and replace and not write through
-                  a link or hard link at the log path.
+                title: The Context class shall replace a log file from an earlier run when it opens the log file.
                 justification: |
-                  A log exists to explain a run that went wrong, so every message must be in the file even if
-                  the process ends without closing it, a new run's log must not be mixed with an old one, and
-                  a link at the log path must not cause a file outside the log folder to be overwritten.
+                  A log exists to explain a run that went wrong, so a new run's log must not be mixed with
+                  an old one.
                 tests:
                   - Context_Create_LogFlag_ExistingLog_IsReplacedNotAppended
+
+              - id: FileAssert-Context-LogFlushed
+                title: The Context class shall write every message to the log file as soon as it is written.
+                justification: |
+                  A log exists to explain a run that went wrong, so every message must be in the file even if
+                  the process ends without closing it.
+                tests:
                   - Context_WriteLine_LogFlag_MessageIsInFileBeforeDispose
+
+              - id: FileAssert-Context-LogLinkReplaced
+                title: The Context class shall replace, and not write through, a link or hard link at the log path.
+                justification: |
+                  A link at the log path must not cause a file outside the log folder to be overwritten.
+                tests:
                   - Context_Create_LogFlag_HardLinkAtPath_ReplacesLinkNotTarget
 
               - id: FileAssert-Context-Silent
@@ -148,6 +162,7 @@ sections:
                 tests:
                   - Context_Create_NoArguments_ConfigFileHasDefaultValue
                   - Context_Create_ConfigFlag_SetsConfigFile
+                  - Context_Create_IsConfigFileExplicit_ReflectsConfigOption
                   - Context_Create_ConfigFlag_WithoutValue_ThrowsArgumentException
 
               - id: FileAssert-Context-Filters
@@ -172,6 +187,19 @@ sections:
                   requiring a separate context per test.
                 tests:
                   - Context_ErrorCount_IncrementsOnEachWriteError
+
+              - id: FileAssert-Context-UnexpectedError
+                title: |
+                  The Context class shall, for an error that is reported as unexpected through the IContext
+                  interface, count it as an error, record it with the error messages, write it to the log file,
+                  and set the exit code, as for any other error.
+                justification: |
+                  A failure that no narrower handler expects is reported through the interface so that the
+                  per-test results of a run are not lost; the failure must fail the test and the run like any
+                  other error, and must reach the log file, or the results file and the exit code would hide a
+                  defect.
+                tests:
+                  - Context_WriteUnexpectedError_CountsRecordsAndSetsExitCode
 
               - id: FileAssert-Context-MessageRecord
                 title: >-
@@ -219,3 +247,4 @@ sections:
                   - Context_Create_DepthFlag_NonNumeric_ThrowsArgumentException
                   - Context_Create_DepthFlag_Zero_ThrowsArgumentException
                   - Context_Create_DepthFlag_AboveSix_ThrowsArgumentException
+                  - Context_Create_DepthBoundaries_AreAccepted

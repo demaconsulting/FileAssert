@@ -121,7 +121,7 @@ public class FileAssertConfigTests
     ///     Verifies that a test without a description has a null description.
     /// </summary>
     [Fact]
-    public void FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull()
+    public void FileAssertConfig_Parse_NoDescription_DescriptionIsNull()
     {
         // Act
         var config = FileAssertConfig.Parse(SimpleYaml, "config.yaml");
@@ -1273,6 +1273,67 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that Run escapes and bounds the extension of an unsupported results file in the error.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_UnsupportedResultsExtensionWithControlCharacters_IsEscaped()
+    {
+        // Arrange - a passing test and a results path whose extension holds a control character, a bidi
+        // override and far more characters than the name bound allows
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        File.WriteAllText(tempDir.GetFilePath("beta.txt"), "beta content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, SimpleYaml);
+        var resultsPath = tempDir.GetFilePath("results.\u0001\u202E" + new string('e', 300));
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", resultsPath]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - one error line names the extension escaped and cut at the name bound
+        var message = Assert.Single(context.ErrorMessages, m => m.Contains("Unsupported results file format"));
+        Assert.Contains("\\u0001\\u202E", message);
+        Assert.DoesNotContain('\u0001', message);
+        Assert.DoesNotContain('\u202E', message);
+        Assert.Contains("...", message);
+        Assert.True(message.Length < 200, $"message length {message.Length}");
+        Assert.False(File.Exists(resultsPath));
+    }
+
+    /// <summary>
+    ///     Verifies that Run bounds the text of a results write failure that embeds a very long path.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_ResultsWriteFailureWithLongPath_IsBoundedAndEscaped()
+    {
+        // Arrange - a passing test and a results path below a file, with a very long folder name
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        File.WriteAllText(tempDir.GetFilePath("beta.txt"), "beta content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, SimpleYaml);
+        var blockingFile = tempDir.GetFilePath("blocking.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        var trxFile = Path.Combine(blockingFile, new string('d', 700), "results.trx");
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", trxFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failure is one line whose exception text stays within the path bound
+        Assert.Equal(1, context.ExitCode);
+        const string prefix = "Error: Failed to write results file: ";
+        var message = Assert.Single(context.ErrorMessages, m => m.StartsWith(prefix, StringComparison.Ordinal));
+        Assert.DoesNotContain('\n', message);
+        Assert.True(message.Length <= prefix.Length + MessageText.MaxPathLength + 3, $"message length {message.Length}");
+    }
+
+    /// <summary>
     ///     Verifies that ReadFromFile correctly parses a YAML configuration containing a PDF assertion block.
     /// </summary>
     [Fact]
@@ -1654,7 +1715,21 @@ public class FileAssertConfigTests
         var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
 
         // Assert
-        Assert.Equal($"Invalid boolean scalar '{spelling}'. (line 6, column 19)", Program.DescribeError(exception));
+        AssertYamlError(exception, $"Invalid boolean scalar '{spelling}'.", 6, 19);
+    }
+
+    /// <summary>
+    ///     Asserts the reason and the position that a YAML error carries, without going through the text that the
+    ///     program prints for it.
+    /// </summary>
+    /// <param name="exception">The YAML error.</param>
+    /// <param name="reason">The expected reason.</param>
+    /// <param name="line">The expected line, counting from one.</param>
+    /// <param name="column">The expected column, counting from one.</param>
+    private static void AssertYamlError(YamlException exception, string reason, int line, int column)
+    {
+        Assert.Equal(reason, exception.Reason);
+        Assert.Equal((line, column), (exception.Start.Line + 1, exception.Start.Column + 1));
     }
 
     /// <summary>
@@ -1682,13 +1757,239 @@ public class FileAssertConfigTests
     ///     Verifies that an integer with a leading zero is decimal, as YAML 1.2 reads it (YAML 1.1 read it as octal).
     /// </summary>
     [Fact]
-    public void FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal()
+    public void FileAssertConfig_LoadData_LeadingZeroInteger_IsDecimal()
     {
         // Act
         var data = FileAssertConfig.LoadData("tests:\n  - name: t\n    files:\n      - pattern: a\n        min: 010\n");
 
         // Assert
         Assert.Equal(10, data.Tests![0].Files![0].Min);
+    }
+
+    /// <summary>
+    ///     Verifies that every document-level key of a <c>pdf:</c> block is mapped to its own property of the data,
+    ///     so a key cannot be read into the wrong member.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_PdfDocumentChecks_MapsEveryKey()
+    {
+        // Act
+        var data = FileAssertConfig.LoadData("""
+            tests:
+              - name: "Document checks"
+                files:
+                  - pattern: "checks.pdf"
+                    pdf:
+                      version:
+                        min: 1.4
+                        max: 2.0
+                      tagged: false
+                      encrypted: true
+                      conformance:
+                        pdfa: 3b
+                        pdfua: 2
+                      attachments:
+                        min: 1
+                        max: 3
+                      bookmarks:
+                        min: 2
+                        max: 4
+                      form-fields:
+                        min: 5
+                        max: 6
+                      well-formed: true
+                      text-complete: false
+                      hidden-text: true
+            """);
+
+        // Assert - each key reached its own member, with the value that was written
+        var pdf = data.Tests![0].Files![0].Pdf!;
+        Assert.Equal("1.4", pdf.Version!.Min);
+        Assert.Equal("2.0", pdf.Version.Max);
+        Assert.False(pdf.Tagged);
+        Assert.True(pdf.Encrypted);
+        Assert.Equal("3b", pdf.Conformance!.Pdfa);
+        Assert.Equal(2, pdf.Conformance.Pdfua);
+        Assert.Equal((1, 3), (pdf.Attachments!.Min, pdf.Attachments.Max));
+        Assert.Equal((2, 4), (pdf.Bookmarks!.Min, pdf.Bookmarks.Max));
+        Assert.Equal((5, 6), (pdf.FormFields!.Min, pdf.FormFields.Max));
+        Assert.True(pdf.WellFormed);
+        Assert.False(pdf.TextComplete);
+        Assert.True(pdf.HiddenText);
+    }
+
+    /// <summary>
+    ///     Verifies that the <c>pdfa-clean</c> and <c>pdfua-clean</c> keys are mapped to their own properties with both
+    ///     polarities.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_PdfConformanceChecks_MapsEveryKey()
+    {
+        // Act
+        var data = FileAssertConfig.LoadData("""
+            tests:
+              - name: "Conformance checks"
+                files:
+                  - pattern: "checks.pdf"
+                    pdf:
+                      pdfa-clean: true
+                      pdfua-clean: false
+            """);
+
+        // Assert
+        var pdf = data.Tests![0].Files![0].Pdf!;
+        Assert.True(pdf.PdfaClean);
+        Assert.False(pdf.PdfuaClean);
+    }
+
+    /// <summary>
+    ///     Verifies that every key of the <c>signatures</c> block is mapped to its own property of the data.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_PdfSignatureChecks_MapsEveryKey()
+    {
+        // Act
+        var data = FileAssertConfig.LoadData("""
+            tests:
+              - name: "Signatures"
+                files:
+                  - pattern: "signed.pdf"
+                    pdf:
+                      signatures:
+                        count:
+                          min: 1
+                          max: 2
+                        valid: true
+                        trusted: false
+                        covers-whole-file: true
+            """);
+
+        // Assert
+        var signatures = data.Tests![0].Files![0].Pdf!.Signatures!;
+        Assert.Equal((1, 2), (signatures.Count!.Min, signatures.Count.Max));
+        Assert.True(signatures.Valid);
+        Assert.False(signatures.Trusted);
+        Assert.True(signatures.CoversWholeFile);
+    }
+
+    /// <summary>
+    ///     Verifies that every key of the configuration format is mapped to its own property of the data, with the
+    ///     value that was written: the test (name, description, tags), the file entry (pattern and the count and size
+    ///     constraints), the four rule kinds, the four query kinds, the zip block, and the PDF block.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_LoadData_FullConfiguration_MapsEveryProperty()
+    {
+        // Act
+        var data = FileAssertConfig.LoadData("""
+            tests:
+              - name: "Everything"
+                description: "Reads every key"
+                tags: [alpha, beta]
+                files:
+                  - pattern: "*.txt"
+                    min: 1
+                    max: 9
+                    count: 3
+                    min-size: 10
+                    max-size: 20
+                    text:
+                      - contains: "has"
+                      - does-not-contain: "lacks"
+                      - matches: "m+"
+                      - does-not-contain-regex: "n+"
+                    xml:
+                      - query: "//x"
+                        count: 1
+                        min: 2
+                        max: 3
+                    html:
+                      - query: "//h"
+                        count: 4
+                        min: 5
+                        max: 6
+                    yaml:
+                      - query: "y.z"
+                        count: 7
+                        min: 8
+                        max: 9
+                    json:
+                      - query: "j.k"
+                        count: 10
+                        min: 11
+                        max: 12
+                    zip:
+                      files:
+                        - pattern: "inner.txt"
+                          text:
+                            - contains: "inside"
+                    pdf:
+                      password: '${PDF_PASSWORD}'
+                      metadata:
+                        - field: "Title"
+                          contains: "Report"
+                        - field: "Author"
+                          matches: "A.*"
+                      pages:
+                        min: 1
+                        max: 50
+                      text:
+                        - contains: "Summary"
+            """);
+
+        // Assert - the test
+        var test = Assert.Single(data.Tests!);
+        Assert.Equal("Everything", test.Name);
+        Assert.Equal("Reads every key", test.Description);
+        Assert.Equal(["alpha", "beta"], test.Tags);
+
+        // Assert - the file entry
+        var file = Assert.Single(test.Files!);
+        Assert.Equal("*.txt", file.Pattern);
+        Assert.Equal((1, 9, 3), (file.Min, file.Max, file.Count));
+        Assert.Equal((10L, 20L), (file.MinSize, file.MaxSize));
+
+        // Assert - the four rule kinds, one in each entry
+        Assert.Equal(4, file.Text!.Count);
+        Assert.Equal("has", file.Text[0].Contains);
+        Assert.Equal("lacks", file.Text[1].DoesNotContain);
+        Assert.Equal("m+", file.Text[2].Matches);
+        Assert.Equal("n+", file.Text[3].DoesNotContainRegex);
+
+        // Assert - the four query kinds, with a different count, min, and max in each
+        AssertQuery(file.Xml, "//x", 1, 2, 3);
+        AssertQuery(file.Html, "//h", 4, 5, 6);
+        AssertQuery(file.Yaml, "y.z", 7, 8, 9);
+        AssertQuery(file.Json, "j.k", 10, 11, 12);
+
+        // Assert - the zip block holds file entries of the same shape
+        var inner = Assert.Single(file.Zip!.Files!);
+        Assert.Equal("inner.txt", inner.Pattern);
+        Assert.Equal("inside", Assert.Single(inner.Text!).Contains);
+
+        // Assert - the PDF block
+        var pdf = file.Pdf!;
+        Assert.Equal("${PDF_PASSWORD}", pdf.Password);
+        Assert.Equal(2, pdf.Metadata!.Count);
+        Assert.Equal(("Title", "Report", (string?)null), (pdf.Metadata[0].Field, pdf.Metadata[0].Contains, pdf.Metadata[0].Matches));
+        Assert.Equal(("Author", (string?)null, "A.*"), (pdf.Metadata[1].Field, pdf.Metadata[1].Contains, pdf.Metadata[1].Matches));
+        Assert.Equal((1, 50), (pdf.Pages!.Min, pdf.Pages.Max));
+        Assert.Equal("Summary", Assert.Single(pdf.Text!).Contains);
+    }
+
+    /// <summary>
+    ///     Asserts that a list of query data holds one query with the given text and constraints.
+    /// </summary>
+    /// <param name="queries">The queries of one kind.</param>
+    /// <param name="query">The expected query text.</param>
+    /// <param name="count">The expected exact count.</param>
+    /// <param name="min">The expected minimum.</param>
+    /// <param name="max">The expected maximum.</param>
+    private static void AssertQuery(List<FileAssertQueryData>? queries, string query, int count, int min, int max)
+    {
+        var single = Assert.Single(queries!);
+        Assert.Equal(query, single.Query);
+        Assert.Equal((count, min, max), (single.Count, single.Min, single.Max));
     }
 
     /// <summary>
@@ -1739,7 +2040,7 @@ public class FileAssertConfigTests
         var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
 
         // Assert
-        Assert.Equal($"{reason} (line 5, column 14)", Program.DescribeError(exception));
+        AssertYamlError(exception, reason, 5, 14);
     }
 
     /// <summary>
@@ -1753,7 +2054,7 @@ public class FileAssertConfigTests
             () => FileAssertConfig.Parse("tests:\n  - name: a\n    name: b\n", "config.yaml"));
 
         // Assert
-        Assert.Equal("Duplicate key name (line 3, column 5)", Program.DescribeError(exception));
+        AssertYamlError(exception, "Duplicate key name", 3, 5);
     }
 
     /// <summary>
@@ -1769,8 +2070,7 @@ public class FileAssertConfigTests
         var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
 
         // Assert
-        Assert.Equal(
-            "The configuration holds more than one YAML document (line 8, column 1)", Program.DescribeError(exception));
+        AssertYamlError(exception, "The configuration holds more than one YAML document", 8, 1);
     }
 
     /// <summary>

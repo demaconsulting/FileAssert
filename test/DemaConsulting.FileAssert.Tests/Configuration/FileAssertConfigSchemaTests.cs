@@ -1721,30 +1721,36 @@ public class FileAssertConfigSchemaTests
 
     /// <summary>
     ///     Verifies that an unsupported tag is found inside a complex (non-scalar) mapping key, at the top level and
-    ///     below a schema mapping, and that the finding of the key itself comes first.
+    ///     below a schema mapping, and that the two findings come in the order of their positions: the finding of the
+    ///     key first, except that a tag on the key itself, which is at the same position, comes first.
     /// </summary>
     /// <param name="yaml">A configuration with a collection used as a mapping key that holds a tag.</param>
-    /// <param name="expectedKey">The start of the unknown-key finding that is expected first.</param>
-    /// <param name="expectedTag">The start of the tag finding that is expected second.</param>
+    /// <param name="expectedKey">The start of the unknown-key finding.</param>
+    /// <param name="expectedTag">The start of the tag finding.</param>
+    /// <param name="tagFirst">True when the tag finding is expected before the key finding.</param>
     [Theory]
     [InlineData(
         "? [!custom a]\n: 1\n",
         "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
-        "Unknown tag '!custom' in <non-scalar key>[0] (line 1, column 4)")]
+        "Unknown tag '!custom' in <non-scalar key>[0] (line 1, column 4)",
+        false)]
     [InlineData(
         "? {k: !custom a}\n: 1\n",
         "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
-        "Unknown tag '!custom' in <non-scalar key>.k (line 1, column 7)")]
+        "Unknown tag '!custom' in <non-scalar key>.k (line 1, column 7)",
+        false)]
     [InlineData(
         "tests:\n  - name: a\n    ? [!custom x]\n    : 1\n",
         "Unknown key '<non-scalar key>' in tests[0] (line 3, column 7)",
-        "Unknown tag '!custom' in tests[0].<non-scalar key>[0] (line 3, column 8)")]
+        "Unknown tag '!custom' in tests[0].<non-scalar key>[0] (line 3, column 8)",
+        false)]
     [InlineData(
         "? !custom [a]\n: 1\n",
         "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
-        "Unknown tag '!custom' at the top level (line 1, column 3)")]
+        "Unknown tag '!custom' at the top level (line 1, column 3)",
+        true)]
     public void FileAssertConfigSchema_Validate_TagInComplexKey_IsReported(
-        string yaml, string expectedKey, string expectedTag)
+        string yaml, string expectedKey, string expectedTag, bool tagFirst)
     {
         // Act
         var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
@@ -1757,6 +1763,7 @@ public class FileAssertConfigSchemaTests
         var keyIndex = lines.FindIndex(line => line.StartsWith(expectedKey, StringComparison.Ordinal));
         var tagIndex = lines.FindIndex(line => line.StartsWith(expectedTag, StringComparison.Ordinal));
         Assert.True(keyIndex >= 0 && tagIndex >= 0, string.Join(" | ", lines));
+        Assert.Equal(tagFirst, tagIndex < keyIndex);
     }
 
     /// <summary>
@@ -2128,7 +2135,7 @@ public class FileAssertConfigSchemaTests
     ///     time budget because a wall-clock limit would make it depend on the machine.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages()
+    public void FileAssertConfigSchema_Validate_ManyErrors_ReportsFirstTwentyAndCount()
     {
         // Arrange
         var yaml = ConfigWithUnknownKeys(50_000);
@@ -2250,7 +2257,7 @@ public class FileAssertConfigSchemaTests
 
         // Act & Assert
         var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(text.ToString()));
-        Assert.Contains("100000", exception.Reason, StringComparison.Ordinal);
+        Assert.Contains("100,000", exception.Reason, StringComparison.Ordinal);
     }
 
     /// <summary>

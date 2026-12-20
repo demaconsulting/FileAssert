@@ -22,6 +22,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
+using DemaConsulting.FileAssert.Utilities;
 
 namespace DemaConsulting.FileAssert.Modeling;
 
@@ -39,14 +40,15 @@ internal static class RegexTimeout
     /// <remarks>
     ///     A timeout is a failure of that rule for that file, reported like any other violation, so that the
     ///     remaining rules and files are still checked. Pure function; the message holds the pattern, which is
-    ///     configuration text, and never any of the file's content.
+    ///     configuration text, escaped and bounded by <see cref="MessageText.Sanitize"/>, and never any of the file's
+    ///     content.
     /// </remarks>
     /// <param name="fileName">The display path of the file being validated.</param>
     /// <param name="pattern">The regular expression pattern that timed out.</param>
     /// <param name="timeout">The timeout that elapsed.</param>
     /// <returns>The error message.</returns>
     internal static string DescribeTimeout(string fileName, string pattern, TimeSpan timeout) =>
-        $"File '{fileName}' rule '{pattern}' could not be evaluated: " +
+        $"File '{fileName}' rule '{MessageText.Sanitize(pattern)}' could not be evaluated: " +
         $"the regular expression timed out after {timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s";
 }
 
@@ -181,7 +183,7 @@ internal sealed class FileAssertContainsRule : FileAssertRule
         // Report an error if the content does not contain the expected substring
         if (!content.Contains(Value, StringComparison.Ordinal))
         {
-            context.WriteError($"File '{fileName}' does not contain expected text '{Value}'");
+            context.WriteError($"File '{fileName}' does not contain expected text '{MessageText.Sanitize(Value)}'");
         }
     }
 }
@@ -234,7 +236,7 @@ internal sealed class FileAssertMatchesRule : FileAssertRule
         {
             if (!_regex.IsMatch(content))
             {
-                context.WriteError($"File '{fileName}' does not match pattern '{Pattern}'");
+                context.WriteError($"File '{fileName}' does not match pattern '{MessageText.Sanitize(Pattern)}'");
             }
         }
         catch (RegexMatchTimeoutException ex)
@@ -278,7 +280,7 @@ internal sealed class FileAssertDoesNotContainRule : FileAssertRule
         // Report an error if the content contains the forbidden substring
         if (content.Contains(Value, StringComparison.Ordinal))
         {
-            context.WriteError($"File '{fileName}' contains forbidden text '{Value}'");
+            context.WriteError($"File '{fileName}' contains forbidden text '{MessageText.Sanitize(Value)}'");
         }
     }
 }
@@ -331,7 +333,7 @@ internal sealed class FileAssertDoesNotMatchRule : FileAssertRule
         {
             if (_regex.IsMatch(content))
             {
-                context.WriteError($"File '{fileName}' matches forbidden pattern '{Pattern}'");
+                context.WriteError($"File '{fileName}' matches forbidden pattern '{MessageText.Sanitize(Pattern)}'");
             }
         }
         catch (RegexMatchTimeoutException ex)

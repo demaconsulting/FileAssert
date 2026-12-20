@@ -101,7 +101,7 @@ internal sealed class FileAssertPdfDocumentChecks
             if (min != null && max != null && min.Value.CompareTo(max.Value) > 0)
             {
                 throw new InvalidOperationException(
-                    $"PDF 'version' has min '{data.Min}' greater than max '{data.Max}'");
+                    $"PDF 'version' has min '{MessageText.Sanitize(data.Min)}' greater than max '{MessageText.Sanitize(data.Max)}'");
             }
 
             return new VersionConstraint(min, max);
@@ -164,7 +164,7 @@ internal sealed class FileAssertPdfDocumentChecks
             }
 
             throw new InvalidOperationException(
-                $"PDF 'version' {name} '{text}' is not a valid version; use the form 'major.minor', for example '1.7'");
+                $"PDF 'version' {name} '{MessageText.Sanitize(text)}' is not a valid version; use the form 'major.minor', for example '1.7'");
         }
     }
 
@@ -367,7 +367,7 @@ internal sealed class FileAssertPdfDocumentChecks
             }
 
             throw new InvalidOperationException(
-                $"PDF 'conformance' pdfa '{text}' is not valid; use a part from 1 to 4 optionally followed by a level, for example '3b' or '3'");
+                $"PDF 'conformance' pdfa '{MessageText.Sanitize(text)}' is not valid; use a part from 1 to 4 optionally followed by a level, for example '3b' or '3'");
         }
     }
 

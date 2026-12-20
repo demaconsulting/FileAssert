@@ -25,6 +25,11 @@ namespace DemaConsulting.FileAssert.Cli;
 /// <summary>
 ///     Context class that handles command-line arguments and program output.
 /// </summary>
+/// <remarks>
+///     A context is used by one thread at a time; its output methods are not synchronized. When a log file is
+///     open, the output methods write to it as they report, so a failure of the log writer after the file was
+///     opened (a full disk, a removed device) propagates to the caller as an <see cref="IOException"/>.
+/// </remarks>
 internal sealed class Context : IContext, IDisposable
 {
     /// <summary>

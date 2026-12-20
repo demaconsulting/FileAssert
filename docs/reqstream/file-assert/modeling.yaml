@@ -19,6 +19,7 @@ sections:
             children:
               - FileAssert-FileAssertTest-Creation
               - FileAssert-FileAssertTest-Filtering
+              - FileAssert-FileAssertTest-FilterValidation
               - FileAssert-FileAssertTest-Execution
               - FileAssert-FileAssertTest-RunValidation
               - FileAssert-FileAssertFile-Creation
@@ -562,5 +563,7 @@ sections:
               - FileAssert-FileAssertXmlAssert-DocumentLimits
               - FileAssert-FileAssertHtmlAssert-DocumentLimits
               - FileAssert-FileAssertZipAssert-ArchiveLimits
+              - FileAssert-FileAssertPdfAssert-SizeLimit
             tests:
               - Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly
+              - Modeling_PdfSizeLimit_OversizeOnDiskAndInZip_FailThatFileOnly

@@ -1402,6 +1402,58 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that a PDF over the fixed size limit (on disk and as an entry of a zip archive) fails only its
+    ///     own file with a message that names the limit, that the run continues with the files that follow it, and
+    ///     that the exit code reports the failure.
+    /// </summary>
+    [Fact]
+    public void Modeling_PdfSizeLimit_OversizeOnDiskAndInZip_FailThatFileOnly()
+    {
+        // Arrange - tiny synthetic files one byte over the small limit, a real PDF, and a failing healthy file last
+        var limit = (int)InputLimits.Small.MaxPdfBytes;
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("a-big.pdf"), new byte[limit + 1]);
+        using (var zip = ZipFile.Open(tempDir.GetFilePath("b-pack.zip"), ZipArchiveMode.Create))
+        {
+            WriteEntry(zip, "inner.pdf", new byte[limit + 1]);
+        }
+
+        File.WriteAllText(tempDir.GetFilePath("c-good.txt"), "hello");
+        var pdfData = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
+        var test = FileAssertTest.Create(
+            new FileAssertTestData
+            {
+                Name = "PdfLimit",
+                Files =
+                [
+                    new FileAssertFileData { Pattern = "a-big.pdf", Pdf = pdfData },
+                    new FileAssertFileData
+                    {
+                        Pattern = "b-pack.zip",
+                        Zip = new FileAssertZipData { Files = [new FileAssertFileData { Pattern = "*.pdf", Pdf = pdfData }] }
+                    },
+                    new FileAssertFileData { Pattern = "c-good.txt", Text = [new FileAssertRuleData { Contains = "absent-text" }] }
+                ]
+            },
+            InputLimits.Small);
+        using var context = Context.Create(["--silent"]);
+
+        // Act - nothing may be thrown to the caller
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - one failure per oversize file, each naming the limit; the next file was still checked
+        Assert.Equal(1, context.ExitCode);
+        Assert.Equal(4, context.ErrorMessages.Count);
+        Assert.Equal("Test 'PdfLimit' failed", context.ErrorMessages[0]);
+        Assert.Contains("a-big.pdf' could not be read: The PDF file exceeds the fixed limit of 8,192 bytes", context.ErrorMessages[1], StringComparison.Ordinal);
+        Assert.Contains("b-pack.zip > inner.pdf' could not be read: The PDF file exceeds the fixed limit of 8,192 bytes", context.ErrorMessages[2], StringComparison.Ordinal);
+        Assert.Contains("c-good.txt' does not contain expected text 'absent-text'", context.ErrorMessages[3], StringComparison.Ordinal);
+        Assert.All(
+            context.ErrorMessages,
+            message => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Writes one entry with the given content to an archive that is being created.
     /// </summary>
     /// <param name="zip">The archive being created.</param>

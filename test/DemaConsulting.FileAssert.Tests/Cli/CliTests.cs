@@ -225,6 +225,51 @@ public class CliTests
     }
 
     /// <summary>
+    ///     Verifies that the Cli subsystem creates the missing folder of the log file named by --log and writes the
+    ///     log into it.
+    /// </summary>
+    [Fact]
+    public void Cli_LogFile_MissingFolder_CreatesFolderAndWritesLog()
+    {
+        // Arrange - a log path below folders that do not exist yet
+        using var tempDir = new TemporaryDirectory();
+        var logPath = Path.Combine(tempDir.DirectoryPath, "logs", "run", "out.log");
+
+        // Act - write one message through a silent context and dispose it
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            context.WriteLine("informational message");
+        }
+
+        // Assert - the folders were created and the log holds the message
+        Assert.Contains("informational message", File.ReadAllText(logPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Cli subsystem replaces the log of an earlier run when it opens the log file, instead of
+    ///     appending to it.
+    /// </summary>
+    [Fact]
+    public void Cli_LogFile_ExistingLog_IsReplaced()
+    {
+        // Arrange - a log from an earlier run
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("out.log");
+        File.WriteAllText(logPath, "message of the earlier run");
+
+        // Act - a new run writes its own message
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            context.WriteLine("message of this run");
+        }
+
+        // Assert - only this run's message is in the log
+        var logContent = File.ReadAllText(logPath);
+        Assert.Contains("message of this run", logContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("message of the earlier run", logContent, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that the Cli subsystem exposes the --depth flag value as the typed Depth property.
     /// </summary>
     [Fact]

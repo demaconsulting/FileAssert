@@ -640,6 +640,58 @@ it contains neither password.
 **Expected**: The log has the parse error only, there is no message about signatures, and the entry was opened
 once.
 
+##### FileAssertPdfAssert_Run_FileOverSizeLimit_WritesLimitErrorOnce
+
+**Scenario**: A synthetic file of one byte more than the small PDF limit (8 KiB) is asserted, with `pages` and
+`signatures` configured, through a container that counts how often the entry is opened.
+
+**Expected**: Exit code is 1; the log holds `could not be read: The PDF file exceeds the fixed limit of 8,192 bytes`
+once, no parse error and no signature message, and the entry was opened once.
+
+**Boundary / error path**: One byte beyond the limit.
+
+**Requirement coverage**: `FileAssert-FileAssertPdfAssert-SizeLimit`.
+
+##### FileAssertPdfAssert_Run_ZipEntryOverSizeLimit_WritesLimitError
+
+**Scenario**: An in-memory archive holds one `inner.pdf` entry of 8,193 zero bytes (it compresses to almost nothing),
+and the entry is asserted with the small limits.
+
+**Expected**: Exit code is 1 and the log names the entry and the limit (`The PDF file exceeds the fixed limit of 8,192
+bytes`), with no parse error.
+
+**Requirement coverage**: `FileAssert-FileAssertPdfAssert-SizeLimit`.
+
+##### FileAssertPdfAssert_Run_FileAtSizeLimit_IsAcceptedAndOneByteLessIsRejected
+
+**Scenario**: A real PDF is asserted as a file and as an archive entry with a limit equal to its size, and as a file
+with a limit one byte smaller.
+
+**Expected**: Exit code 0 for both runs at the limit; exit code 1 with `exceeds the fixed limit of` for the smaller
+limit.
+
+**Boundary / error path**: Exactly at the limit, and one byte over.
+
+**Requirement coverage**: `FileAssert-FileAssertPdfAssert-SizeLimit`.
+
+##### FileAssertPdfAssert_RunSignatureChecks_OverSizeLimit_WritesLimitError
+
+**Scenario**: `RunSignatureChecks` is given a stream of one byte more than the small limit, and an endless stream
+that reports no length.
+
+**Expected**: Each gives `PDF signatures could not be checked: The PDF file exceeds the fixed limit of 8,192 bytes`
+and the exit code is 1: the second read is bounded by counting the bytes read.
+
+**Requirement coverage**: `FileAssert-FileAssertPdfAssert-SizeLimit`.
+
+##### FileAssertPdfAssert_Run_SignatureChecks_FileAtSizeLimit_NoError
+
+**Scenario**: A real unsigned PDF is asserted with a `signatures` count maximum of 0 and a limit equal to its size.
+
+**Expected**: Exit code is 0: both reads accept a file exactly at the limit.
+
+**Requirement coverage**: `FileAssert-FileAssertPdfAssert-SizeLimit`.
+
 ##### FileAssertPdfAssert_Create_NoChecks_ThrowsInvalidOperationException
 
 **Scenario**: `FileAssertPdfAssert.Create` is called with an empty `FileAssertPdfData`.

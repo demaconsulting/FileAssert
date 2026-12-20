@@ -70,8 +70,8 @@ public class ConfigurationTests
     }
 
     /// <summary>
-    ///     Verifies that the Configuration subsystem loads the optional description of a test, and that a failing
-    ///     test with a description and one without each get their own failure header in the results messages.
+    ///     Verifies that the Configuration subsystem loads the optional description of a test: a test that writes one
+    ///     has it (trimmed as written), and a test that does not has none.
     /// </summary>
     [Fact]
     public void Configuration_LoadYaml_TestDescription_BuildsTestWithDescription()
@@ -397,8 +397,8 @@ public class ConfigurationTests
 
     /// <summary>
     ///     Verifies that the Configuration subsystem echoes text of the file escaped: a key that holds a line break, an
-    ///     escape character, and a bidirectional control is one finding that shows them as escape sequences, a filter
-    ///     with control characters is echoed escaped, and a missing file is named escaped.
+    ///     escape character, and a bidirectional control is one finding that shows them as escape sequences, and a
+    ///     missing file is named escaped.
     /// </summary>
     [Fact]
     public void Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding()
@@ -425,8 +425,8 @@ public class ConfigurationTests
     }
 
     /// <summary>
-    ///     Verifies that the Configuration subsystem tells the user what to do with an unknown key that matches
-    ///     no known key, and keeps the suggestion for one that does.
+    ///     Verifies that the Configuration subsystem tells the user what to do with an unknown key that is not close to
+    ///     any known key: the finding says to remove it or turn it into a comment.
     /// </summary>
     [Fact]
     public void Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint()
@@ -647,6 +647,219 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a blank description when the file is loaded, as an empty
+    ///     value with its path and position, in document order with the other findings.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_BlankDescription_ReportsConfigurationError()
+    {
+        // Arrange - a blank description (quoted white space), then an unknown key after it
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    description: \"  \"\n    bogus: 1\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert - the blank description is reported first, with the unknown key after it
+        Assert.Equal(2, exception.Findings.Count);
+        Assert.Equal(
+            "Empty value for 'description' in tests[0] (line 3, column 5) - give it a value or remove it",
+            exception.Findings[0]);
+        Assert.StartsWith("Unknown key 'bogus' in tests[0] (line 4, column 5)", exception.Findings[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a description on any block other than a test: it is an
+    ///     unknown key there, reported with its path and position.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_DescriptionOnNonTestBlock_ReportsConfigurationError()
+    {
+        // Arrange - a description at the top level, on a file entry, and on a pdf block
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "description: top\ntests:\n  - name: t\n    files:\n      - pattern: a\n        description: entry\n" +
+            "        pdf:\n          description: block\n          tagged: true\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert - one unknown-key finding for each block, in document order
+        Assert.Equal(3, exception.Findings.Count);
+        Assert.StartsWith("Unknown key 'description' at the top level (line 1, column 1)", exception.Findings[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'description' in tests[0].files[0] (line 6, column 9)", exception.Findings[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'description' in tests[0].files[0].pdf (line 8, column 11)", exception.Findings[2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem lists the first twenty problems of a file and counts the rest,
+    ///     in one message, however many problems the file has.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_MoreThanTwentyErrors_ReportsTwentyAndCount()
+    {
+        // Arrange - a file entry with twenty-five unknown keys
+        var keys = string.Concat(Enumerable.Range(1, 25).Select(i => $"        bogus{i}: x\n"));
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a\n" + keys);
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert - twenty findings, then the count of the remaining five
+        Assert.Equal(20, exception.Findings.Count);
+        Assert.All(exception.Findings, finding => Assert.StartsWith("Unknown key 'bogus", finding, StringComparison.Ordinal));
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(21, lines.Length);
+        Assert.Equal("... and 5 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML syntax error is reported alone, as a YAML error with its position, even when the text
+    ///     before it has schema problems, because the parser cannot continue past it.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_SyntaxError_ReportedAlone()
+    {
+        // Arrange - an unknown key, then an unterminated flow sequence
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "bogus: 1\ntests: [a, b\n");
+
+        // Act - a configuration finding would be a ConfigurationFindingsException, which is not a YAML error
+        var exception = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert - the error has a position and names no schema problem
+        Assert.True(exception.Start.Line >= 1, $"line {exception.Start.Line}");
+        Assert.DoesNotContain("Unknown key", Program.DescribeError(exception), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that aliases that expand beyond the fixed bound are reported as a YAML error that names the bound,
+    ///     promptly, instead of exhausting memory.
+    /// </summary>
+    [Fact]
+    public void Configuration_HostileConfig_AliasExpansionBeyondLimit_ReportsYamlError()
+    {
+        // Arrange - an alias-expansion limit probe, built by code: six levels of nine aliases of the level below
+        var text = new System.Text.StringBuilder("l0: &l0 [x]\n");
+        for (var level = 1; level <= 6; level++)
+        {
+            var items = string.Join(", ", Enumerable.Repeat($"*l{level - 1}", 9));
+            text.Append($"l{level}: &l{level} [{items}]\n");
+        }
+
+        // Act
+        var exception = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(text.ToString(), "fuzz.yaml"));
+
+        // Assert - the error names the bound and carries a position
+        Assert.Equal("The aliases of the document expand to more than 100,000 nodes", exception.Reason);
+        Assert.StartsWith(
+            "The aliases of the document expand to more than 100,000 nodes (line ",
+            Program.DescribeError(exception),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a malformed environment variable reference in a PDF password is a configuration error that
+    ///     names the problem and never echoes the password text.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_MalformedPasswordReference_ReportsConfigurationError()
+    {
+        // Arrange - a password with an unterminated reference
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Malformed"
+                files:
+                  - pattern: "secure.pdf"
+                    pdf:
+                      password: 'subsystem-secret-${UNTERMINATED'
+            """);
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Contains("malformed environment variable reference", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("subsystem-secret", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a filter with control characters is echoed escaped when it selects no test, so it cannot split
+    ///     the message.
+    /// </summary>
+    [Fact]
+    public void Configuration_Run_UnmatchedFilterWithControlCharacters_IsEscaped()
+    {
+        // Arrange - a valid configuration and a filter with a line break, an escape character, and a bidi control
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: Alpha\n    files:\n      - pattern: alpha.txt\n        min: 1\n");
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        config.Run(context, ["night\nly\u001B[0m\u202E"]);
+
+        // Assert - one error line that shows the filter as escape sequences
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal("Error: no test matches 'night\\nly\\u001B[0m\\u202E'", message);
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown tag that decodes to text with a bidirectional control is echoed escaped by the
+    ///     finding that reports it.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TagWithControlCharacters_IsEscaped()
+    {
+        // Arrange - a tag whose text holds a bidirectional control
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        // (a verbatim tag may carry any character as a percent-encoded octet sequence)
+        File.WriteAllText(configPath, "tests:\n  - name: !<tag:bad%E2%80%AEtag> t\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        var finding = Assert.Single(exception.Findings);
+        Assert.StartsWith("Unknown tag 'tag:bad\\u202Etag' in tests[0].name", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u202E', exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key that is close to a known key is reported with the suggestion and without the
+    ///     advice to remove it, which only a key that is not close to any known key gets.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_CloseKey_GivesSuggestionWithoutAdvice()
+    {
+        // Arrange - 'tag' is one letter away from 'tags'
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    tag: a\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        var finding = Assert.Single(exception.Findings);
+        Assert.Contains("did you mean 'tags'?", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("remove it", finding, StringComparison.Ordinal);
+    }
+    /// <summary>
     ///     Verifies that the Configuration subsystem reports a filter that selects no test as an error.
     /// </summary>
     [Fact]
@@ -792,8 +1005,8 @@ public class ConfigurationTests
         var configPath = tempDir.GetFilePath("bad.yaml");
         File.WriteAllText(configPath, "tests: [unclosed bracket");
 
-        // Act / Assert - invalid YAML must not silently produce an empty config
-        Assert.ThrowsAny<Exception>(() => FileAssertConfig.ReadFromFile(configPath));
+        // Act / Assert - invalid YAML must not silently produce an empty config: it is a YAML error, reported alone
+        Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.ReadFromFile(configPath));
     }
 
     /// <summary>
@@ -1035,8 +1248,8 @@ public class ConfigurationTests
     }
 
     /// <summary>
-    ///     Verifies that the YAML 1.2 rules of the configuration (a boolean spelled <c>yes</c>, an unknown tag, a
-    ///     repeated key, a second document, and nesting beyond the fixed limit) are each reported as an error with
+    ///     Verifies that the YAML 1.2 rules of the configuration (a boolean spelled <c>yes</c>, a word where a number
+    ///     is required, an unknown tag, a repeated key, a second document, and nesting beyond the fixed limit) are each reported as an error with
     ///     a reason and a position, by the full load pipeline.
     /// </summary>
     [Fact]
@@ -1048,6 +1261,7 @@ public class ConfigurationTests
         var tag = Prefix + "        min-size: !custom 5\n";
         var duplicate = Prefix + "        pattern: b\n";
         var documents = Prefix + "---\ntests: []\n";
+        var number = Prefix + "        min: five\n";
         var deep = new string('[', 100);
 
         // Act
@@ -1055,6 +1269,7 @@ public class ConfigurationTests
         var tagError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
         var duplicateError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(duplicate, "c.yaml"));
         var documentsError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(documents, "c.yaml"));
+        var numberError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(number, "c.yaml"));
         var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "c.yaml"));
 
         // Assert - each error names its cause and gives a position
@@ -1063,6 +1278,7 @@ public class ConfigurationTests
         Assert.Contains("(line 5, column 19)", tagError.Message, StringComparison.Ordinal);
         Assert.Equal("Duplicate key pattern (line 5, column 9)", Program.DescribeError(duplicateError));
         Assert.Equal("The configuration holds more than one YAML document (line 5, column 1)", Program.DescribeError(documentsError));
+        Assert.Equal("Invalid integer scalar 'five'. (line 5, column 14)", Program.DescribeError(numberError));
         Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
     }
 

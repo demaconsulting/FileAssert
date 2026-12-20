@@ -16,7 +16,15 @@ observable outputs only.
 
 **Note**: `Runner.Run` merges stdout and stderr into a single combined output string. Per-stream
 assertions (e.g., "standard error is empty") are therefore not possible at the integration test
-level; all assertions are made against the combined output.
+level; all assertions are made against the combined output. `Runner` waits at most five minutes
+for a child process; a process that does not exit is killed (with its child processes) and the
+test fails with the output captured so far, so a hung tool cannot hang the build. Tests that
+depend on the working directory run the tool with `Runner.RunInDirectory` and never change the
+current directory of the test process.
+
+An error-path scenario asserts exit code 1 and the specific message of the failure, not only a
+non-zero exit code: with the strict configuration a mistake in the test's own configuration also
+exits with a non-zero code, so an exit code alone could pass for the wrong reason.
 
 The help examples are verified with the example runner of HelpCards. It saves the source
 examples of each help card to a fresh scratch folder and calls a delegate for each command
@@ -73,6 +81,10 @@ The system-level verification is considered complete and passing when:
    classes), cannot name a path outside the configuration folder by their text (a link inside the folder is
    followed, by design), and a malformed pattern gives an `Error:`
    line that names the pattern and the test and exit code 1.
+8. A file or configuration beyond a fixed limit (text size, nesting depth, alias expansion, archive entry count,
+   nested archive size) fails only its own test, or is a configuration error, with a message that names the limit
+   and exit code 1, and the run completes. The limit on the expanded bytes of an archive (8 GiB) is verified by the
+   unit tests with reduced limits, not at system level.
 
 Failure of any single integration test scenario constitutes a system-level acceptance failure.
 
@@ -251,10 +263,19 @@ on every operating system.
 
 ### IntegrationTest_TestFiltering_OnlyRunsMatchingTests
 
-**Scenario**: A configuration file with two tests is supplied; only one test name is passed as
-a positional filter argument.
+**Scenario**: A configuration file with a passing test tagged `smoke` and a failing test tagged `regression` is
+supplied; the tag `smoke` is passed as a positional filter argument.
 
-**Expected**: Exit code 0; only the named test is executed.
+**Expected**: Exit code 0; only the test with the tag is executed (the failing test is skipped).
+
+### IntegrationTest_TestFiltering_ByName_OnlyRunsNamedTest
+
+**Scenario**: A configuration file with a passing test `Passing Check` and a failing test `Failing Check` (no tags) is
+supplied; the name `passing check` (a different case) is passed as a positional filter argument, with `--results` and
+a `.trx` path.
+
+**Expected**: Exit code 0; the results file holds only `Passing Check`, as `Passed`; the failing test is not
+executed.
 
 ### IntegrationTest_ValidConfig_PassingAssertions_ReturnsZero
 
@@ -264,9 +285,11 @@ a positional filter argument.
 
 ### IntegrationTest_ValidConfig_FailingAssertions_ReturnsNonZero
 
-**Scenario**: A configuration file is supplied where at least one assertion fails.
+**Scenario**: A configuration file is supplied where a `text:` rule requires `Copyright` in a file that does not
+contain it, and the tool is run with `--config` (without `--silent`, so the output is captured).
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1 (not just non-zero, so a configuration error cannot satisfy it); the output contains
+`does not contain expected text 'Copyright'`.
 
 ### IntegrationTest_DefaultBehavior_RunsConfigFromWorkingDirectory_ReturnsZero
 
@@ -373,7 +396,7 @@ test (it runs and fails with the same header) and reports no `no test matches` e
 **Scenario**: The tool is invoked with no arguments from a working directory that has no
 `.fileassert.yaml`.
 
-**Expected**: Exit code 1; the output contains `Error: No configuration file found at '.fileassert.yaml'`
+**Expected**: Exit code 1; the output contains `No configuration file found at '.fileassert.yaml'`
 and the guidance to specify a file with `--config`.
 
 ### IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
@@ -388,9 +411,9 @@ column 9) - did you mean 'min-size'?`.
 
 **Scenario**: A configuration whose only top-level key is the misspelled `teests` is run with `--config`.
 
-**Expected**: Exit code 1; the output contains `Error: Unknown key 'teests' at the top level (line 1, column
-
-1) - did you mean 'tests'?` and does not contain the missing tests list message.
+**Expected**: Exit code 1; the output contains
+`Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?` and does not contain the
+missing tests list message.
 
 ### IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
 
@@ -581,15 +604,15 @@ without control characters`.
 
 ### IntegrationTest_MinCountConstraint_TooFewFiles_ReturnsNonZero
 
-**Scenario**: A `min` constraint is configured but fewer than the required number of files exist.
+**Scenario**: A `min: 1` constraint is configured for `*.txt` but no matching file exists.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `matched 0 file(s), but expected at least 1`.
 
 ### IntegrationTest_MaxCountConstraint_TooManyFiles_ReturnsNonZero
 
-**Scenario**: A `max` constraint is configured but more files exist than allowed.
+**Scenario**: A `max: 1` constraint is configured for `*.txt` but two matching files exist.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `matched 2 file(s), but expected at most 1`.
 
 ### IntegrationTest_RegexRule_MatchingContent_ReturnsZero
 
@@ -599,39 +622,40 @@ without control characters`.
 
 ### IntegrationTest_RegexRule_NonMatchingContent_ReturnsNonZero
 
-**Scenario**: A `matches` regex rule is configured but the file content does not match.
+**Scenario**: A `matches` regex rule for a version number (`\d+\.\d+\.\d+`) is configured and the file content
+(`no version here`) does not match.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `does not match pattern`.
 
 ### IntegrationTest_ExactCountConstraint_WrongCount_ReturnsNonZero
 
-**Scenario**: An exact `count` constraint is configured but the actual file count differs.
+**Scenario**: An exact `count: 1` constraint is configured for `*.txt` but two matching files exist.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `matched 2 file(s), but expected exactly 1`.
 
 ### IntegrationTest_FileSizeConstraints_TooSmall_ReturnsNonZero
 
-**Scenario**: A minimum file size constraint is configured but the file is too small.
+**Scenario**: A `min-size: 10` constraint is configured and the only matching file is empty.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `is 0 byte(s), which is less than the minimum 10 bytes`.
 
 ### IntegrationTest_FileSizeConstraints_TooLarge_ReturnsNonZero
 
-**Scenario**: A maximum file size constraint is configured but the file is too large.
+**Scenario**: A `max-size: 5` constraint is configured and the matching file is larger than 5 bytes.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `which exceeds the maximum 5 bytes`.
 
 ### IntegrationTest_DoesNotContainRule_ForbiddenTextPresent_ReturnsNonZero
 
-**Scenario**: A `does-not-contain` rule is configured and the forbidden text is present.
+**Scenario**: A `does-not-contain: password123` rule is configured and the file contains `password123`.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `contains forbidden text 'password123'`.
 
 ### IntegrationTest_DoesNotContainRegexRule_ForbiddenPatternMatches_ReturnsNonZero
 
-**Scenario**: A `does-not-match` regex rule is configured and the forbidden pattern matches.
+**Scenario**: A `does-not-contain-regex: FATAL|ERROR` rule is configured and the file contains `FATAL`.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `matches forbidden pattern 'FATAL|ERROR'`.
 
 ### IntegrationTest_XmlAssert_PassingQuery_ReturnsZero
 
@@ -641,9 +665,9 @@ without control characters`.
 
 ### IntegrationTest_XmlAssert_InvalidFile_ReturnsNonZero
 
-**Scenario**: An XML assertion is configured but the target file is not valid XML.
+**Scenario**: An XML assertion is configured but the target file (`this is not xml <<>>`) is not valid XML.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `config.xml' could not be parsed as an XML document`.
 
 ### IntegrationTest_HtmlAssert_PassingQuery_ReturnsZero
 
@@ -665,16 +689,16 @@ without control characters`.
 
 ### IntegrationTest_PdfAssert_InvalidFile_ReturnsNonZero
 
-**Scenario**: A PDF assertion is configured but the target file is not a valid PDF.
+**Scenario**: A PDF assertion is configured but the target file (`report.pdf`, holding the text `not a real pdf`) is
+not a valid PDF.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `report.pdf' could not be parsed as a PDF document`.
 
 ### IntegrationTest_PdfAssert_FailingAssertion_ReturnsNonZero
 
-**Scenario**: A PDF assertion is configured against a valid PDF, but the asserted condition
-(e.g., page count or text content) is not satisfied.
+**Scenario**: A `pdf:` block with `pages` `min: 2` is configured against a valid PDF that has one page.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `PDF has 1 page(s) which is below the minimum of 2`.
 
 ### IntegrationTest_PdfDocumentChecks_AllChecksSatisfied_ReturnsZero
 
@@ -826,9 +850,10 @@ the declared constraints.
 
 ### IntegrationTest_ZipAssert_InvalidFile_ReturnsNonZero
 
-**Scenario**: A zip assertion is configured but the target file is not a valid zip archive.
+**Scenario**: A zip assertion is configured but the target file (`invalid.zip`, holding the text `this is not a zip
+file`) is not a valid zip archive.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `invalid.zip' could not be read as a zip archive`.
 
 ### IntegrationTest_ZipAssert_TextAssertionPassing_ReturnsZero
 
@@ -839,10 +864,11 @@ satisfies the rule.
 
 ### IntegrationTest_ZipAssert_TextAssertionFailing_ReturnsNonZero
 
-**Scenario**: A zip assertion declares a text content rule against an entry whose content does
-not satisfy the rule.
+**Scenario**: A zip assertion declares a text content rule (`contains: not-present`) against the entry `readme.txt`
+of `archive.zip`, whose content (`goodbye world`) does not satisfy the rule.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains the entry path `archive.zip > readme.txt` and
+`does not contain expected text 'not-present'`.
 
 ### IntegrationTest_ZipAssert_XmlAssertionPassing_ReturnsZero
 
@@ -911,6 +937,35 @@ parser's message naming the limit of 1000 nested tags; the results file records 
 healthy test as `Passed`. The test asserts no time budget: the nesting limit makes it fast, and a regression would make
 it very slow.
 
+### IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash
+
+**Scenario**: The configuration file is a document whose aliases expand to far more than 100,000 nodes (an
+alias-expansion limit probe, built by code in the test: six levels of nine aliases of the level below).
+
+**Expected**: Exit code 1; the output holds
+`Error: The aliases of the document expand to more than 100,000 nodes (line ` with a position; the output contains
+neither `Unhandled exception` nor `failed unexpectedly`.
+
+### IntegrationTest_ZipAnnouncingTooManyEntries_FailsWithLimitMessage
+
+**Scenario**: A configuration holds two tests: a `zip:` check of a small valid archive whose ZIP64 end record
+announces 500,001 entries, and a healthy text file. The archive stays a few hundred bytes on disk.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; the archive
+is named with `could not be read as a zip archive: The zip archive holds 500,001 entries, more than the fixed limit of
+500,000 entries`; the results file records the first test as `Failed` and the healthy test as `Passed`.
+
+### IntegrationTest_NestedArchiveOverLimit_FailsWithLimitMessage
+
+**Scenario**: A configuration holds two tests: a `zip:` check of an archive whose entry `inner.zip`, itself checked as
+a zip archive, holds 257 MiB of zero bytes (about 260 KiB on disk), and a healthy text file.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; the inner
+archive is named (`outer.zip > inner.zip`) with `A nested zip archive exceeds the fixed limit of 268,435,456 bytes`; the
+results file records the first test as `Failed` and the healthy test as `Passed`. The fixed limit on expanded bytes (8
+GiB) is not exercised at system level, because a run would have to decode more than 8 GiB; the unit tests cover it with
+reduced limits.
+
 ### IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
 
 **Scenario**: A configuration holds two tests: a `yaml:` check of a file whose mapping key is an alias of an anchor that
@@ -960,36 +1015,36 @@ healthy test as `Passed`.
 **Expected**: Exit code 1 and `Error: The maximum nesting depth of 64 has been exceeded. (line 1, column 65)`, in
 bounded time, with no stack overflow.
 
-**Requirement coverage**: `FileAssert-System-YamlSyntax`, `FileAssert-System-ResourceLimits`.
+**Requirement coverage**: `FileAssert-System-YamlSyntax`, `FileAssert-System-NestingLimits`.
 
 ### IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
 
-**Scenario**: An HTML assertion is configured with an XPath query that yields no matching elements
-and a `min: 1` constraint. Note: HtmlAgilityPack is intentionally lenient and does not raise a
-parse error for malformed HTML; this test exercises the assertion-failure path (zero matching
-elements) rather than a parse-failure path.
+**Scenario**: An HTML assertion is configured with the XPath query `//nonexistentElement` and a `min: 1`
+constraint against a valid page, so the query yields no matching element. The assertion-failure path is exercised
+here, not a parse failure; a document that cannot be parsed fails with its own message (see
+`IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage`).
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains
+`query '//nonexistentElement' returned 0 result(s) which is below the minimum of 1`.
 
 ### IntegrationTest_YamlAssert_InvalidFile_ReturnsNonZero
 
-**Scenario**: A YAML assertion is configured but the target file is not valid YAML.
+**Scenario**: A YAML assertion is configured but the target file (`invalid.yaml`, with a flow sequence that is never
+closed) is not valid YAML.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `invalid.yaml' could not be parsed as a YAML document`.
 
 ### IntegrationTest_JsonAssert_InvalidFile_ReturnsNonZero
 
-**Scenario**: A JSON assertion is configured but the target file is not valid JSON.
+**Scenario**: A JSON assertion is configured but the target file (`invalid.json`, holding `{invalid json`) is not
+valid JSON.
 
-**Expected**: Exit code non-zero.
+**Expected**: Exit code 1; the output contains `invalid.json' could not be parsed as a JSON document`.
 
 ### IntegrationTest_DepthFlag_ProducesHeadingsAtSpecifiedDepth
 
 **Scenario**: The tool is invoked with `--validate --depth 3` so that the self-validation report is
-emitted with its headings shifted to the requested depth. The combined output is captured. Detailed
-unit-level coverage for the heading-depth behavior is provided by
-`Validation_Run_WithDepth_UsesSpecifiedHeadingDepth` in the SelfTest verification set
-(`docs/verification/file-assert/selftest/validation.md`).
+emitted with its headings shifted to the requested depth. The combined output is captured.
 
 **Expected**: Exit code 0; the combined output contains the top-level validation heading at the
 requested depth (`### DEMA Consulting FileAssert`), confirming the `--depth` flag is recognized at

@@ -122,7 +122,8 @@ internal static class Program
         // crashing the process with a stack trace. It is deliberately not re-thrown.
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Error: Unexpected error: {ex.GetType().Name}: {ex.Message}");
+            // The message can quote a file under test, so it is escaped (no forged line) and bounded
+            Console.Error.WriteLine($"Error: Unexpected error: {ex.GetType().Name}: {MessageText.Sanitize(ex.Message)}");
             return 1;
         }
     }
@@ -300,7 +301,7 @@ internal static class Program
                 // No explicit config file; a run that cannot find its configuration checked nothing, so it
                 // is an error, and the message keeps the guidance on how to get started
                 context.WriteError(
-                    $"Error: No configuration file found at '{MessageText.Sanitize(context.ConfigFile, MessageText.MaxPathLength)}'. " +
+                    $"No configuration file found at '{MessageText.Sanitize(context.ConfigFile, MessageText.MaxPathLength)}'. " +
                     "Create a configuration file or specify one with '--config <file>'.");
             }
 

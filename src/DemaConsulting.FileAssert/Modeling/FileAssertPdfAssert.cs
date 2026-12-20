@@ -280,14 +280,14 @@ internal sealed class FileAssertPdfAssert
             if (data.Contains == null && data.Matches == null)
             {
                 throw new InvalidOperationException(
-                    $"PDF metadata rule for field '{data.Field}' must specify at least one of 'contains' or 'matches'");
+                    $"PDF metadata rule for field '{MessageText.Sanitize(data.Field)}' must specify at least one of 'contains' or 'matches'");
             }
 
             // An empty 'contains' is always true and an empty 'matches' matches everything, so they check nothing
             if (data.Contains?.Length == 0 || data.Matches?.Length == 0)
             {
                 throw new InvalidOperationException(
-                    $"PDF metadata rule for field '{data.Field}' must not have an empty 'contains' or 'matches'");
+                    $"PDF metadata rule for field '{MessageText.Sanitize(data.Field)}' must not have an empty 'contains' or 'matches'");
             }
 
             return new PdfMetadataRule(data.Field, data.Contains, data.Matches, regexTimeout);
@@ -303,11 +303,14 @@ internal sealed class FileAssertPdfAssert
         {
             ArgumentNullException.ThrowIfNull(context);
 
+            // The field and the rule values are configuration text of any length: escape and bound each one
+            // in the messages below
             // Check contains constraint when specified
             if (Contains != null && (value == null || !value.Contains(Contains, StringComparison.Ordinal)))
             {
                 context.WriteError(
-                    $"File '{fileName}' PDF metadata '{Field}' does not contain '{Contains}'");
+                    $"File '{fileName}' PDF metadata '{MessageText.Sanitize(Field)}' " +
+                    $"does not contain '{MessageText.Sanitize(Contains)}'");
             }
 
             // Check matches constraint using pre-compiled regex when specified; a pattern that backtracks
@@ -319,13 +322,14 @@ internal sealed class FileAssertPdfAssert
                     if (value == null || !_matchesRegex.IsMatch(value))
                     {
                         context.WriteError(
-                            $"File '{fileName}' PDF metadata '{Field}' does not match '{Matches}'");
+                            $"File '{fileName}' PDF metadata '{MessageText.Sanitize(Field)}' does not match '{MessageText.Sanitize(Matches)}'");
                     }
                 }
                 catch (RegexMatchTimeoutException)
                 {
                     context.WriteError(
-                        $"File '{fileName}' PDF metadata '{Field}' could not be evaluated: the regular expression '{Matches}' timed out");
+                        $"File '{fileName}' PDF metadata '{MessageText.Sanitize(Field)}' could not be evaluated: " +
+                        $"the regular expression '{MessageText.Sanitize(Matches)}' timed out");
                 }
             }
         }
@@ -421,6 +425,9 @@ internal sealed class FileAssertPdfAssert
     /// <summary>The digital signature checks, or null when no <c>signatures</c> key is configured.</summary>
     private readonly FileAssertPdfSignatureChecks? _signatureChecks;
 
+    /// <summary>The fixed limits that bound the number of bytes read for one PDF file.</summary>
+    private readonly InputLimits _limits;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="FileAssertPdfAssert"/> class.
     /// </summary>
@@ -431,6 +438,7 @@ internal sealed class FileAssertPdfAssert
     /// <param name="environmentLookup">The environment variable lookup used to resolve the password.</param>
     /// <param name="documentChecks">The document-level checks.</param>
     /// <param name="signatureChecks">The digital signature checks, or null for none.</param>
+    /// <param name="limits">The fixed limits that bound the number of bytes read for one PDF file.</param>
     private FileAssertPdfAssert(
         IReadOnlyList<PdfMetadataRule> metadata,
         PdfPages? pages,
@@ -438,8 +446,10 @@ internal sealed class FileAssertPdfAssert
         EnvironmentTemplate? password,
         Func<string, string?> environmentLookup,
         FileAssertPdfDocumentChecks documentChecks,
-        FileAssertPdfSignatureChecks? signatureChecks)
+        FileAssertPdfSignatureChecks? signatureChecks,
+        InputLimits limits)
     {
+        _limits = limits;
         _metadata = metadata;
         _pages = pages;
         _text = text;
@@ -470,6 +480,11 @@ internal sealed class FileAssertPdfAssert
     ///     Creates the certificate chain policy of the <c>signatures</c> trust check; null selects the offline
     ///     operating system policy. Injectable so tests can trust a certificate without installing it.
     /// </param>
+    /// <param name="limits">
+    ///     The fixed limits that bound the number of bytes read for one PDF file, or null for
+    ///     <see cref="InputLimits.Default"/>. Production code never passes a value; it exists so that tests and the
+    ///     fuzz harness can use small limits.
+    /// </param>
     /// <returns>A new <see cref="FileAssertPdfAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="ArgumentException">
@@ -488,7 +503,8 @@ internal sealed class FileAssertPdfAssert
         FileAssertPdfData data,
         Func<string, string?>? environmentLookup = null,
         TimeSpan? regexTimeout = null,
-        Func<X509ChainPolicy>? chainPolicyFactory = null)
+        Func<X509ChainPolicy>? chainPolicyFactory = null,
+        InputLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -555,7 +571,8 @@ internal sealed class FileAssertPdfAssert
             password,
             environmentLookup ?? (name => Environment.GetEnvironmentVariable(name)),
             documentChecks,
-            signatureChecks);
+            signatureChecks,
+            limits ?? InputLimits.Default);
     }
 
     /// <summary>
@@ -580,12 +597,14 @@ internal sealed class FileAssertPdfAssert
             return;
         }
 
-        // Attempt to open the entry as a PDF document; PdfKit reads the stream into memory itself
-        // and does not require it to be seekable, so entries of any container work
+        // Attempt to open the entry as a PDF document; the entry is read into memory first, counting the bytes
+        // actually read against the fixed limit (never a size the file or archive entry claims), so a file beyond the
+        // limit fails before PdfKit allocates anything for it
         PdfDocument document;
         try
         {
-            using var stream = container.OpenEntry(entryPath);
+            var bytes = ReadBounded(() => container.OpenEntry(entryPath));
+            using var stream = new MemoryStream(bytes, writable: false);
             document = PdfDocument.Open(stream, password);
         }
         catch (IOException ex)
@@ -623,8 +642,21 @@ internal sealed class FileAssertPdfAssert
             RunDocumentAssertions(context, displayPath, document);
         }
 
-        // The signature checks verify the raw file, so they read the entry once more, and only when configured
+        // The signature checks verify the raw file, so they read the entry once more, and only when configured;
+        // the second read is bounded by the same fixed limit
         RunSignatureChecks(context, displayPath, () => container.OpenEntry(entryPath), password);
+    }
+
+    /// <summary>
+    ///     Reads the PDF file into memory, failing as soon as more bytes than the fixed limit have been read.
+    /// </summary>
+    /// <param name="openEntry">Opens a new stream over the bytes of the file; the stream is disposed here.</param>
+    /// <returns>The bytes of the file.</returns>
+    /// <exception cref="InputLimitException">Thrown when the file holds more than the fixed limit of bytes.</exception>
+    private byte[] ReadBounded(Func<Stream> openEntry)
+    {
+        using var stream = openEntry();
+        return InputLimits.ReadAllBytes(stream, _limits.MaxPdfBytes, "The PDF file");
     }
 
     /// <summary>
@@ -650,11 +682,18 @@ internal sealed class FileAssertPdfAssert
 
         try
         {
-            _signatureChecks.Run(context, displayPath, openEntry, password);
+            // The bytes are read under the fixed limit; the verifier then reads them from memory
+            _signatureChecks.Run(
+                context, displayPath, () => new MemoryStream(ReadBounded(openEntry), writable: false), password);
         }
         catch (PdfPasswordException ex)
         {
             context.WriteError($"File '{displayPath}' PDF signatures could not be checked: PdfPasswordException ({ex.Code})");
+        }
+        catch (InputLimitException ex)
+        {
+            // A fixed limit is a failure of this file, and the message names the limit and its value
+            context.WriteError($"File '{displayPath}' PDF signatures could not be checked: {MessageText.Sanitize(ex.Message)}");
         }
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
@@ -689,7 +728,7 @@ internal sealed class FileAssertPdfAssert
         if (!_password.TryResolve(_environmentLookup, out var resolved, out var undefinedName))
         {
             context.WriteError(
-                $"File '{displayPath}' PDF password could not be resolved because environment variable '{undefinedName}' is not defined");
+                $"File '{displayPath}' PDF password could not be resolved because environment variable '{MessageText.Sanitize(undefinedName, MessageText.MaxNameLength)}' is not defined");
             return false;
         }
 

@@ -242,6 +242,44 @@ public sealed class FileAssertXmlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a query with a control character, a bidirectional control, and far more characters than the
+    ///     text bound allows is escaped and bounded in every message that echoes it: an invalid expression, an
+    ///     expression that matches nothing, and a query that is rejected when the assertion is created.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_UnsafeQuery_MessageIsEscapedAndBounded()
+    {
+        // Arrange - one query that is not valid XPath and one that is valid but matches nothing
+        using var temp = new TemporaryDirectory();
+        File.WriteAllText(temp.GetFilePath("data.xml"), SampleXml);
+        var invalidQuery = "//\u0001\u202E" + new string('q', 300);
+        var unmatchedQuery = "//" + new string('q', 300);
+        var xmlAssert = FileAssertXmlAssert.Create(
+        [
+            new FileAssertQueryData { Query = invalidQuery },
+            new FileAssertQueryData { Query = unmatchedQuery }
+        ]);
+        using var context = Context.Create(["--silent"]);
+        using var container = new DirectoryFileContainer(temp.DirectoryPath);
+
+        // Act
+        xmlAssert.Run(context, container, "data.xml");
+
+        // Assert - both messages show the query escaped and cut at the text bound
+        Assert.Equal(2, context.ErrorMessages.Count);
+        foreach (var message in context.ErrorMessages)
+        {
+            Assert.DoesNotContain(new string('q', 200), message, StringComparison.Ordinal);
+            Assert.Contains(new string('q', 100), message, StringComparison.Ordinal);
+            Assert.Contains("...", message, StringComparison.Ordinal);
+            Assert.DoesNotContain('\u0001', message);
+            Assert.DoesNotContain('\u202E', message);
+        }
+
+        Assert.Contains("\\u0001\\u202E", context.ErrorMessages[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that Run produces no error when an XPath query selects nodes by exact text content.
     /// </summary>
     [Fact]

@@ -119,13 +119,14 @@ internal static class PdfTarget
 
     /// <summary>The document block built once from <see cref="DocumentConfig"/>.</summary>
     private static readonly FileAssertPdfAssert DocumentChecks =
-        FileAssertPdfAssert.Create(TargetSupport.LoadFileData(DocumentConfig).Pdf!);
+        FileAssertPdfAssert.Create(TargetSupport.LoadFileData(DocumentConfig).Pdf!, limits: InputLimits.Fuzz);
 
     /// <summary>The signature block built once from <see cref="SignatureConfig"/>, with an injected variable lookup.</summary>
     private static readonly FileAssertPdfAssert SignatureChecks =
         FileAssertPdfAssert.Create(
             TargetSupport.LoadFileData(SignatureConfig).Pdf!,
-            name => name == PasswordVariable ? OpenSecret : null);
+            name => name == PasswordVariable ? OpenSecret : null,
+            limits: InputLimits.Fuzz);
 
     /// <summary>
     ///     Runs the target.

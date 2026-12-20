@@ -28,6 +28,11 @@ namespace DemaConsulting.FileAssert.Tests;
 internal static class Runner
 {
     /// <summary>
+    ///     The longest time a program may run before it is stopped and the run fails.
+    /// </summary>
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     ///     Runs the specified program and captures its output.
     /// </summary>
     /// <param name="output">Program output (stdout and stderr combined).</param>
@@ -71,6 +76,7 @@ internal static class Runner
     /// <param name="arguments">Program arguments.</param>
     /// <returns>Program exit code.</returns>
     /// <exception cref="InvalidOperationException">Thrown when process fails to start.</exception>
+    /// <exception cref="TimeoutException">Thrown when the process does not exit within five minutes.</exception>
     public static int RunWithEnvironment(
         out string output,
         string? workingDirectory,
@@ -120,7 +126,18 @@ internal static class Runner
         var outputTask = process.StandardOutput.ReadToEndAsync();
         var errorTask = process.StandardError.ReadToEndAsync();
 
-        // Wait for the process to exit
+        // Wait for the process to exit, but not forever
+        if (!process.WaitForExit(Timeout))
+        {
+            // Stop the whole process tree so that the pipes close, then report what was captured so far
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            throw new TimeoutException(
+                $"Process '{program}' did not exit within {Timeout}. Output so far:{Environment.NewLine}" +
+                outputTask.GetAwaiter().GetResult() + errorTask.GetAwaiter().GetResult());
+        }
+
+        // Wait for the streams to be read completely: WaitForExit(TimeSpan) does not wait for the redirected streams
         process.WaitForExit();
 
         // Combine stdout and stderr, save the output and return the exit code

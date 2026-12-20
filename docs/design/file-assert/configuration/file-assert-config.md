@@ -17,7 +17,7 @@ filtering.
 | :------- | :------------------------------ | :--------------------------------------- |
 | `Tests` | `IReadOnlyList<FileAssertTest>` | Tests defined in the configuration file. |
 
-##### Factory Method
+##### Factory Methods
 
 ```csharp
 internal static FileAssertConfig ReadFromFile(string path)
@@ -32,16 +32,17 @@ a configuration text is accepted or rejected in exactly the same way from memory
 drives the real load path with in-memory text. `LoadData` is the single safe path from text to the data transfer
 objects: `Parse` calls it, and so does the fuzz harness (`TargetSupport.LoadFileData`) for its fixed configurations, so
 what is fuzzed is exactly what a user gets. It runs the schema check (step 2 below) and then the strict deserialization
-(step 3), which is a private method of the class that nothing else can reach, so no caller can skip the single document,
-later-document, and repeated-key rules of `YamlLoader`. The optional `limits` are the fixed resource limits given to
-every test (null means `InputLimits.Default`; `ReadFromFile` never passes a value, so a run always uses the defaults and
-no configuration can change them). The configuration text itself is not subject to the content limits: it is written by
-the user, not read from the files under test. `Parse`:
+(step 3), which is a private method of the class that nothing else can reach, so no caller can skip the single-document
+rule, the repeated-key rule, or the refusal of a defect in a later document, which `YamlLoader` applies. The optional
+`limits` are the fixed resource limits given to every test (null means `InputLimits.Default`; `ReadFromFile` never
+passes a value, so a run always uses the defaults and no configuration can change them). The configuration text itself
+is not subject to the content limits: it is written by the user, not read from the files under test. `Parse`:
 
 1. Validates that `text` and `path` are not null.
 2. Calls `LoadData`, which first calls `FileAssertConfigSchema.Validate` on the text. That loads it through `YamlLoader`
    (a `YamlException` for invalid YAML, a repeated key, a second document, nesting beyond 64 levels, or alias expansion
-   beyond 100,000 nodes) and throws one `InvalidOperationException` whose message lists every problem of the walk in
+   beyond 100,000 nodes) and throws one `ConfigurationFindingsException` (an `InvalidOperationException`, whose
+   `Findings` hold the lines separately) whose message lists every problem of the walk in
    document order, one line each (at most 20, then `... and N more`): an unknown
    tag (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
    (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close and the advice
@@ -50,7 +51,9 @@ the user, not read from the files under test. `Parse`:
    `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted empty or
    blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
    `Empty item in <path>[<i>] ...` for a tag), or a test name that holds a line break or another control character
-   (`Test name in <path> ... must be a single line without control characters`).
+   (`Test name in <path> ... must be a single line without control characters`), or a blank `description` of a test
+   (an empty value) or a `description` anywhere but on a test (an unknown key). Every key, tag, and path in these
+   lines is escaped and bounded by `MessageText` (see `FileAssertConfigSchema Design`).
 3. Deserializes the text, still inside `LoadData`, with the private `Deserialize`: SharpYaml's typed deserializer with
    the options of `YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow)` (the YAML 1.2 Core schema, the fixed
    limits, and an unmapped key refused), so a key that the schema check did not catch would still fail the load instead
@@ -64,7 +67,10 @@ the user, not read from the files under test. `Parse`:
    misspelled `teests` reports the unknown key and not the missing list. An empty `tests` or `files` list is
    not reported by step 2; it keeps the message of step 4 or of `FileAssertTest.Create`.
 5. Converts each `FileAssertTestData` entry to a `FileAssertTest` via
-   `FileAssertTest.Create(data, limits)`.
+   `FileAssertTest.Create(data, limits)`. An invalid test (a rule with two keys, a PDF block that checks nothing, an
+   invalid PDF value, a malformed password reference, a test with no `files` entry) throws an
+   `InvalidOperationException` from `Create` that is not caught here; such an error has no position and is reported
+   alone, after the schema check has passed.
 6. Stores the config file path internally so the base directory can be resolved
    at run time.
 
@@ -114,9 +120,14 @@ from the file extension. It then writes the text through `PathHelpers.WriteOutpu
 folders of the results file when they do not exist and writes the file in one step, so a reader never sees a
 partial file and a link at the path is replaced rather than written through. A folder or file that cannot be
 created or written (`IOException`, `UnauthorizedAccessException`, a FileScope path exception, or any other
-failure) is
+failure except resource exhaustion, `InputLimits.IsResourceFatal`, which is not caught here and reaches the
+top-level handler of `Program`) is
 reported as `Error: Failed to write results file: {detail}` through `context.WriteError`, which
-sets exit code 1.
+sets exit code 1. The detail (the exception text, which can embed the results path from the command line) is
+escaped and bounded to `MessageText.MaxPathLength` (512) characters by `MessageText.Sanitize`. A results file whose
+extension is neither `.trx` nor `.xml` is reported as `Error: Unsupported results file format '{extension}'. Use .trx
+or .xml extension.` with the extension escaped and bounded to `MessageText.MaxNameLength` (80) characters; no file
+is written.
 
 The serializers write `ErrorMessage` and `SystemOutput` into the results: the TRX `<Output>` element
 (its `<ErrorInfo><Message>` and `<StdOut>` children) and the JUnit `<failure message="...">`
@@ -125,8 +136,7 @@ without opening the log. The messages are recorded whether or not `--silent` is 
 `--silent` only hides the console. They are the messages the assertion units report, which never
 contain a secret such as a PDF password, so the results file holds none. The failure header is the first line of a
 failed test's message, so a CI test report shows the name and the description of the test without a change to the
-format of either file; the header is an error note, not an error, so the outcome and the exit code are unaffected. The
-exit code is unaffected.
+format of either file; the header is an error note, not an error, so the outcome and the exit code are unaffected.
 
 #### YAML Configuration Format
 
@@ -151,7 +161,7 @@ tests:
 `Program.RunToolLogic` loads the configuration from the path stored in
 `context.ConfigFile` (defaulting to `.fileassert.yaml`) and passes
 `context.Filters` to `Run`. When the default configuration file is absent,
-the tool writes `Error: No configuration file found at '<file>'. Create a configuration file or
+the tool writes `No configuration file found at '<file>'. Create a configuration file or
 specify one with '--config <file>'.` and exits with a non-zero code, so a CI step run from the wrong
 folder cannot pass without checking anything. When an explicitly specified
 file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code. The path
@@ -204,39 +214,48 @@ serialization.
 | Method | Purpose |
 | :--- | :--- |
 | `ReadFromFile(string path)` | Reads YAML; validates path; returns new `FileAssertConfig`. |
-| `Parse(string text, string path, InputLimits? limits)` | Loads YAML text like `ReadFromFile`, without a file. |
-| `Run(Context context, IEnumerable<string> filters)` | Iterates matching tests, executes each, writes results file. |
-| `WriteResultsFile(Context, TestResults)` *(private)* | Serializes results to TRX or JUnit XML by file extension. |
+| `Parse(string text, string path, InputLimits? limits)` | Loads YAML text like `ReadFromFile`, no file. |
+| `LoadData(string text)` | The one safe path from text to `FileAssertConfigData`. |
+| `Run(Context context, IEnumerable<string> filters)` | Runs matching tests; writes the results file. |
+| `CreateResult(Context, string, TimeSpan, int, int, int)` | Builds the `TestResult` of one test. |
+| `Deserialize(string text)` *(private)* | Strict SharpYaml deserialization of validated text. |
+| `WriteResultsFile(Context, TestResults)` *(private)* | Serializes results to TRX or JUnit by extension. |
 
 #### Error Handling
 
 | Scenario | Handling |
 | :--- | :--- |
 | Null `path` passed to `ReadFromFile` | `ArgumentNullException` propagated to caller. |
-| Configuration file does not exist | `FileNotFoundException` propagated to `Program.RunToolLogic`. |
+| Configuration file does not exist | `FileNotFoundException` (path escaped, bounded) to `Program`. |
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Repeated key, second document, nesting or alias limit | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
 | Value of the wrong type (`yes` for a boolean) | `YamlException` from the typed deserialization, with position. |
-| Unknown tag anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
-| Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
-| Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
+| Unknown tag anywhere in the file | `ConfigurationFindingsException`; one line of the list. |
+| Unknown key anywhere in the file | `ConfigurationFindingsException`; one line of the list. |
+| Empty section, key, item, or value; bad test name; blank description | `ConfigurationFindingsException`; one line. |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `Parse` (`Error:`, exit 1). |
+| Invalid test (two-key rule, empty PDF block, bad PDF value, no `files`) | `InvalidOperationException` from `Create`. |
 | Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |
-| Unsupported results file extension | Error written via `context.WriteError`; no exception. |
-| Results folder or file cannot be written | Exception caught; error written via `context.WriteError`. |
+| Unsupported results file extension | Error via `context.WriteError` (extension escaped, 80 characters). |
+| Results folder or file cannot be written | Caught; error via `context.WriteError` (escaped, 512 characters). |
+| Resource exhaustion while writing the results | Not caught (`InputLimits.IsResourceFatal`); reaches `Program`. |
 | Individual test assertion failures | Accumulated in `context` via `WriteError`; run continues. |
 
 #### Dependencies
 
-- **Creates**: `FileAssertTest` instances via `FileAssertTest.Create` during `ReadFromFile`.
+- **Creates**: `FileAssertTest` instances via `FileAssertTest.Create` during `Parse`.
 - **Calls**: `FileAssertConfigSchema.Validate` before deserializing; `FileAssertTest.MatchesFilter` and
   `FileAssertTest.Run` for each qualifying test.
 - **Uses**: `Context` for output and error reporting; `DemaConsulting.TestResults.IO.TrxSerializer` and
   `JUnitSerializer` for results serialization; `SharpYaml.YamlSerializer` for configuration parsing (through
-  `YamlLoader.CreateOptions`); `PathHelpers.WriteOutputFile` to write the results file.
+  `YamlLoader.CreateOptions`); `PathHelpers.WriteOutputFile` to write the results file; `MessageText.Sanitize` to
+  escape and bound echoed filters, paths, extensions, and exception text; `InputLimits` for the default limits of the
+  tests and `InputLimits.IsResourceFatal` for the results-write catch.
 
 #### Callers
 
 - **Caller**: `Program.RunToolLogic` calls `ReadFromFile` with `context.ConfigFile`, then calls
   `Run(context, context.Filters)`.
+- **Caller**: the fuzz harness (`ConfigTarget`, `TargetSupport.LoadFileData`) calls `Parse` and `LoadData` with
+  in-memory text.

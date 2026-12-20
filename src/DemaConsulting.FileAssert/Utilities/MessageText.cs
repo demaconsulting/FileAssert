@@ -33,10 +33,24 @@ namespace DemaConsulting.FileAssert.Utilities;
 ///     feed or a carriage return and forge a following log line, contain a bidirectional control that reorders what
 ///     the reader sees, or simply be very long. Every message that echoes such text passes it through this class.
 ///     <para>
-///         <see cref="Escape"/> never changes the meaning of the text beyond its control characters and never
-///         shortens it; <see cref="Sanitize"/> escapes and then bounds the result, so the output length is
+///         <see cref="Escape"/> never changes the meaning of the text beyond its control and invisible characters
+///         and never shortens it; <see cref="Sanitize"/> escapes and then bounds the result, so the output length is
 ///         bounded by the limit plus the three characters of the ellipsis, whatever the input. Escaping happens before
 ///         the cut and a cut never falls inside an escape sequence or a surrogate pair.
+///     </para>
+///     <para>
+///         The characters that are escaped are the controls, the line and paragraph separators, the lone surrogates,
+///         the noncharacters U+FFFE and U+FFFF, and every character of the Unicode category Format (Cf): the
+///         bidirectional controls, the zero-width joiners and spaces, the soft hyphen, the byte order mark, the tag
+///         characters, and the like. They either reorder or hide text. Characters that are visible or that only take
+///         space (the no-break space, combining marks, variation selectors) are kept. The price is that a
+///         legitimate zero-width joiner, as in an emoji sequence or a Persian name, is shown as <c>\u200D</c>; it is
+///         never stripped.
+///     </para>
+///     <para>
+///         The backslash is not escaped, so Windows paths stay readable. The output is therefore not a reversible
+///         encoding: a literal <c>\n</c> in the text and an escaped line feed look the same. The goal is that no text
+///         can forge a line or disguise itself, not that the original can be recovered.
 ///     </para>
 ///     All methods are pure functions and safe for concurrent use.
 /// </remarks>
@@ -68,18 +82,20 @@ internal static class MessageText
     private const string Ellipsis = "...";
 
     /// <summary>
-    ///     The byte order mark character (code point 65279), which is invisible in a message.
-    /// </summary>
-    private const char ByteOrderMark = (char)65279;
-
-    /// <summary>
     ///     Escapes the characters of a text that could forge or disguise a message line, without shortening it.
     /// </summary>
     /// <param name="text">The text to escape, or null.</param>
+    /// <remarks>
+    ///     The result is as long as the escaped text: a caller that echoes text of unknown length uses <see cref="Sanitize"/>.
+    ///     A backslash is kept as it is, so the result is not a reversible encoding (a literal <c>\n</c> and an
+    ///     escaped line feed look the same).
+    /// </remarks>
     /// <returns>
-    ///     The text with the carriage return, line feed, and tab written as <c>\r</c>, <c>\n</c>, and <c>\t</c>, every
-    ///     other control, line or paragraph separator, bidirectional control, byte order mark, and lone surrogate
-    ///     written as <c>\uXXXX</c>; an empty string for null.
+    ///     The text with the carriage return, line feed, and tab written as <c>\r</c>, <c>\n</c>, and <c>\t</c>; every
+    ///     other control, line or paragraph separator, format character (such as a bidirectional control, a
+    ///     zero-width character, or the byte order mark), noncharacter U+FFFE or U+FFFF, and lone surrogate written as
+    ///     <c>\uXXXX</c>; every supplementary format character (such as a tag character) written as
+    ///     <c>\U</c> followed by eight hex digits; an empty string for null.
     /// </returns>
     internal static string Escape(string? text)
     {
@@ -93,7 +109,8 @@ internal static class MessageText
     /// <param name="maxLength">The length bound of the escaped text; defaults to <see cref="MaxTextLength"/>.</param>
     /// <returns>
     ///     The escaped text when it fits in <paramref name="maxLength"/> characters; otherwise the longest prefix of
-    ///     the escaped text that fits, followed by <c>...</c>. An empty string for null.
+    ///     whole units (characters, surrogate pairs, and escape sequences) of the escaped text that fits, followed by
+    ///     <c>...</c>, so <c>ab\nc</c> with a limit of 3 gives <c>ab...</c>. An empty string for null.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxLength"/> is negative.</exception>
     internal static string Sanitize(string? text, int maxLength = MaxTextLength)
@@ -109,8 +126,10 @@ internal static class MessageText
     /// <param name="maxItems">The number of items listed before the rest is counted; defaults to <see cref="MaxListedItems"/>.</param>
     /// <param name="maxLength">The length bound of each listed item; defaults to <see cref="MaxTextLength"/>.</param>
     /// <returns>
-    ///     The listed items joined by <c>; </c>, followed by <c>; and N more</c> (N in the invariant culture) when the
-    ///     list holds more items than <paramref name="maxItems"/>; an empty string for an empty list.
+    ///     The listed items joined by <c>; </c>, followed by <c>; and N more</c> when the list holds more items than
+    ///     <paramref name="maxItems"/>, with N written as plain decimal digits without grouping, whatever the culture;
+    ///     an empty string for an empty list. With <paramref name="maxItems"/> of zero nothing is listed and the
+    ///     result is <c>and N more</c> alone, without a leading <c>; </c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxItems"/> or <paramref name="maxLength"/> is negative.</exception>
@@ -186,10 +205,10 @@ internal static class MessageText
     {
         var c = text[index];
 
-        // A valid surrogate pair is kept as it is
+        // A valid surrogate pair is kept as it is, unless it is an invisible format character (a tag character)
         if (char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
         {
-            builder.Append(c).Append(text[index + 1]);
+            AppendPair(builder, c, text[index + 1]);
             return 2;
         }
 
@@ -219,10 +238,28 @@ internal static class MessageText
     }
 
     /// <summary>
+    ///     Appends a valid surrogate pair as it is, or as <c>\U</c> followed by eight hex digits when it is a format character.
+    /// </summary>
+    /// <param name="builder">The builder to append to.</param>
+    /// <param name="high">The high surrogate.</param>
+    /// <param name="low">The low surrogate that follows it.</param>
+    private static void AppendPair(StringBuilder builder, char high, char low)
+    {
+        var rune = new Rune(high, low);
+        if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format)
+        {
+            builder.Append("\\U").Append(rune.Value.ToString("X8", CultureInfo.InvariantCulture));
+            return;
+        }
+
+        builder.Append(high).Append(low);
+    }
+
+    /// <summary>
     ///     Tells whether a character must be written as a <c>\uXXXX</c> code.
     /// </summary>
     /// <param name="c">The character.</param>
-    /// <returns>True for controls, separators, bidirectional controls, the byte order mark, and surrogates.</returns>
+    /// <returns>True for controls, separators, format characters, noncharacters, and lone surrogates.</returns>
     private static bool NeedsCodeEscape(char c)
     {
         // Controls (C0, DEL, C1) and surrogates (a valid pair was consumed before this point)
@@ -235,18 +272,20 @@ internal static class MessageText
     }
 
     /// <summary>
-    ///     Tells whether a character is a line or paragraph separator, a bidirectional control, or the byte order mark.
+    ///     Tells whether a character is a line or paragraph separator, one of the noncharacters U+FFFE and U+FFFF, or a
+    ///     format character (Unicode category Cf).
     /// </summary>
     /// <param name="c">The character.</param>
-    /// <returns>True for the line and paragraph separators, the bidirectional controls, and the byte order mark.</returns>
+    /// <returns>
+    ///     True for U+2028, U+2029, U+FFFE, U+FFFF, and every character of the category Format, which includes the
+    ///     bidirectional controls, the zero-width characters, the soft hyphen, and the byte order mark.
+    /// </returns>
     private static bool IsInvisibleFormatting(char c)
     {
         return c switch
         {
-            '\u2028' or '\u2029' or '\u061C' or '\u200E' or '\u200F' or ByteOrderMark => true,
-            >= '\u202A' and <= '\u202E' => true,
-            >= '\u2066' and <= '\u2069' => true,
-            _ => false
+            '\u2028' or '\u2029' or (char)65534 or (char)65535 => true,
+            _ => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format
         };
     }
 }

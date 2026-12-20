@@ -19,7 +19,7 @@ provides a unified interface for writing output and errors throughout the tool's
 | `Silent` | `bool` | Set when `--silent` is present. |
 | `Validate` | `bool` | Set when `--validate` is present. |
 | `Depth` | `int` | Set via `--depth`; defaults to `1`. Range: 1–6. |
-| `ResultsFile` | `string?` | Path provided via `--results`, or null. |
+| `ResultsFile` | `string?` | Path provided via `--results` (or its alias `--result`), or null. |
 | `ConfigFile` | `string` | Path provided via `--config`; defaults to `.fileassert.yaml`. |
 | `IsConfigFileExplicit` | `bool` | True when `--config` was explicitly specified. |
 | `Filters` | `IReadOnlyList<string>` | Positional arguments treated as test name or tag filters. |
@@ -42,7 +42,9 @@ When the folder cannot be created or the file
 cannot be opened (`IOException`, `UnauthorizedAccessException`, a FileScope path exception, or an invalid path),
 `OpenLogFile` throws an
 `InvalidOperationException` that `Program.Main` reports as `Error: Failed to open log file ...` with exit
-code 1. Returns the fully initialized `Context` instance.
+code 1; resource exhaustion (`InputLimits.IsResourceFatal`) is not wrapped. The log path in the message is escaped and
+bounded to `MessageText.MaxPathLength` (512) characters, and the exception text to `MessageText.MaxTextLength` (200).
+Returns the fully initialized `Context` instance.
 
 ##### Output Methods
 
@@ -51,8 +53,15 @@ public void WriteLine(string message)
 public void WriteError(string message)
 public void WriteErrorNote(string message)
 public void WriteWarning(string message)
+void IContext.WriteUnexpectedError(string message)   // default interface implementation, not overridden
 ```
 
+`WriteUnexpectedError` is a member of `IContext` with a default implementation that calls `WriteError`; `Context` does
+not override it, so it is reachable only through the interface (`IContext reporter = context`). It reports a failure
+that no narrower handler expected (`FileAssertTest` and `FileAssertFile` use it for an exception that escapes a file
+entry), and therefore behaves exactly like `WriteError`: the message is counted in `ErrorCount`, recorded in
+`ErrorMessages`, written to stderr unless `--silent`, and written to the log file, and `ExitCode` becomes `1`. The
+per-test results of a run depend on it.
 `WriteLine` writes to stdout and the log file (unless `--silent` suppresses console output).
 `WriteError` sets the internal error flag, writes to stderr in red (unless silent), and writes
 to the log file. `WriteErrorNote` writes a line of failure output that is not an error (the failure header of a
@@ -70,7 +79,8 @@ and is not written to the results file, which reports test outcomes.
 The private nested class `ArgumentParser` processes each argument in order:
 
 - Flag arguments (starting with `--` or `-`) are matched by a `switch` statement.
-- Arguments requiring a value (`--log`, `--results`, `--config`, `--depth`) consume the next element
+- Arguments requiring a value (`--log`, `--results` and its alias `--result`, `--config`, `--depth`) consume the next
+  element
   from the argument array and throw `ArgumentException` ("{option} requires {description}") if no
   value follows. A next element that is one of the tool's own option names (an exact match against
   the parser's `KnownOptions` list) is treated as a missing value, so `--log --silent` is an error
@@ -137,7 +147,7 @@ to the console.
 | `Silent` | `bool` | `true` when `--silent` is present. |
 | `Validate` | `bool` | `true` when `--validate` is present. |
 | `Depth` | `int` | Markdown heading depth; defaults to `1`. |
-| `ResultsFile` | `string?` | Path for TRX/JUnit results output; `null` if not specified. |
+| `ResultsFile` | `string?` | Path for TRX/JUnit results output (`--results` or `--result`); `null` if not specified. |
 | `ConfigFile` | `string` | Config file path; defaults to `.fileassert.yaml`. |
 | `IsConfigFileExplicit` | `bool` | `true` when `--config` was explicitly provided. |
 | `Filters` | `IReadOnlyList<string>` | Positional arguments treated as test name/tag filters. |
@@ -153,6 +163,7 @@ to the console.
 | `WriteError(string)` | Sets error flag and counter; writes to stderr/log (unless silent). |
 | `WriteErrorNote(string)` | Records and writes like an error; sets no error flag and no counter. |
 | `WriteWarning(string)` | Writes `Warning: ` and the message to stderr/log (unless silent); no error state. |
+| `IContext.WriteUnexpectedError(string)` | Default interface member: calls `WriteError`; counts, records, logs. |
 | `Dispose()` | Closes and disposes the log-file stream writer. |
 | `ArgumentParser.ParseArguments(string[])` | Inner class: translates argument array into named parser state. |
 
@@ -165,20 +176,32 @@ to the console.
 | Value-requiring flag with no value | `ArgumentException` propagated to the caller of `Create`. |
 | Value flag followed by an option of the tool | `ArgumentException` (missing value) propagated to the caller. |
 | `--depth` value not in 1–6 range | `ArgumentException` propagated to the caller of `Create`. |
-| Log folder or log file cannot be created | `InvalidOperationException` wrapping the underlying I/O. |
+| Log folder or log file cannot be created | `InvalidOperationException` wrapping the I/O failure. |
+| Log writer fails after the file was opened | `IOException` propagates from the output method (see below). |
 | Assertion or rule failure at runtime | Handled by `WriteError`; no throw — errors in `_errorCount`. |
+| Unexpected failure at runtime | Reported through `IContext.WriteUnexpectedError` (like `WriteError`); no throw. |
 | Non-failing condition at runtime | Handled by `WriteWarning`; no throw, no error state change. |
+
+A failure of the log writer after the file was opened (a full disk, a removed device) propagates as an `IOException`
+from the output method that was writing (`WriteLine`, `WriteError`, `WriteErrorNote`, `WriteWarning`) to its caller; it
+is not caught, because a log that can no longer be written must not be ignored. A context is used by one thread at a
+time; its output methods are not synchronized.
 
 #### Dependencies
 
 - **Internal dependency**: `ArgumentParser` (private nested class) is used exclusively by
   `Context.Create`.
 - **PathHelpers** — `OpenLogStream` opens the log file, replacing the previous log and creating its folders.
+- **MessageText** — escapes and bounds the unsupported argument, the log path, and the exception text that an error
+  message echoes.
+- **InputLimits** — `IsResourceFatal` keeps resource exhaustion from being wrapped as a log-open failure.
+- **IContext** — the interface that `Context` implements, including the default `WriteErrorNote` and
+  `WriteUnexpectedError` members.
 
 #### Callers
 
-- **Callers**: `Program.RunToolLogic` constructs a `Context` via `Context.Create` and passes it
-  to all execution paths. `Validation.Run` constructs additional `Context` instances to drive
+- **Callers**: `Program.Execute` (the entry point) constructs a `Context` via `Context.Create` and passes it to all
+  execution paths. The `Validation*` units of the SelfTest subsystem construct additional `Context` instances to drive
   self-test scenarios.
 - **Consumers**: `FileAssertConfig.Run`, `FileAssertTest.Run`, `FileAssertFile.Run`, and every
   assert unit (`FileAssertTextAssert`, `FileAssertPdfAssert`, `FileAssertXmlAssert`,

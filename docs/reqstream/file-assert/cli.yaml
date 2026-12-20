@@ -51,6 +51,7 @@ sections:
             children:
               - FileAssert-Context-ExitCode
               - FileAssert-Context-ErrorCount
+              - FileAssert-Context-UnexpectedError
             tests:
               - Cli_WriteError_AfterSuccessfulCreate_ChangesExitCodeToOne
 
@@ -65,9 +66,30 @@ sections:
               - FileAssert-Context-Silent
               - FileAssert-Context-ErrorOutput
               - FileAssert-Context-WarningOutput
+              - FileAssert-Context-MessageRecord
+              - FileAssert-IContext-OutputContract
             tests:
               - Cli_OutputPipeline_WithLogPathAndSilentFlag_WritesMessagesToLogFile
               - Cli_OutputPipeline_WithoutSilentFlag_WritesMessagesToConsole
+
+          - id: FileAssert-Cli-LogFile
+            title: |
+              The Cli subsystem shall write the output of a run to the log file named by --log, creating
+              its missing folder and replacing the log of an earlier run.
+            justification: |
+              A log exists to explain a run that went wrong. Users and CI pipelines direct it into a
+              folder that a later step collects, so the folder is created for them, and a new run's log
+              is not mixed with an old one.
+            children:
+              - FileAssert-Context-LogFolder
+              - FileAssert-Context-LogFolderError
+              - FileAssert-Context-LogReplaced
+              - FileAssert-Context-LogFlushed
+              - FileAssert-Context-LogLinkReplaced
+            tests:
+              - Cli_OutputPipeline_WithLogPathAndSilentFlag_WritesMessagesToLogFile
+              - Cli_LogFile_MissingFolder_CreatesFolderAndWritesLog
+              - Cli_LogFile_ExistingLog_IsReplaced
 
           - id: FileAssert-Cli-ErrorNotes
             title: |

@@ -51,6 +51,16 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     private const int LocatorSize = 20;
 
     /// <summary>
+    ///     The separator between the archive part and the entry part of a display path.
+    /// </summary>
+    private const string Separator = " > ";
+
+    /// <summary>
+    ///     The number of characters that <see cref="MessageText.Sanitize"/> appends to a shortened text (its ellipsis).
+    /// </summary>
+    private const int EllipsisLength = 3;
+
+    /// <summary>
     ///     The size of the fixed part of the ZIP64 end-of-central-directory record.
     /// </summary>
     private const int WideRecordSize = 56;
@@ -745,8 +755,9 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     private static ZipFileItem CreateFile(
         string name, int index, ZipArchiveEntry entry, int occurrence, int sameName, HashSet<string> taken)
     {
-        // A name that is not shared is its own identity; a shared name is told apart by archive position
-        var shown = MessageText.Escape(name);
+        // A name that is not shared is its own identity; a shared name is told apart by archive position. The
+        // shown name is bounded here, before the occurrence suffix is appended, so the suffix is never cut off.
+        var shown = MessageText.Sanitize(name);
         if (sameName == 1)
         {
             return new ZipFileItem(name, name, shown, entry);
@@ -869,7 +880,9 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <exception cref="IOException">Thrown when no file entry has that key or name.</exception>
     private ZipFileItem FindEntry(string entryPath) =>
         TryFindEntry(entryPath)
-            ?? throw new IOException($"Zip entry '{MessageText.Escape(entryPath)}' not found in '{_displayName}'");
+            ?? throw new IOException(
+                $"Zip entry '{MessageText.Sanitize(entryPath)}' not found in " +
+                $"'{MessageText.Sanitize(_displayName, MessageText.MaxPathLength)}'");
 
     /// <summary>
     ///     Looks up the file entry that a key or a reported name refers to.
@@ -895,20 +908,28 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///     The entry is found like <see cref="OpenEntry"/> finds it: backslashes are replaced by forward slashes, a
     ///     key finds its own entry, and a plain name finds the first entry that carries it. An entry whose name
     ///     another entry also has is shown as <c>name (occurrence N of M)</c> so that a message about one of them
-    ///     cannot be mistaken for a message about the other. The name is escaped (see <see cref="MessageText"/>), so
-    ///     an entry name cannot add a line to a message.
+    ///     cannot be mistaken for a message about the other. The name is escaped and bounded (see
+    ///     <see cref="MessageText"/>), so an entry name cannot add a line to a message or make it very long. The
+    ///     whole path is bounded to <see cref="MessageText.MaxPathLength"/> characters whatever the nesting depth:
+    ///     the entry part is kept in full and the archive part at the start is cut, so the innermost entry stays
+    ///     visible.
     /// </remarks>
     /// <param name="entryPath">The relative path (key or name) of the entry. Must not be null.</param>
     /// <returns>
-    ///     A breadcrumb-style display path of the form <c>"{displayName} > {entryPath}"</c>.
+    ///     A breadcrumb-style display path of the form <c>"{displayName} > {entryPath}"</c>, at most
+    ///     <see cref="MessageText.MaxPathLength"/> characters long.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     public string GetDisplayPath(string entryPath)
     {
-        // Prefix the entry name with the archive display name as a navigation breadcrumb; a path that is not an
-        // entry of the archive is shown as given
-        var display = TryFindEntry(entryPath)?.Display ?? MessageText.Escape(entryPath);
-        return $"{_displayName} > {display}";
+        // A path that is not an entry of the archive is shown as given, escaped and bounded like a name
+        var entryPart = TryFindEntry(entryPath)?.Display ?? MessageText.Sanitize(entryPath);
+
+        // The archive part gets what is left of the bound after the entry part and the separator, less the
+        // three characters of the ellipsis that Sanitize may append, so the whole path never exceeds the bound
+        var prefixBudget = MessageText.MaxPathLength - Separator.Length - entryPart.Length - EllipsisLength;
+        var prefix = MessageText.Sanitize(_displayName, Math.Max(prefixBudget, 0));
+        return $"{prefix}{Separator}{entryPart}";
     }
 
     /// <summary>

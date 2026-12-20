@@ -189,21 +189,24 @@ public sealed class IFileContainerTests
     /// </summary>
     /// <param name="entries">Entry name/content pairs.</param>
     /// <returns>A byte array containing the zip archive.</returns>
-    private static byte[] CreateZipBytes(IEnumerable<(string name, string content)> entries)
-    {
-        using var ms = new MemoryStream();
-        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var (name, content) in entries)
-            {
-                var entry = zip.CreateEntry(name);
-                using var w = new StreamWriter(entry.Open());
-                w.Write(content);
-            }
-        }
+    private static byte[] CreateZipBytes(IEnumerable<(string name, string content)> entries) =>
+        ZipTestData.CreateZipBytes(entries);
 
-        return ms.ToArray();
-    }
+    /// <summary>
+    ///     Finds the end-of-central-directory record of an archive.
+    /// </summary>
+    /// <param name="zip">The archive bytes.</param>
+    /// <returns>The offset of the record.</returns>
+    private static int FindEndRecord(byte[] zip) => ZipTestData.FindEndRecord(zip);
+
+    /// <summary>
+    ///     Converts an archive to ZIP64 with the announced entry count and directory size.
+    /// </summary>
+    /// <param name="zip">The archive bytes.</param>
+    /// <param name="entries">The entry count to announce, or null for the real count.</param>
+    /// <param name="size">The directory size to announce, or null for the real size.</param>
+    /// <returns>The ZIP64 archive bytes.</returns>
+    private static byte[] ToZip64(byte[] zip, ulong? entries, ulong? size) => ZipTestData.ToZip64(zip, entries, size);
 
     /// <summary>
     ///     Verifies that GetEntries returns entry names with forward slashes, excluding directory entries.
@@ -615,6 +618,98 @@ public sealed class IFileContainerTests
         Assert.Equal("Zip entry 'no\\nsuch.txt' not found in 'archive.zip'", missing.Message);
         Assert.DoesNotContain('\n', display);
         Assert.DoesNotContain('\n', missing.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a display path stays within the path bound at any nesting depth: every level cuts the
+    ///     archive part at the start and keeps the innermost entry visible.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_NestedLongNames_StaysWithinPathBound()
+    {
+        // Arrange - an archive nested four levels deep whose names are far longer than the bound allows
+        var archiveName = new string('a', 600);
+        var entryName = new string('e', 150) + ".zip";
+        var displayName = archiveName;
+        string? lastPath = null;
+        for (var level = 0; level < 4; level++)
+        {
+            using var container = new ZipFileContainer(new MemoryStream(CreateZipBytes([(entryName, "x")])), displayName);
+
+            // Act - the display path of the entry becomes the display name of the next level
+            lastPath = container.GetDisplayPath(entryName);
+            displayName = lastPath;
+
+            // Assert - every level is bounded
+            Assert.True(lastPath.Length <= MessageText.MaxPathLength, $"level {level}: length {lastPath.Length}");
+        }
+
+        // Assert - the innermost entry is still shown, and the cut archive part is marked
+        Assert.EndsWith(" > " + entryName, lastPath);
+        Assert.Contains("...", lastPath);
+    }
+
+    /// <summary>
+    ///     Verifies that a very long entry name that several entries share keeps its occurrence suffix, so the
+    ///     bound on the name never hides which of the entries a message is about.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_LongEntryName_KeepsOccurrenceSuffix()
+    {
+        // Arrange - two entries with the same very long name
+        var longName = new string('n', 400);
+        var bytes = CreateZipBytes([(longName, "one"), (longName, "two")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+        var entries = container.GetFileEntries();
+
+        // Act
+        var first = container.GetDisplayPath(entries[0].Key);
+        var second = container.GetDisplayPath(entries[1].Key);
+
+        // Assert - each display path is bounded, shows the cut name, and ends with its occurrence
+        Assert.EndsWith("... (occurrence 1 of 2)", first);
+        Assert.EndsWith("... (occurrence 2 of 2)", second);
+        Assert.True(first.Length <= MessageText.MaxPathLength, $"length {first.Length}");
+        Assert.True(second.Length <= MessageText.MaxPathLength, $"length {second.Length}");
+    }
+
+    /// <summary>
+    ///     Verifies that control characters in the archive name and in the entry name are escaped in the display
+    ///     path, also when the entry is not in the archive.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_ControlCharacters_AreEscaped()
+    {
+        // Arrange - an archive name with a bidi override and an entry name with an escape character
+        var bytes = CreateZipBytes([("bad-name\u001B.txt", "x")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive\u202E.zip");
+
+        // Act
+        var present = container.GetDisplayPath("bad-name\u001B.txt");
+        var absent = container.GetDisplayPath("no-such\u0007.txt");
+
+        // Assert
+        Assert.Equal("archive\\u202E.zip > bad-name\\u001B.txt", present);
+        Assert.Equal("archive\\u202E.zip > no-such\\u0007.txt", absent);
+    }
+
+    /// <summary>
+    ///     Verifies that a display path cannot be shortened below the entry: a very long entry that is not in the
+    ///     archive is bounded too.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_VeryLongMissingEntry_IsBounded()
+    {
+        // Arrange
+        var bytes = CreateZipBytes([("a.txt", "x")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), new string('z', 2000));
+
+        // Act
+        var display = container.GetDisplayPath(new string('m', 2000));
+
+        // Assert
+        Assert.True(display.Length <= MessageText.MaxPathLength, $"length {display.Length}");
+        Assert.Contains(" > ", display);
     }
 
     /// <summary>
@@ -1414,53 +1509,6 @@ public sealed class IFileContainerTests
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(8), entries);
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(10), entries);
         return record;
-    }
-
-    /// <summary>
-    ///     Finds the end-of-central-directory record of an archive.
-    /// </summary>
-    /// <param name="zip">The archive bytes.</param>
-    /// <returns>The offset of the record.</returns>
-    private static int FindEndRecord(byte[] zip) => zip.AsSpan().LastIndexOf<byte>([0x50, 0x4B, 0x05, 0x06]);
-
-    /// <summary>
-    ///     Converts an archive to ZIP64 by adding the ZIP64 end record and locator and replacing the counts of the
-    ///     ordinary end record with their placeholders.
-    /// </summary>
-    /// <param name="zip">The archive bytes.</param>
-    /// <param name="entries">The entry count to announce, or null for the real count.</param>
-    /// <param name="size">The directory size to announce, or null for the real size.</param>
-    /// <returns>The ZIP64 archive bytes.</returns>
-    private static byte[] ToZip64(byte[] zip, ulong? entries, ulong? size)
-    {
-        var end = FindEndRecord(zip);
-        var realEntries = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(end + 10));
-        var realSize = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end + 12));
-        var realOffset = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end + 16));
-
-        // The ZIP64 end record, then its locator, then the ordinary end record with placeholders
-        var result = new byte[end + 56 + 20 + (zip.Length - end)];
-        zip.AsSpan(0, end).CopyTo(result);
-        var wide = result.AsSpan(end, 56);
-        BinaryPrimitives.WriteUInt32LittleEndian(wide, 0x06064b50);
-        BinaryPrimitives.WriteUInt64LittleEndian(wide[4..], 44);
-        BinaryPrimitives.WriteUInt16LittleEndian(wide[12..], 45);
-        BinaryPrimitives.WriteUInt16LittleEndian(wide[14..], 45);
-        BinaryPrimitives.WriteUInt64LittleEndian(wide[24..], entries ?? realEntries);
-        BinaryPrimitives.WriteUInt64LittleEndian(wide[32..], entries ?? realEntries);
-        BinaryPrimitives.WriteUInt64LittleEndian(wide[40..], size ?? realSize);
-        BinaryPrimitives.WriteUInt64LittleEndian(wide[48..], realOffset);
-        var locator = result.AsSpan(end + 56, 20);
-        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064b50);
-        BinaryPrimitives.WriteUInt64LittleEndian(locator[8..], (ulong)end);
-        BinaryPrimitives.WriteUInt32LittleEndian(locator[16..], 1);
-        zip.AsSpan(end).CopyTo(result.AsSpan(end + 76));
-        var newEnd = end + 76;
-        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(newEnd + 8), ushort.MaxValue);
-        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(newEnd + 10), ushort.MaxValue);
-        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(newEnd + 12), uint.MaxValue);
-        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(newEnd + 16), uint.MaxValue);
-        return result;
     }
 
     /// <summary>

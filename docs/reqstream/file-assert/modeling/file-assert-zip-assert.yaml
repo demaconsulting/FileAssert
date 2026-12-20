@@ -31,6 +31,7 @@ sections:
                   - FileAssertZipAssert_Create_ValidData_CreatesZipAssert
                   - FileAssertZipAssert_Create_NullData_ThrowsArgumentNullException
                   - FileAssertZipAssert_Create_EntryMissingPattern_ThrowsInvalidOperationException
+                  - FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertZipAssert-EmptyFilesRejected
                 title: |

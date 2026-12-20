@@ -81,6 +81,20 @@ through `Context.Create`.
 
 **Expected**: The message appears in the log file; exit code is 0.
 
+#### Cli_LogFile_MissingFolder_CreatesFolderAndWritesLog
+
+**Scenario**: A silent context is created with `--log` naming a file below folders that do not exist, a message is
+written, and the context is disposed.
+
+**Expected**: The folders are created and the log file holds the message.
+
+#### Cli_LogFile_ExistingLog_IsReplaced
+
+**Scenario**: A log file with the message of an earlier run exists; a silent context is created with `--log` naming it,
+a new message is written, and the context is disposed.
+
+**Expected**: The log holds the new message and no longer holds the message of the earlier run.
+
 #### Cli_CreateContext_ParsesDepthFlag
 
 **Scenario**: Arguments containing `--depth 3` are passed through `Context.Create`.

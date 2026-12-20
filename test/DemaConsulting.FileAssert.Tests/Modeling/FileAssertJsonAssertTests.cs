@@ -73,6 +73,46 @@ public sealed class FileAssertJsonAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a query with a control character, a bidirectional control, and far more characters than the
+    ///     text bound allows is escaped and bounded in the message of a query that matches nothing and in the
+    ///     message of a query that is rejected when the assertion is created.
+    /// </summary>
+    [Fact]
+    public void FileAssertJsonAssert_Run_UnsafeQuery_MessageIsEscapedAndBounded()
+    {
+        // Arrange - a query that matches nothing
+        using var temp = new TemporaryDirectory();
+        File.WriteAllText(temp.GetFilePath("data.json"), SampleJson);
+        var jsonAssert = FileAssertJsonAssert.Create(
+            [new FileAssertQueryData { Query = "\u0001\u202E" + new string('q', 300) }]);
+        using var context = Context.Create(["--silent"]);
+        using var container = new DirectoryFileContainer(temp.DirectoryPath);
+
+        // Act
+        jsonAssert.Run(context, container, "data.json");
+        var rejected = Assert.Throws<InvalidOperationException>(() => FileAssertJsonAssert.Create(
+            [new FileAssertQueryData { Query = ".\u0001\u202E" + new string('q', 300) }]));
+
+        // Assert - the run message and the creation message show the query escaped and cut at the text bound
+        Assert.Single(context.ErrorMessages);
+        foreach (var message in context.ErrorMessages)
+        {
+            Assert.DoesNotContain(new string('q', 200), message, StringComparison.Ordinal);
+            Assert.Contains(new string('q', 100), message, StringComparison.Ordinal);
+            Assert.Contains("...", message, StringComparison.Ordinal);
+            Assert.DoesNotContain('\u0001', message);
+            Assert.DoesNotContain('\u202E', message);
+        }
+
+        Assert.Contains("\\u0001\\u202E", context.ErrorMessages[0], StringComparison.Ordinal);
+        Assert.Contains("malformed path", rejected.Message, StringComparison.Ordinal);
+        Assert.Contains("\\u0001\\u202E", rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('q', 200), rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u0001', rejected.Message);
+        Assert.DoesNotContain('\u202E', rejected.Message);
+    }
+
+    /// <summary>
     ///     Verifies that Run reports an error when the file cannot be parsed as JSON.
     /// </summary>
     [Fact]
