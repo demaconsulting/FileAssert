@@ -32,7 +32,7 @@ namespace DemaConsulting.FileAssert.Fuzz.Targets;
 ///     pattern, and compiles it with the glob matcher; <see cref="FileAssertFile.Run(DemaConsulting.FileAssert.Cli.IContext, DemaConsulting.FileAssert.Utilities.IFileContainer)"/>
 ///     then matches every entry name. The names include dot names, backslashes, parent segments, long names, and
 ///     non-ASCII names. A pattern that is not valid is a configuration error by design
-///     (<see cref="InvalidOperationException"/>); anything else, and any hang, is a defect.
+///     (<see cref="InvalidOperationException"/>, exactly that type); anything else, and any hang, is a defect.
 /// </remarks>
 internal static class GlobTarget
 {
@@ -78,9 +78,10 @@ internal static class GlobTarget
         {
             file = FileAssertFile.Create(new FileAssertFileData { Pattern = TargetSupport.Decode(data), Min = 0 }, "fuzz-glob");
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
         {
-            // An invalid pattern is a configuration error by design
+            // An invalid pattern is a configuration error by design. Only that exact type is accepted: a subtype,
+            // such as ObjectDisposedException, is a defect that must reach the fuzzer
             return;
         }
 

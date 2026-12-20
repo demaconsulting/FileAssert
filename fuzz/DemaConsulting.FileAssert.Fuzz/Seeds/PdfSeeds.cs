@@ -39,6 +39,15 @@ internal static class PdfSeeds
     /// <summary>The key of the encrypted seed; the harness supplies it through the password option.</summary>
     private const string OpenSecret = "fuzz";
 
+    /// <summary>The XMP packet that claims PDF/A-3b and PDF/UA-1.</summary>
+    private const string Xmp =
+        "<?xpacket begin=\"\" id=\"packet\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" +
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+        "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" " +
+        "xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\"><pdfaid:part>3</pdfaid:part>" +
+        "<pdfaid:conformance>B</pdfaid:conformance><pdfuaid:part>1</pdfuaid:part></rdf:Description></rdf:RDF>" +
+        "</x:xmpmeta><?xpacket end=\"w\"?>";
+
     /// <summary>
     ///     Creates the PDF seeds.
     /// </summary>
@@ -65,15 +74,6 @@ internal static class PdfSeeds
         yield return Seed("encrypted", Build(null, "Secret body", PdfEncryptionOptions.Aes256(OpenSecret)));
         yield return Seed("signed", BuildSigned());
     }
-
-    /// <summary>The XMP packet that claims PDF/A-3b and PDF/UA-1.</summary>
-    private const string Xmp =
-        "<?xpacket begin=\"\" id=\"packet\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" +
-        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
-        "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" " +
-        "xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\"><pdfaid:part>3</pdfaid:part>" +
-        "<pdfaid:conformance>B</pdfaid:conformance><pdfuaid:part>1</pdfuaid:part></rdf:Description></rdf:RDF>" +
-        "</x:xmpmeta><?xpacket end=\"w\"?>";
 
     /// <summary>
     ///     Creates a seed.

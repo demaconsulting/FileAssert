@@ -36,6 +36,20 @@ harness, copies the published folder, and instruments the copy:
    harness only call it.
 2. The un-instrumented copy is kept for the replay mode, which needs no fuzzer.
 
+The libFuzzer driver runs the instrumented harness as a child process (`--target_path=dotnet`), so its memory is not
+the memory that the driver's `-rss_limit_mb` measures. `run-fuzz.ps1` therefore caps the managed memory of the target
+with `DOTNET_GCHeapHardLimit` (4 GiB): a runaway allocation becomes an `OutOfMemoryException` that escapes the target
+and is the crash signal. Native memory of the target is not capped.
+
+The replay mode (`replay {target} {path}...`) runs each input once, with no fuzzer, through `Targets/SeedReplay.cs`,
+which gives each input a deadline of 30 seconds (the deadline of the fuzzer) and reports an input that does not finish
+as a hang that names it. The first hang ends the replay: the stuck work of a timed-out input cannot be cancelled in
+the process, so replaying more inputs would pile up blocked threads. The command reports the target and the input as a
+hang and exits with a non-zero code, and the replay tests fail with the same description. Full isolation of a hanging
+input needs a process of its own (`replay {target} {file}` per input) or libFuzzer's `-timeout` in the fuzzing loop. The
+corpus replay tests call the same `SeedReplay`, so one implementation is under test.
+An exception that signals resource exhaustion is thrown again by the replay instead of being reported for one input.
+
 The project is built with `-p:TargetFrameworks=net10.0` because the FileAssert project multi-targets `net10.0` and
 `net11.0`, and a machine without the .NET 11 SDK cannot restore it otherwise. SharpFuzz is a build-time and
 test-time tool of the repository only; it is never part of the FileAssert package.

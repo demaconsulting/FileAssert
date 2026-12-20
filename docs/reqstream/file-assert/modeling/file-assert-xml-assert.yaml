@@ -107,6 +107,7 @@ sections:
                   - FileAssertXmlAssert_Run_UndeclaredEntityReference_FailsFile
                   - FileAssertXmlAssert_Run_UndecodableBytesInDeclaration_FailsFileCleanly
                   - FileAssertXmlAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertXmlAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
 
               - id: FileAssert-FileAssertXmlAssert-NodeQueryRequired
                 title: |

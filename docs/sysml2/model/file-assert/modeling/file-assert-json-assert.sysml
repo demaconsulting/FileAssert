@@ -15,4 +15,7 @@ package FileAssert_FileAssertJsonAssert {
 
     // Reads the content within the fixed size limit
     dependency FileAssertJsonAssert to FileAssert_InputLimits::InputLimits;
+
+    // Escapes and bounds the reason text of a parser or archive failure before it is written to the log
+    dependency FileAssertJsonAssert to FileAssert_MessageText::MessageText;
 }

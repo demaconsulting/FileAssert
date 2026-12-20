@@ -132,7 +132,7 @@ internal sealed class FileAssertHtmlAssert
         catch (InputLimitException ex)
         {
             // A fixed limit (document size) is a failure of this file, and the message names the limit and its value
-            context.WriteError($"File '{displayPath}' could not be parsed as an HTML document: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be parsed as an HTML document: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -147,7 +147,7 @@ internal sealed class FileAssertHtmlAssert
         // the safety net of FileAssertFile and is reported as an unexpected failure.
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            context.WriteError($"File '{displayPath}' could not be parsed as an HTML document: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be parsed as an HTML document: {MessageText.Sanitize(ex.Message)}");
             return;
         }
 

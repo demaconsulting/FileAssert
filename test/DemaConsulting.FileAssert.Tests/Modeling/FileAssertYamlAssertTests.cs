@@ -366,34 +366,23 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
-    ///     Verifies that Run reports zero matches for all queries when the YAML file has no documents.
+    ///     Verifies that an empty YAML file (a stream with no documents) counts zero matches for every query: a
+    ///     <c>min: 1</c> query is below its minimum, a query with no constraint matches nothing, and a
+    ///     <c>count: 0</c> query passes.
     /// </summary>
     [Fact]
     public void FileAssertYamlAssert_Run_EmptyDocument_ReportsZeroCount()
     {
-        // Arrange - write an empty file; an empty stream has no document
-        var tempFile = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllText(tempFile, string.Empty);
-            var data = new List<FileAssertQueryData> { new() { Query = "tools", Min = 1 } };
-            var yamlAssert = FileAssertYamlAssert.Create(data);
-            using var context = Context.Create(["--silent"]);
+        // Act - an empty file; an empty stream has no document
+        var belowMinimum = RunQuery(string.Empty, new FileAssertQueryData { Query = "tools", Min = 1 });
+        var noConstraint = RunQuery(string.Empty, new FileAssertQueryData { Query = "tools" });
+        var countZero = RunQuery(string.Empty, new FileAssertQueryData { Query = "tools", Count = 0 });
 
-            var dir = Path.GetDirectoryName(tempFile)!;
-            var fileName = Path.GetFileName(tempFile);
-            using var container = new DirectoryFileContainer(dir);
-
-            // Act
-            yamlAssert.Run(context, container, fileName);
-
-            // Assert - no documents means 0 matches; min=1 constraint is violated
-            Assert.Equal(1, context.ExitCode);
-        }
-        finally
-        {
-            File.Delete(tempFile);
-        }
+        // Assert - no documents means 0 matches
+        Assert.Multiple(
+            () => Assert.Contains("which is below the minimum of 1", Assert.Single(belowMinimum), StringComparison.Ordinal),
+            () => Assert.Contains("matched nothing", Assert.Single(noConstraint), StringComparison.Ordinal),
+            () => Assert.Empty(countZero));
     }
 
     /// <summary>
@@ -837,10 +826,105 @@ public sealed class FileAssertYamlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a key written twice in a later document fails the file, although only the first document is
+    ///     queried, and that no query is evaluated.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_DuplicateKeyInLaterDocument_FailsFile()
+    {
+        // Act - the first document is valid and holds 'a'; the second repeats 'b' on line 5
+        var errors = RunQuery("a: 1\n---\nb: 1\nc: 2\nb: 3\n", new FileAssertQueryData { Query = "a", Count = 1 });
+
+        // Assert - one parse failure (a passing query would write nothing, a failing one would be a second error)
+        var error = Assert.Single(errors);
+        Assert.Contains(
+            "could not be parsed as a YAML document: Duplicate key b (line 5, column 1)",
+            error,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an I/O or access failure while the entry is read fails the file as one that could not be
+    ///     read, with no reason, no position, and no exception text.
+    /// </summary>
+    /// <param name="accessDenied">True for an access failure; false for an I/O failure.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FileAssertYamlAssert_Run_ReadFailure_ReportsCouldNotBeRead(bool accessDenied)
+    {
+        // Arrange - an entry whose stream fails on the first read, with a message that holds an absolute path
+        Exception fault = accessDenied
+            ? new UnauthorizedAccessException(@"Access to the path 'C:\secret\data.yaml' is denied.")
+            : new IOException(@"The file 'C:\secret\data.yaml' is in use.");
+        var assertion = FileAssertYamlAssert.Create([new FileAssertQueryData { Query = "name" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(fault);
+
+        // Act
+        assertion.Run(context, container, "data");
+
+        // Assert - exactly the one fixed message
+        var error = Assert.Single(context.Errors);
+        Assert.Equal("File 'data' could not be read as a YAML document", error);
+    }
+
+    /// <summary>
+    ///     Verifies that a duplicate key whose text holds a line feed is reported on one line, so the text of a file
+    ///     cannot forge a second line of the log.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_DuplicateKeyWithEscapedLineFeed_ErrorIsOneLine()
+    {
+        // Act - a quoted key with an escaped line feed and carriage return, written twice
+        var errors = RunQuery(
+            "\"k\\n\\rERROR: forged\": 1\n\"k\\n\\rERROR: forged\": 2\n",
+            new FileAssertQueryData { Query = "a" });
+
+        // Assert
+        var error = Assert.Single(errors);
+        Assert.Multiple(
+            () => Assert.DoesNotContain('\n', error),
+            () => Assert.DoesNotContain('\r', error),
+            () => Assert.Contains("Duplicate key k\\n\\rERROR: forged", error, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that a path that continues through a sequence counts zero, because only mapping keys are followed.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_PathThroughSequence_CountsZero()
+    {
+        // Arrange - 'servers' is a sequence of two mappings that each hold a 'name'
+        const string Content = "app:\n  servers:\n    - name: one\n    - name: two\n";
+
+        // Act
+        var sequence = RunQuery(Content, new FileAssertQueryData { Query = "app.servers", Count = 2 });
+        var through = RunQuery(Content, new FileAssertQueryData { Query = "app.servers.name", Count = 0 });
+
+        // Assert - the sequence counts its two items; the path through it counts zero
+        Assert.Empty(sequence);
+        Assert.Empty(through);
+    }
+
+    /// <summary>
+    ///     Verifies that a key that contains a dot cannot be addressed, because the query is split at every dot.
+    /// </summary>
+    [Fact]
+    public void FileAssertYamlAssert_Run_KeyContainingDot_CannotBeQueried()
+    {
+        // Act - the only key is 'a.b'; the query a.b is the path 'a' then 'b'
+        var errors = RunQuery("a.b: 1\n", new FileAssertQueryData { Query = "a.b", Count = 0 });
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    /// <summary>
     ///     Verifies that tags are data: a tagged node counts like an untagged one.
     /// </summary>
     [Fact]
-    public void FileAssertYamlAssert_Run_TagsAreData_CountAsToday()
+    public void FileAssertYamlAssert_Run_TagsAreData_CountLikeUntaggedNodes()
     {
         // Arrange - a tagged scalar, a custom-tagged mapping, a tagged sequence, and a tagged empty mapping
         const string Content = "s: !!str 5\nm: !custom {x: 1}\nq: !!seq [1, 2]\ne: !!map {}\n";

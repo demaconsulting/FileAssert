@@ -15,4 +15,7 @@ package FileAssert_FileAssertXmlAssert {
 
     // Reads the content within the fixed size limit and rejects documents nested deeper than the fixed limit
     dependency FileAssertXmlAssert to FileAssert_InputLimits::InputLimits;
+
+    // Escapes and bounds the reason text of a parser or archive failure before it is written to the log
+    dependency FileAssertXmlAssert to FileAssert_MessageText::MessageText;
 }

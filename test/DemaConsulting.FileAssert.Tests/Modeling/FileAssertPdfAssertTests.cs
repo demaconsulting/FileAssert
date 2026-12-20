@@ -18,12 +18,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Layout;
 using DemaConsulting.PdfKit.Objects;
 
 namespace DemaConsulting.FileAssert.Tests.Modeling;
@@ -96,34 +98,45 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
-    ///     Verifies that Run reports an error when the file cannot be parsed as PDF.
+    ///     Verifies that a metadata <c>matches</c> pattern that is not a valid regular expression is rejected
+    ///     by Create with an <see cref="ArgumentException"/> (the engine's parse exception, which is not
+    ///     wrapped).
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Create_MetadataInvalidMatchesPattern_ThrowsArgumentException()
+    {
+        // Arrange
+        var data = new FileAssertPdfData
+        {
+            Metadata = [new FileAssertPdfMetadataRuleData { Field = "Title", Matches = "(" }]
+        };
+
+        // Act & Assert
+        Assert.ThrowsAny<ArgumentException>(() => FileAssertPdfAssert.Create(data));
+    }
+
+    /// <summary>
+    ///     Verifies that Run reports an error when the file cannot be parsed as PDF, and nothing else.
     /// </summary>
     [Fact]
     public void FileAssertPdfAssert_Run_InvalidFile_WritesError()
     {
-        // Arrange - create a temp file with non-PDF content
-        var tempFile = Path.GetTempFileName();
-        try
+        // Arrange - a file that is not a PDF, checked with every kind of rule
+        var data = new FileAssertPdfData
         {
-            File.WriteAllText(tempFile, "this is not a PDF file");
-            var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
-            var pdfAssert = FileAssertPdfAssert.Create(data);
-            using var context = Context.Create(["--silent"]);
+            Pages = new FileAssertPdfPagesData { Min = 1 },
+            Metadata = [new FileAssertPdfMetadataRuleData { Field = "Title", Contains = "x" }],
+            Text = [new FileAssertRuleData { Contains = "x" }]
+        };
 
-            var dir = Path.GetDirectoryName(tempFile)!;
-            var fileName = Path.GetFileName(tempFile);
-            using var container = new DirectoryFileContainer(dir);
+        // Act
+        var (exitCode, log) = RunOnPdf("this is not a PDF file"u8.ToArray(), data);
 
-            // Act
-            pdfAssert.Run(context, container, fileName);
-
-            // Assert
-            Assert.Equal(1, context.ExitCode);
-        }
-        finally
-        {
-            File.Delete(tempFile);
-        }
+        // Assert - exactly the parse message, and no metadata, page, or text message
+        Assert.Equal(1, exitCode);
+        var line = Assert.Single(log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        Assert.Contains("File '", line, StringComparison.Ordinal);
+        Assert.EndsWith("input.pdf' could not be parsed as a PDF document", line, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1660,6 +1673,27 @@ public sealed class FileAssertPdfAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a wrong password for a document with only an owner password (an empty user password)
+    ///     is reported as incorrect, and the log holds neither password.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_OwnerOnlyPdf_WrongPassword_IsReportedIncorrect()
+    {
+        // Arrange - a document that opens without a password, given a password that matches neither password
+        var bytes = BuildProtectedPdf(PdfEncryptionOptions.Aes256(string.Empty, "owner-pw-15"));
+
+        // Act
+        var (exitCode, log) = RunOnPdf(bytes, ProtectedPdfAssertions("wrong-pw-15"));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("encrypted and the password is incorrect", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("requires a password", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("wrong-pw-15", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("owner-pw-15", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that PdfKit opens a document with a user password for each supported scheme and raises
     ///     the incorrect-password failure, distinct from the missing-password failure, for a wrong password.
     /// </summary>
@@ -1964,6 +1998,24 @@ public sealed class FileAssertPdfAssertTests
 
         // Assert
         Assert.Equal("PdfFormatException: broken xref", text);
+    }
+
+    /// <summary>
+    ///     Verifies that the failure description escapes the control characters of the exception message, so a
+    ///     message that quotes the document cannot start a forged log line, and bounds its length.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_DescribeFailure_ControlCharacters_AreEscaped()
+    {
+        // Act
+        var forged = FileAssertPdfAssert.DescribeFailure(
+            new InvalidOperationException("font 'A\r\nFile 'x' forged' is missing"));
+        var longText = FileAssertPdfAssert.DescribeFailure(
+            new InvalidOperationException(new string('q', MessageText.MaxTextLength * 5)));
+
+        // Assert
+        Assert.Equal("InvalidOperationException: font 'A\\r\\nFile 'x' forged' is missing", forged);
+        Assert.Equal($"InvalidOperationException: {new string('q', MessageText.MaxTextLength)}...", longText);
     }
 
     /// <summary>
@@ -2350,6 +2402,238 @@ public sealed class FileAssertPdfAssertTests
         Assert.Contains("could not be parsed as a PDF document", log, StringComparison.Ordinal);
         Assert.DoesNotContain("signatures could not be checked", log, StringComparison.Ordinal);
         Assert.Equal(1, openCount);
+    }
+
+    // ----- pinned text extraction options -----
+
+    /// <summary>Marks a pinned property whose value is a nested option record that has its own table entry.</summary>
+    private static readonly object NestedOptions = new();
+
+    /// <summary>
+    ///     Builds the table of the option values that the text extraction states, one entry per option record, with
+    ///     an explicit expected value for every property (the nested records are marked, and have their own entry).
+    ///     The dehyphenation compound prefixes are the single property that is not pinned.
+    /// </summary>
+    /// <returns>The option record, and the expected value of each of its properties.</returns>
+    private static List<(object Options, (string Name, object? Value)[] Pins)> ExpectedOptionPins()
+    {
+        var layout = FileAssertPdfAssert.LayoutOptions;
+        Assert.NotNull(layout.Text);
+        Assert.NotNull(layout.Reading);
+        Assert.NotNull(layout.Reading.Structure);
+        var text = layout.Text;
+        var reading = layout.Reading;
+        var structure = layout.Reading.Structure;
+        return
+        [
+            (layout,
+            [
+                ("Mode", PdfLayoutMode.Automatic),
+                ("PageIndexes", null),
+                ("Text", NestedOptions),
+                ("Reading", NestedOptions),
+                ("IncludeImages", false),
+                ("HonorArtifacts", true),
+                ("MaxLettersPerPage", 250_000),
+                ("Words", NestedOptions),
+                ("Lines", NestedOptions),
+                ("Blocks", NestedOptions),
+                ("Figures", NestedOptions),
+                ("ReadingOrder", NestedOptions),
+                ("HeadersFooters", NestedOptions),
+                ("StructuredRegions", true),
+                ("InferHeadings", false),
+                ("RegionDetection", PdfLayoutRegionDetection.Tagged),
+                ("GeometricRegions", NestedOptions)
+            ]),
+            (text,
+            [
+                ("IncludeInvisibleText", true),
+                ("UnmappedCharacter", char.ConvertFromUtf32(0xFFFD)),
+                ("ApplyActualText", true),
+                ("MaxTextLength", 16_000_000),
+                ("MaxIssues", 1_000),
+                ("HiddenText", PdfHiddenTextHandling.Include),
+                ("MinimumVisibleFontSize", 1.0),
+                ("MinimumContrast", 1.0),
+                ("OptionalContent", null),
+                ("AnnotationAppearances", PdfAnnotationAppearanceKinds.None),
+                ("ExpandLigatures", false),
+                ("UnicodeNormalization", PdfUnicodeNormalization.None)
+            ]),
+            (reading,
+            [
+                ("Structure", NestedOptions),
+                ("Content", null),
+                ("MaxTextLength", 16_000_000),
+                ("MinimumCoverage", 0.9),
+                ("IncludeArtifacts", false)
+            ]),
+            (structure,
+            [
+                ("MaxDepth", 256),
+                ("MaxNodes", 1_048_576)
+            ]),
+            (layout.Words,
+            [
+                ("DirectionTolerance", 1.0),
+                ("BaselineTolerance", 0.3),
+                ("WordGapRatio", 0.2),
+                ("AdaptiveMinGaps", 4),
+                ("MinWordGapRatio", 0.1),
+                ("MaxWordGapRatio", 0.6),
+                ("RemoveDuplicates", true),
+                ("DuplicateTolerance", 0.1)
+            ]),
+            (layout.Lines,
+            [
+                ("VerticalOverlap", 0.5),
+                ("MaxWordGap", 1.0),
+                ("DetectBaselineShift", true),
+                ("ScriptMaxSizeRatio", 0.85),
+                ("ScriptMinShiftRatio", 0.15)
+            ]),
+            (layout.Blocks,
+            [
+                ("MaxLineGap", 1.0),
+                ("MinHorizontalOverlap", 0.3),
+                ("FontSizeTolerance", 0.2),
+                ("ParagraphSpacing", 0.5),
+                ("SplitAtIndent", true),
+                ("IndentRatio", 1.0),
+                ("MinColumnGap", 1.0),
+                ("MaxColumnBlocks", 400)
+            ]),
+            (layout.Figures,
+            [
+                ("MinSizeRatio", 2.0),
+                ("MaxPageAreaRatio", 0.8),
+                ("MaxTextCoverage", 0.5)
+            ]),
+            (layout.ReadingOrder,
+            [
+                ("Tolerance", 0.5),
+                ("MaxGraphItems", 400)
+            ]),
+            (layout.HeadersFooters,
+            [
+                ("CandidatesPerEdge", 5),
+                ("Threshold", 0.5),
+                ("UseParity", true),
+                ("MaxCompareLength", 64)
+            ]),
+            (layout.GeometricRegions,
+            [
+                ("DetectRuledTables", true),
+                ("DetectWhitespaceTables", true),
+                ("DetectLists", true),
+                ("JoinTablesAcrossPages", true),
+                ("RulingToleranceRatio", 0.2),
+                ("MaxRulingThicknessRatio", 0.3),
+                ("MinRulingLengthRatio", 1.0),
+                ("MaxRulings", 5_000),
+                ("MaxGridCells", 20_000),
+                ("MinRuledRows", 2),
+                ("MinRuledColumns", 2),
+                ("MinRuledFraction", 0.5),
+                ("WhitespaceMinRows", 3),
+                ("WhitespaceMinColumns", 3),
+                ("MaxCellWords", 6),
+                ("MaxMeanCellWords", 3.0),
+                ("MaxRowSpacingRatio", 2.5),
+                ("MaxRowSpacingVariation", 1.75),
+                ("AlignmentToleranceRatio", 0.5),
+                ("MinAlignedFraction", 0.75),
+                ("MinListItems", 2),
+                ("MaxListLineSpacingRatio", 2.0),
+                ("MaxListItemSpacingRatio", 3.0)
+            ]),
+            (FileAssertPdfAssert.ParagraphTextOptions,
+            [
+                ("LineBreaks", false),
+                ("Dehyphenate", true),
+                ("ExcludeHiddenText", false),
+                ("ExpandLigatures", false),
+                ("UnicodeNormalization", PdfUnicodeNormalization.None),
+                ("UnmappedCharacter", char.ConvertFromUtf32(0xFFFD))
+            ])
+        ];
+    }
+
+    /// <summary>
+    ///     Verifies that every option of the text extraction has the stated value: the values that equal the PdfKit
+    ///     defaults, and the deliberate non-defaults (images, headings, minimum contrast, line breaks, dehyphenation).
+    ///     The dehyphenation compound prefixes are the one option that follows PdfKit.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_LayoutOptions_PinEveryContentOption()
+    {
+        // Act & Assert - compare every property of every option record with its expected value
+        foreach (var (options, pins) in ExpectedOptionPins())
+        {
+            var type = options.GetType();
+            foreach (var (name, expected) in pins)
+            {
+                var property = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+                Assert.True(property != null, $"{type.Name}.{name} does not exist");
+                var actual = property.GetValue(options);
+                if (ReferenceEquals(expected, NestedOptions))
+                {
+                    Assert.True(actual != null, $"{type.Name}.{name} must be stated");
+                }
+                else
+                {
+                    Assert.True(Equals(expected, actual), $"{type.Name}.{name} is {actual ?? "null"}, expected {expected ?? "null"}");
+                }
+            }
+        }
+
+        // The compound prefixes follow PdfKit, so they are PdfKit's list
+        Assert.Equal(PdfBlockTextOptions.Default.CompoundPrefixes, FileAssertPdfAssert.ParagraphTextOptions.CompoundPrefixes);
+    }
+
+    /// <summary>
+    ///     Verifies that every public property of every option record that affects the extracted text has an expected
+    ///     value in the table of this test class, so a PdfKit update that adds (or removes) an option fails here and
+    ///     forces a decision. The dehyphenation compound prefixes are the only allowed exception.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_LayoutOptions_CoverEveryPublicProperty()
+    {
+        // Arrange
+        Type[] optionTypes =
+        [
+            typeof(PdfLayoutOptions),
+            typeof(PdfTextExtractionOptions),
+            typeof(PdfLogicalReadingOptions),
+            typeof(PdfStructureReadOptions),
+            typeof(PdfWordOptions),
+            typeof(PdfLineOptions),
+            typeof(PdfBlockOptions),
+            typeof(PdfReadingOrderOptions),
+            typeof(PdfHeaderFooterOptions),
+            typeof(PdfFigureOptions),
+            typeof(PdfGeometricRegionOptions),
+            typeof(PdfBlockTextOptions)
+        ];
+        var pinned = ExpectedOptionPins().ToDictionary(
+            entry => entry.Options.GetType(),
+            entry => entry.Pins.Select(pin => pin.Name).ToHashSet(StringComparer.Ordinal));
+
+        // Act & Assert - the table has exactly the public properties of the record, except the allowed exception
+        foreach (var type in optionTypes)
+        {
+            Assert.True(pinned.TryGetValue(type, out var pinnedNames), $"{type.Name} has no expected values");
+            var properties = type
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(property => property.Name)
+                .Where(name => !(type == typeof(PdfBlockTextOptions) && name == "CompoundPrefixes"))
+                .ToHashSet(StringComparer.Ordinal);
+            Assert.True(
+                properties.SetEquals(pinnedNames),
+                $"{type.Name}: not decided: [{string.Join(", ", properties.Except(pinnedNames))}], " +
+                $"no longer in PdfKit: [{string.Join(", ", pinnedNames.Except(properties))}]");
+        }
     }
 
     /// <summary>

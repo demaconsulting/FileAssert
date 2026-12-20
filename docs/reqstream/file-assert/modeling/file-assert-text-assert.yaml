@@ -66,6 +66,7 @@ sections:
                   out must not prevent the rules after it from reporting.
                 tests:
                   - FileAssertTextAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertTextAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
                   - FileAssertTextAssert_Run_RegexRuleTimesOut_OtherRulesStillRun
 
               - id: FileAssert-FileAssertTextAssert-ContentLimit

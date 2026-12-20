@@ -91,6 +91,7 @@ sections:
                   checked.
                 tests:
                   - FileAssertJsonAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertJsonAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
                   - FileAssertJsonAssert_Run_EscapedLoneSurrogateInPropertyName_FailsQueryCleanly
 
               - id: FileAssert-FileAssertJsonAssert-ContentLimit

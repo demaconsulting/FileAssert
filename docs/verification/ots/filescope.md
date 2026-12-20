@@ -15,22 +15,30 @@ file-selection tests run the real assertion pipeline with the real matcher and c
 small set of pin tests in the `Ots` folder of the test project call the documented public API of the library directly to
 record the behaviors FileAssert depends on and the pipeline cannot show on its own: the exact syntax that is accepted
 and refused, how odd entry names are treated, and the file-system guarantees of an atomic write and of a replace-at-open
-stream (the folder flush that the default durable setting adds on Linux and macOS is a power-loss guarantee that these
-tests cannot observe, so it is taken from the library's own verification). A FileScope upgrade that changes one of those
-behaviors fails the pin tests first. The tests run on every operating system and .NET version in the CI matrix, and
-their TRX results are consumed by ReqStream.
+stream (folder creation, the replacement of a hard link or symbolic link as a name, the encoding, and the flushed
+content of the log stream). A FileScope upgrade that changes one of those behaviors fails the pin tests first. What the
+library adds beyond that (its default durable setting flushes the folder after a replacement on Linux and macOS) is a
+power-loss guarantee that these tests cannot observe; no FileAssert requirement states it, so it is not verified here.
+The tests run on every operating system and .NET version in the CI matrix, and their TRX results are consumed by
+ReqStream.
 
 ### Test Environment
 
 The standard `dotnet test` runner on the supported .NET runtimes (net10.0, net11.0). The tests that need a hard link use
-the FileScope scratch folder, which creates hard links without any privilege on every operating system.
+the FileScope scratch folder, which creates hard links without any privilege on every operating system. The tests that
+need a symbolic link use the same folder and are skipped when the machine cannot create one (on Windows, without
+Developer Mode or an administrator); the `FILESCOPE_REQUIRE_LINKS` environment variable of the fixture turns that skip
+into a failure for a CI step that must provide symbolic links.
 
 ### Acceptance Criteria
 
-- The named tests pass on every operating system and .NET version in the CI matrix.
-- The requirements `FileAssert-OTS-FileScope-GlobSyntax`, `FileAssert-OTS-FileScope-InMemoryMatching`,
-  `FileAssert-OTS-FileScope-AtomicWrite`, and `FileAssert-OTS-FileScope-CrashSafeLog` are linked to their named tests in
-  the ReqStream trace matrix.
+- The named tests pass on every operating system and .NET version in the CI matrix; a symbolic-link test that is skipped
+  because the machine cannot create the link is not a failure unless the CI step requires links.
+- The requirements `FileAssert-OTS-FileScope-GlobSyntax`, `FileAssert-OTS-FileScope-MalformedPattern`,
+  `FileAssert-OTS-FileScope-InMemoryMatching`, `FileAssert-OTS-FileScope-AtomicWrite`,
+  `FileAssert-OTS-FileScope-OutputFolders`, `FileAssert-OTS-FileScope-TextEncoding`,
+  `FileAssert-OTS-FileScope-CrashSafeLog`, and `FileAssert-OTS-FileScope-FlushedStream` are linked to their named tests
+  in the ReqStream trace matrix.
 
 ### Test Scenarios
 
@@ -55,11 +63,21 @@ mark.
 
 #### FileScope_GlobPattern_MalformedPattern_ThrowsPathException
 
-**Scenario**: Parsing `**` inside a segment, an unclosed class, a parent segment after a wildcard, and an empty pattern.
+**Scenario**: Parsing `**` inside a segment (alone, after text, and before text), an unclosed class (at the start and
+at the end), a parent segment after a wildcard (directly and after a segment), and an empty pattern.
 
 **Expected**: Each raises a `PathException`, which is an argument exception.
 
-**Requirement coverage**: `FileAssert-OTS-FileScope-GlobSyntax`.
+**Requirement coverage**: `FileAssert-OTS-FileScope-MalformedPattern`.
+
+#### FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
+
+**Scenario**: FileAssert creates a file assertion whose pattern has `**` inside a segment.
+
+**Expected**: A configuration error that names the pattern and the test, which shows that the refusal of the matcher
+reaches the author when the configuration is loaded.
+
+**Requirement coverage**: `FileAssert-OTS-FileScope-MalformedPattern`.
 
 #### FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
 
@@ -105,21 +123,21 @@ patterns are rejected when the pattern is created.)
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-InMemoryMatching`.
 
-#### FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
-
-**Scenario**: FileAssert matches a container that lists its entries out of order.
-
-**Expected**: The matched entries are visited in ordinal order.
-
-**Requirement coverage**: `FileAssert-OTS-FileScope-InMemoryMatching`.
-
 #### FileScope_WriteAllText_MissingFolders_AreCreated
 
 **Scenario**: An atomic write to a path below folders that do not exist.
 
 **Expected**: The folders are created and the file holds the text.
 
-**Requirement coverage**: `FileAssert-OTS-FileScope-AtomicWrite`.
+**Requirement coverage**: `FileAssert-OTS-FileScope-OutputFolders`.
+
+#### FileScope_CreateOrReplace_MissingFolders_AreCreated
+
+**Scenario**: A replace-at-open stream is opened on a path below folders that do not exist, and is closed at once.
+
+**Expected**: The folders are created and the new file is empty.
+
+**Requirement coverage**: `FileAssert-OTS-FileScope-OutputFolders`.
 
 #### FileScope_WriteAllText_ExistingFile_IsReplacedWithoutTemporaryFile
 
@@ -127,7 +145,16 @@ patterns are rejected when the pattern is created.)
 
 **Expected**: The file holds exactly the new UTF-8 bytes without a byte-order mark, and no temporary file remains.
 
-**Requirement coverage**: `FileAssert-OTS-FileScope-AtomicWrite`.
+**Requirement coverage**: `FileAssert-OTS-FileScope-AtomicWrite`, `FileAssert-OTS-FileScope-TextEncoding`.
+
+#### FileScope_WriteAllText_NonAsciiText_IsUtf8WithoutByteOrderMark
+
+**Scenario**: An atomic write of text with an e with an acute accent (two bytes in UTF-8) and the euro sign (three
+bytes) to a new file.
+
+**Expected**: The file holds exactly the five UTF-8 bytes, so no byte-order mark precedes them.
+
+**Requirement coverage**: `FileAssert-OTS-FileScope-TextEncoding`.
 
 #### FileScope_WriteAllText_HardLinkAtDestination_IsReplacedNotWrittenThrough
 
@@ -137,13 +164,23 @@ patterns are rejected when the pattern is created.)
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-AtomicWrite`.
 
+#### FileScope_WriteAllText_SymbolicLinkAtDestination_IsReplacedNotWrittenThrough
+
+**Scenario**: An atomic write to a name that is a symbolic link to another file. The test is skipped when the machine
+cannot create a symbolic link.
+
+**Expected**: The name holds the new text and is no longer a link, and the target keeps its content.
+
+**Requirement coverage**: `FileAssert-OTS-FileScope-AtomicWrite`.
+
 #### FileScope_WriteAllText_FileWhereFolderExpected_ThrowsFileNotFoundException
 
 **Scenario**: An atomic write below a path component that is a file.
 
 **Expected**: A `FileNotFoundException` is thrown.
 
-**Requirement coverage**: `FileAssert-OTS-FileScope-AtomicWrite`.
+**Requirement coverage**: none. The test is a defensive check of an error behavior that FileAssert reports as a failure
+to write the file; no requirement states it.
 
 #### FileScope_CreateOrReplace_ExistingFile_IsReplacedAtOpen
 
@@ -159,12 +196,21 @@ patterns are rejected when the pattern is created.)
 
 **Expected**: The entry is readable by another reader while the stream is still open.
 
-**Requirement coverage**: `FileAssert-OTS-FileScope-CrashSafeLog`.
+**Requirement coverage**: `FileAssert-OTS-FileScope-FlushedStream`.
 
 #### FileScope_CreateOrReplace_HardLinkAtDestination_IsReplacedNotWrittenThrough
 
 **Scenario**: A replace-at-open stream is opened on a name that is a hard link of another file.
 
 **Expected**: The link name holds the log and the other name keeps its content.
+
+**Requirement coverage**: `FileAssert-OTS-FileScope-CrashSafeLog`.
+
+#### FileScope_CreateOrReplace_SymbolicLinkAtDestination_IsReplacedNotWrittenThrough
+
+**Scenario**: A replace-at-open stream is opened on a name that is a symbolic link to another file. The test is skipped
+when the machine cannot create a symbolic link.
+
+**Expected**: The name holds the log and is no longer a link, and the target keeps its content.
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-CrashSafeLog`.

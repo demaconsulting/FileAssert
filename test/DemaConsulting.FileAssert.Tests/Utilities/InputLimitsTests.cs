@@ -48,22 +48,36 @@ public sealed class InputLimitsTests
     }
 
     /// <summary>
-    ///     Verifies that the small and fuzz profiles are far below the defaults, so that tests and the harness never
-    ///     need a large input.
+    ///     Verifies that the small and fuzz profiles have their documented values, so that tests and the harness never
+    ///     need a large input, and that every profile size limit is below the default (the fuzz profile keeps the
+    ///     default nesting depth).
     /// </summary>
     [Fact]
-    public void InputLimits_SmallAndFuzzProfiles_AreBelowDefaults()
+    public void InputLimits_SmallAndFuzzProfiles_HaveDocumentedValues()
     {
         // Arrange / Act
         var small = InputLimits.Small;
         var fuzz = InputLimits.Fuzz;
 
-        // Assert
+        // Assert - every value of the small profile
         Assert.Equal(1024, small.MaxContentBytes);
+        Assert.Equal(1024, small.MaxDocumentBytes);
+        Assert.Equal(4 * 1024, small.MaxNestedArchiveBytes);
+        Assert.Equal(16 * 1024, small.MaxArchiveExpandedBytes);
         Assert.Equal(8, small.MaxArchiveEntries);
+        Assert.Equal(2 * 1024, small.MaxArchiveDirectoryBytes);
         Assert.Equal(5, small.MaxNestingDepth);
+
+        // Assert - every value of the fuzz profile, whose nesting depth is the default
         Assert.Equal(1024 * 1024, fuzz.MaxContentBytes);
+        Assert.Equal(1024 * 1024, fuzz.MaxDocumentBytes);
+        Assert.Equal(1024 * 1024, fuzz.MaxNestedArchiveBytes);
+        Assert.Equal(16L * 1024 * 1024, fuzz.MaxArchiveExpandedBytes);
         Assert.Equal(10_000, fuzz.MaxArchiveEntries);
+        Assert.Equal(4L * 1024 * 1024, fuzz.MaxArchiveDirectoryBytes);
+        Assert.Equal(InputLimits.Default.MaxNestingDepth, fuzz.MaxNestingDepth);
+
+        // Assert - every size and count limit of both profiles is below the default
         Assert.All(
             new[] { small, fuzz },
             limits =>
@@ -87,6 +101,7 @@ public sealed class InputLimitsTests
         Assert.True(InputLimits.IsResourceFatal(new OutOfMemoryException()));
         Assert.True(InputLimits.IsResourceFatal(new InsufficientMemoryException()));
         Assert.True(InputLimits.IsResourceFatal(new InsufficientExecutionStackException()));
+        Assert.True(InputLimits.IsResourceFatal(new StackOverflowException()));
         Assert.True(InputLimits.IsResourceFatal(new AccessViolationException()));
         Assert.False(InputLimits.IsResourceFatal(new InvalidOperationException()));
         Assert.False(InputLimits.IsResourceFatal(new IOException()));
@@ -225,25 +240,40 @@ public sealed class InputLimitsTests
     }
 
     /// <summary>
-    ///     Verifies that a bounded wrapper of a seekable stream stays seekable and a wrapper of a non-seekable
-    ///     stream stays non-seekable, so a consumer that needs to seek is not forced to copy.
+    ///     Verifies that a bounded wrapper of a seekable stream stays seekable (forwarding <c>Seek</c> and
+    ///     <c>Position</c>, and charging a re-read after a seek again), that a wrapper of a non-seekable stream stays
+    ///     non-seekable, and that neither wrapper is writable, so a consumer that needs to seek is not forced to copy.
     /// </summary>
     [Fact]
     public void InputLimits_OpenBounded_ForwardsSeeking()
     {
-        // Arrange
+        // Arrange - a limit of six bytes over a four-byte seekable stream
         using var seekable = new MemoryStream(new byte[4]);
         using var endless = new EndlessStream();
 
         // Act
-        using var wrappedSeekable = InputLimits.OpenBounded(seekable, 100, "The data");
+        using var wrappedSeekable = InputLimits.OpenBounded(seekable, 6, "The data");
         using var wrappedEndless = InputLimits.OpenBounded(endless, 100, "The data");
 
-        // Assert
+        // Assert - capabilities are forwarded and neither wrapper can be written
         Assert.True(wrappedSeekable.CanSeek);
         Assert.Equal(4, wrappedSeekable.Length);
         Assert.False(wrappedEndless.CanSeek);
         Assert.False(wrappedSeekable.CanWrite);
+        Assert.False(wrappedEndless.CanWrite);
+
+        // Assert - Seek and Position reach the source stream
+        Assert.Equal(2, wrappedSeekable.Seek(2, SeekOrigin.Begin));
+        Assert.Equal(2, wrappedSeekable.Position);
+        wrappedSeekable.Position = 0;
+        Assert.Equal(0, seekable.Position);
+
+        // Assert - reading all four bytes fits the budget; reading them again after a seek is charged again and
+        // passes the limit of six
+        var buffer = new byte[4];
+        Assert.Equal(4, wrappedSeekable.Read(buffer, 0, buffer.Length));
+        wrappedSeekable.Seek(0, SeekOrigin.Begin);
+        Assert.Throws<InputLimitException>(() => wrappedSeekable.Read(buffer, 0, buffer.Length));
     }
 
     /// <summary>
@@ -315,6 +345,8 @@ public sealed class InputLimitsTests
         Assert.Throws<ArgumentNullException>(() => InputLimits.ReadAllBytes(null!, 1, "x"));
         Assert.Throws<ArgumentNullException>(() => InputLimits.ReadAllBytes(stream, 1, null!));
         Assert.Throws<ArgumentNullException>(() => InputLimits.OpenReader(null!, 1, "x"));
+        Assert.Throws<ArgumentNullException>(() => InputLimits.OpenReader(stream, 1, null!));
+        Assert.Throws<ArgumentNullException>(() => InputLimits.OpenBounded(null!, 1, "x"));
         Assert.Throws<ArgumentNullException>(() => InputLimits.OpenBounded(stream, 1, null!));
     }
 

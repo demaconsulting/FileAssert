@@ -19,6 +19,7 @@ domain subsystem.
 | `DirectoryFileContainer` | `DirectoryFileContainer.cs` | IFileContainer implementation backed by a local directory. |
 | `ZipFileContainer` | `ZipFileContainer.cs` | IFileContainer implementation backed by a ZipArchive stream. |
 | `InputLimits` | `InputLimits.cs` | Fixed resource limits and the bounded-read helpers that enforce them. |
+| `MessageText` | `MessageText.cs` | Escapes and bounds text from a file under test for one-line messages. |
 | `YamlLoader` | `YamlLoader.cs` | Loads YAML through bounded APIs only (limits, aliases, repeated keys). |
 
 ### Subsystem Responsibilities
@@ -40,6 +41,9 @@ domain subsystem.
 - Hold the fixed resource limits (content size, archive entries, expanded bytes, nested archive size, element
   nesting) in `InputLimits` and enforce them on the bytes actually read, so that an oversize or hostile file fails
   with a message that names the limit instead of exhausting the machine.
+- Make text that comes from a file under test (an archive entry name, a parser message, a document field) safe to echo
+  in a one-line message through `MessageText`, which escapes control characters and bounds the length, so a hostile
+  name or message cannot forge or disguise a message line.
 - Load YAML through `YamlLoader`, which uses only the bounded SharpYaml APIs and refuses, as an ordinary YAML error with
   a position, a document nested beyond 64 levels, a document whose aliases expand beyond 100,000 nodes, an alias that
   cannot be resolved, a repeated key, and (where one document is required) a second document, because a stack overflow
@@ -70,6 +74,9 @@ domain subsystem.
 | `InputLimits.ReadAllBytes(stream, max, what)` | Reads a stream into memory; `InputLimitException` beyond `max`. |
 | `InputLimits.OpenReader(stream, max, what)` | Text reader over a stream that fails beyond `max` bytes. |
 | `InputLimits.OpenBounded(stream, max, what)` | Stream wrapper that fails beyond `max` bytes. |
+| `MessageText.Escape(text)` | The text with control characters escaped; never shortened; null is empty. |
+| `MessageText.Sanitize(text, maxLength)` | The escaped text cut at `maxLength` with an ellipsis. |
+| `MessageText.DescribeList(items, maxItems, maxLength)` | The first items, sanitized, then `and N more`. |
 | `YamlLoader.Load(text, singleDocument)` | Loads the first YAML document as a node tree; `YamlException` if risky. |
 | `YamlLoader.CreateOptions(unmapped)` | The fixed options (Core schema, nesting 64, alias expansion 100,000). |
 | `YamlLoader.Describe(exception)` | The reason of a `YamlException` and its position, counted from one. |
@@ -149,6 +156,7 @@ file-system and compression APIs.
 | Modeling | Uses `IFileContainer`, `DirectoryFileContainer`, and `ZipFileContainer` to abstract file |
 | | access across asserters, enabling the full assertion suite for both on-disk and zip files. |
 | | The text, JSON, YAML, XML, HTML, and zip asserters read through `InputLimits` and take its limits. |
+| | The text, JSON, XML, and HTML asserters echo a parser or archive reason only through `MessageText`. |
 | | `FileAssertYamlAssert` loads through `YamlLoader`. |
 | | `FileAssertPdfAssert` uses `EnvironmentTemplate` to resolve the `password` of a `pdf:` block. |
 | Configuration | `FileAssertConfigSchema` and `FileAssertConfig` load the configuration through `YamlLoader`. |
@@ -181,3 +189,7 @@ file-system and compression APIs.
   YAML, and an unbounded load would end the process (stack overflow) or exhaust memory (alias bomb) for a hostile file,
   so the bounded options, the alias and duplicate-key checks, and the position conversion live in one unit that all of
   them call. The limits are constants and no configuration can raise them.
+- **`MessageText` in Utilities, applied at the source**: A message line is the unit of the log, and the text of an
+  archive entry or of a third-party parser message is not under the control of the tool. Escaping it once, where the
+  message is built, covers every sink (console, log file, results) without changing the sinks, and one unit gives every
+  subsystem the same rule and the same length bounds.

@@ -7,19 +7,31 @@ Requirements for this OTS item are defined in the PdfKit.Signing OTS Software Re
 
 PdfKit.Signing is the PDF digital signature library used by FileAssert to verify the signatures of PDF
 documents under test for `pdf:` assertions, and by the test fixtures to sign documents. The verification of
-the byte range, the digest, and the signature, the classification of the changes that follow a signature,
-the report of whether a signature covers the whole file, the evaluation of the signer certificate chain
-under a policy of the caller, the report of an incomplete verification, the verification of an encrypted
-document with a password, and the signing of a document with a local certificate are required.
+the byte range, the digest, and the signature, the classification of the changes that follow a signature
+(the modification level of each signature, with a permitted later change such as a second signature leaving
+the earlier signature intact), the report of whether a signature covers the whole file, the listing of a
+document timestamp among the signatures, the evaluation of the signer certificate chain under a policy of the
+caller as given (no revocation check and no download), the judging of a time-stamping authority chain with the
+signer policy at the time the token certifies (a document timestamp trusted only when that chain validates, an
+untrusted authority of a signature timestamp a warning only), the report of an incomplete verification, the
+verification of an encrypted document with a password and distinct failure codes for a missing and a wrong
+password, the bound on the input size read from a stream, and the signing of a document with a local
+certificate, also a document that is already signed, are required.
 
 ### Verification Approach
 
-PdfKit.Signing is verified indirectly through FileAssert's own test suite, in the tests of the
-`FileAssertPdfSignatureChecks` unit that carry `PdfKitSigning` in their name, and in the unit scenarios that
-exercise it through the signature checks. Each scenario names a specific FileAssert test and records its
-result in a TRX file. Every certificate is created in memory by the test and signs only that test's
-documents: no certificate is installed into a store and no key material is written to disk or checked in. A
-passing CI run for all scenarios constitutes evidence that the requirement is satisfied.
+PdfKit.Signing is verified indirectly through FileAssert's own test suite and by pin tests that call the
+library directly. The evidence is of three kinds: the tests of the `FileAssertPdfSignatureChecks` unit that
+carry `PdfKitSigning` in their name and its other unit scenarios that exercise the library through the
+signature checks; the `FileAssertPdfAssert` scenario that shows a password failure of the signature
+verification in the log (`FileAssertPdfAssert_RunSignatureChecks_Failure_NoPasswordInLog`); and the pin tests
+of the OTS test class (`PdfKitSigning_*`), which verify what the unit tests cannot show on their own with an
+in-process time-stamping authority and certificate hierarchies created for the test. Each scenario names a
+specific FileAssert test and records its result in a TRX file. Every certificate is created in memory by the
+test and signs only that test's documents: no certificate is installed into a store, no key material is
+written to disk or checked in, and no test uses the network (the test that proves that no download is made
+listens on the loopback interface and observes that nothing connects). A passing CI run for all scenarios
+constitutes evidence that the requirement is satisfied.
 
 ### Test Environment
 
@@ -84,12 +96,139 @@ password exception.
 **Expected**: The log describes the failure by its code, and neither the wrong password nor the right one is
 in it. The test passes and the result appears in the TRX output.
 
-#### FileAssertPdfSignatureChecks_Apply_CountTwoSignatures_WithinBounds_NoError
+#### PdfKitSigning_Sign_SecondSignature_BothSignaturesIntact
 
-**Scenario**: FileAssert signs a document with a second certificate after the first signature, which the test
-fixture needs to check counts and the coverage of the file.
+**Scenario**: The OTS pin test signs a document, signs the result with a second certificate, and verifies it.
 
-**Expected**: The test passes and the result appears in the TRX output.
+**Expected**: The bytes of the document with two signatures start with the bytes of the document with one (an
+incremental update), it has two signatures with different field names, both are intact, and all signatures are
+intact. The test passes and the result appears in the TRX output.
+
+#### PdfKitSigning_LaterChanges_ModificationLevelIsReportedPerSignature
+
+**Scenario**: The OTS pin test verifies a document with one signature, a document with two signatures, and a
+signed document whose title was changed by an incremental update.
+
+**Expected**: The single signature has no later changes (the none level); of the two signatures the first has the
+signatures level and the second the none level; the signature followed by the title change has the other level
+and its changes are not permitted. The test passes and the result appears in the TRX output.
+
+#### PdfKitSigning_LaterChanges_PermittedSecondSignature_KeepsFirstIntact
+
+**Scenario**: The OTS pin test verifies a document with two signatures.
+
+**Expected**: The first signature is intact with permitted changes and a level other than none, and does not
+cover the whole file; the second covers the whole file; all signatures are intact. The test passes and the result
+appears in the TRX output.
+
+#### FileAssertPdfSignatureChecks_Apply_TrustedSecondSignatureUntrusted_NamesOnlyThatSignature
+
+**Scenario**: FileAssert verifies a document with two signatures whose policy trusts only the first signer.
+
+**Expected**: Only the second signature is named as not trusted, so the first signature stayed intact and trusted
+after the second was added. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfSignatureChecks_Apply_ValidLaterDisallowedChange_ReportsDisallowedChanges
+
+**Scenario**: FileAssert verifies a signed document whose title was changed by an incremental update.
+
+**Expected**: The signature is reported as not valid with a reason that names the changes. The test passes and the
+result appears in the TRX output.
+
+#### PdfKitSigning_DocumentTimestamp_IsListedAmongSignatures
+
+**Scenario**: The OTS pin test adds a document timestamp, issued by an in-process time-stamping authority, to a
+signed document and to a document without a signature, and verifies both.
+
+**Expected**: The signed document lists two entries, the approval signature and then the document timestamp, both
+intact, with a valid timestamp token for the second; the other document lists one entry, a document timestamp that
+is intact and covers the whole file. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfSignatureChecks_Apply_DocumentTimestamp_IsCountedAsSignature
+
+**Scenario**: FileAssert applies the `count` check to a document that holds one document timestamp.
+
+**Expected**: A count of exactly one passes and a maximum of zero fails, so the timestamp counts as a signature. The
+test passes and the result appears in the TRX output.
+
+#### PdfKitSigning_Trust_DocumentTimestamp_TrustedOnlyWhenAuthorityChainValidates
+
+**Scenario**: The OTS pin test verifies one document timestamp without a chain policy, with a custom root policy that
+trusts its authority, and with one that trusts an unrelated authority.
+
+**Expected**: The entry is intact in all three cases. Without a policy it has no chain and is not trusted; with the
+authority trusted its chain is valid and it is trusted; with the other authority its chain is not valid, it is not
+trusted, and it has an untrusted-certificate issue. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfSignatureChecks_Apply_TrustedDocumentTimestampWithTrustedAuthority_NoError
+
+**Scenario**: FileAssert applies the `trusted` check to a document timestamp under a policy that trusts the authority.
+
+**Expected**: No error is reported. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfSignatureChecks_Apply_TrustedDocumentTimestampWithUntrustedAuthority_NamesAuthority
+
+**Scenario**: FileAssert applies the `trusted` check to a document timestamp under the offline operating system policy,
+which does not trust the test authority.
+
+**Expected**: The error names a time-stamping authority certificate that is not trusted, not a signer certificate. The
+test passes and the result appears in the TRX output.
+
+#### PdfKitSigning_Trust_DocumentTimestampAuthorityExpiredSinceToken_IsJudgedAtTokenTime
+
+**Scenario**: The OTS pin test issues a document timestamp that certifies a time in 2020 from an authority whose
+certificate was valid only in 2020 and has expired since, and verifies it with a custom root policy that trusts the
+authority, once without a policy for authorities and once with that same policy given as the policy for authorities.
+
+**Expected**: The certified time is the time of the token. With no policy for authorities the entry is intact and
+trusted (the chain is judged at the certified time); with the policy given for authorities, which is used as given
+with its own time, the entry is intact and not trusted. The test passes and the result appears in the TRX output.
+
+#### PdfKitSigning_Trust_SignatureTimestampWithUntrustedAuthority_IsWarningOnly
+
+**Scenario**: The OTS pin test signs a document with a signature timestamp from an in-process authority, and verifies it
+under a policy that trusts the signer only and under a policy that trusts the signer and the authority.
+
+**Expected**: In both cases the signature is intact and trusted. With the authority untrusted the timestamp is valid
+but its chain is not, and one untrusted-certificate issue of warning severity is added; with the authority trusted
+its chain is valid and there is no such issue. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfSignatureChecks_Apply_TrustedSignatureWithUntrustedSignatureTimestamp_SignerTrustDecides
+
+**Scenario**: FileAssert applies the `trusted` check to a signature whose signer the policy trusts and whose signature
+timestamp is from an authority it does not trust.
+
+**Expected**: No error is reported, because the trust of the signer decides. The test passes and the result appears in
+the TRX output.
+
+#### PdfKitSigning_Trust_CaIssuedLeafWithUnreachableCdpAndAia_OfflinePolicyIsHonored
+
+**Scenario**: The OTS pin test creates a root, an intermediate, and a signer certificate whose extensions name a
+revocation list, a status service, and an issuer download at a loopback address where a listener accepts no request. It
+signs one document with the intermediate embedded and one without, and verifies both under a custom root policy with no
+revocation check and downloads disabled.
+
+**Expected**: The document with the intermediate is intact and trusted; the one without is intact and not trusted; and
+the listener saw no connection, so nothing was checked or downloaded. The test passes and the result appears in the TRX
+output.
+
+#### PdfKitSigning_Password_MissingAndWrongPassword_RaiseDistinctPasswordFailures
+
+**Scenario**: The OTS pin test verifies an encrypted document without a password and with a wrong password.
+
+**Expected**: Both raise a `PdfPasswordException`, with the password-required code for the first and the
+password-incorrect code for the second, and the message of the second does not hold the wrong password. The test passes
+and the result appears in the TRX output.
+
+#### PdfKitSigning_Verify_StreamLongerThanMaxInputSize_IsRefusedBeforeBufferingIt
+
+**Scenario**: The OTS pin test verifies a signed document, longer than 1024 bytes, from a seekable stream and from a
+stream that cannot seek, with the maximum input size set to 1024 bytes, and verifies the same document under the default
+limit.
+
+**Expected**: Both are refused with a format exception that names the maximum input size; the seekable stream was not
+read at all, and at most 1025 bytes were read from the other; the default limit accepts the document. The test passes
+and the result appears in the TRX output.
 
 #### FileAssertPdfSignatureChecks_Apply_TrustedWithCustomRoot_NoError
 

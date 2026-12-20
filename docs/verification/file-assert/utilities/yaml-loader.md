@@ -25,7 +25,8 @@ promptly instead of expanding.
 
 #### Dependencies
 
-`YamlLoader` depends on SharpYaml, which is used directly. No mocking is needed at this level.
+`YamlLoader` depends on SharpYaml, which is used directly, and on `MessageText` (escaping and bounding of the echoed
+text), which is also used directly. No mocking is needed at this level.
 
 #### Test Scenarios
 
@@ -132,6 +133,41 @@ then quoted.
 
 **Expected**: A `YamlException` with the reason `Duplicate key a`, at the position of the second key counted from one.
 
+**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`, `FileAssert-YamlLoader-KeysComparedByText`.
+
+##### YamlLoader_Load_DuplicateKeyInLaterDocument_ThrowsYamlException
+
+**Scenario**: A valid first document followed by a second document whose top-level mapping repeats a key.
+
+**Expected**: A `YamlException` with the reason `Duplicate key <key>`, at the position of the second occurrence in the
+second document (a line after the document marker), although only the first document would be returned.
+
+**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
+
+##### YamlLoader_Load_DuplicateKeyInNestedMappingOfLaterDocument_ThrowsYamlException
+
+**Scenario**: A valid first document followed by a document with a nested mapping, inside a sequence, that repeats a
+key.
+
+**Expected**: A `YamlException` with the reason `Duplicate key <key>` at the second occurrence.
+
+**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
+
+##### YamlLoader_Load_SameKeyInDifferentDocuments_Loads
+
+**Scenario**: Two documents that each hold the key `a` once.
+
+**Expected**: The text loads and returns the first document: a key that another document holds is not a repeat.
+
+**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
+
+##### YamlLoader_Load_SameKeyInDifferentMappings_Loads
+
+**Scenario**: A document in which the key `a` appears once in each of a mapping, a nested mapping, and two mappings that
+are items of a sequence.
+
+**Expected**: The document loads: a key that another mapping holds is not a repeat.
+
 **Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
 
 ##### YamlLoader_Load_DistinctKeys_AreNotDuplicates
@@ -141,15 +177,57 @@ then quoted.
 **Expected**: The mapping loads with four entries; a text that differs is not a duplicate and a non-scalar key is never
 compared.
 
+**Requirement coverage**: `FileAssert-YamlLoader-KeysComparedByText`.
+
+##### YamlLoader_Load_AliasOfScalarAsKey_IsComparedByText
+
+**Scenario**: A key that is an alias of an anchored scalar, followed by a plain key with the text of that scalar.
+
+**Expected**: A `YamlException` with the reason `Duplicate key k` at the position of the second key.
+
+**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
+
+##### YamlLoader_Load_RepeatedNullKey_ThrowsYamlException
+
+**Scenario**: A theory of documents that write the key `~`, the key `null`, or a key with no text twice.
+
+**Expected**: A `YamlException` whose reason starts with `Duplicate key`: a null key is compared by its text like any
+other.
+
+**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
+
+##### YamlLoader_Load_DifferentNullSpellingsAsKeys_AreNotDuplicates
+
+**Scenario**: The keys `~` and `null` in one mapping.
+
+**Expected**: The mapping loads with two entries.
+
 **Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
 
 ##### YamlLoader_Load_LongDuplicateKey_MessageIsTruncated
 
 **Scenario**: A key of 100,000 characters written twice.
 
-**Expected**: The reason holds the first 64 characters of the key followed by `...`.
+**Expected**: The reason holds the first 80 characters of the key (`MessageText.MaxNameLength`) followed by `...`.
 
-**Requirement coverage**: `FileAssert-YamlLoader-DuplicateKeys`.
+**Requirement coverage**: `FileAssert-YamlLoader-EchoedTextSafe`.
+
+##### YamlLoader_Load_DuplicateKeyWithEscapedLineFeed_MessageIsEscaped
+
+**Scenario**: A quoted key written twice whose text holds an escaped line feed and a forged second line of text.
+
+**Expected**: The reason is one line: the line feed appears as the two characters `\n`, so the key cannot forge a line
+of a message.
+
+**Requirement coverage**: `FileAssert-YamlLoader-EchoedTextSafe`.
+
+##### YamlLoader_Load_UnknownAliasWithLongName_MessageIsBounded
+
+**Scenario**: An alias of an anchor that is not defined, whose name is 100,000 characters long.
+
+**Expected**: The reason holds at most the first 80 characters of the alias name followed by `...`.
+
+**Requirement coverage**: `FileAssert-YamlLoader-EchoedTextSafe`.
 
 ##### YamlLoader_Load_MultipleDocuments_ReturnsFirst
 
@@ -232,3 +310,11 @@ null failure.
 `ArgumentNullException`.
 
 **Requirement coverage**: `FileAssert-YamlLoader-Positions`, `FileAssert-YamlLoader-NullArguments`.
+
+##### YamlLoader_Describe_ReasonWithControlCharacters_IsEscaped
+
+**Scenario**: A failure built from a message that holds a line feed and a NUL character, with a start mark.
+
+**Expected**: The returned text is one line: the characters appear as `\n` and `\u0000`, followed by the position.
+
+**Requirement coverage**: `FileAssert-YamlLoader-EchoedTextSafe`.

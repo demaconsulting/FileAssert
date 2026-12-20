@@ -7,7 +7,7 @@
 `YamlLoader` loads YAML text into the SharpYaml node tree (`YamlElement`) through bounded APIs only, and refuses, as an
 ordinary `YamlException` with a position, every construct that cannot be loaded safely or unambiguously: a document
 nested too deeply, a document whose aliases expand to too many nodes, an alias that cannot be resolved, a key that a
-mapping repeats, a syntax error in any document, and (when the caller asks) a second document.
+mapping repeats in any document, a syntax error in any document, and (when the caller asks) a second document.
 
 FileAssert reads YAML that it does not control: the `.fileassert.yaml` configuration may be generated or damaged, and
 the files under test are build outputs and downloaded packages. Two hazards end the run if the library is allowed to see
@@ -24,7 +24,6 @@ internal static class YamlLoader
 {
     internal const int MaxNestingDepth = 64;
     internal const int MaxAliasExpansion = 100_000;
-    internal const int MaxKeyEchoLength = 64;
 
     internal static YamlSerializerOptions CreateOptions(
         JsonUnmappedMemberHandling unmappedMembers = JsonUnmappedMemberHandling.Skip);
@@ -38,13 +37,15 @@ internal static class YamlLoader
 | :----- | :---------- |
 | `MaxNestingDepth` | The fixed nesting limit: 64 levels of mappings and sequences. |
 | `MaxAliasExpansion` | The fixed limit on the nodes that aliases expand to: 100,000. |
-| `MaxKeyEchoLength` | The longest key or alias text (64 characters) that a message echoes. |
 | `CreateOptions(unmappedMembers)` | The options of every load: Core schema, the two limits, member handling. |
 | `Load(text, singleDocument)` | Loads the first document; `null` for an empty or comment-only stream. |
-| `Describe(exception)` | The reason of a `YamlException`, then `(line L, column C)` counted from one. |
+| `Describe(exception)` | The reason of a `YamlException` (control characters escaped), then the position. |
 | `PositionOf(node)` | The start of a node as a line and a column counted from one. |
-| `CheckEvents` | Private: the events pass (syntax, document count, aliases per document). |
-| `CheckDuplicateKeys` / `CheckMapping` | Private: the iterative walk that refuses a repeated key. |
+| `CheckEvents` | Private: the events pass (syntax, documents, aliases, repeated keys). |
+
+A key or an alias name that a message echoes is escaped and cut to `MessageText.MaxNameLength` (80) characters by
+`MessageText.Sanitize`; the reason that `Describe` returns is escaped and bounded by `MessageText.Sanitize` with its
+default length.
 
 #### Algorithm
 
@@ -57,16 +58,20 @@ internal static class YamlLoader
    document throws a `YamlException` at its start when `singleDocument` is true ("The configuration holds more than one
    YAML document"). Every node event with an anchor adds it to the set; an `AnchorAlias` whose name is not in the set
    throws `YamlException` at the alias ("Alias '*name' references an unknown anchor"). A syntax error anywhere in the
-   text is the parser's own `YamlException`, so a defect in a later document fails the load.
+   text is the parser's own `YamlException`, so a defect in a later document fails the load. The same pass finds
+   **repeated keys** in every document. It keeps a stack with one frame per open mapping or sequence: a frame records
+   whether the next node of a mapping is a key or a value, and a mapping frame holds the set of the ordinal key texts
+   seen so far. A `MappingStart` or `SequenceStart` pushes a frame, `MappingEnd` and `SequenceEnd` pop it, and every
+   node event (a scalar, an alias, or the start of a collection) in key position is a key. A scalar key whose text is
+   already in the set of its mapping throws `YamlException` at that key ("Duplicate key name", the key escaped and cut
+   to 80 characters followed by `...` when longer). A key that is an alias of an anchored scalar is compared as that
+   scalar (the pass keeps the text of each anchored scalar). A key that is a collection is never compared. The stack is
+   bounded by the nesting limit and the sets by the size of the text, and no recursion is used. A new mapping has a new
+   set, so a key that another mapping or another document also holds is not a repeat.
 3. **First document.** `YamlSerializer.Deserialize<YamlElement>(text, CreateOptions())` builds the tree of the first
    document with the nesting limit, the alias expansion limit, and the library's detection of a collection that
    contains itself. It reads only the first document, which is why step 2 reads the rest.
-4. **Duplicate keys** (`CheckDuplicateKeys`). An explicit stack walks the tree (no recursion, and the tree is bounded by
-   the alias expansion limit). For each mapping a set of ordinal key texts is kept; a plain or quoted scalar key that is
-   already in the set throws `YamlException` at the second key ("Duplicate key name", the key cut to 64 characters
-   followed by `...` when longer). A key that is not a scalar is never compared. Keys and values are pushed by
-   enumeration only.
-5. The root is returned. An empty or comment-only text returns `null`; a document that holds only a marker (`---`) is an
+4. The root is returned. An empty or comment-only text returns `null`; a document that holds only a marker (`---`) is an
    empty scalar.
 
 #### Design Decisions
@@ -87,10 +92,14 @@ internal static class YamlLoader
 - **Events first, then the tree.** The deserializer reads only the first document and ignores the rest, even a
   malformed one, and it checks aliases of the first document only. Reading the whole text as events first keeps the
   behavior that a defect in any document fails the file, and counts documents for the configuration.
-- **Duplicate keys are refused here.** The node tree loads a mapping with a repeated key and then throws
-  `ArgumentException` for every keyed lookup of it, even of a missing key. Refusing it once, with the position of the
-  second key, means every reader enumerates mappings and never looks a key up. Later documents of a multi-document file
-  are checked for syntax only; the duplicate check covers the first document, which is the one that is used.
+- **Duplicate keys are refused here, in every document.** The node tree loads a mapping with a repeated key and then
+  throws `ArgumentException` for every keyed lookup of it, even of a missing key. Refusing it once, with the position of
+  the second key, means every reader enumerates mappings and never looks a key up. A mapping that repeats a key is not
+  valid YAML, so the check covers every document, in the same pass that already parses every document, as a syntax
+  error in a later document does. One mechanism (the events pass) does the check, so a document is not walked twice.
+- **Echoed text is escaped and bounded.** A key or an alias name comes from the file and can be very long or contain an
+  escaped control character, so a message echoes it only through `MessageText.Sanitize`. The reason of a
+  `YamlException` can quote text of the input too, so `Describe` escapes its control characters.
 - **Positions count from one.** SharpYaml counts lines and columns from zero and prefixes its messages with its own
   position; `Describe` and `PositionOf` convert in one place, so every position a user sees counts from one and an
   off-by-one is a single defect. A node produced from an alias keeps the position of the anchor it copies.
@@ -106,15 +115,17 @@ internal static class YamlLoader
 | Nesting beyond 64 levels | `YamlException`: "The maximum nesting depth of 64 has been exceeded." |
 | Aliases expand beyond 100,000 nodes | `YamlException`: "Aliases expand to more than 100000 nodes." |
 | An alias has no anchor in its document, or contains itself | `YamlException` at the alias. |
-| A mapping repeats a scalar key | `YamlException` at the second key: `Duplicate key <key>`. |
+| A mapping repeats a scalar key, in any document | `YamlException` at the second key: `Duplicate key <key>`. |
 | A second document when `singleDocument` is true | `YamlException` at the start of the second document. |
 | `node` of `PositionOf`, or `exception` of `Describe`, is null | `ArgumentNullException`. |
 
 #### Dependencies
 
-- SharpYaml (OTS): `Parser.CreateParser`, the parsing events, `YamlSerializer.Deserialize<YamlElement>`,
+- SharpYaml (OTS): `Parser.CreateParser`, the parsing events (`DocumentStart`, `Scalar`, `AnchorAlias`,
+  `MappingStart`/`MappingEnd`, `SequenceStart`/`SequenceEnd`), `YamlSerializer.Deserialize<YamlElement>`,
   `YamlSerializerOptions`, `YamlElement`/`YamlValue`/`YamlMapping`/`YamlSequence`, `YamlException`, and `Mark`. See the
   SharpYaml OTS design.
+- `MessageText` (escapes and bounds the key, alias name, and reason that a message echoes).
 - `System.Text.Json.Serialization.JsonUnmappedMemberHandling`, the option type of SharpYaml for an unmapped key.
 
 #### Callers

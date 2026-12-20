@@ -138,6 +138,8 @@ file-type assert units, keeping `FileAssertFile` free of rule-application logic.
 - **Delegates to**: `FileAssertRule.Apply` for each content rule.
 - **Configuration dependency**: `FileAssertRuleData` DTOs from the Configuration subsystem.
 - **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
+- **Utilities dependency**: `MessageText.Sanitize` for every parser or archive reason echoed in an error, so a
+  line feed in the reason cannot forge a further message line (see *MessageText Design*).
 
 #### Callers
 

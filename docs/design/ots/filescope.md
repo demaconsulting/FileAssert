@@ -23,9 +23,9 @@ OTS software item.
 | `GlobPattern.Parse`, `GlobOptions.Default` | Compile the pattern once at load; a bad one raises `PathException` |
 | `GlobPattern.IsMatch` | Decide from the entry name alone whether a file of a directory or zip is selected |
 | `Scope.Trusted()` | A scope over the working directory that follows links, with no roots; output files only |
-| `Scope.WriteAllText` | Writes a results file in one step (temporary file and rename), creating folders |
-| `Scope.CreateOrReplace` | Opens the log as a new empty file that replaces the previous one, as a write stream |
-| `ScratchDirectory`, `LinkKind` (tests only) | Fixtures for tests that need real folders, hard links, and junctions |
+| `Scope.WriteAllText` | Writes a results file in one step as UTF-8 without a byte-order mark, creating folders |
+| `Scope.CreateOrReplace` | Opens the log as an empty file that replaces the previous one, creating folders |
+| `ScratchDirectory`, `LinkKind` (tests only) | Fixtures: real folders, hard links, symbolic links, junctions |
 
 ### Integration Pattern
 
@@ -38,20 +38,25 @@ the base folder and is not absolute, a trailing slash or final `**` selects the 
 configurations written for earlier releases keep their meaning. The directory and the zip container list their own
 entries and `FileAssertFile` matches the names in memory, so both use one engine and a pattern is always
 relative to the listed folder: its text cannot name a path outside it. The listing itself follows links (a link
-can make an outside file visible, by design; FileAssert is a trusted tool). The matches are sorted with an
-ordinal comparison.
+can make an outside file visible, by design; FileAssert is a trusted tool). FileAssert sorts the matches itself with an
+ordinal comparison; the matcher does not order anything. A pattern that the matcher refuses (a recursive wildcard
+inside a segment, an unclosed class, a parent segment after a wildcard, an empty pattern) raises a `PathException`, an
+argument exception, when the pattern is compiled; `FileAssertFile.Create` turns it into a configuration error that names
+the pattern and the test.
 
 `PathHelpers` is the only unit that writes output: it opens `Scope.Trusted()` for the duration of one call (the scope
 holds no operating-system handle, so disposing it does not affect a stream it returned) and calls `WriteAllText` for a
-results file or `CreateOrReplace` for the log stream. The scope is always trusted and never contained: the user names
-the output location, so no root applies, and a contained scope would cost handle-based walks that give no benefit
-here. The FileScope banned-API analyzer option is not enabled.
+results file or `CreateOrReplace` for the log stream. Both replace the destination as a name: a symbolic link or a hard
+link at the destination is replaced and never written through, so its target keeps its content (the pin tests exercise
+hard links on every machine and symbolic links where the machine can create one). The scope is always trusted and never
+contained: the user names the output location, so no root applies, and a contained scope would cost handle-based walks
+that give no benefit here. The FileScope banned-API analyzer option is not enabled.
 
-FileAssert keeps FileScope's default `Durable` setting. A durable `WriteAllText` flushes the content before the
-replacement and, on Linux and macOS, flushes the destination folder after it, so the replacement itself survives a
-power loss or an operating-system crash there; a durable `CreateOrReplace` likewise flushes the folder on Linux and
-macOS after replacing the file, and the content of the log stream stays the caller's to flush. Windows flushes no
-folder.
+FileAssert keeps FileScope's default `Durable` setting and does not depend on what it adds beyond an atomic replacement
+(the library documents a folder flush after the replacement on Linux and macOS; it is a power-loss guarantee that no
+FileAssert requirement states and no test here observes). What FileAssert requires of an output write is atomic
+replacement of the destination as a name, folder creation, UTF-8 text without a byte-order mark, and, for the log
+stream, content that is in the file as soon as it is flushed.
 
 FileAssert deliberately does not use FileScope for on-disk traversal (`Scope.Glob`), nor to read the configuration
 file or the matched files; those remain plain `System.IO`. The measurements behind that decision are recorded in the

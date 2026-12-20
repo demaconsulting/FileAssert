@@ -68,10 +68,9 @@ internal sealed class FileAssertYamlAssert
     /// <returns>A new <see cref="FileAssertYamlAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when no queries are specified, when a query does not specify a query string, when
-    ///     the query path is malformed (contains leading/trailing dots or consecutive dots), or when a
-    ///     query's min exceeds its max. A query that declares none of count, min, or max is accepted and
-    ///     means "at least one match" at run time.
+    ///     Thrown when no queries are specified, when a query is empty or whitespace, when a query path is malformed
+    ///     (starts or ends with a dot, or contains consecutive dots), or when a query's min exceeds its max. A query
+    ///     that declares none of count, min, or max is accepted and means "at least one match" at run time.
     /// </exception>
     internal static FileAssertYamlAssert Create(IEnumerable<FileAssertQueryData> data, InputLimits? limits = null)
     {
@@ -114,8 +113,9 @@ internal sealed class FileAssertYamlAssert
     ///     At most <see cref="InputLimits.MaxDocumentBytes"/> bytes are read; a larger entry fails the file with a
     ///     message that names the limit. The bytes are decoded as text first (an invalid byte becomes U+FFFD), then
     ///     loaded by <see cref="YamlLoader"/>, whose fixed limits (nesting depth, alias expansion) and refusals (a
-    ///     repeated key, a syntax error in any document) fail the file as one that cannot be parsed, with the reason
-    ///     and the position. Only the first document is queried. Tags are data: a tagged node counts like an
+    ///     repeated key or a syntax error in any document) fail the file as one that cannot be parsed, with the
+    ///     reason and the position. An I/O or access failure fails the file as one that could not be read, without
+    ///     the exception text. Only the first document is queried. Tags are data: a tagged node counts like an
     ///     untagged one.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
@@ -141,7 +141,8 @@ internal sealed class FileAssertYamlAssert
         catch (InputLimitException ex)
         {
             // A fixed limit (document size) is a failure of this file, and the message names the limit and its value
-            context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
+            context.WriteError(
+                $"File '{displayPath}' could not be parsed as a YAML document: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (YamlException ex)
@@ -153,13 +154,16 @@ internal sealed class FileAssertYamlAssert
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            context.WriteError($"File '{displayPath}' could not be parsed as a YAML document");
+            // The file could not be read: say so without the exception text, which can quote an absolute path
+            context.WriteError($"File '{displayPath}' could not be read as a YAML document");
             return;
         }
         catch (InvalidDataException ex)
         {
             // Corrupt archive data fails this file, with the reason
-            context.WriteError($"File '{displayPath}' could not be parsed as a YAML document: {ex.Message}");
+            context.WriteError(
+                $"File '{displayPath}' could not be parsed as a YAML document: " +
+                MessageText.Sanitize(ex.Message));
             return;
         }
 
@@ -178,7 +182,9 @@ internal sealed class FileAssertYamlAssert
     /// <remarks>
     ///     A mapping is searched by enumeration, never by a keyed lookup: a keyed lookup of SharpYaml throws for a
     ///     mapping that holds a key twice, and a key is matched by its text, so <c>1</c> and <c>'1'</c> are both
-    ///     found by the segment <c>1</c>.
+    ///     found by the segment <c>1</c>. The path is split at every dot and each segment must name a key of the
+    ///     mapping reached so far. A sequence part-way along a path ends the match with a count of zero: there is no
+    ///     indexing and no fan-out over the items of a sequence. A key that contains a dot cannot be addressed.
     /// </remarks>
     /// <param name="root">The root YAML node, or null for an empty document.</param>
     /// <param name="query">The dot-notation path to evaluate.</param>

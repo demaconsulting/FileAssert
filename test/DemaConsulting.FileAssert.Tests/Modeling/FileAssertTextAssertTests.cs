@@ -256,6 +256,28 @@ public sealed class FileAssertTextAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a reason that carries a line feed (a hostile entry or parser message) is escaped, so the
+    ///     failure stays one line and cannot forge a further message.
+    /// </summary>
+    [Fact]
+    public void FileAssertTextAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped()
+    {
+        // Arrange - an entry whose stream fails with a message that tries to forge a second line
+        var textAssert = FileAssertTextAssert.Create([new FileAssertRuleData { Contains = "x" }]);
+        using var context = Context.Create(["--silent"]);
+        var container = new FaultingFileContainer(new InvalidDataException("bad\r\nFile 'x' forged"));
+
+        // Act
+        textAssert.Run(context, container, "data");
+
+        // Assert - one failure on one line, with the escaped text
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.DoesNotContain('\n', message);
+        Assert.DoesNotContain('\r', message);
+        Assert.Equal("File 'data' could not be read as text: bad\\r\\nFile 'x' forged", message);
+    }
+
+    /// <summary>
     ///     Runs a text assertion that requires the text <c>a</c> against a file with the given content, under the
     ///     given limits, and returns the errors it wrote.
     /// </summary>

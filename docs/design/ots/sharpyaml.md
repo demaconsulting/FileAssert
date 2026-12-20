@@ -19,8 +19,10 @@ into the tool and ships in its package, so it is classified as a runtime OTS sof
 | Feature | Usage in FileAssert |
 | :--- | :--- |
 | `YamlSerializer.Deserialize<YamlElement>(string, options)` | The node tree of the first document, within the limits |
-| `YamlValue`, `YamlMapping`, `YamlSequence` | The nodes: text, tag, style, start mark; pairs and `Count` |
-| `Parser.CreateParser(TextReader, int)` and events | Whole-text pass: documents, aliases, syntax, depth limit |
+| `YamlValue`, `YamlMapping`, `YamlSequence` | The nodes: text, tag, style, start mark; pairs; enumeration |
+| `Parser.CreateParser(TextReader, int)` | Whole-text pass without a tree, with the depth limit |
+| `DocumentStart`, `AnchorAlias`, `NodeEvent.Anchor`, `Scalar` | Events: documents, aliases, repeated keys |
+| `MappingStart`/`MappingEnd`, `SequenceStart`/`SequenceEnd` | Events: the nesting that tells a key from a value |
 | `YamlSerializer.Deserialize<T>(string, options)` | Reads the configuration into the DTOs; unmapped keys refused |
 | `[JsonPropertyName]` on DTO properties | The YAML key of each property (the schema of the file) |
 | `YamlSerializerOptions` | `MaxDepth`, `MaxAliasExpansion`, `Schema`, `UnmappedMemberHandling` |
@@ -28,27 +30,46 @@ into the tool and ships in its package, so it is classified as a runtime OTS sof
 
 ### Integration Pattern
 
-SharpYaml is an exact-pin NuGet package reference of the main `DemaConsulting.FileAssert` project. All loading goes
-through the `YamlLoader` unit; no other unit calls the library to read YAML text.
+SharpYaml is an exact-pin NuGet package reference of the main `DemaConsulting.FileAssert` project. Every YAML text that
+FileAssert reads (a file under test, and the configuration) is first loaded by the `YamlLoader` unit, which applies the
+fixed limits and every safety rule. Every `YamlSerializerOptions` instance comes from `YamlLoader.CreateOptions`, so no
+other unit states a limit of its own. Only two kinds of call reach the library:
 
-- **The node tree, not the model API.** Untrusted YAML is loaded only with `YamlSerializer.Deserialize<YamlElement>`.
-  The model loader (`YamlStream`, `YamlNode`, `YamlDocument`) has no limit on alias expansion: a small
-  document with nested aliases can exhaust time and memory, so it is never used.
+- the node-tree loads and the events pass of `YamlLoader` (`Deserialize<YamlElement>` and `Parser.CreateParser`), for
+  every file under test and for the schema check of the configuration; and
+- one typed deserialization of the configuration into the Configuration DTOs
+  (`YamlSerializer.Deserialize<FileAssertConfigData>` in `FileAssertConfig`), which uses `YamlLoader.CreateOptions` and
+  is reached only after `YamlLoader.Load` (through the schema check) has accepted the same text.
+
+The behaviors of the library that this design relies on are the following.
+
+- **The node tree, not the model API.** Untrusted YAML is loaded as a node tree only with
+  `YamlSerializer.Deserialize<YamlElement>`. The model loader (`YamlStream`, `YamlNode`, `YamlDocument`) has no limit on
+  alias expansion, so it is never used. The one typed call above is not an untrusted entry point: it deserializes text
+  that has already passed the limits and the rules of `YamlLoader`, with the same limits.
 - **Fixed limits, stated explicitly.** `MaxDepth` is 64 and `MaxAliasExpansion` is 100,000, set on every
   `YamlSerializerOptions` by `YamlLoader.CreateOptions`; the schema is `Core`. A fresh `YamlSerializerOptions` reports
   zero for both limits, which means "the default of the library", so the constants are stated rather than inherited.
   The depth is the only protection between a hostile document and a stack overflow, which ends the process and cannot
-  be caught; a document nested 100,000 levels deep is refused as a `YamlException` ("The maximum nesting depth of 64
-  has been exceeded"), and the same limit applies to the events pass.
+  be caught. The nesting limit is held in two places: the event parser, which `YamlLoader` runs over the whole text
+  first (`Parser.CreateParser(reader, 64)`), and the deserializer. For a deeply nested file the event parser is
+  therefore the refusal that is reached first: a document nested beyond 64 levels is refused as a `YamlException`
+  ("The maximum nesting depth of 64 has been exceeded"). The pin tests drive both with a modest input that is one level
+  past the limit.
 - **Text only, no `Stream` overloads.** The stream overloads decode strictly and throw `DecoderFallbackException` for
   an invalid byte. FileAssert decodes the bytes itself through `InputLimits.OpenReader` (byte order mark detection, an
   invalid byte becomes U+FFFD, a size limit), then calls the library with a string. The configuration text is read with
   `File.ReadAllText`.
-- **First document only.** `Deserialize` reads the first document and ignores the rest, even a malformed one, so
-  `YamlLoader` reads the whole text as events first; a defect in any later document fails the load, and a
-  configuration refuses a second document. The configuration reaches `Deserialize` only through
-  `FileAssertConfig.LoadData`, after `FileAssertConfigSchema.Validate` has applied these rules; the typed
-  deserializer is private to that class, so no entry point (including the fuzz harness) can bypass them.
+- **First document only, and the event stream.** `Deserialize` reads the first document and ignores the rest, even a
+  malformed one, and it checks the aliases of the first document only. `YamlLoader` therefore reads the whole text as
+  events first, without building a tree: a `DocumentStart` event for each document (an implicit first document
+  included), the `Anchor` of each node event, the name of each `AnchorAlias`, the start and end events of each mapping
+  and sequence, and the text and the zero-based start of each scalar. The parser itself accepts an alias of an unknown
+  anchor and a repeated key and reports them as ordinary events, so the checks are FileAssert's: a defect in any later
+  document fails the load, and a configuration refuses a second document. The configuration reaches the typed
+  deserializer only through `FileAssertConfig.LoadData`, after `FileAssertConfigSchema.Validate` has applied these
+  rules; the typed deserializer is private to that class, so no entry point (including the fuzz harness) can bypass
+  them.
 - **Enumeration, never keyed lookup.** A mapping with a repeated key loads (its `Count` includes both), and every
   keyed lookup of it (`TryGetValue`, `ContainsKey`, the indexer), even of a missing key, throws `ArgumentException`.
   `YamlLoader` refuses a repeated key with its position; readers enumerate the key and value pairs.

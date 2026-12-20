@@ -24,6 +24,7 @@ using System.Text;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Tests.Ots;
 using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Signing;
@@ -74,11 +75,12 @@ public sealed class FileAssertPdfSignatureChecksTests
     /// </summary>
     /// <param name="pdf">The bytes of the PDF document, signed or not.</param>
     /// <param name="certificate">The certificate that holds the private key.</param>
+    /// <param name="options">The signature options (for example a time-stamping client), or null for none.</param>
     /// <returns>The bytes of the signed document.</returns>
-    internal static byte[] Sign(byte[] pdf, X509Certificate2 certificate)
+    internal static byte[] Sign(byte[] pdf, X509Certificate2 certificate, PdfSignatureOptions? options = null)
     {
         var signer = new PdfCertificateSigner(certificate);
-        return PdfDocumentSigner.SignAsync(pdf, signer).GetAwaiter().GetResult();
+        return PdfDocumentSigner.SignAsync(pdf, signer, options).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -320,19 +322,30 @@ public sealed class FileAssertPdfSignatureChecksTests
     }
 
     /// <summary>
-    ///     Verifies that a configuration without a trust check never creates the chain policy.
+    ///     Verifies that a configuration without a trust check never creates the chain policy: the options have no
+    ///     chain policy and the factory is not called, also while a file is checked.
     /// </summary>
     [Fact]
-    public void FileAssertPdfSignatureChecks_Create_OnlyCount_DoesNotEvaluateTrust()
+    public void FileAssertPdfSignatureChecks_CreateOptions_NoTrustedCheck_HasNoChainPolicy()
     {
         // Arrange - a factory that fails when it is called
-        static X509ChainPolicy Fail() => throw new InvalidOperationException("The chain policy must not be created");
+        var calls = 0;
+        X509ChainPolicy Fail()
+        {
+            calls++;
+            throw new InvalidOperationException("The chain policy must not be created");
+        }
+
+        var checks = FileAssertPdfSignatureChecks.Create(Signatures(Count(1, 1), valid: true), Fail);
 
         // Act
+        var options = checks.CreateOptions(null);
         var (exitCode, log) = Apply(BuildSignedPdf(), Signatures(Count(1, 1), valid: true), Fail);
 
         // Assert
+        Assert.Null(options.ChainPolicy);
         Assert.True(exitCode == 0, log);
+        Assert.Equal(0, calls);
     }
 
     // ----- count -----
@@ -468,7 +481,7 @@ public sealed class FileAssertPdfSignatureChecksTests
     ///     Verifies that the list of signature messages quotes at most five and counts the rest.
     /// </summary>
     [Fact]
-    public void FileAssertPdfSignatureChecks_Apply_ValidManyProblems_BoundedAtFiveThenCount()
+    public void FileAssertPdfSignatureChecks_DescribeSignatureProblems_ManyProblems_BoundedAtFiveThenCount()
     {
         // Arrange
         var items = Enumerable.Range(1, 8).Select(i => $"signature 'S{i}' is not intact").ToList();
@@ -484,10 +497,10 @@ public sealed class FileAssertPdfSignatureChecksTests
     }
 
     /// <summary>
-    ///     Verifies that a field name from the document is sanitized and shortened before it is quoted.
+    ///     Verifies that a field name from the document is escaped and shortened before it is quoted.
     /// </summary>
     [Fact]
-    public void FileAssertPdfSignatureChecks_Apply_ValidFieldNameWithControlCharacters_Sanitized()
+    public void FileAssertPdfSignatureChecks_FormatFieldName_ControlCharacters_Sanitized()
     {
         // Arrange
         var hostile = "Sig\r\nFile 'x' forged" + new string('a', 100);
@@ -496,12 +509,138 @@ public sealed class FileAssertPdfSignatureChecksTests
         var named = FileAssertPdfSignatureChecks.FormatFieldName(hostile);
         var unnamed = FileAssertPdfSignatureChecks.FormatFieldName(null);
 
-        // Assert
+        // Assert - the control characters are visible escapes, and the name is cut at the bound of a name
         Assert.DoesNotContain('\n', named);
         Assert.DoesNotContain('\r', named);
-        Assert.StartsWith("signature 'Sig  File 'x' forged", named, StringComparison.Ordinal);
+        Assert.StartsWith("signature 'Sig\\r\\nFile 'x' forged", named, StringComparison.Ordinal);
         Assert.EndsWith("...'", named, StringComparison.Ordinal);
+        Assert.Equal("signature '".Length + MessageText.MaxNameLength + "...'".Length, named.Length);
         Assert.Equal("signature '(unnamed)'", unnamed);
+    }
+
+    /// <summary>
+    ///     Creates a signature as PdfKit reports it, with chosen values. PdfKit creates its results itself and its
+    ///     properties can be set only inside the library, so the values are set through reflection; the result is
+    ///     what the verifier returns for a signature with these issues.
+    /// </summary>
+    /// <param name="fieldName">The field name of the signature.</param>
+    /// <param name="kind">The kind of the entry.</param>
+    /// <param name="isIntact">Whether the signature is intact.</param>
+    /// <param name="issues">The issues of the signature.</param>
+    /// <returns>The signature.</returns>
+    private static PdfSignatureInfo CreateSignatureInfo(
+        string fieldName,
+        PdfSignatureKind kind,
+        bool isIntact,
+        params PdfSignatureIssue[] issues)
+    {
+        var info = new PdfSignatureInfo();
+        SetProperty(info, nameof(PdfSignatureInfo.FieldName), fieldName);
+        SetProperty(info, nameof(PdfSignatureInfo.Kind), kind);
+        SetProperty(info, nameof(PdfSignatureInfo.IsIntact), isIntact);
+        SetProperty(info, nameof(PdfSignatureInfo.Issues), issues);
+        return info;
+    }
+
+    /// <summary>
+    ///     Creates a complete verification result with the given signatures.
+    /// </summary>
+    /// <param name="signatures">The signatures.</param>
+    /// <returns>The verification result.</returns>
+    private static PdfSignatureVerification CreateVerification(params PdfSignatureInfo[] signatures)
+    {
+        var verification = new PdfSignatureVerification();
+        SetProperty(verification, nameof(PdfSignatureVerification.Signatures), signatures);
+        return verification;
+    }
+
+    /// <summary>
+    ///     Sets a property with an internal setter.
+    /// </summary>
+    /// <param name="target">The object to change.</param>
+    /// <param name="name">The name of the property.</param>
+    /// <param name="value">The value.</param>
+    private static void SetProperty(object target, string name, object? value)
+    {
+        var property = target.GetType().GetProperty(name);
+        Assert.NotNull(property);
+        property.SetValue(target, value);
+    }
+
+    /// <summary>
+    ///     Applies the checks to a verification result.
+    /// </summary>
+    /// <param name="verification">The verification result.</param>
+    /// <param name="data">The signature configuration.</param>
+    /// <returns>The exit code of the context and the text of its error log.</returns>
+    private static (int ExitCode, string Log) ApplyVerification(
+        PdfSignatureVerification verification,
+        FileAssertPdfSignaturesData data)
+    {
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var checks = FileAssertPdfSignatureChecks.Create(data);
+
+        // The context is disposed before the log is read so that the log writer is flushed
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            checks.Apply(context, "input.pdf", verification);
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty);
+    }
+
+    /// <summary>
+    ///     Verifies that the reason a signature is not intact lists at most five of its error issues, escapes
+    ///     the control characters of each, cuts a long one, and counts the rest, in one line.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_ManyErrorIssues_IntegrityMessageBounded()
+    {
+        // Arrange - eight error issues, one with a forged log line and one very long
+        var issues = new List<PdfSignatureIssue>
+        {
+            new(PdfSignatureIssueKind.DigestMismatch, "first\r\nFile 'x' forged"),
+            new(PdfSignatureIssueKind.InvalidSignature, new string('y', MessageText.MaxTextLength * 3))
+        };
+        issues.AddRange(Enumerable.Range(3, 6).Select(i => new PdfSignatureIssue(PdfSignatureIssueKind.DigestMismatch, $"issue {i}")));
+        var signature = CreateSignatureInfo("Signature1", PdfSignatureKind.Approval, false, [.. issues]);
+
+        // Act
+        var (exitCode, log) = ApplyVerification(CreateVerification(signature), Signatures(valid: true));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        var line = Assert.Single(log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        Assert.EndsWith(
+            "PDF signatures are not valid: signature 'Signature1' is not intact: first\\r\\nFile 'x' forged; " +
+            $"{new string('y', MessageText.MaxTextLength)}...; issue 3; issue 4; issue 5; and 3 more",
+            line,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an incomplete verification gives a neutral message that does not claim a cause the
+    ///     result does not tell, and quotes the first issue of the document.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_Incomplete_MessageIsNeutral()
+    {
+        // Arrange - two signatures and a limit of one
+        using var first = CreateCertificate("First");
+        using var second = CreateCertificate("Second");
+        var bytes = Sign(Sign(BuildPdf(), first), second);
+        var limits = PdfVerificationOptions.Default with { MaxSignatures = 1 };
+
+        // Act
+        var (exitCode, log) = Apply(bytes, Signatures(Count(1, 5), valid: true), limits: limits);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF signatures could not be fully determined", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not read all signature fields", log, StringComparison.Ordinal);
     }
 
     // ----- trusted -----
@@ -596,6 +735,126 @@ public sealed class FileAssertPdfSignatureChecksTests
         // Assert
         Assert.Equal(1, exitCode);
         Assert.Contains("PDF has no digital signatures but trusted signatures are required", log, StringComparison.Ordinal);
+    }
+
+    // ----- timestamps -----
+
+    /// <summary>
+    ///     Verifies that a document timestamp counts as a signature: it satisfies a count of exactly one, and a
+    ///     maximum of zero fails and counts it.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_DocumentTimestamp_IsCountedAsSignature()
+    {
+        // Arrange
+        using var authority = new TestTimestampAuthority();
+        var stamped = authority.AddDocumentTimestamp(BuildPdf());
+
+        // Act
+        var (withinExit, withinLog) = Apply(stamped, Signatures(Count(1, 1)));
+        var (noneExit, noneLog) = Apply(stamped, Signatures(Count(null, 0)));
+
+        // Assert
+        Assert.True(withinExit == 0, withinLog);
+        Assert.Equal(1, noneExit);
+        Assert.Contains("PDF has 1 signature(s) which exceeds the maximum of 0", noneLog, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a document timestamp is trusted when its time-stamping authority chain validates under the
+    ///     chain policy.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_TrustedDocumentTimestampWithTrustedAuthority_NoError()
+    {
+        // Arrange
+        using var authority = new TestTimestampAuthority();
+        var stamped = authority.AddDocumentTimestamp(BuildPdf());
+
+        // Act
+        var (exitCode, log) = Apply(
+            stamped,
+            Signatures(valid: true, trusted: true, coversWholeFile: true),
+            () => CreateCustomRootPolicy(authority.Certificate));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Verifies that a document timestamp of an authority that the policy does not trust is reported as such,
+    ///     naming the time-stamping authority certificate and not a signer, which a document timestamp does not have.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_TrustedDocumentTimestampWithUntrustedAuthority_NamesAuthority()
+    {
+        // Arrange
+        using var authority = new TestTimestampAuthority();
+        var stamped = authority.AddDocumentTimestamp(BuildPdf());
+
+        // Act - the default offline policy trusts only the roots of the machine
+        var (exitCode, log) = Apply(stamped, Signatures(trusted: true));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("time-stamping authority certificate", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("signer certificate", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the trust of a signature is decided by its signer: a timestamp embedded in the signature,
+    ///     whose authority the policy does not trust, adds only a warning and does not fail the check.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_TrustedSignatureWithUntrustedSignatureTimestamp_SignerTrustDecides()
+    {
+        // Arrange - the policy trusts the signer and not the authority
+        using var signer = CreateCertificate("Signer");
+        using var authority = new TestTimestampAuthority();
+        var signed = Sign(BuildPdf(), signer, new PdfSignatureOptions { TimestampClient = authority });
+
+        // Act
+        var (exitCode, log) = Apply(
+            signed,
+            Signatures(valid: true, trusted: true),
+            () => CreateCustomRootPolicy(signer));
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    // ----- order -----
+
+    /// <summary>
+    ///     Verifies that the failures of one file that violates every configured check are written once each, in the
+    ///     fixed order of the checks: count, valid, trusted, and covers-whole-file.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_Apply_AllChecksFail_ReportInFixedOrder()
+    {
+        // Arrange - a changed signature followed by bytes that no signature covers
+        var bytes = AppendTrailingBytes(Tamper(BuildSignedPdf()));
+
+        // Act
+        var (exitCode, log) = Apply(
+            bytes,
+            Signatures(Count(2, null), valid: true, trusted: true, coversWholeFile: true));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        var lines = log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] expectedInOrder =
+        [
+            "PDF has 1 signature(s) which is below the minimum of 2",
+            "PDF signatures are not valid:",
+            "PDF signatures are not trusted:",
+            "PDF no signature covers the whole file:"
+        ];
+        Assert.Equal(expectedInOrder.Length, lines.Length);
+        for (var i = 0; i < expectedInOrder.Length; i++)
+        {
+            Assert.Contains(expectedInOrder[i], lines[i], StringComparison.Ordinal);
+        }
     }
 
     // ----- covers-whole-file -----
@@ -705,8 +964,9 @@ public sealed class FileAssertPdfSignatureChecksTests
     }
 
     /// <summary>
-    ///     Verifies that the verification options pin the change analysis and carry the password and the
-    ///     chain policy only when trust is checked.
+    ///     Verifies that the verification options of both option sets (with and without the trust check) pin the
+    ///     change analysis, the form-fill option, and the password, and that the chain policy exists only when
+    ///     trust is checked.
     /// </summary>
     [Fact]
     public void FileAssertPdfSignatureChecks_CreateOptions_PinsAnalyzeChangesAndPassword()
@@ -717,18 +977,49 @@ public sealed class FileAssertPdfSignatureChecksTests
 
         // Act
         var trustOptions = withTrust.CreateOptions("pw");
-        var plainOptions = withoutTrust.CreateOptions(null);
+        var plainOptions = withoutTrust.CreateOptions("pw");
 
-        // Assert
+        // Assert - both option sets state the analysis, the form-fill option, and the password
         Assert.True(trustOptions.AnalyzeChanges);
         Assert.False(trustOptions.AllowNewSignatureFieldsUnderFormFillCertification);
         Assert.Equal("pw", trustOptions.Password);
+        Assert.True(plainOptions.AnalyzeChanges);
+        Assert.False(plainOptions.AllowNewSignatureFieldsUnderFormFillCertification);
+        Assert.Equal("pw", plainOptions.Password);
+
+        // Assert - the chain policy is the offline one, and only when trust is checked
         Assert.NotNull(trustOptions.ChainPolicy);
         Assert.Equal(X509RevocationMode.NoCheck, trustOptions.ChainPolicy.RevocationMode);
-        Assert.Null(trustOptions.TimestampChainPolicy);
-        Assert.True(plainOptions.AnalyzeChanges);
-        Assert.Null(plainOptions.Password);
         Assert.Null(plainOptions.ChainPolicy);
+    }
+
+    /// <summary>
+    ///     Verifies that no timestamp chain policy is given, so PdfKit judges the chain of a timestamp authority
+    ///     with the signer policy, and that the password is not set when there is none.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfSignatureChecks_CreateOptions_NoTimestampChainPolicy_FallsBackToSignerPolicy()
+    {
+        // Arrange
+        using var signer = CreateCertificate("Signer");
+        using var authority = new TestTimestampAuthority();
+        var checks = FileAssertPdfSignatureChecks.Create(
+            Signatures(trusted: true),
+            () => CreateCustomRootPolicy(signer));
+        var signed = Sign(BuildPdf(), signer, new PdfSignatureOptions { TimestampClient = authority });
+
+        // Act
+        var options = checks.CreateOptions(null);
+        var (exitCode, log) = Apply(signed, Signatures(trusted: true), () => CreateCustomRootPolicy(signer));
+
+        // Assert - no policy of its own, so the authority (which the signer policy does not trust) is judged with
+        // the signer policy, and that does not change the verdict about the signer
+        Assert.Null(options.TimestampChainPolicy);
+        Assert.Null(options.Password);
+        Assert.True(exitCode == 0, log);
+        var verification = PdfSignatureVerifier.Verify(signed, options);
+        var signature = Assert.Single(verification.Signatures);
+        Assert.Contains(signature.Issues, issue => issue.Kind == PdfSignatureIssueKind.UntrustedCertificate);
     }
 
     // ----- incomplete verification -----

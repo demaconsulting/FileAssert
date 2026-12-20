@@ -16,19 +16,31 @@ sections:
                 title: |
                   The InputLimits class shall define the fixed resource limits of a run: 64 MiB of text or JSON
                   content, 16 MiB of XML, HTML, or YAML content, 256 MiB for a nested archive held in memory,
-                  8 GiB of expanded bytes, 500,000 entries, and 128 MiB of central directory per archive, and 1,000 levels of XML or HTML
-                  nesting, and shall offer smaller profiles for tests and for the fuzz harness. It shall also
-                  classify resource-exhaustion exceptions (out of memory, insufficient stack) as fatal, so that
-                  a parser-specific catch can leave them to the safety net of the file.
+                  8 GiB of expanded bytes, 500,000 entries, and 128 MiB of central directory per archive, and
+                  1,000 levels of XML or HTML nesting.
                 justification: |
                   A file under test can be far larger, deeper, or more expanded than any real file, and a
                   parser turns a small input into a very large structure. A single documented set of values,
                   held in one place and not changeable by a configuration, makes the protection predictable,
-                  reviewable, and impossible to disable by accident. The smaller profiles let tests and the
-                  harness exceed a limit without a multi-gigabyte input.
+                  reviewable, and impossible to disable by accident. An element nesting beyond the limit is
+                  reported with the limit and its value, so the user can tell which limit a file exceeded.
+                children:
+                  - FileAssert-InputLimits-ResourceFatal
                 tests:
                   - InputLimits_Default_HasDocumentedValues
-                  - InputLimits_SmallAndFuzzProfiles_AreBelowDefaults
+                  - InputLimits_NestingExceeded_MessageNamesLimit
+
+              - id: FileAssert-InputLimits-ResourceFatal
+                title: |
+                  The InputLimits class shall classify an out-of-memory, insufficient-execution-stack,
+                  stack-overflow, or access-violation exception as a resource-exhaustion failure, and no other
+                  exception as one.
+                justification: |
+                  Resource exhaustion says that a file used more of a resource than the tool can afford, which
+                  is a defect to be seen and not a problem with the data. Telling it apart from an ordinary
+                  parse failure lets a parser-specific handler leave it to the safety net of the file, which
+                  reports it as unexpected, instead of presenting it as an invalid file.
+                tests:
                   - InputLimits_IsResourceFatal_ClassifiesExceptions
 
               - id: FileAssert-InputLimits-BoundedRead
@@ -54,5 +66,4 @@ sections:
                   - InputLimits_BoundedReadStream_Dispose_FollowsLeaveOpen
                   - InputLimits_ReadBudget_SharedBetweenStreams_CountsTotal
                   - InputLimits_ReadBudget_LargeLimit_MessageUsesInvariantSeparators
-                  - InputLimits_NestingExceeded_MessageNamesLimit
                   - InputLimits_Helpers_NullArguments_ThrowArgumentNullException

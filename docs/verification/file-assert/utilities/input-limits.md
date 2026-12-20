@@ -39,20 +39,23 @@ content.
 
 ##### InputLimits_IsResourceFatal_ClassifiesExceptions
 
-**Scenario**: `IsResourceFatal` is asked about out-of-memory (and a derived type), insufficient-stack, and
-access-violation exceptions, and about an invalid-operation, an I/O, and a plain exception.
+**Scenario**: `IsResourceFatal` is asked about out-of-memory (and a derived type), insufficient-stack, stack-overflow,
+and access-violation exceptions, and about an invalid-operation, an I/O, and a plain exception.
 
 **Expected**: The first group is fatal; the second is not.
 
-**Requirement coverage**: `FileAssert-InputLimits-FixedLimits`.
+**Requirement coverage**: `FileAssert-InputLimits-ResourceFatal`.
 
-##### InputLimits_SmallAndFuzzProfiles_AreBelowDefaults
+##### InputLimits_SmallAndFuzzProfiles_HaveDocumentedValues
 
 **Scenario**: The `Small` and `Fuzz` profiles are read.
 
-**Expected**: Their documented values, each below the default, so tests and the harness never need a large input.
+**Expected**: All seven values of the `Small` profile and all six explicit values of the `Fuzz` profile equal the
+documented ones, the `Fuzz` nesting depth equals the default, and every size and count limit of both profiles is below
+the default, so tests and the harness never need a large input.
 
-**Requirement coverage**: `FileAssert-InputLimits-FixedLimits`.
+**Requirement coverage**: None. The profiles are test and harness infrastructure described in the design, not a
+behavior of the tool, so this is supplementary evidence of the values the other tests rely on.
 
 ##### InputLimits_ReadAllBytes_ExactlyAtLimit_Succeeds
 
@@ -116,10 +119,12 @@ returned.
 
 ##### InputLimits_OpenBounded_ForwardsSeeking
 
-**Scenario**: A seekable and a non-seekable stream are wrapped.
+**Scenario**: A seekable stream of four bytes with a limit of six, and a non-seekable stream, are wrapped. The seekable
+wrapper is sought with `Seek` and `Position`, read completely, sought back to the start, and read again.
 
-**Expected**: The wrapper of the seekable stream seeks and reports its length; the other does not seek; neither is
-writable.
+**Expected**: The wrapper of the seekable stream seeks, reports its length, and forwards `Seek` and `Position` to the
+source; the other does not seek; neither is writable. The second read of the four bytes is charged again and throws
+`InputLimitException`, because the total of eight bytes passes the limit of six.
 
 **Requirement coverage**: `FileAssert-InputLimits-BoundedRead`.
 
@@ -154,12 +159,13 @@ nothing remaining. The limit holds for the total.
 
 **Expected**: The message is `The XML document is nested deeper than the fixed limit of 1,000 levels`.
 
-**Requirement coverage**: `FileAssert-InputLimits-BoundedRead`.
+**Requirement coverage**: `FileAssert-InputLimits-FixedLimits` (the nesting limit).
 
 ##### InputLimits_Helpers_NullArguments_ThrowArgumentNullException
 
-**Scenario**: Each helper is called with a null stream or a null description.
+**Scenario**: `ReadAllBytes` and `OpenReader` and `OpenBounded` are each called with a null stream, and again with a
+null description.
 
-**Expected**: `ArgumentNullException`.
+**Expected**: `ArgumentNullException` for every call.
 
 **Requirement coverage**: `FileAssert-InputLimits-BoundedRead`.

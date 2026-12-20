@@ -120,8 +120,8 @@ public sealed class IFileContainerTests
         using var tempDir = new TemporaryDirectory();
         using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
 
-        // Act & Assert
-        Assert.Throws<FileNotFoundException>(() => container.OpenEntry("missing.txt"));
+        // Act & Assert - a missing file is an IOException (the file system reports the more specific type)
+        Assert.ThrowsAny<IOException>(() => container.OpenEntry("missing.txt"));
     }
 
     /// <summary>
@@ -337,7 +337,7 @@ public sealed class IFileContainerTests
     ///     <c>./</c> or <c>..</c> in its name is reported exactly as stored.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_StoredOddNames_AreOpenableUnderReportedNames()
+    public void ZipFileContainer_OpenEntry_StoredOddNames_OpensUnderReportedNames()
     {
         // Arrange - names a Windows archiver or a hand-built archive may store
         var bytes = CreateZipBytes([("back\\slash.txt", "abc"), ("./c.txt", "d"), ("x/../y.txt", "ef")]);
@@ -429,6 +429,284 @@ public sealed class IFileContainerTests
         // Assert
         Assert.Equal([("a.txt", "a.txt"), ("b.txt", "b.txt")], entries);
         Assert.Empty(container.DuplicateNames);
+    }
+
+    /// <summary>
+    ///     Verifies that a stored name that looks like the key of a duplicate (the name, a NUL character, and the
+    ///     archive position) cannot take that key: the keys stay distinct whatever the names are, and every key opens,
+    ///     sizes, and displays its own entry.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NulNameCollidingWithDuplicateKey_KeepsEveryEntryDistinct()
+    {
+        // Arrange - each variant stores a name equal to the key a duplicate of "a" would get at its position,
+        // including a chain of such names, a name that is only the padded key, and a collision with the plain name
+        string[][] variants =
+        [
+            ["a\u00002", "a", "a"],
+            ["a\u00001", "a", "a"],
+            ["a\u00001", "a", "a\u00001\u0000", "a"],
+            ["a\u00001", "a\u00001\u0000", "a\u00001\u0000\u0000", "a", "a"],
+            ["a", "a", "a\u00001", "a\u00002", "a\u00002\u0000"],
+            ["a\\b", "a/b", "a\u0000b", "a/b"]
+        ];
+
+        foreach (var names in variants)
+        {
+            var bytes = CreateZipBytes(names.Select((name, index) => (name, $"content-{index}")));
+            using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+
+            // Act
+            var entries = container.GetFileEntries();
+            var contents = entries.Select(entry => ReadEntry(container, entry.Key)).ToList();
+            var sizes = entries.Select(entry => container.GetEntrySize(entry.Key)).ToList();
+            var displays = entries.Select(entry => container.GetDisplayPath(entry.Key)).ToList();
+
+            // Assert - no entry was dropped or merged, and each key reaches the entry at its own position
+            Assert.Equal(names.Length, entries.Count);
+            Assert.Equal(names.Length, entries.Select(entry => entry.Key).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(names.Select((_, index) => $"content-{index}"), contents);
+            Assert.Equal(contents.Select(content => (long)content.Length), sizes);
+            Assert.Equal(names.Length, displays.Distinct(StringComparer.Ordinal).Count());
+        }
+
+        // Act - the case the review found: a\u00002 is the key that the first duplicate "a" (position 1) would get
+        var collision = CreateZipBytes([("a\u00002", "nul"), ("a", "first"), ("a", "second")]);
+        using var collisionContainer = new ZipFileContainer(new MemoryStream(collision), "archive.zip");
+
+        // Assert - the NUL name keeps its own key, the duplicates get other keys, and the plain name is the first
+        Assert.Equal(["a\u00002", "a", "a"], collisionContainer.GetEntries());
+        Assert.Equal("nul", ReadEntry(collisionContainer, "a\u00002"));
+        Assert.Equal("first", ReadEntry(collisionContainer, "a"));
+        Assert.Equal(new Dictionary<string, int> { ["a"] = 2 }, collisionContainer.DuplicateNames);
+    }
+
+    /// <summary>
+    ///     Verifies that a failure after the archive reader has opened the stream (here a damaged central directory
+    ///     entry, which the reader parses when the entries are first listed) closes the stream before the exception
+    ///     leaves the constructor.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_FailureAfterArchiveOpened_ClosesStream()
+    {
+        // Arrange - the file name length of the central directory entry claims far more than the archive holds
+        var bytes = CreateZipBytes([("a.txt", "x")]);
+        var central = bytes.AsSpan().IndexOf<byte>([0x50, 0x4B, 0x01, 0x02]);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(central + 28), ushort.MaxValue);
+
+        // The premise: the reader opens the archive and fails only when the entries are listed
+        using (var probe = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read, leaveOpen: false))
+        {
+            Assert.Throws<InvalidDataException>(() => probe.Entries.Count);
+        }
+
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip"));
+
+        // Assert - the stream was closed by the container (a closed MemoryStream can no longer be read)
+        Assert.False(stream.CanRead);
+    }
+
+    /// <summary>
+    ///     Verifies that disposing the container closes the stream it was given, and that disposing it again is
+    ///     harmless.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Dispose_ClosesStream()
+    {
+        // Arrange
+        using var stream = new MemoryStream(CreateZipBytes([("a.txt", "x")]));
+        using var container = new ZipFileContainer(stream, "archive.zip");
+        Assert.True(stream.CanRead);
+
+        // Act - the explicit disposal is the subject of the test; the using declarations repeat it harmlessly
+        container.Dispose();
+        var second = Record.Exception(container.Dispose);
+
+        // Assert
+        Assert.False(stream.CanRead);
+        Assert.Null(second);
+    }
+
+    /// <summary>
+    ///     Verifies that an encrypted entry is listed, fails to open as an <see cref="InvalidDataException"/> that
+    ///     names the entry and the reason (with the original exception kept), and leaves the other entries readable.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_OpenEntry_EncryptedEntry_ThrowsInvalidDataExceptionNamingEntry()
+    {
+        // Arrange - the encryption flag is set in both headers of one of two entries
+        var bytes = CreateZipBytes([("secret.txt", "s"), ("plain.txt", "p")]);
+        PatchEntryHeaders(bytes, "secret.txt", flags => (ushort)(flags | 1), null);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => container.OpenEntry("secret.txt"));
+        var plain = ReadEntry(container, "plain.txt");
+
+        // Assert - the entry is listed, the failure names it and the reason, and the other entry is unaffected
+        Assert.Equal(["secret.txt", "plain.txt"], container.GetEntries());
+        Assert.Equal("Zip entry 'secret.txt' is encrypted, which is not supported", ex.Message);
+        Assert.Equal("p", plain);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry that uses a compression method the archive reader does not support fails to open as
+    ///     an <see cref="InvalidDataException"/> that names the entry and the reason.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_OpenEntry_UnsupportedCompressionMethod_ThrowsInvalidDataException()
+    {
+        // Arrange - method 99 (a vendor method) in both headers of one entry
+        var bytes = CreateZipBytes([("odd.txt", "o"), ("plain.txt", "p")]);
+        PatchEntryHeaders(bytes, "odd.txt", null, 99);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => container.OpenEntry("odd.txt"));
+
+        // Assert - the failure names the entry and keeps the reason of the archive reader (its wording is the
+        // runtime's, so only the part that says what is wrong is pinned), and the other entry is unaffected
+        Assert.StartsWith("Zip entry 'odd.txt' could not be opened: ", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("compression method", ex.Message, StringComparison.Ordinal);
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+        Assert.Equal("p", ReadEntry(container, "plain.txt"));
+    }
+
+    /// <summary>
+    ///     Verifies that an entry name with a line feed is shown escaped, in the display path and in the text of the
+    ///     error for a missing entry, so it cannot add a line to a message.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_NameWithLineFeed_IsEscaped()
+    {
+        // Arrange
+        var bytes = CreateZipBytes([("bad\nname.txt", "x")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+
+        // Act
+        var display = container.GetDisplayPath("bad\nname.txt");
+        var missing = Assert.Throws<IOException>(() => container.OpenEntry("no\nsuch.txt"));
+
+        // Assert
+        Assert.Equal("archive.zip > bad\\nname.txt", display);
+        Assert.Equal("Zip entry 'no\\nsuch.txt' not found in 'archive.zip'", missing.Message);
+        Assert.DoesNotContain('\n', display);
+        Assert.DoesNotContain('\n', missing.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the display path finds its entry like <see cref="ZipFileContainer.OpenEntry"/> does: a
+    ///     backslash path resolves to the forward-slash name, and a plain name that is shared is the first entry.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_BackslashPath_ResolvesLikeOpenEntry()
+    {
+        // Arrange - one unshared name and one name that two entries share
+        var bytes = CreateZipBytes([("lib/a.dll", "a"), ("s.txt", "1"), ("s.txt", "2")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+
+        // Act
+        var backslash = container.GetDisplayPath("lib\\a.dll");
+        var forward = container.GetDisplayPath("lib/a.dll");
+        var shared = container.GetDisplayPath("s.txt");
+
+        // Assert
+        Assert.Equal("archive.zip > lib/a.dll", forward);
+        Assert.Equal(forward, backslash);
+        Assert.Equal("archive.zip > s.txt (occurrence 1 of 2)", shared);
+    }
+
+    /// <summary>
+    ///     Verifies that the constructor rejects a null stream and a null display name.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NullArguments_ThrowArgumentNullException()
+    {
+        // Arrange
+        using var stream = new MemoryStream(CreateZipBytes([("a.txt", "x")]));
+
+        // Act and Assert
+        Assert.Throws<ArgumentNullException>(() => new ZipFileContainer(null!, "archive.zip"));
+        Assert.Throws<ArgumentNullException>(() => new ZipFileContainer(stream, null!));
+    }
+
+    /// <summary>
+    ///     Verifies that OpenEntry rejects a null path.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_OpenEntry_NullPath_ThrowsArgumentNullException()
+    {
+        using var container = new ZipFileContainer(new MemoryStream(CreateZipBytes([("a.txt", "x")])), "archive.zip");
+        Assert.Throws<ArgumentNullException>(() => container.OpenEntry(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that GetEntrySize rejects a null path.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetEntrySize_NullPath_ThrowsArgumentNullException()
+    {
+        using var container = new ZipFileContainer(new MemoryStream(CreateZipBytes([("a.txt", "x")])), "archive.zip");
+        Assert.Throws<ArgumentNullException>(() => container.GetEntrySize(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that GetDisplayPath rejects a null path.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_NullPath_ThrowsArgumentNullException()
+    {
+        using var container = new ZipFileContainer(new MemoryStream(CreateZipBytes([("a.txt", "x")])), "archive.zip");
+        Assert.Throws<ArgumentNullException>(() => container.GetDisplayPath(null!));
+    }
+
+    /// <summary>
+    ///     Changes the flags and the compression method in the local and central directory headers of one entry of an
+    ///     archive that was created in memory, to simulate an encrypted entry or an unsupported compression method.
+    /// </summary>
+    /// <param name="archive">The archive bytes, changed in place.</param>
+    /// <param name="entryName">The stored name of the entry (ASCII).</param>
+    /// <param name="flags">Computes the new general-purpose flags from the old, or null to keep them.</param>
+    /// <param name="method">The compression method to store, or null to keep it.</param>
+    internal static void PatchEntryHeaders(byte[] archive, string entryName, Func<ushort, ushort>? flags, ushort? method)
+    {
+        var name = System.Text.Encoding.ASCII.GetBytes(entryName);
+        var patched = 0;
+        for (var i = 0; i + 46 <= archive.Length; i++)
+        {
+            // A local header keeps flags at 6, the method at 8, the name length at 26, and the name at 30; a central
+            // directory header keeps them at 8, 10, 28, and 46
+            var signature = BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(i));
+            var local = signature == 0x04034b50;
+            if (!local && signature != 0x02014b50)
+            {
+                continue;
+            }
+
+            var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(i + (local ? 26 : 28)));
+            var nameStart = i + (local ? 30 : 46);
+            if (nameLength != name.Length || nameStart + nameLength > archive.Length
+                || !archive.AsSpan(nameStart, nameLength).SequenceEqual(name))
+            {
+                continue;
+            }
+
+            var flagsAt = i + (local ? 6 : 8);
+            var oldFlags = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(flagsAt));
+            BinaryPrimitives.WriteUInt16LittleEndian(archive.AsSpan(flagsAt), flags?.Invoke(oldFlags) ?? oldFlags);
+            if (method.HasValue)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(archive.AsSpan(flagsAt + 2), method.Value);
+            }
+
+            patched++;
+        }
+
+        // Both headers of the entry must have been found, or the test would pass without the change
+        Assert.Equal(2, patched);
     }
 
     /// <summary>
@@ -617,6 +895,32 @@ public sealed class IFileContainerTests
         // Assert
         Assert.Equal(["a.txt", "b.txt"], container.GetEntries());
         Assert.Equal("two", ReadEntry(container, "b.txt"));
+    }
+
+    /// <summary>
+    ///     Verifies that the ZIP64 records are consulted when only the disk number of the ordinary end record is the
+    ///     placeholder (the entry count and the directory offset are real there), as the archive reader does: the
+    ///     ZIP64 count decides, and a count over the limit is rejected naming it.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_Zip64DiskNumberPlaceholder_UsesZip64Values()
+    {
+        // Arrange - an archive converted to ZIP64 with an enormous ZIP64 count, whose ordinary end record is then put
+        // back to the real count and offset with only the disk number set to the placeholder
+        var original = CreateZipBytes([("a.txt", "1")]);
+        var realOffset = BinaryPrimitives.ReadUInt32LittleEndian(original.AsSpan(FindEndRecord(original) + 16));
+        var bytes = ToZip64(original, 1UL << 40, null);
+        var end = FindEndRecord(bytes);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(end + 4), ushort.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(end + 10), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(end + 16), realOffset);
+        using var stream = new MemoryStream(bytes);
+
+        // Act
+        var ex = Assert.Throws<InputLimitException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert - the ZIP64 count, not the real count of the ordinary record, was used
+        Assert.Equal("The zip archive holds 1,099,511,627,776 entries, more than the fixed limit of 8 entries", ex.Message);
     }
 
     /// <summary>
@@ -1194,7 +1498,7 @@ public sealed class IFileContainerTests
     ///     reacts to the lie (it may clamp the read or fail it).
     /// </summary>
     [Fact]
-    public void ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted()
+    public void ZipFileContainer_OpenEntry_HeaderSizeLies_ReadsClampedAndCounted()
     {
         // Arrange - 200 KiB of data in an entry whose headers claim only 1 KiB
         var bytes = CreateZipBytes([("lie.txt", new string('a', 200 * 1024))]);
@@ -1232,7 +1536,7 @@ public sealed class IFileContainerTests
     ///     still read by the bytes it holds.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted()
+    public void ZipFileContainer_GetEntrySize_HeaderSizeOverstated_ReportsClaimAndCountsReads()
     {
         // Arrange - 100 bytes of data in an entry whose headers claim 5 KiB
         var bytes = CreateZipBytes([("big.txt", new string('a', 100))]);
@@ -1267,7 +1571,7 @@ public sealed class IFileContainerTests
     ///     is rejected while it is read, naming the limit.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws()
+    public void ZipFileContainer_Constructor_NonSeekableStreamOverNestedLimit_ThrowsInputLimitException()
     {
         // Arrange - an archive of about 8 KiB of incompressible data against a nested limit of 4 KiB
         var bytes = CreateZipBytes([("data.bin", RandomText(8 * 1024))]);
@@ -1284,7 +1588,7 @@ public sealed class IFileContainerTests
     ///     Verifies that a nested archive that cannot seek and is within the limit is read normally.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens()
+    public void ZipFileContainer_Constructor_NonSeekableStreamWithinNestedLimit_Opens()
     {
         // Arrange - a small archive behind a stream that cannot seek
         var bytes = CreateZipBytes([("a.txt", "inner")]);
@@ -1303,7 +1607,7 @@ public sealed class IFileContainerTests
     ///     nested-archive buffer limit, which exists only for streams that must be copied into memory.
     /// </summary>
     [Fact]
-    public void ZipFileContainer_SeekableStream_NotSubjectToNestedLimit()
+    public void ZipFileContainer_Constructor_SeekableStream_NotSubjectToNestedLimit()
     {
         // Arrange - an archive larger than the 4 KiB nested limit, on a seekable stream
         var bytes = CreateZipBytes([("data.bin", RandomText(8 * 1024))]);

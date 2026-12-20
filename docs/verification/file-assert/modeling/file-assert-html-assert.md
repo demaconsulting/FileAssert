@@ -189,6 +189,14 @@ type outside the I/O family.
 
 **Expected**: One error that names the file, says it could not be parsed as an HTML document, and carries the reason.
 
+##### FileAssertHtmlAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read whose message is
+`bad`, a carriage return, a line feed, and `File 'x' forged`.
+
+**Expected**: One error on one line (no carriage return or line feed) that ends with `bad\r\nFile 'x' forged`, the
+line break written as the escapes `\r\n`.
+
 ##### FileAssertHtmlAssert_Run_OutOfMemoryWhileParsing_PropagatesInsteadOfParseError
 
 **Scenario**: The entry stream throws an `OutOfMemoryException` on its first read, and in a second run a plain

@@ -130,7 +130,7 @@ internal sealed class FileAssertXmlAssert
         {
             // A fixed limit (content size or element nesting) is a failure of this file, and the message names the
             // limit and its value
-            context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
@@ -142,7 +142,7 @@ internal sealed class FileAssertXmlAssert
         {
             // Corrupt archive data fails this file, and so does the argument error that
             // the XML reader raises for some malformed byte sequences; both carry the reason
-            context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be parsed as an XML document: {MessageText.Sanitize(ex.Message)}");
             return;
         }
 

@@ -106,11 +106,17 @@ Error: pattern '<Pattern>' in test '<TestName>' matched no files in '<archive>'
 Pattern '<Pattern>' matched <n> file(s), but expected at least <Min>
 Pattern '<Pattern>' matched <n> file(s), but expected at most <Max>
 Pattern '<Pattern>' matched <n> file(s), but expected exactly <Count>
+Pattern '<Pattern>' matched <n> file(s), but expected at least <Min> in '<archive>'
+Pattern '<Pattern>' matched <n> file(s), but expected at most <Max> in '<archive>'
+Pattern '<Pattern>' matched <n> file(s), but expected exactly <Count> in '<archive>'
 ```
 
 The first two messages are written by the default minimum. The ` in test '<TestName>'` part is
 omitted when `TestName` is `null`, and the ` in '<archive>'` part is omitted when `archive` is `null`
-(a pattern of a test rather than of a zip block).
+(a pattern of a test rather than of a zip block). The minimum, maximum, and exact count messages carry the same
+` in '<archive>'` suffix when `archive` is not `null`, so that an error for an entry of an archive (including an
+archive nested in another) names the archive, whose display path is the full breadcrumb
+(for example `outer.zip > inner.zip`).
 
 ##### Size Constraint Error Messages
 
@@ -245,12 +251,17 @@ handling of a literal base on case-sensitive file systems, which is why it is no
   upper bound has a legitimate zero-file reading. There is no global opt-out: intended emptiness is stated per
   entry with `count: 0` or `max: 0`.
 - **Same rule inside a zip block**: Entries of a `zip:` block run through the same class, so the same default
-  applies; the message names the archive through the `archive` parameter. `IFileContainer` is not changed.
+  applies; every count message (no match, minimum, maximum, exact) names the archive through the `archive`
+  parameter. `IFileContainer` is not changed.
 - **Test name set at creation**: `Create` takes the test name instead of `Run`, which leaves every existing
   `Run(context, container)` call site unchanged.
 - **Message through `WriteError`**: The no-match message carries a literal `Error: ` prefix and is written with
   `context.WriteError`, so it follows `--silent` and `--log`, marks only its own test as failed in the results
   file, and lets the other tests run.
+- **Echoed exception text is escaped and bounded**: The text of an exception that this class echoes into a
+  message (the cause of a failed check or listing) can come from the content of an input file, so it passes through
+  `MessageText.Sanitize` (control characters escaped, length bounded) before it is written. A file cannot forge a
+  line of the report.
 - **`IContext` and `IFileContainer` parameters**: Accepting interfaces rather than concrete types
   allows `FileAssertFile` to be called identically for on-disk files (via `DirectoryFileContainer`)
   and for zip archive entries (via `ZipFileContainer`), with no conditional logic in this class.
@@ -324,9 +335,9 @@ delegates per-file content validation to file-type-specific assert units.
 | `Pattern` is not a valid glob | `InvalidOperationException` from `Create`, naming the pattern, test, and reason. |
 | `Pattern` is absolute, UNC, or a drive path | `InvalidOperationException` from `Create` (message: *Glob Semantics*). |
 | No match and none of `Min`/`Max`/`Count` | Error written via `context.WriteError`; `Run` returns immediately. |
-| Count below `Min` | Error written via `context.WriteError`; `Run` returns immediately. |
-| Count above `Max` | Error written via `context.WriteError`; `Run` returns immediately. |
-| Count not equal to `Count` constraint | Error written via `context.WriteError`; `Run` returns immediately. |
+| Count below `Min` | Error via `context.WriteError` (names the archive); `Run` returns. |
+| Count above `Max` | Error via `context.WriteError` (names the archive); `Run` returns. |
+| Count not equal to `Count` constraint | Error via `context.WriteError` (names the archive); `Run` returns. |
 | File size outside `MinSize`/`MaxSize` | Error written via `context.WriteError`; per-file assertions continue. |
 | Parse errors in assert units | Assert units catch parse exceptions and call `context.WriteError`. |
 | Listing the matches fails | `could not list files` (expected kinds) or `failed unexpectedly`; `Run` returns. |
@@ -343,6 +354,7 @@ delegates per-file content validation to file-type-specific assert units.
   - `FileAssertJsonAssert.Run` for JSON path rules.
   - `FileAssertZipAssert.Run` for zip archive entry rules.
 - **OTS dependency**: FileScope (`GlobPattern`, `GlobOptions`) for compiling the pattern and matching entry names.
+- **Utilities dependency**: `MessageText` (escapes and bounds echoed exception text).
 
 #### Callers
 

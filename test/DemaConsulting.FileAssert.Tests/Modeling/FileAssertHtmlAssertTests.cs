@@ -631,6 +631,29 @@ public sealed class FileAssertHtmlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a reason that carries a line feed (a hostile entry or parser message) is escaped, so the
+    ///     failure stays one line and cannot forge a further message.
+    /// </summary>
+    [Fact]
+    public void FileAssertHtmlAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped()
+    {
+        // Arrange - an entry whose stream fails with a message that tries to forge a second line
+        var assertion = FileAssertHtmlAssert.Create([new FileAssertQueryData { Query = "//p" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("bad\r\nFile 'x' forged"));
+
+        // Act
+        assertion.Run(context, container, "page.html");
+
+        // Assert - one failure on one line, with the escaped text
+        var error = Assert.Single(context.Errors);
+        Assert.DoesNotContain('\n', error);
+        Assert.DoesNotContain('\r', error);
+        Assert.Equal(
+            "File 'page.html' could not be parsed as an HTML document: bad\\r\\nFile 'x' forged", error);
+    }
+
+    /// <summary>
     ///     Verifies that resource exhaustion raised while an HTML document is parsed is not turned into an ordinary
     ///     parse error: it propagates to the caller (the safety net of the file), while a plain exception is still a
     ///     parse failure of that file.

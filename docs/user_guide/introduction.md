@@ -922,8 +922,10 @@ tests:
   quotes the reason. `valid` says nothing about who signed.
 - **`trusted`**: only `true`. Every signature must be intact and its signer certificate must build a chain
   to a root that the operating system trusts. A signature that is not intact is reported as not intact; an
-  intact one whose certificate is not trusted is reported with the status of its chain. The trust of a
-  timestamp authority is not evaluated.
+  intact one whose certificate is not trusted is reported with the status of its chain. A timestamp that is
+  embedded in a signature and whose authority is not trusted only adds a warning; it does not change the
+  verdict, which is about the signer certificate. A document timestamp is trusted only when the chain of its
+  authority validates, judged at the time that the timestamp certifies.
 - **`covers-whole-file`**: only `true`. A signature must cover the final bytes of the file, so nothing
   follows the last signature. The message says whether later revisions or other bytes follow it. A file
   with several signatures passes when any of them covers the whole file, because the signatures are in field

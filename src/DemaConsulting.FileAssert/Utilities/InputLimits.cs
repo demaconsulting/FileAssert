@@ -134,8 +134,8 @@ internal sealed record InputLimits
     ///     Gets small limits for tests that must exceed a limit without a large input.
     /// </summary>
     /// <remarks>
-    ///     1 KiB of text, JSON, XML, HTML, or YAML content; 4 KiB for a nested archive; 16 KiB expanded and 8 entries
-    ///     for an archive; a nesting depth of 5.
+    ///     1 KiB of text, JSON, XML, HTML, or YAML content; 4 KiB for a nested archive; 16 KiB expanded, 8 entries,
+    ///     and 2 KiB of central directory for an archive; a nesting depth of 5.
     /// </remarks>
     public static InputLimits Small { get; } = new()
     {
@@ -152,8 +152,8 @@ internal sealed record InputLimits
     ///     Gets the limits the fuzz harness uses, small enough that a fuzzing run stays fast and its memory stays low.
     /// </summary>
     /// <remarks>
-    ///     1 MiB of content, document, or nested archive; 16 MiB expanded and 10,000 entries for an archive; the
-    ///     default nesting depth, which is already cheap.
+    ///     1 MiB of content, document, or nested archive; 16 MiB expanded, 10,000 entries, and 4 MiB of central
+    ///     directory for an archive; the default nesting depth, which is already cheap.
     /// </remarks>
     public static InputLimits Fuzz { get; } = new()
     {

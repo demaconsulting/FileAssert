@@ -27,14 +27,18 @@ sections:
           - id: FileAssert-OTS-PdfKitLayout-ReportsTruncation
             title: PdfKit.Layout shall flag a page whose text analysis was cut short at its letter limit.
             justification: |
-              A page analyzed only in part may give wrong results for `contains` and
-              `does-not-contain` rules, so FileAssert relies on PdfKit.Layout flagging such a page so
-              it can warn that the text rule results may be partial.
+              A page analyzed only in part may give wrong results, so FileAssert relies on
+              PdfKit.Layout flagging such a page (`PdfLayoutPage.IsTruncated`). FileAssert uses the
+              flag in three places: it warns that `contains` and `does-not-contain` text rule results
+              may be partial, the `text-complete` check fails and names the page, and the
+              `hidden-text` check reports that the absence of hidden text cannot be established.
             tags: [ots]
             tests:
               - FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesWarning_TextRulesApplied_NoError
               - FileAssertPdfAssert_Run_PageBeyondLetterLimit_TextRuleFails_WritesRuleErrorAndWarning
               - FileAssertPdfAssert_Run_MultiplePagesTruncated_WarningNamesTruncatedPages
+              - FileAssertPdfDocumentChecks_Apply_TextCompleteTruncatedPage_NamesPage
+              - FileAssertPdfDocumentChecks_Apply_HiddenTextTruncatedPage_ReportsCouldNotBeDetermined
 
           - id: FileAssert-OTS-PdfKitLayout-Dehyphenation
             title: PdfKit.Layout shall join a word hyphenated across a line break when it renders paragraph text.
@@ -62,44 +66,111 @@ sections:
               - FileAssertPdfAssert_Run_MixedTaggedAndUntaggedPages_UntaggedPageReadByGeometry_NoError
 
           - id: FileAssert-OTS-PdfKitLayout-PageFurniture
-            title: PdfKit.Layout shall report artifact and repeating page text apart from the body text.
+            title: PdfKit.Layout shall report a header and a margin text that repeat across the pages apart from the body text.
             justification: |
-              Headers, footers, and page numbers are text a reader sees. FileAssert relies on
-              PdfKit.Layout reporting them as page decorations apart from the body blocks, so it can
-              include them in the text the rules are applied to.
+              Running headers and margin texts are text a reader sees, but they are not the body.
+              FileAssert relies on PdfKit.Layout recognizing text that repeats at the same place on
+              the pages of a document (from three pages) and reporting it as a page decoration apart
+              from the body blocks, so the page text is the header, then the body in reading order,
+              then the other decorations, wherever the decoration lies on the page and whenever the
+              producer drew it. The pages are analyzed in one call so the repetition can be seen.
             tags: [ots]
             tests:
+              - PdfKitLayout_PageFurniture_RepeatingHeaderAndMarginText_AreReportedApartFromBody
+
+          - id: FileAssert-OTS-PdfKitLayout-ArtifactContent
+            title: PdfKit.Layout shall report content that a page marks as an artifact apart from the body text, without dropping it.
+            justification: |
+              Content that a producer marks as an artifact (a stamp, a footer, a page number) is text
+              a reader sees. FileAssert relies on PdfKit.Layout keeping it out of the body blocks and
+              reporting it as a page decoration, so the rules are applied to the text with the
+              artifact after the body and the artifact is not lost.
+            tags: [ots]
+            tests:
+              - PdfKitLayout_PageFurniture_ArtifactAboveBody_IsReportedAfterBody
               - FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
 
-          - id: FileAssert-OTS-PdfKitLayout-TextStatistics
-            title: PdfKit.Layout shall report, for each analyzed page, the number of characters that cannot be mapped to text and the number of hidden characters with the reasons they are hidden.
+          - id: FileAssert-OTS-PdfKitLayout-HiddenText
+            title: PdfKit.Layout shall keep hidden text in the text of a block when it is asked to include it.
             justification: |
-              FileAssert's `text-complete` and `hidden-text` checks read the per-page text statistics
-              of the layout analysis (unmapped and hidden glyph counts and the hidden reasons), which
-              are taken whether or not the hidden text is kept in the extracted text.
+              A scanned document carries its recognized text as an invisible layer, and the `text`
+              rules of a scanned document are only useful when they see that layer. FileAssert asks
+              PdfKit.Layout to include hidden text and not to drop it from the block text, and relies
+              on text drawn with the invisible render mode being in the text that the rules are applied
+              to.
             tags: [ots]
             tests:
-              - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
+              - PdfKitLayout_HiddenText_InvisibleRenderModeText_IsFoundByContains
+
+          - id: FileAssert-OTS-PdfKitLayout-TextStatistics
+            title: PdfKit.Layout shall report text statistics for each analyzed page.
+            justification: |
+              FileAssert's `text-complete` and `hidden-text` checks read the per-page text statistics
+              of the layout analysis, which are taken whether or not the hidden text is kept in the
+              extracted text. This requirement is a grouping node; the statistics are the glyphs that
+              cannot be mapped to text, the hidden glyphs, and the reasons the glyphs are hidden, and
+              the evidence is carried by the child requirements that name them.
+            tags: [ots]
+            children:
+              - FileAssert-OTS-PdfKitLayout-UnmappedGlyphs
+              - FileAssert-OTS-PdfKitLayout-HiddenGlyphs
+              - FileAssert-OTS-PdfKitLayout-HiddenReasons
+
+          - id: FileAssert-OTS-PdfKitLayout-UnmappedGlyphs
+            title: PdfKit.Layout shall report, for each analyzed page, the number of glyphs that cannot be mapped to text.
+            justification: |
+              The `text-complete` check fails a page whose text cannot be read completely and names
+              it, so it relies on the unmapped glyph count of `PdfLayoutPage.Statistics`, which is
+              zero for a page whose glyphs all map to text.
+            tags: [ots]
+            tests:
               - FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
+              - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
+
+          - id: FileAssert-OTS-PdfKitLayout-HiddenGlyphs
+            title: PdfKit.Layout shall report, for each analyzed page, the number of hidden glyphs, also when hidden text is kept in the extracted text.
+            justification: |
+              The `hidden-text` check fails a document that contains hidden text, or that has none
+              when it is required to, and names the pages, so it relies on the hidden glyph count of
+              `PdfLayoutPage.Statistics`. The count is taken whether or not the hidden text is kept
+              in the extracted text, which is what lets a scanned document be searched and checked
+              for hidden text in one analysis.
+            tags: [ots]
+            tests:
               - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+              - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
               - FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
+
+          - id: FileAssert-OTS-PdfKitLayout-HiddenReasons
+            title: PdfKit.Layout shall report, for each analyzed page, how many hidden glyphs there are for each reason they are hidden.
+            justification: |
+              The `hidden-text` check states why the text is hidden (for example the invisible render
+              mode) with the glyph count of each reason, so it relies on the per-reason counts of
+              `PdfLayoutPage.Statistics`.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+              - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
 
           - id: FileAssert-OTS-PdfKitLayout-TaggedClaim
             title: PdfKit.Layout shall report whether the analyzed document claims to be a tagged PDF, whether or not its structure was used.
             justification: |
               FileAssert's `tagged` check reuses the layout analysis, when one is built anyway, instead
-              of reading the structure tree a second time.
+              of reading the structure tree a second time. The claim is the claim of the document,
+              not a statement about how a page was read, so it stays true for a tagged document whose
+              structure covers too little of a page to be used and that is read by geometry.
             tags: [ots]
             tests:
+              - PdfKitLayout_TaggedClaim_StructureNotUsed_DocumentStillReportsTagged
               - FileAssertPdfDocumentChecks_PdfKitLayout_ReportsTaggedClaimAndStatisticsPerPage
-              - FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+              - FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_Passes
 
           - id: FileAssert-OTS-PdfKitLayout
-            title: PdfKit.Layout shall analyze PDF pages into reading-order text from tagged structure or geometry, report truncated pages, page furniture, text statistics, and the tagged claim.
+            title: PdfKit.Layout shall analyze PDF pages into reading-order text from tagged structure or geometry, keep hidden text, report truncated pages, page furniture, artifacts, text statistics, and the tagged claim.
             justification: |
               Composite requirement covering all PdfKit.Layout features consumed by FileAssert. This
-              is a non-requirement grouping node; verification evidence is carried by the atomic child
-              requirements below.
+              is a non-requirement grouping node; verification evidence is carried by the child
+              requirements it lists.
             tags: [ots]
             children:
               - FileAssert-OTS-PdfKitLayout-ReadingOrder
@@ -107,5 +178,7 @@ sections:
               - FileAssert-OTS-PdfKitLayout-Dehyphenation
               - FileAssert-OTS-PdfKitLayout-TaggedStructure
               - FileAssert-OTS-PdfKitLayout-PageFurniture
+              - FileAssert-OTS-PdfKitLayout-ArtifactContent
+              - FileAssert-OTS-PdfKitLayout-HiddenText
               - FileAssert-OTS-PdfKitLayout-TextStatistics
               - FileAssert-OTS-PdfKitLayout-TaggedClaim

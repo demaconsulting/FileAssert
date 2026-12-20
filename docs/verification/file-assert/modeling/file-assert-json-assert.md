@@ -209,6 +209,14 @@ that holds an empty array.
 
 **Expected**: One error, `File 'data' could not be read as JSON: A local file header is corrupt.`; nothing is thrown.
 
+##### FileAssertJsonAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read whose message is
+`bad`, a carriage return, a line feed, and `File 'x' forged`.
+
+**Expected**: One error on one line (no carriage return or line feed), `File 'data' could not be read as JSON:
+bad\r\nFile 'x' forged`, the line break written as the escapes `\r\n`.
+
 ##### FileAssertJsonAssert_Run_EscapedLoneSurrogateInPropertyName_FailsQueryCleanly
 
 **Scenario**: The document `{"\ud83d":1}` (a property name with an escaped high surrogate and no low surrogate,

@@ -39,6 +39,7 @@ input-files:
   - docs/design/file-assert/utilities/directory-file-container.md
   - docs/design/file-assert/utilities/zip-file-container.md
   - docs/design/file-assert/utilities/input-limits.md
+  - docs/design/file-assert/utilities/message-text.md
   - docs/design/file-assert/utilities/yaml-loader.md
   - docs/design/file-assert/selftest.md
   - docs/design/file-assert/selftest/validation.md

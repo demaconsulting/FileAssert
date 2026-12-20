@@ -129,6 +129,17 @@ pattern that matches no files.
 
 **Expected**: The message ends with ` matched no files in 'outer.zip'`; exit code is 1.
 
+##### FileAssertFile_Run_CountConstraintInArchive_NamesArchive
+
+**Scenario**: `Run` is called with the archive overload and the display path `outer.zip > inner.zip` for a
+pattern that matches two files, once with `min: 3`, once with `max: 1`, and once with `count: 1` (a theory over the
+three constraints).
+
+**Expected**: Each message is the count message for that constraint (`... matched 2 file(s), but expected at least 3`,
+`... at most 1`, `... exactly 1`) followed by ` in 'outer.zip > inner.zip'`; exit code is 1.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-CountErrorsNameArchive`.
+
 ##### FileAssertFile_Run_WithMatchingFiles_NoConstraints_NoError
 
 **Scenario**: `FileAssertFile.Run` is called with a pattern that matches one or more files and no
@@ -278,7 +289,7 @@ and a size limit of zero.
 **Expected**: Both entries match (the count is met) and each is sized as itself: the two messages name
 `test.zip > a/b.txt (occurrence 1 of 2)` with 1 byte and `... (occurrence 2 of 2)` with 2 bytes.
 
-**Requirement coverage**: `FileAssert-ZipFileContainer-DuplicateNames`.
+**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
 
 ##### FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
 

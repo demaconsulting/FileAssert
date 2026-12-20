@@ -1,0 +1,6 @@
+name: first
+---
+name: second
+items:
+  - id: 1
+    id: 2

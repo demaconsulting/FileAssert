@@ -378,7 +378,7 @@ internal sealed class FileAssertFile
     ///     one file and a pattern that matches nothing writes
     ///     <c>Error: pattern '{pattern}' in test '{test}' matched no files</c> (with <c> in '{archive}'</c>
     ///     appended for an entry inside a zip archive). Any declared count constraint replaces that default
-    ///     and keeps its own message.
+    ///     and keeps its own message, which also ends with <c> in '{archive}'</c> for an entry inside a zip archive.
     /// </remarks>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="container">The container in which to evaluate the glob pattern.</param>
@@ -404,6 +404,7 @@ internal sealed class FileAssertFile
         }
 
         var count = files.Count;
+        var inArchive = archive != null ? $" in '{archive}'" : string.Empty;
 
         // An entry without any count constraint must match at least one file; a pattern that
         // matches nothing would otherwise run its per-file checks over zero files and pass vacuously
@@ -411,7 +412,6 @@ internal sealed class FileAssertFile
         if (!hasCountConstraint && count == 0)
         {
             var inTest = TestName != null ? $" in test '{TestName}'" : string.Empty;
-            var inArchive = archive != null ? $" in '{archive}'" : string.Empty;
             context.WriteError($"Error: pattern '{Pattern}'{inTest} matched no files{inArchive}");
             return;
         }
@@ -420,7 +420,7 @@ internal sealed class FileAssertFile
         if (Min.HasValue && count < Min.Value)
         {
             context.WriteError(
-                $"Pattern '{Pattern}' matched {count} file(s), but expected at least {Min.Value}");
+                $"Pattern '{Pattern}' matched {count} file(s), but expected at least {Min.Value}{inArchive}");
             return;
         }
 
@@ -428,7 +428,7 @@ internal sealed class FileAssertFile
         if (Max.HasValue && count > Max.Value)
         {
             context.WriteError(
-                $"Pattern '{Pattern}' matched {count} file(s), but expected at most {Max.Value}");
+                $"Pattern '{Pattern}' matched {count} file(s), but expected at most {Max.Value}{inArchive}");
             return;
         }
 
@@ -436,7 +436,7 @@ internal sealed class FileAssertFile
         if (Count.HasValue && count != Count.Value)
         {
             context.WriteError(
-                $"Pattern '{Pattern}' matched {count} file(s), but expected exactly {Count.Value}");
+                $"Pattern '{Pattern}' matched {count} file(s), but expected exactly {Count.Value}{inArchive}");
             return;
         }
 
@@ -481,7 +481,7 @@ internal sealed class FileAssertFile
         }
         catch (Exception ex) when (IsExpectedReadFailure(ex))
         {
-            context.WriteError($"Pattern '{Pattern}'{inTest} could not list files: {ex.Message}");
+            context.WriteError($"Pattern '{Pattern}'{inTest} could not list files: {MessageText.Sanitize(ex.Message)}");
         }
         // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one
         // pattern from ending the run. The failure is reported through WriteUnexpectedError (the same output as an
@@ -512,12 +512,12 @@ internal sealed class FileAssertFile
     ///     Describes an exception as its type name followed by its message.
     /// </summary>
     /// <remarks>
-    ///     The type name tells a defect report apart from a data problem; the message comes from .NET or from
-    ///     FileAssert, never from the content of a file. Pure function.
+    ///     The type name tells a defect report apart from a data problem; the message is sanitized (see
+    ///     <see cref="MessageText.Sanitize"/>) because a library can embed text of the file in it. Pure function.
     /// </remarks>
     /// <param name="ex">The exception. Must not be null.</param>
     /// <returns>The text <c>{Type}: {Message}</c>.</returns>
-    internal static string Describe(Exception ex) => $"{ex.GetType().Name}: {ex.Message}";
+    internal static string Describe(Exception ex) => $"{ex.GetType().Name}: {MessageText.Sanitize(ex.Message)}";
 
     /// <summary>
     ///     Runs one check of an entry and contains any exception it throws to this entry.
@@ -545,7 +545,7 @@ internal sealed class FileAssertFile
         catch (Exception ex) when (IsExpectedReadFailure(ex))
         {
             context.WriteError(
-                $"File '{container.GetDisplayPath(entryPath)}' {kind} checks could not be completed: {ex.Message}");
+                $"File '{container.GetDisplayPath(entryPath)}' {kind} checks could not be completed: {MessageText.Sanitize(ex.Message)}");
         }
         // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one file
         // from ending the run. The failure is reported through WriteUnexpectedError (the same output as an ordinary

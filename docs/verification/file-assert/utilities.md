@@ -104,6 +104,18 @@ process survives); the second loads as one document.
 
 **Requirement coverage**: `FileAssert-Utilities-YamlLoading`.
 
+#### Utilities_MessageSafety_HostileText_CannotForgeALogLine
+
+**Scenario**: A hostile archive entry name (a line feed, a carriage return, a paragraph separator, and a forged
+`File 'x' passed` message) is passed to `MessageText.Escape` and `MessageText.Sanitize`, the results are placed in
+messages, and the messages are written one per line to a real temporary directory through
+`PathHelpers.WriteOutputFile` and read back.
+
+**Expected**: The result of both methods holds no line break and no separator, the line breaks appear as the escapes
+`\r` and `\n`, and the file read back holds exactly as many lines as messages were written.
+
+**Requirement coverage**: `FileAssert-Utilities-MessageSafety`.
+
 ### TemporaryDirectory Verification
 
 The `TemporaryDirectory` unit is verified by the unit tests defined in `TemporaryDirectoryTests.cs`.
@@ -169,6 +181,13 @@ default values, the bounded read at, one over, and far over a limit (including s
 shared byte budgets, forwarding of seeking, and ownership of the wrapped stream. The fixed limits of
 `ZipFileContainer` (entry count, expanded bytes, nested archive buffer, and a header that lies about sizes) are
 verified in `IFileContainerTests.cs`. See the unit verification documents of both.
+
+### MessageText Verification
+
+The `MessageText` unit is verified by the unit tests defined in `MessageTextTests.cs`, which cover the escaping of every
+character class (the short escapes, controls, separators, bidirectional controls, lone surrogates, and the characters
+beside those ranges), the length bound at, one over, and far over a limit (never inside an escape or a pair), the list
+summary, and null and invalid arguments. See the unit verification document.
 
 ### YamlLoader Verification
 

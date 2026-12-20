@@ -22,6 +22,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json.Serialization;
 using SharpYaml;
+using SharpYaml.Events;
 using SharpYaml.Model;
 
 namespace DemaConsulting.FileAssert.Tests.Ots;
@@ -32,9 +33,11 @@ namespace DemaConsulting.FileAssert.Tests.Ots;
 /// <remarks>
 ///     SharpYaml is a runtime OTS item. FileAssert's own tests show it working through the configuration and the
 ///     <c>yaml:</c> assertion; these tests pin, directly against the library, the behaviors that those pipelines cannot
-///     show on their own (the fixed limits, the lenient places that FileAssert has to guard itself, and the YAML 1.2
+///     show on their own (the fixed limits of the bounded deserializer and of the event parser, the event stream that
+///     the alias and repeated-key checks read, the lenient places that FileAssert has to guard itself, and the YAML 1.2
 ///     scalar rules), so that a SharpYaml upgrade that changes one of them fails here first. They use only the public
-///     API of the package, with explicit options and never the unbounded model loader.
+///     API of the package, with explicit options and never the unbounded model loader. The nesting inputs are modest:
+///     they prove that the limit refuses, and are not stress inputs.
 /// </remarks>
 [Collection("Sequential")]
 public class SharpYamlTests
@@ -85,8 +88,66 @@ public class SharpYamlTests
     }
 
     /// <summary>
+    ///     Reads a text with the event parser at the fixed nesting limit and describes the events that the alias and
+    ///     repeated-key checks of FileAssert read.
+    /// </summary>
+    /// <remarks>
+    ///     Each event is described as soon as it is read, because the parser can reuse one event object for the next.
+    /// </remarks>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="withPositions">True to append the zero-based start line and column of the opening events.</param>
+    /// <returns>One entry per document start, mapping, sequence, scalar, and alias event, in stream order.</returns>
+    private static List<string> ReadEvents(string text, bool withPositions)
+    {
+        using var reader = new StringReader(text);
+        var parser = Parser.CreateParser(reader, 64);
+        var events = new List<string>();
+        while (parser.MoveNext())
+        {
+            var described = parser.Current is { } current ? DescribeEvent(current, withPositions) : null;
+            if (described != null)
+            {
+                events.Add(described);
+            }
+        }
+
+        return events;
+    }
+
+    /// <summary>
+    ///     Describes one parsing event, or returns null for an event that the tests do not look at.
+    /// </summary>
+    /// <param name="parsingEvent">The event.</param>
+    /// <param name="withPositions">True to append the zero-based start position of an opening event.</param>
+    /// <returns>The description, or null.</returns>
+    private static string? DescribeEvent(ParsingEvent parsingEvent, bool withPositions)
+    {
+        var at = withPositions ? $"@{parsingEvent.Start.Line},{parsingEvent.Start.Column}" : string.Empty;
+        return parsingEvent switch
+        {
+            DocumentStart => "DocumentStart" + at,
+            MappingStart mapping => "MappingStart" + AnchorOf(mapping) + at,
+            SequenceStart sequence => "SequenceStart" + AnchorOf(sequence) + at,
+            Scalar scalar => "Scalar:" + scalar.Value + AnchorOf(scalar) + at,
+            AnchorAlias alias => "Alias:" + alias.Value + at,
+            MappingEnd => "MappingEnd",
+            SequenceEnd => "SequenceEnd",
+            _ => null
+        };
+    }
+
+    /// <summary>
+    ///     Describes the anchor that a node event defines.
+    /// </summary>
+    /// <param name="node">The node event.</param>
+    /// <returns>An ampersand and the anchor name, or an empty text when the node has no anchor.</returns>
+    private static string AnchorOf(NodeEvent node) =>
+        string.IsNullOrEmpty(node.Anchor) ? string.Empty : "&" + node.Anchor;
+
+    /// <summary>
     ///     Verifies that the assembly is the version that was reviewed. A different version fails here first, so that
-    ///     an upgrade re-runs the tests below, the documentation, and the fuzz campaigns on purpose.
+    ///     an upgrade re-runs the tests below, the documentation, and the fuzz campaigns on purpose. The test
+    ///     protects the exact pin of the package; it is not evidence for a behavior of the library.
     /// </summary>
     [Fact]
     public void SharpYaml_Assembly_IsTheReviewedVersion()
@@ -262,9 +323,10 @@ public class SharpYamlTests
     }
 
     /// <summary>
-    ///     Verifies that a mapping that holds a key twice loads, and that a keyed lookup of such a mapping throws
-    ///     <see cref="ArgumentException"/>, which is why FileAssert detects a repeated key itself and reads a mapping
-    ///     only by enumeration.
+    ///     Verifies that a mapping that holds a key twice loads with every entry, and that every keyed lookup of such
+    ///     a mapping (<c>ContainsKey</c>, <c>TryGetValue</c>, and the indexer)
+    ///     throws <see cref="ArgumentException"/>, even for a key that is not in it, which is why FileAssert detects a
+    ///     repeated key itself and reads a mapping only by enumeration.
     /// </summary>
     [Fact]
     public void SharpYaml_YamlMapping_DuplicateKey_LoadsButLookupThrowsArgumentException()
@@ -272,9 +334,157 @@ public class SharpYamlTests
         // Act
         var root = Assert.IsType<YamlMapping>(YamlSerializer.Deserialize<YamlElement>("a: 1\nb: 2\na: 3\n", Options));
 
-        // Assert - three entries, and a lookup of any key (even a missing one) throws
-        Assert.Equal(3, root.Count);
-        Assert.Throws<ArgumentException>(() => root.ContainsKey("missing"));
+        // Assert - three entries, and every kind of keyed lookup of any key (even a missing one) throws
+        Assert.Multiple(
+            () => Assert.Equal(3, root.Count),
+            () => Assert.Throws<ArgumentException>(() => root.ContainsKey("missing")),
+            () => Assert.Throws<ArgumentException>(() => root.TryGetValue("missing", out _)),
+            () => Assert.Throws<ArgumentException>(() => root["missing"]),
+            () => Assert.Throws<ArgumentException>(() => root["a"]));
+    }
+
+    /// <summary>
+    ///     Verifies that malformed text is a <see cref="YamlException"/> that carries the reason and the zero-based
+    ///     start position of the problem, which FileAssert converts to the one-based position of its messages.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Deserialize_MalformedText_ThrowsYamlExceptionWithReasonAndPosition()
+    {
+        // Act - an unclosed flow sequence on the second line; the problem is found at the start of line 2 (zero-based)
+        var failure = Assert.ThrowsAny<YamlException>(
+            () => YamlSerializer.Deserialize<YamlElement>("a: 1\nb: [x\n", Options));
+
+        // Assert
+        Assert.Multiple(
+            () => Assert.Contains("flow sequence", failure.Reason, StringComparison.Ordinal),
+            () => Assert.Equal((2, 0), (failure.Start.Line, failure.Start.Column)));
+    }
+
+    /// <summary>
+    ///     Verifies where a node starts: a tagged node starts at its tag and a node produced from an alias keeps the
+    ///     start of its anchor, both counted from zero, which is why FileAssert reports an alias at the anchor's
+    ///     position.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Deserialize_TaggedNodeAndAliasNode_StartAtTagAndAtAnchor()
+    {
+        // Act - line 0 holds a tagged scalar, line 1 an anchor, line 2 its alias, line 3 a tagged mapping
+        var root = Assert.IsType<YamlMapping>(YamlSerializer.Deserialize<YamlElement>(
+            "a: !custom x\nb: &anc y\nc: *anc\nm: !!map {k: 1}\n", Options));
+        var tagged = Assert.IsType<YamlValue>(root[0].Value).Scalar.Start;
+        var anchored = Assert.IsType<YamlValue>(root[1].Value).Scalar.Start;
+        var aliased = Assert.IsType<YamlValue>(root[2].Value).Scalar.Start;
+        var taggedMapping = Assert.IsType<YamlMapping>(root[3].Value).MappingStart.Start;
+
+        // Assert - the tag starts at column 3 of line 0; the alias node reports line 1, column 3, not its own line 2
+        Assert.Multiple(
+            () => Assert.Equal((0, 3), (tagged.Line, tagged.Column)),
+            () => Assert.Equal((1, 3), (anchored.Line, anchored.Column)),
+            () => Assert.Equal((1, 3), (aliased.Line, aliased.Column)),
+            () => Assert.Equal((3, 3), (taggedMapping.Line, taggedMapping.Column)));
+    }
+
+    /// <summary>
+    ///     Verifies that the event parser, created with the fixed depth limit, refuses a document nested beyond 64
+    ///     levels with a <see cref="YamlException"/> that names the limit, in flow and in block form, and that 64
+    ///     levels are still parsed. The inputs are modest: they prove that the limit refuses.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Parser_NestingBeyondLimit_ThrowsYamlException()
+    {
+        // Arrange - 64 and 65 levels in flow form, and 65 levels in block form
+        var flow64 = new string('[', 64) + new string(']', 64);
+        var flow65 = new string('[', 65) + new string(']', 65);
+        var block65 = string.Concat(Enumerable.Repeat("- ", 65)) + "x\n";
+
+        // Act
+        var loaded = ReadEvents(flow64, withPositions: false);
+        var flowFailure = Assert.ThrowsAny<YamlException>(() => ReadEvents(flow65, withPositions: false));
+        var blockFailure = Assert.ThrowsAny<YamlException>(() => ReadEvents(block65, withPositions: false));
+
+        // Assert - 64 levels give 64 sequence events; 65 are refused, in either form, with the reason
+        Assert.Multiple(
+            () => Assert.Equal(64, loaded.Count(item => item.StartsWith("SequenceStart", StringComparison.Ordinal))),
+            () => Assert.Contains("maximum nesting depth of 64", flowFailure.Reason, StringComparison.Ordinal),
+            () => Assert.Contains("maximum nesting depth of 64", blockFailure.Reason, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies the events that the alias and document checks of FileAssert read: a document start for each
+    ///     document (also an implicit first one), the anchor of a mapping, a sequence, and a scalar, the name of each
+    ///     alias, and the start and end of each collection, without a tree being built.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Parser_EventStream_ReportsDocumentsAnchorsAndAliases()
+    {
+        // Act - an implicit first document with three anchors and an alias, and a second document with an alias
+        var events = ReadEvents("m: &mm {d: 1}\ns: &ss [*mm]\nk: &sc v\n---\nz: *mm\n", withPositions: false);
+
+        // Assert
+        Assert.Equal(
+            [
+                "DocumentStart", "MappingStart", "Scalar:m", "MappingStart&mm", "Scalar:d", "Scalar:1", "MappingEnd",
+                "Scalar:s", "SequenceStart&ss", "Alias:mm", "SequenceEnd", "Scalar:k", "Scalar:v&sc", "MappingEnd",
+                "DocumentStart", "MappingStart", "Scalar:z", "Alias:mm", "MappingEnd"
+            ],
+            events);
+    }
+
+    /// <summary>
+    ///     Verifies that the events of a mapping arrive as a key and then its value, in the order of the text, and
+    ///     that each scalar and each opening event carries its zero-based start position, which is what lets
+    ///     FileAssert tell a key from a value and report a repeated key where it is written.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Parser_MappingKeysAndValues_AreDistinguishableByPosition()
+    {
+        // Act - the key a is written twice; the value of b is a sequence, which is one node of the mapping
+        var events = ReadEvents("a: 1\nb: [x, y]\na: 2\n", withPositions: true);
+
+        // Assert - key, value, key, (sequence start, two scalars, sequence end), key, value; line and column from zero
+        Assert.Equal(
+            [
+                "DocumentStart@0,0", "MappingStart@0,0", "Scalar:a@0,0", "Scalar:1@0,3", "Scalar:b@1,0",
+                "SequenceStart@1,3", "Scalar:x@1,4", "Scalar:y@1,7", "SequenceEnd", "Scalar:a@2,0", "Scalar:2@2,3",
+                "MappingEnd"
+            ],
+            events);
+    }
+
+    /// <summary>
+    ///     Verifies that the event parser does not refuse an alias of an unknown anchor or a repeated key: both are
+    ///     only events, which is why FileAssert checks aliases and repeated keys itself on the event stream.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Parser_UnknownAliasAndRepeatedKey_AreReportedAsEventsNotRefused()
+    {
+        // Act
+        var unknownAlias = ReadEvents("a: *x\n", withPositions: false);
+        var repeatedKey = ReadEvents("a: 1\na: 2\n", withPositions: false);
+
+        // Assert
+        Assert.Multiple(
+            () => Assert.Equal(["DocumentStart", "MappingStart", "Scalar:a", "Alias:x", "MappingEnd"], unknownAlias),
+            () => Assert.Equal(
+                ["DocumentStart", "MappingStart", "Scalar:a", "Scalar:1", "Scalar:a", "Scalar:2", "MappingEnd"],
+                repeatedKey));
+    }
+
+    /// <summary>
+    ///     Verifies that the event parser reads every document, so that malformed text in a later document is a
+    ///     <see cref="YamlException"/> with the position of the problem, although the deserializer never looks at it.
+    /// </summary>
+    [Fact]
+    public void SharpYaml_Parser_MalformedLaterDocument_ThrowsYamlException()
+    {
+        // Act - the first document is valid, the second has an unclosed flow sequence (found at line 3, zero-based)
+        var failure = Assert.ThrowsAny<YamlException>(
+            () => ReadEvents("a: 1\n---\nb: [unclosed\n", withPositions: false));
+
+        // Assert
+        Assert.Multiple(
+            () => Assert.Contains("flow sequence", failure.Reason, StringComparison.Ordinal),
+            () => Assert.Equal((3, 0), (failure.Start.Line, failure.Start.Column)));
     }
 
     /// <summary>

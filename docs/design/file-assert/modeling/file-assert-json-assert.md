@@ -170,6 +170,8 @@ Each `JsonQuery` (private nested record) holds:
 - **OTS dependency**: `System.Text.Json.JsonDocument` (BCL) for parsing and element traversal.
 - **Configuration dependency**: `FileAssertQueryData` DTOs from the Configuration subsystem.
 - **Utilities dependency**: `InputLimits` for the bounded read (see *InputLimits Design*).
+- **Utilities dependency**: `MessageText.Sanitize` for every parser or archive reason echoed in an error, so a
+  line feed in the reason cannot forge a further message line (see *MessageText Design*).
 
 #### Callers
 

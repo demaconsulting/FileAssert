@@ -105,12 +105,17 @@ public class FileScopeTests
     [Fact]
     public void FileScope_GlobPattern_MalformedPattern_ThrowsPathException()
     {
-        // Arrange & Act & Assert - ** inside a segment, an unclosed class, .. after a wildcard, and no pattern
+        // Arrange & Act & Assert - ** inside a segment (alone, after text, and before text), an unclosed class
+        // (at the start and at the end), .. after a wildcard (directly and after a segment), and no pattern
         Assert.Multiple(
             () => Assert.IsAssignableFrom<ArgumentException>(
                 Assert.Throws<PathException>(() => GlobPattern.Parse("**.txt"))),
+            () => Assert.Throws<PathException>(() => GlobPattern.Parse("s**/z.txt")),
+            () => Assert.Throws<PathException>(() => GlobPattern.Parse("sub/**x/z.txt")),
             () => Assert.Throws<PathException>(() => GlobPattern.Parse("[a.txt")),
+            () => Assert.Throws<PathException>(() => GlobPattern.Parse("a[")),
             () => Assert.Throws<PathException>(() => GlobPattern.Parse("**/../a.txt")),
+            () => Assert.Throws<PathException>(() => GlobPattern.Parse("x/*/../y")),
             () => Assert.Throws<PathException>(() => GlobPattern.Parse(string.Empty)));
     }
 
@@ -193,6 +198,25 @@ public class FileScopeTests
     }
 
     /// <summary>
+    ///     Verifies that an atomic write writes UTF-8 without a byte-order mark, for text outside ASCII.
+    /// </summary>
+    [Fact]
+    public void FileScope_WriteAllText_NonAsciiText_IsUtf8WithoutByteOrderMark()
+    {
+        // Arrange - an e with an acute accent (two bytes) and the euro sign (three bytes)
+        using var scratch = ScratchDirectory.Create();
+        using var scope = Scope.Trusted(scratch.Path);
+
+        // Act
+        scope.WriteAllText("out.txt", "\u00E9\u20AC");
+
+        // Assert - exactly the five UTF-8 bytes, so no byte-order mark precedes them
+        Assert.Equal(
+            new byte[] { 0xC3, 0xA9, 0xE2, 0x82, 0xAC },
+            File.ReadAllBytes(Path.Combine(scratch.Path, "out.txt")));
+    }
+
+    /// <summary>
     ///     Verifies that an atomic write replaces a hard link at the destination as a name, so the other
     ///     name of the linked file keeps its content.
     /// </summary>
@@ -215,6 +239,30 @@ public class FileScopeTests
     }
 
     /// <summary>
+    ///     Verifies that an atomic write replaces a symbolic link at the destination as a name, so the target of
+    ///     the link keeps its content and the name becomes a regular file. The test is skipped when this machine
+    ///     cannot create a symbolic link.
+    /// </summary>
+    [Fact]
+    public void FileScope_WriteAllText_SymbolicLinkAtDestination_IsReplacedNotWrittenThrough()
+    {
+        // Arrange - results.trx is a symbolic link to original.txt
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original");
+        var link = CreateLinkOrSkip(scratch, LinkKind.SymbolicLinkFile, "results.trx", "original.txt");
+        using var scope = Scope.Trusted(scratch.Path);
+
+        // Act
+        scope.WriteAllText("results.trx", "new");
+
+        // Assert - the target is untouched and the name is no longer a link
+        Assert.Multiple(
+            () => Assert.Equal("new", File.ReadAllText(link)),
+            () => Assert.Equal("original", File.ReadAllText(original)),
+            () => Assert.Null(File.ResolveLinkTarget(link, returnFinalTarget: false)));
+    }
+
+    /// <summary>
     ///     Verifies that an atomic write reports a file that stands where a folder of the path is expected
     ///     as a <see cref="FileNotFoundException"/>, which FileAssert reports as a failure to write the file.
     /// </summary>
@@ -228,6 +276,26 @@ public class FileScopeTests
 
         // Act & Assert
         Assert.Throws<FileNotFoundException>(() => scope.WriteAllText("blocker/results.trx", "content"));
+    }
+
+    /// <summary>
+    ///     Verifies that opening a replace-at-open stream creates the folders of the path that do not exist yet.
+    /// </summary>
+    [Fact]
+    public void FileScope_CreateOrReplace_MissingFolders_AreCreated()
+    {
+        // Arrange
+        using var scratch = ScratchDirectory.Create();
+        var destination = Path.Combine(scratch.Path, "logs", "nested", "run.log");
+        using var scope = Scope.Trusted(scratch.Path);
+
+        // Act
+        scope.CreateOrReplace("logs/nested/run.log").Dispose();
+
+        // Assert - the folders exist and the new file is empty
+        Assert.Multiple(
+            () => Assert.True(Directory.Exists(Path.GetDirectoryName(destination))),
+            () => Assert.Equal(0, new FileInfo(destination).Length));
     }
 
     /// <summary>
@@ -301,5 +369,63 @@ public class FileScopeTests
         // Assert
         Assert.Equal("log", File.ReadAllText(link));
         Assert.Equal("original", File.ReadAllText(original));
+    }
+
+    /// <summary>
+    ///     Verifies that a replace-at-open stream replaces a symbolic link at the destination as a name, so the
+    ///     target of the link keeps its content and the name becomes a regular file. The test is skipped when this
+    ///     machine cannot create a symbolic link.
+    /// </summary>
+    [Fact]
+    public void FileScope_CreateOrReplace_SymbolicLinkAtDestination_IsReplacedNotWrittenThrough()
+    {
+        // Arrange - run.log is a symbolic link to original.txt
+        using var scratch = ScratchDirectory.Create();
+        var original = scratch.WriteText("original.txt", "original");
+        var link = CreateLinkOrSkip(scratch, LinkKind.SymbolicLinkFile, "run.log", "original.txt");
+        using var scope = Scope.Trusted(scratch.Path);
+
+        // Act
+        using (var writer = new StreamWriter(scope.CreateOrReplace("run.log")))
+        {
+            writer.Write("log");
+        }
+
+        // Assert - the target is untouched and the name is no longer a link
+        Assert.Multiple(
+            () => Assert.Equal("log", File.ReadAllText(link)),
+            () => Assert.Equal("original", File.ReadAllText(original)),
+            () => Assert.Null(File.ResolveLinkTarget(link, returnFinalTarget: false)));
+    }
+
+    /// <summary>
+    ///     Creates a link in the scratch folder, skipping the test cleanly when this machine cannot create that
+    ///     kind of link.
+    /// </summary>
+    /// <remarks>
+    ///     No administrator rights are ever required: a missing privilege skips the test, and the
+    ///     <c>FILESCOPE_REQUIRE_LINKS</c> environment variable of the fixture turns the skip into a failure for CI.
+    /// </remarks>
+    /// <param name="scratch">The scratch folder that holds the link and its target.</param>
+    /// <param name="kind">The kind of link.</param>
+    /// <param name="link">The relative path of the link.</param>
+    /// <param name="target">The relative path of the existing target.</param>
+    /// <returns>The full path of the link.</returns>
+    private static string CreateLinkOrSkip(ScratchDirectory scratch, LinkKind kind, string link, string target)
+    {
+        // Ask whether the machine can create this kind; unavailable becomes a skip, not a failure
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        // Create the link; a refusal at this point is reported with the reason
+        var created = scratch.TryCreateLink(kind, link, target, out var fullLink, out var reason);
+        Assert.True(created, reason);
+        return fullLink;
     }
 }

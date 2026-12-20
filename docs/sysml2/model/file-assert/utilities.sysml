@@ -6,6 +6,7 @@ package FileAssert_UtilitiesSubsystem {
     public import FileAssert_TemporaryDirectory::*;
     public import FileAssert_EnvironmentTemplate::*;
     public import FileAssert_InputLimits::*;
+    public import FileAssert_MessageText::*;
     public import FileAssert_YamlLoader::*;
     private import SoftwareItemMetadata::*;
 
@@ -26,6 +27,7 @@ package FileAssert_UtilitiesSubsystem {
         part temporaryDirectory : TemporaryDirectory;
         part environmentTemplate : EnvironmentTemplate;
         part inputLimits : InputLimits;
+        part messageText : MessageText;
         part yamlLoader : YamlLoader;
     }
 }

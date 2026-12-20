@@ -93,6 +93,14 @@ the remaining rules.
 **Expected**: One error, `File 'data' could not be read as text: A local file header is corrupt.`; nothing is
 thrown.
 
+##### FileAssertTextAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read whose message is
+`bad`, a carriage return, a line feed, and `File 'x' forged`.
+
+**Expected**: One error on one line (no carriage return or line feed), `File 'data' could not be read as text:
+bad\r\nFile 'x' forged`, the line break written as the escapes `\r\n`.
+
 ##### FileAssertTextAssert_Run_OverContentLimit_FailsFileNamingLimit
 
 **Scenario**: A file of 1,025 bytes of `a` is checked with the small limits (1,024 bytes of content) and a rule that

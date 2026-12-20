@@ -38,14 +38,26 @@ sections:
               - id: FileAssert-FileAssertPdfSignatureChecks-UncheckedWhenAbsent
                 title: |
                   The FileAssertPdfSignatureChecks class shall leave a check that is not configured
-                  unchecked, and shall create the certificate chain policy only when `trusted` is
-                  configured.
+                  unchecked.
                 justification: |
-                  Every key is optional. The chain policy depends on the machine, so a configuration
-                  that does not ask for trust must not depend on it or pay for it.
+                  Every key is optional, so a configuration that names only some of them must report
+                  nothing about the others, for example no missing signature when only a maximum
+                  count of zero is asserted on an unsigned document.
+                children:
+                  - FileAssert-FileAssertPdfSignatureChecks-ChainPolicyOnDemand
+                  - FileAssert-FileAssertPdfSignatureChecks-PasswordVerification
                 tests:
-                  - FileAssertPdfSignatureChecks_Create_OnlyCount_DoesNotEvaluateTrust
-                  - FileAssertPdfSignatureChecks_CreateOptions_PinsAnalyzeChangesAndPassword
+                  - FileAssertPdfSignatureChecks_Apply_CountMaxZeroOnUnsignedDocument_NoError
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-ChainPolicyOnDemand
+                title: |
+                  The FileAssertPdfSignatureChecks class shall create the certificate chain policy only
+                  when `trusted` is configured.
+                justification: |
+                  The chain policy depends on the machine, so a configuration that does not ask for trust
+                  must not depend on it or pay for it.
+                tests:
+                  - FileAssertPdfSignatureChecks_CreateOptions_NoTrustedCheck_HasNoChainPolicy
 
               - id: FileAssert-FileAssertPdfSignatureChecks-Count
                 title: |
@@ -54,105 +66,244 @@ sections:
                   timestamp, is below the configured minimum or above the configured maximum.
                 justification: |
                   Users assert that a document carries the expected number of signatures, and a
-                  maximum of zero asserts that a document is unsigned.
+                  maximum of zero asserts that a document is unsigned. A document timestamp is listed
+                  with the signatures of a document, so it counts as one.
                 tests:
                   - FileAssertPdfSignatureChecks_Apply_CountMinOnUnsignedDocument_ReportsBelowMinimum
                   - FileAssertPdfSignatureChecks_Apply_CountMaxZeroOnUnsignedDocument_NoError
                   - FileAssertPdfSignatureChecks_Apply_CountTwoSignatures_WithinBounds_NoError
                   - FileAssertPdfSignatureChecks_Apply_CountExceedsMax_ReportsExceeds
+                  - FileAssertPdfSignatureChecks_Apply_DocumentTimestamp_IsCountedAsSignature
 
               - id: FileAssert-FileAssertPdfSignatureChecks-Valid
                 title: |
                   The FileAssertPdfSignatureChecks class shall report an error naming each signature
-                  that is not intact, with the reason PdfKit gives, and an error when the document has
-                  no signature, when `valid` is configured.
+                  that is not intact, with the reason PdfKit gives, when `valid` is configured.
                 justification: |
                   A signature is valid when its digest and signature are correct and only permitted
-                  changes follow it. A document without a signature must not pass, because a vacuous
-                  pass would give false assurance, and the reason lets the user tell a changed
-                  document from a disallowed later change.
+                  changes follow it. The reason lets the user tell a changed document from a disallowed
+                  later change.
+                children:
+                  - FileAssert-FileAssertPdfSignatureChecks-LaterChangeAnalysis
+                  - FileAssert-FileAssertPdfSignatureChecks-NoSignatureFails
                 tests:
                   - FileAssertPdfSignatureChecks_Apply_ValidSignedDocument_NoError
                   - FileAssertPdfSignatureChecks_Apply_ValidTamperedDocument_ReportsDigestMismatch
                   - FileAssertPdfSignatureChecks_Apply_ValidLaterDisallowedChange_ReportsDisallowedChanges
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-NoSignatureFails
+                title: |
+                  The FileAssertPdfSignatureChecks class shall report an error when the document has no
+                  signature and `valid`, `trusted`, or `covers-whole-file` is configured.
+                justification: |
+                  A document without a signature must not pass a check that asserts something about its
+                  signatures, because a vacuous pass would give false assurance. A maximum count of zero
+                  is the way to assert that a document is unsigned.
+                tests:
                   - FileAssertPdfSignatureChecks_Apply_ValidUnsignedDocument_ReportsNoSignatures
+                  - FileAssertPdfSignatureChecks_Apply_TrustedUnsignedDocument_ReportsNoSignatures
+                  - FileAssertPdfSignatureChecks_Apply_CoversWholeFileUnsignedDocument_ReportsNoSignatures
 
               - id: FileAssert-FileAssertPdfSignatureChecks-Trusted
                 title: |
-                  The FileAssertPdfSignatureChecks class shall report an error naming each signature
-                  whose signer certificate chain is not trusted under the chain policy, with the chain
-                  status, report a signature that is not intact as not intact, and report an error when
-                  the document has no signature, when `trusted` is configured.
+                  The FileAssertPdfSignatureChecks class shall report an error, naming the signature,
+                  when `trusted` is configured and the certificate chain of the signer of a signature
+                  does not validate under the operating system trust store, with the chain status.
                 justification: |
-                  Trust is a statement about who signed. It needs an intact signature and a chain to a
-                  root the machine trusts, so a changed signature is reported as changed and the chain
-                  status tells the user why a certificate is not trusted. The policy can be replaced in
-                  tests, so trusting a certificate never installs it anywhere.
+                  Trust is a statement about who signed. It needs a chain to a root the machine trusts,
+                  and the chain status tells the user why a certificate is not trusted. Revocation is
+                  not checked and no certificate is downloaded, so the answer is the same on every run.
+                children:
+                  - FileAssert-FileAssertPdfSignatureChecks-TrustedNotIntact
+                  - FileAssert-FileAssertPdfSignatureChecks-TrustedDocumentTimestamp
+                  - FileAssert-FileAssertPdfSignatureChecks-TrustedSignatureTimestamp
+                  - FileAssert-FileAssertPdfSignatureChecks-NoSignatureFails
                 tests:
                   - FileAssertPdfSignatureChecks_Apply_TrustedSelfSignedWithSystemPolicy_ReportsNotTrusted
                   - FileAssertPdfSignatureChecks_Apply_TrustedWithCustomRoot_NoError
                   - FileAssertPdfSignatureChecks_Apply_TrustedSecondSignatureUntrusted_NamesOnlyThatSignature
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-TrustedNotIntact
+                title: |
+                  The FileAssertPdfSignatureChecks class shall report a signature that is not intact as
+                  not intact, and not as untrusted, when `trusted` is configured.
+                justification: |
+                  Trust needs an intact signature, so a changed signature is reported as changed, which
+                  is the problem the user has to fix first.
+                tests:
                   - FileAssertPdfSignatureChecks_Apply_TrustedTamperedDocument_ReportsNotIntact
-                  - FileAssertPdfSignatureChecks_Apply_TrustedUnsignedDocument_ReportsNoSignatures
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-TrustedDocumentTimestamp
+                title: |
+                  The FileAssertPdfSignatureChecks class shall treat a document timestamp as trusted,
+                  when `trusted` is configured, only when it is intact and the certificate chain of its
+                  time-stamping authority validates under the operating system trust store at the time
+                  the timestamp certifies, and shall name the time-stamping authority certificate when it
+                  does not.
+                justification: |
+                  A document timestamp is listed and counted with the signatures, and it is signed by a
+                  time-stamping authority and not by a person. The authority chain is the only chain it
+                  has, so it decides, and the message must not blame a signer certificate that does not
+                  exist.
+                tests:
+                  - FileAssertPdfSignatureChecks_Apply_TrustedDocumentTimestampWithTrustedAuthority_NoError
+                  - FileAssertPdfSignatureChecks_Apply_TrustedDocumentTimestampWithUntrustedAuthority_NamesAuthority
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-TrustedSignatureTimestamp
+                title: |
+                  The FileAssertPdfSignatureChecks class shall decide the trust of a signature that
+                  carries a signature timestamp by its signer certificate alone, whether or not the
+                  chain of the time-stamping authority validates.
+                justification: |
+                  A signature timestamp proves when a signature existed and is judged at the time it
+                  certifies, so an authority whose certificate has expired since then must not turn an
+                  old, trusted signature into an untrusted one. The verdict of `trusted` is about who
+                  signed.
+                tests:
+                  - FileAssertPdfSignatureChecks_Apply_TrustedSignatureWithUntrustedSignatureTimestamp_SignerTrustDecides
+                  - FileAssertPdfSignatureChecks_CreateOptions_NoTimestampChainPolicy_FallsBackToSignerPolicy
 
               - id: FileAssert-FileAssertPdfSignatureChecks-CoversWholeFile
                 title: |
                   The FileAssertPdfSignatureChecks class shall report an error when no signature
                   covers the final bytes of the file, naming whether later revisions or other bytes
-                  follow the last signature, and when the document has no signature, when
-                  `covers-whole-file` is configured.
+                  follow the last signature, when `covers-whole-file` is configured.
                 justification: |
                   A valid signature can still leave room for unsigned content after it. The signatures
                   are in field order, which is not the order of the revisions, so the check passes when
                   any signature covers the whole file.
+                children:
+                  - FileAssert-FileAssertPdfSignatureChecks-NoSignatureFails
                 tests:
                   - FileAssertPdfSignatureChecks_Apply_CoversWholeFileSignedLast_NoError
                   - FileAssertPdfSignatureChecks_Apply_CoversWholeFileTrailingBytes_ReportsUnsignedData
                   - FileAssertPdfSignatureChecks_Apply_CoversWholeFileLaterRevision_ReportsLaterRevisions
                   - FileAssertPdfSignatureChecks_Apply_CoversWholeFileSecondSignatureCoversFile_NoError
-                  - FileAssertPdfSignatureChecks_Apply_CoversWholeFileUnsignedDocument_ReportsNoSignatures
 
               - id: FileAssert-FileAssertPdfSignatureChecks-OfflineVerification
                 title: |
-                  The FileAssertPdfSignatureChecks class shall evaluate trust under an explicit chain
-                  policy that uses the operating system trust store, does not check revocation, and
-                  does not download certificates, and shall state the options that decide the result
-                  explicitly.
+                  The FileAssertPdfSignatureChecks class shall evaluate trust with the operating system
+                  trust store, without checking revocation and without downloading certificates, so that
+                  no network access takes place and the result does not depend on the network.
                 justification: |
-                  A result that depends on the network is not repeatable, and a default of the library
-                  that changes in an update could change a verdict silently. Stating the policy and
-                  the options makes the behavior deterministic and documented.
+                  A result that depends on the network is not repeatable and a verification in a build
+                  environment must not reach out to a certificate authority. Revocation is therefore not
+                  checked, which is a documented limit of the check.
                 tests:
                   - FileAssertPdfSignatureChecks_CreateOfflineChainPolicy_IsOfflineSystemTrust
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-LaterChangeAnalysis
+                title: |
+                  The FileAssertPdfSignatureChecks class shall verify every signature with the analysis
+                  of later changes enabled, whatever the default of the PDF library is, so that a change
+                  after a signature that the signature does not allow makes that signature not intact.
+                justification: |
+                  A signature that was valid when it was made must not be reported valid for a document
+                  that was changed afterwards in a way it does not permit, and a library update must not
+                  change that verdict silently.
+                tests:
+                  - FileAssertPdfSignatureChecks_CreateOptions_PinsAnalyzeChangesAndPassword
+                  - FileAssertPdfSignatureChecks_Apply_ValidLaterDisallowedChange_ReportsDisallowedChanges
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-PasswordVerification
+                title: |
+                  The FileAssertPdfSignatureChecks class shall verify the signatures of an encrypted
+                  document with the password it is given, whether or not `trusted` is configured.
+                justification: |
+                  The signatures of a protected document can only be read with its password, and the
+                  password must not depend on which checks are configured.
+                tests:
                   - FileAssertPdfSignatureChecks_CreateOptions_PinsAnalyzeChangesAndPassword
 
               - id: FileAssert-FileAssertPdfSignatureChecks-IncompleteVerification
                 title: |
-                  The FileAssertPdfSignatureChecks class shall report that the result could not be
-                  fully determined, and shall not compare it, when PdfKit could not read all signature
-                  fields or could not analyze all later changes of a signature.
+                  The FileAssertPdfSignatureChecks class shall report that the signatures could not be
+                  fully determined, and shall not compare them, when PdfKit could not read all
+                  signature fields.
                 justification: |
                   A partial result can satisfy or violate a requirement wrongly, so a check that passes
                   or fails on it would be misleading. Failing with one clear message is the only honest
-                  result.
+                  result. The message does not name a single cause, because the library may stop for
+                  more than one reason, such as a limit or an unreadable field.
+                children:
+                  - FileAssert-FileAssertPdfSignatureChecks-IncompleteChangeAnalysis
                 tests:
                   - FileAssertPdfSignatureChecks_Apply_MoreSignaturesThanLimit_ReportsCouldNotBeDetermined
+                  - FileAssertPdfSignatureChecks_Apply_Incomplete_MessageIsNeutral
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-IncompleteChangeAnalysis
+                title: |
+                  The FileAssertPdfSignatureChecks class shall report that the validity of a signature
+                  could not be fully determined, naming the signature, and shall not report it as not
+                  valid, when PdfKit could not analyze all later changes of that signature.
+                justification: |
+                  A signature whose later changes could not all be analyzed is neither shown to be
+                  intact nor shown to be broken, so a verdict would be a guess.
+                tests:
                   - FileAssertPdfSignatureChecks_Apply_ChangeAnalysisIncomplete_ReportsCouldNotBeDetermined
 
               - id: FileAssert-FileAssertPdfSignatureChecks-FailureReporting
                 title: |
-                  The FileAssertPdfSignatureChecks class shall report each violated check once, in the
-                  fixed order completeness, count, valid, trusted, and covers-whole-file, quote at most
-                  five signatures and the number of further ones, replace the control characters of
-                  text from the document and shorten long names, never include the password in a
-                  message, and let a failure to read the file propagate to the caller.
+                  The FileAssertPdfSignatureChecks class shall report each violated check once.
                 justification: |
                   One message per violated check tells the user what to fix without repeating itself.
-                  Field names and messages derive from the document, so they could forge log lines or
-                  flood the log. The caller owns the reporting of a failure for the one file, which
-                  keeps this unit free of a dependency on it.
+                children:
+                  - FileAssert-FileAssertPdfSignatureChecks-FailureOrder
+                  - FileAssert-FileAssertPdfSignatureChecks-SignatureListBounded
+                  - FileAssert-FileAssertPdfSignatureChecks-HostileTextEscaped
+                  - FileAssert-FileAssertPdfSignatureChecks-NoPasswordInMessages
+                  - FileAssert-FileAssertPdfSignatureChecks-ReadFailurePropagates
                 tests:
-                  - FileAssertPdfSignatureChecks_Apply_ValidManyProblems_BoundedAtFiveThenCount
-                  - FileAssertPdfSignatureChecks_Apply_ValidFieldNameWithControlCharacters_Sanitized
-                  - FileAssertPdfSignatureChecks_Run_EntryOpenFails_Propagates
+                  - FileAssertPdfSignatureChecks_Apply_AllChecksFail_ReportInFixedOrder
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-FailureOrder
+                title: |
+                  The FileAssertPdfSignatureChecks class shall report the violated checks in the fixed
+                  order completeness, count, valid, trusted, and covers-whole-file.
+                justification: |
+                  A fixed order makes the output stable between runs, so a log can be compared and a
+                  reader always finds the checks in the same sequence.
+                tests:
+                  - FileAssertPdfSignatureChecks_Apply_AllChecksFail_ReportInFixedOrder
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-SignatureListBounded
+                title: |
+                  The FileAssertPdfSignatureChecks class shall quote at most five signatures, or five
+                  issue messages of one signature, in a message and then give the number of further
+                  ones.
+                justification: |
+                  A document can hold many damaged signatures, or one signature with many issues, so
+                  quoting them all would flood the log.
+                tests:
+                  - FileAssertPdfSignatureChecks_DescribeSignatureProblems_ManyProblems_BoundedAtFiveThenCount
+                  - FileAssertPdfSignatureChecks_Apply_ManyErrorIssues_IntegrityMessageBounded
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-HostileTextEscaped
+                title: |
+                  The FileAssertPdfSignatureChecks class shall write field names and issue text that
+                  come from the document on one line, with every control character visible as an escape
+                  sequence, and shall shorten a long name.
+                justification: |
+                  Field names and messages derive from the document, so they could forge log lines or
+                  flood the log.
+                tests:
+                  - FileAssertPdfSignatureChecks_FormatFieldName_ControlCharacters_Sanitized
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-NoPasswordInMessages
+                title: |
+                  The FileAssertPdfSignatureChecks class shall never include the password in a message.
+                justification: |
+                  The password is a secret that must not be copied into console output, log files, or
+                  published results.
+                tests:
                   - FileAssertPdfSignatureChecks_Apply_FailureMessages_ContainNoPassword
+
+              - id: FileAssert-FileAssertPdfSignatureChecks-ReadFailurePropagates
+                title: |
+                  The FileAssertPdfSignatureChecks class shall let a failure to read the file propagate
+                  to its caller instead of reporting it.
+                justification: |
+                  The caller owns the reporting of a failure for the one file, which keeps this unit
+                  free of a dependency on it.
+                tests:
+                  - FileAssertPdfSignatureChecks_Run_EntryOpenFails_Propagates

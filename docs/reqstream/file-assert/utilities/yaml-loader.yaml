@@ -3,8 +3,8 @@
 #
 # YamlLoader loads YAML text into the SharpYaml node tree through the bounded deserializer only: a fixed
 # nesting limit, a fixed alias expansion limit, one check of the aliases of every document, a refusal of a
-# repeated key, and one place that turns a SharpYaml position into the position of a message. The unbounded
-# model loader of the library is never used.
+# repeated key in any document, and one place that turns a SharpYaml position into the position of a message.
+# The unbounded model loader of the library is never used.
 
 sections:
   - title: FileAssert Requirements
@@ -52,11 +52,11 @@ sections:
                 justification: |
                   An alias that cannot be resolved makes a document ambiguous, and a collection that contains
                   itself cannot be walked. The check is made for every document, because the deserializer
-                  checks only the first, so a defect in a later document still fails the load as it always
-                  has. No query can use a collection that is reached as a key, so refusing nothing else keeps
-                  every working document loadable.
+                  checks only the first, so a defect in a later document still fails the load. No query can
+                  use a collection that is reached as a key, so refusing nothing else keeps every working
+                  document loadable.
                 children:
-                  - FileAssert-OTS-SharpYaml-Limits
+                  - FileAssert-OTS-SharpYaml-EventStream
                 tests:
                   - YamlLoader_Load_UnknownAndForwardAlias_ThrowsYamlException
                   - YamlLoader_Load_SelfReferencingAlias_ThrowsYamlException
@@ -71,20 +71,54 @@ sections:
               - id: FileAssert-YamlLoader-DuplicateKeys
                 title: |
                   The YamlLoader class shall throw a YamlException at the second occurrence of a scalar key
-                  that a mapping repeats, comparing plain and quoted keys by their text, and shall not report
-                  keys that only look alike, such as 1 and 01.
+                  that a mapping repeats, in any document of the text, and shall not report the same key in
+                  different mappings or in different documents.
                 justification: |
                   The node tree of the library loads a mapping with a repeated key and then throws for every
-                  keyed lookup of it, and a repeated key in a configuration silently loses one of its values.
-                  Refusing it with its position keeps the first problem findable and lets every caller read
-                  mappings by enumeration. The key text in the message is cut to a fixed length so that a key
-                  of a million characters cannot flood a message.
+                  keyed lookup of it, and a repeated key in a configuration or in a file under test silently
+                  loses one of its values. A YAML mapping that repeats a key is not valid YAML, so the file
+                  fails whichever document holds the repeat, with its position. Refusing it once lets every
+                  caller read mappings by enumeration. A key that another mapping or another document also
+                  holds is not a repeat.
                 children:
+                  - FileAssert-YamlLoader-KeysComparedByText
+                  - FileAssert-YamlLoader-EchoedTextSafe
                   - FileAssert-OTS-SharpYaml-DocumentModel
+                  - FileAssert-OTS-SharpYaml-EventStream
+                tests:
+                  - YamlLoader_Load_DuplicateKey_ThrowsYamlExceptionAtSecondKey
+                  - YamlLoader_Load_DuplicateKeyInLaterDocument_ThrowsYamlException
+                  - YamlLoader_Load_DuplicateKeyInNestedMappingOfLaterDocument_ThrowsYamlException
+                  - YamlLoader_Load_SameKeyInDifferentDocuments_Loads
+                  - YamlLoader_Load_SameKeyInDifferentMappings_Loads
+
+              - id: FileAssert-YamlLoader-KeysComparedByText
+                title: |
+                  The YamlLoader class shall compare the scalar keys of a mapping by their text, whether they
+                  are plain or quoted, shall not report keys whose text differs, such as 1 and 01, and shall
+                  never compare a key that is not a scalar.
+                justification: |
+                  Quoting is a way of writing a key, not a different key, and a mapping whose key is a
+                  collection has no text to compare. Comparing text keeps the rule the same for every kind of
+                  scalar, without asking the author to know how a key was resolved.
                 tests:
                   - YamlLoader_Load_DuplicateKey_ThrowsYamlExceptionAtSecondKey
                   - YamlLoader_Load_DistinctKeys_AreNotDuplicates
+
+              - id: FileAssert-YamlLoader-EchoedTextSafe
+                title: |
+                  The YamlLoader class shall escape the control characters of, and cut to a fixed length, a key
+                  or an alias name that a message echoes, and shall escape the control characters of the reason
+                  that Describe returns.
+                justification: |
+                  A key or an alias name comes from the file under test and can be a million characters long or
+                  hold an escaped line feed. Echoed unchanged it would flood a message or let the file forge a
+                  line of the report, so the echo is bounded and kept on one line.
+                tests:
                   - YamlLoader_Load_LongDuplicateKey_MessageIsTruncated
+                  - YamlLoader_Load_DuplicateKeyWithEscapedLineFeed_MessageIsEscaped
+                  - YamlLoader_Load_UnknownAliasWithLongName_MessageIsBounded
+                  - YamlLoader_Describe_ReasonWithControlCharacters_IsEscaped
 
               - id: FileAssert-YamlLoader-DocumentHandling
                 title: |
@@ -115,6 +149,8 @@ sections:
                   The library counts lines and columns from zero and prefixes its own messages with that
                   position, while every message of FileAssert counts from one. Converting in one place keeps
                   every position the user sees consistent and makes an off-by-one a single defect.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - YamlLoader_PositionOf_ScalarMappingSequence_IsOneBased
                   - YamlLoader_Describe_ReasonAndPosition_FormatsLineAndColumn

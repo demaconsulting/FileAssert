@@ -61,8 +61,10 @@ other than 1 or 2, a `conformance` block without a claim, and `false` for `well-
 | `_textComplete` | `bool` | Whether text completeness is checked. |
 | `_hiddenText` | `bool?` | Expected presence of hidden text; null when not checked. |
 
-The private nested classes `VersionConstraint`, `ConformanceClaim`, and `CountConstraint` hold the
-parsed and validated bounds of their keys. `RequiresLayout` is true when `text-complete` or
+The nested classes `VersionConstraint` and `ConformanceClaim` are private; they hold the parsed and validated
+bounds of their keys. `CountConstraint` is `internal`, because `FileAssertPdfSignatureChecks` uses it for the bounds
+of its signature count, together with the `internal` helper `RequireTrue`, which returns whether a check that accepts
+only `true` is configured and rejects `false`. `RequiresLayout` is true when `text-complete` or
 `hidden-text` is configured. `HasChecks` is true when at least one document-level check is configured
 (version, tagged, encrypted, conformance, PDF/A or PDF/UA problem check, attachments, bookmarks,
 form fields, well-formed, text-complete, or hidden-text); `FileAssertPdfAssert.Create` uses it to
@@ -78,10 +80,17 @@ part of that answer.
 | `HasChecks` | Whether at least one document-level check is configured. |
 | `Apply(IContext, string, PdfDocument, Lazy<...>)` | Evaluates the configured checks in a fixed order. |
 | `ApplyCount(IContext, string, string, int, bool, int?, int?)` | Compares a count with its bounds (see *Counts*). |
+| `RequireTrue(bool?, string)` *(internal)* | True when configured; `InvalidOperationException` for `false`. |
 | `DescribeWellFormedProblems(bool, IReadOnlyList<string>)` | Builds the well-formed message. |
-| `DescribeIssueList(IReadOnlyList<string>)` | Builds the bounded, sanitized issue list of the problem checks. |
-| `Sanitize(string)` | Replaces the control characters of document text with spaces. |
+| `DescribeIssueList(IReadOnlyList<string>)` | Builds the bounded, escaped issue list of the problem checks. |
 | `FormatPageList(IEnumerable<int>)` | Names at most 20 one-based pages, then `and others`. |
+
+Text taken from the document is never written as it is. `DescribeWellFormedProblems` and `DescribeIssueList` delegate to
+`MessageText.DescribeList`, which quotes at most five messages, escapes and bounds each one, and appends the number of
+further issues. The claimed conformance level, which comes from the XMP metadata and has no length limit, goes
+through `MessageText.Sanitize` with the bound of a name (`MessageText.MaxNameLength`) wherever it is written, in the
+claim message and in the message about a claim of another PDF/A part. Everything else a message contains is a number
+(versions, counts, page numbers) or text of the configuration, so no other document text is quoted.
 
 #### Evaluation
 
@@ -140,8 +149,9 @@ The same four forms exist for PDF/UA (`PDF/UA-1`).
 ##### Problem check messages
 
 The two problem checks list at most five issue messages and the number of further issues. An issue of a
-PDF/UA page names the one-based page. The issue text comes from the document, so every control character
-is replaced by a space before it is written.
+PDF/UA page names the one-based page. The issue text comes from the document, so `MessageText` escapes every
+control character and line separator (a line feed is written as `\n`, other controls as `\uXXXX`) and cuts each
+message at its bound with `...`, which keeps one message on one line.
 
 ```text
 File '<path>' PDF/A check found 2 issue(s): <message>; <message>
@@ -199,6 +209,7 @@ File '<path>' PDF is not well formed: the file structure had to be repaired to r
 | A check has an invalid value | `InvalidOperationException` from `Create`, naming the key (a configuration error). |
 | A check is violated | One failure per check through `IContext.WriteError`; the other checks still run. |
 | A count is truncated | One "could not be fully determined" failure; the bounds are not evaluated. |
+| Document text is quoted in a message | Escaped and bounded by `MessageText`; the message stays on one line. |
 | PdfKit throws while a check reads the document | Not handled here; `FileAssertPdfAssert` reports it. |
 
 #### Design Decisions
@@ -227,6 +238,7 @@ File '<path>' PDF is not well formed: the file structure had to be repaired to r
 
 - **Modeling dependency**: `RegexTimeout` (the shared constant of the Modeling subsystem) for the
   evaluation timeout of the regular expression of the PDF/A claim parser.
+- **Utilities dependency**: `MessageText` to escape and bound the document text that a message quotes.
 - **OTS dependency**: PdfKit.Core (`PdfDocument`, `PdfStructureTree`, `PdfXmpInfo`, `PdfIssue`,
   `PdfAChecker`, `PdfUaChecker`) for the document properties and the problem checks, and PdfKit.Layout
   (`PdfLayoutDocument`, `PdfLayoutPage`, `PdfTextStatistics`) for the tagged claim and the text statistics.

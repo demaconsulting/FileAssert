@@ -94,6 +94,7 @@ sections:
                 tests:
                   - FileAssertHtmlAssert_Run_ParserThrowsUnexpectedException_FailsFileWithReason
                   - FileAssertHtmlAssert_Run_CorruptEntryStream_FailsFileWithReason
+                  - FileAssertHtmlAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
                   - FileAssertHtmlAssert_Run_OutOfMemoryWhileParsing_PropagatesInsteadOfParseError
                   - FileAssertHtmlAssert_Run_NonNodeQuery_FailsWithClearMessage
 

@@ -53,6 +53,7 @@ sections:
                   - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
                   - FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder
                   - FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
+                  - FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized
 
               - id: FileAssert-FileAssertFile-LinksFollowed
                 title: >-
@@ -83,6 +84,8 @@ sections:
                   - FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
                   - FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause
                   - FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException
+                children:
+                  - FileAssert-OTS-FileScope-MalformedPattern
 
               - id: FileAssert-FileAssertFile-OrdinalOrder
                 title: >-
@@ -121,6 +124,20 @@ sections:
                   - FileAssertFile_Run_NoMatchingFiles_WithTestName_NamesTest
                   - FileAssertFile_Run_NoMatchingFiles_WithoutTestName_OmitsTest
                   - FileAssertFile_Run_NoMatchingFiles_WithArchive_NamesArchive
+                children:
+                  - FileAssert-FileAssertFile-CountErrorsNameArchive
+
+              - id: FileAssert-FileAssertFile-CountErrorsNameArchive
+                title: |
+                  The FileAssertFile class shall name the archive in the error it reports for a minimum,
+                  maximum, or exact count that is not met when the entry is inside a zip archive.
+                justification: |
+                  A glob over several archives, or an archive inside another archive, can match the same pattern
+                  in many places. An error that names only the pattern does not tell the user which archive
+                  failed, so every count error that is reported for an entry of an archive carries the archive
+                  path, as the no-match error does.
+                tests:
+                  - FileAssertFile_Run_CountConstraintInArchive_NamesArchive
 
               - id: FileAssert-FileAssertFile-MaxCountConstraint
                 title: The FileAssertFile class shall enforce an optional maximum file count constraint.

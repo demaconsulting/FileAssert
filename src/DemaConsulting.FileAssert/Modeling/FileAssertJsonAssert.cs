@@ -136,7 +136,7 @@ internal sealed class FileAssertJsonAssert
         catch (InputLimitException ex)
         {
             // A fixed limit is a failure of this file, and the message names the limit and its value
-            context.WriteError($"File '{displayPath}' could not be read as JSON: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be read as JSON: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -147,7 +147,7 @@ internal sealed class FileAssertJsonAssert
         catch (InvalidDataException ex)
         {
             // Corrupt archive data is a failure of this file, with the reason
-            context.WriteError($"File '{displayPath}' could not be read as JSON: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be read as JSON: {MessageText.Sanitize(ex.Message)}");
             return;
         }
 
@@ -165,7 +165,7 @@ internal sealed class FileAssertJsonAssert
                 }
                 catch (InvalidOperationException ex)
                 {
-                    context.WriteError($"File '{displayPath}' query '{q.Query}' could not be evaluated: {ex.Message}");
+                    context.WriteError($"File '{displayPath}' query '{q.Query}' could not be evaluated: {MessageText.Sanitize(ex.Message)}");
                     continue;
                 }
 

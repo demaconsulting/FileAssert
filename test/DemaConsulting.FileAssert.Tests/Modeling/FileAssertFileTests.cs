@@ -265,6 +265,42 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that the minimum, maximum, and exact count errors end with the archive when the container is given
+    ///     with an archive path, and carry no suffix when it is not.
+    /// </summary>
+    /// <param name="constraint">The count constraint to violate: min, max, or count.</param>
+    /// <param name="expected">The text of the error up to the archive.</param>
+    [Theory]
+    [InlineData("min", "Pattern '*.txt' matched 1 file(s), but expected at least 2")]
+    [InlineData("max", "Pattern '*.txt' matched 1 file(s), but expected at most 0")]
+    [InlineData("count", "Pattern '*.txt' matched 1 file(s), but expected exactly 3")]
+    public void FileAssertFile_Run_CountConstraintInArchive_NamesArchive(string constraint, string expected)
+    {
+        // Arrange - one matching file against a constraint that it violates
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("a.txt"), "content");
+        var data = new FileAssertFileData
+        {
+            Pattern = "*.txt",
+            Min = constraint == "min" ? 2 : null,
+            Max = constraint == "max" ? 0 : null,
+            Count = constraint == "count" ? 3 : null
+        };
+        var file = FileAssertFile.Create(data, "My Test");
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+        var inArchive = new TypedContext();
+        var noArchive = new TypedContext();
+
+        // Act
+        file.Run(inArchive, container, "outer.zip > inner.zip");
+        file.Run(noArchive, container);
+
+        // Assert - the archive is named at the end of the message, and only when there is one
+        Assert.Equal($"{expected} in 'outer.zip > inner.zip'", Assert.Single(inArchive.Errors));
+        Assert.Equal(expected, Assert.Single(noArchive.Errors));
+    }
+
+    /// <summary>
     ///     Runs a file assertion against an empty directory and returns its exit code and error log.
     /// </summary>
     /// <param name="data">The file data to create the assertion from.</param>

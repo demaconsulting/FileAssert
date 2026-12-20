@@ -245,10 +245,11 @@ public sealed class FileAssertPdfDocumentChecksTests
 
     /// <summary>
     ///     Builds a document whose text is drawn with a composite font that has no mapping to Unicode, so
-    ///     its glyphs cannot be mapped to text.
+    ///     its glyphs cannot be mapped to text, optionally followed by a second, invisible line of such glyphs.
     /// </summary>
+    /// <param name="withHiddenLine">Whether to add a line drawn with the invisible render mode.</param>
     /// <returns>The bytes of the PDF document.</returns>
-    private static byte[] BuildWithUnmappedGlyphs()
+    private static byte[] BuildWithUnmappedGlyphs(bool withHiddenLine = false)
     {
         return Build((document, page) =>
         {
@@ -276,7 +277,8 @@ public sealed class FileAssertPdfDocumentChecksTests
                 { "DescendantFonts", new PdfArray([document.AddObject(descendant)]) }
             };
             page.Resources["Font"] = new PdfDictionary { { "F2", document.AddObject(font) } };
-            page.SetContent("BT /F2 10 Tf 50 650 Td <000700080009> Tj ET"u8);
+            var hiddenLine = withHiddenLine ? " 3 Tr 0 -30 Td <000700080009> Tj" : string.Empty;
+            page.SetContent(Encoding.ASCII.GetBytes($"BT /F2 10 Tf 50 650 Td <000700080009> Tj{hiddenLine} ET"));
         });
     }
 
@@ -380,6 +382,16 @@ public sealed class FileAssertPdfDocumentChecksTests
     private static int CountFailures(string log)
     {
         return log.Split('\n').Count(line => line.Contains("File 'input.pdf'", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Counts the lines of an error log, which is the number of messages when no message holds a line break.
+    /// </summary>
+    /// <param name="log">The text of the error log.</param>
+    /// <returns>The number of lines that are not empty.</returns>
+    private static int CountLines(string log)
+    {
+        return log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
     }
 
     /// <summary>
@@ -827,10 +839,12 @@ public sealed class FileAssertPdfDocumentChecksTests
     }
 
     /// <summary>
-    ///     Verifies that the tagged check reuses a layout that has already been built.
+    ///     Verifies that the tagged check passes for a tagged document when a layout that has already been
+    ///     built exists. (That the existing layout is reused rather than built again is a design decision of
+    ///     the unit, not an observable behavior this test depends on.)
     /// </summary>
     [Fact]
-    public void FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout()
+    public void FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_Passes()
     {
         // Arrange
         var bytes = BuildTagged();
@@ -1753,7 +1767,8 @@ public sealed class FileAssertPdfDocumentChecksTests
     }
 
     /// <summary>
-    ///     Verifies that control characters of a document's text are replaced so they cannot split a log line.
+    ///     Verifies that the control characters of a document's text are escaped as visible sequences, so they
+    ///     cannot split a log line, and the escaped text is kept as it is otherwise.
     /// </summary>
     [Fact]
     public void FileAssertPdfDocumentChecks_DescribeIssueList_ControlCharacters_Sanitized()
@@ -1762,7 +1777,96 @@ public sealed class FileAssertPdfDocumentChecksTests
         var text = FileAssertPdfDocumentChecks.DescribeIssueList(["first\r\nFile 'x' forged\tline"]);
 
         // Assert
-        Assert.Equal("1 issue(s): first  File 'x' forged line", text);
+        Assert.Equal("1 issue(s): first\\r\\nFile 'x' forged\\tline", text);
+    }
+
+    /// <summary>
+    ///     Verifies that a long issue message is cut at the bound of a text and marked with an ellipsis.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_DescribeIssueList_LongMessage_IsTruncated()
+    {
+        // Act
+        var text = FileAssertPdfDocumentChecks.DescribeIssueList([new string('x', MessageText.MaxTextLength * 3)]);
+
+        // Assert
+        Assert.Equal($"1 issue(s): {new string('x', MessageText.MaxTextLength)}...", text);
+    }
+
+    /// <summary>
+    ///     Verifies that the well-formed message escapes and bounds the issue messages of the document and
+    ///     lists at most five of them.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_DescribeWellFormedProblems_ControlCharacters_AreEscapedAndBounded()
+    {
+        // Arrange - a forged line, a long message, and enough messages to exceed the list bound
+        var errors = new List<string>
+        {
+            "first\r\nFile 'x' forged",
+            new string('y', MessageText.MaxTextLength * 2),
+            "third",
+            "fourth",
+            "fifth",
+            "sixth",
+            "seventh"
+        };
+
+        // Act
+        var text = FileAssertPdfDocumentChecks.DescribeWellFormedProblems(true, errors);
+
+        // Assert
+        Assert.DoesNotContain('\r', text);
+        Assert.DoesNotContain('\n', text);
+        Assert.Equal(
+            "the file structure had to be repaired to read it; 7 error(s): first\\r\\nFile 'x' forged; " +
+            $"{new string('y', MessageText.MaxTextLength)}...; third; fourth; fifth; and 2 more",
+            text);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF/A conformance level taken from the XMP metadata, which contains a line feed and
+    ///     a forged log line, is written as one escaped line, and that a very long level is bounded.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_ConformanceClaimWithLineFeed_IsEscapedAndBounded()
+    {
+        // Arrange - the character reference becomes a raw line feed when PdfKit reads the packet
+        var forged = BuildWithXmp(3, "B&#10;File 'x' forged", null);
+        var longLevel = BuildWithXmp(3, "B" + new string('z', 500), null);
+
+        // Act
+        var (forgedExit, forgedLog, _) = Apply(forged, Conformance("3a"));
+        var (longExit, longLog, _) = Apply(longLevel, Conformance("3a"));
+
+        // Assert - one line, escaped
+        Assert.Equal(1, forgedExit);
+        Assert.Equal(1, CountLines(forgedLog));
+        Assert.Contains("PDF claims PDF/A-3B\\nFILE 'X' FORGED, not the expected PDF/A-3A", forgedLog, StringComparison.Ordinal);
+
+        // Assert - the level is cut at the bound of a name
+        Assert.Equal(1, longExit);
+        Assert.Equal(1, CountLines(longLog));
+        Assert.Contains("PDF claims PDF/A-3B" + new string('Z', MessageText.MaxNameLength - 1) + "...,", longLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('Z', MessageText.MaxNameLength), longLog, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the message about a claim of another PDF/A part escapes the level of the claim.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_PdfaClaimOfOtherPartWithControlCharacters_IsEscaped()
+    {
+        // Arrange
+        var bytes = BuildWithXmp(1, "B&#10;File 'x' forged", null);
+
+        // Act
+        var (exitCode, log, _) = Apply(bytes, new FileAssertPdfData { PdfaClean = true });
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Equal(1, CountLines(log));
+        Assert.Contains("PDF claims PDF/A-1B\\nFILE 'X' FORGED; the PDF/A check supports only PDF/A-3", log, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1816,7 +1920,7 @@ public sealed class FileAssertPdfDocumentChecksTests
     // ----- combined -----
 
     /// <summary>
-    ///     Verifies that several failing checks each report once, and the layout is built once.
+    ///     Verifies that several failing checks each report once.
     /// </summary>
     [Fact]
     public void FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce()
@@ -1843,7 +1947,60 @@ public sealed class FileAssertPdfDocumentChecksTests
         Assert.Contains("not well formed", log, StringComparison.Ordinal);
     }
 
-    // ----- PdfKit evidence (features not otherwise exercised through a check) -----
+    /// <summary>
+    ///     Verifies that the failures of one document that violates every configured check are written in the
+    ///     fixed order of the checks, each once.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportInFixedOrder()
+    {
+        // Arrange - an old, untagged, unencrypted document with unmapped and invisible glyphs and a repaired
+        // structure, which violates all of the configured checks
+        var bytes = Repair(BuildWithUnmappedGlyphs(withHiddenLine: true));
+        var data = new FileAssertPdfData
+        {
+            Version = new FileAssertPdfVersionData { Min = "9.0" },
+            Tagged = true,
+            Encrypted = true,
+            Conformance = new FileAssertPdfConformanceData { Pdfa = "3b" },
+            PdfaClean = true,
+            PdfuaClean = true,
+            Attachments = Count(1, null),
+            Bookmarks = Count(1, null),
+            FormFields = Count(1, null),
+            TextComplete = true,
+            HiddenText = false,
+            WellFormed = true
+        };
+        string[] expectedInOrder =
+        [
+            "PDF version ",
+            "is not a tagged PDF",
+            "is not encrypted but",
+            "PDF does not claim PDF/A conformance",
+            "PDF/A check found",
+            "PDF/UA check found",
+            "attachment(s)",
+            "bookmark(s)",
+            "form field(s)",
+            "PDF text is not complete",
+            "PDF contains hidden text",
+            "PDF is not well formed"
+        ];
+
+        // Act
+        var (exitCode, log, _) = Apply(bytes, data);
+
+        // Assert - each check reported once, and in the order of the design
+        Assert.Equal(1, exitCode);
+        Assert.Equal(expectedInOrder.Length, CountFailures(log));
+        var lines = log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Equal(expectedInOrder.Length, lines.Length);
+        for (var i = 0; i < expectedInOrder.Length; i++)
+        {
+            Assert.Contains(expectedInOrder[i], lines[i], StringComparison.Ordinal);
+        }
+    }
 
     /// <summary>
     ///     Verifies that PdfKit reports the language of a document.

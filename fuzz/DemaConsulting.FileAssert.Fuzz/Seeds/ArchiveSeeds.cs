@@ -114,6 +114,7 @@ internal static class ArchiveSeeds
     /// <param name="text">The text of the entry, stored as UTF-8.</param>
     /// <returns>The entry.</returns>
     private static (string Name, byte[] Data) Entry(string name, string text) => (name, Encoding.UTF8.GetBytes(text));
+
     /// <summary>
     ///     Builds an archive of byte entries.
     /// </summary>

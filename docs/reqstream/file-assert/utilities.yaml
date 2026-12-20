@@ -148,3 +148,21 @@ sections:
               - FileAssert-YamlLoader-NullArguments
             tests:
               - Utilities_YamlLoading_ForwardAliasKey_ThrowsYamlException
+
+          - id: FileAssert-Utilities-MessageSafety
+            title: |
+              The Utilities subsystem shall make text taken from a file under test safe to echo in a one-line
+              message, escaping its control characters and bounding its length, so that a hostile name or
+              parser message cannot forge or disguise a message line.
+            justification: |
+              A message line is the unit of the log and of the CI annotation. The names of archive entries and
+              the messages of third-party parsers are not under the control of the tool, and a line feed in one of
+              them would let a file under test write a message of its own. Providing the escaping once, in the
+              Utilities subsystem, lets every subsystem that echoes such text apply the same rule.
+            children:
+              - FileAssert-MessageText-EscapeControls
+              - FileAssert-MessageText-BoundLength
+              - FileAssert-MessageText-BoundedList
+              - FileAssert-MessageText-NullSafe
+            tests:
+              - Utilities_MessageSafety_HostileText_CannotForgeALogLine

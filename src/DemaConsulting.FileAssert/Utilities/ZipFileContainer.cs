@@ -115,8 +115,9 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <param name="Name">The reported name: the stored name with backslashes replaced by forward slashes.</param>
     /// <param name="Key">
     ///     The identity of the entry, unique in the archive. It equals <paramref name="Name"/> when no other
-    ///     entry has that name, and otherwise adds the position of the entry in the archive after a NUL
-    ///     character (which a real name never holds), so the duplicates stay distinct.
+    ///     entry has that name, and otherwise adds a NUL character and the position of the entry in the archive
+    ///     (extended with further NUL characters when that equals any name or any key already issued, see
+    ///     <see cref="ListFiles"/>), so the duplicates stay distinct.
     /// </param>
     /// <param name="Display">The name used in messages, which tells duplicates of one name apart.</param>
     /// <param name="Entry">The archive entry that holds the content.</param>
@@ -148,7 +149,9 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///         <see cref="InputLimits.MaxArchiveEntries"/> entries, a directory larger than
     ///         <see cref="InputLimits.MaxArchiveDirectoryBytes"/>, or a directory that does not fit in the stream is
     ///         rejected without the directory being materialized. The entry count of the opened archive is checked
-    ///         again as a backstop.
+    ///         again as defense in depth (the first check already covers it on current runtimes).
+    ///         Anything that fails after the archive reader has opened the stream closes the archive, and with it the
+    ///         stream, before the exception leaves the constructor.
     ///         The bytes later read from the entries are bounded by <see cref="InputLimits.MaxArchiveExpandedBytes"/>
     ///         (see <see cref="OpenEntry"/>).
     ///     </para>
@@ -199,38 +202,71 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
 
         _displayName = displayName;
 
-        // Backstop: the announced count was checked above, but the archive's own entry list is what is used from here
-        if (_archive.Entries.Count > effective.MaxArchiveEntries)
+        // Anything that fails from here on must release the archive, and with it the stream and any buffered copy
+        try
         {
-            var count = _archive.Entries.Count;
-            _archive.Dispose();
-            throw new InputLimitException(
-                $"The zip archive holds {count.ToString("N0", CultureInfo.InvariantCulture)} entries, more than the " +
-                $"fixed limit of {effective.MaxArchiveEntries.ToString("N0", CultureInfo.InvariantCulture)} entries");
-        }
+            // Backstop (defense in depth): the announced count was checked above, but the archive's own entry list
+            // is what is used from here
+            var entries = _archive.Entries;
+            if (entries.Count > effective.MaxArchiveEntries)
+            {
+                throw new InputLimitException(
+                    $"The zip archive holds {entries.Count.ToString("N0", CultureInfo.InvariantCulture)} entries, more than the " +
+                    $"fixed limit of {effective.MaxArchiveEntries.ToString("N0", CultureInfo.InvariantCulture)} entries");
+            }
 
-        // List the file entries (directory markers excluded) under their forward-slash names, keeping every
-        // one: an entry whose name another entry also has gets a key that includes its archive position
-        var named = _archive.Entries
+            // List the file entries (directory markers excluded) under their forward-slash names, keeping every one
+            _files = ListFiles(entries);
+            DuplicateNames = _files
+                .GroupBy(file => file.Name, StringComparer.Ordinal)
+                .Where(group => group.Count() > 1)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+            _byKey = _files.ToDictionary(file => file.Key, StringComparer.Ordinal);
+            _firstByName = _files
+                .GroupBy(file => file.Name, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        }
+        catch
+        {
+            _archive.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     Lists the file entries of an archive, giving each one an identity that is unique in the archive.
+    /// </summary>
+    /// <remarks>
+    ///     The key of an entry whose name no other entry has is the name. The key of an entry that shares its
+    ///     name is the name, a NUL character (which a real name does not hold, though an archive can store one),
+    ///     and the position of the entry in the archive. Because a crafted archive can store a name that looks
+    ///     like such a key, a candidate key that equals any name or any key already issued gets a further NUL
+    ///     character until it is unique. Every key is therefore unique by construction, whatever the names are.
+    /// </remarks>
+    /// <param name="entries">The entries of the archive.</param>
+    /// <returns>The file entries, in archive order.</returns>
+    private static List<ZipFileItem> ListFiles(IReadOnlyList<ZipArchiveEntry> entries)
+    {
+        var listed = entries
             .Select((entry, index) => (Name: entry.FullName.Replace('\\', '/'), Index: index, Entry: entry))
             .Where(file => !file.Name.EndsWith('/'))
-            .GroupBy(file => file.Name, StringComparer.Ordinal)
             .ToList();
-        DuplicateNames = named
-            .Where(group => group.Count() > 1)
-            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
-        _files =
-        [
-            .. named
-                .SelectMany(group => group.Select((file, occurrence) => (file.Index, Item: CreateFile(
-                    file.Name, file.Index, file.Entry, occurrence, group.Count()))))
-                .OrderBy(file => file.Index)
-                .Select(file => file.Item)
-        ];
-        _byKey = _files.ToDictionary(file => file.Key, StringComparer.Ordinal);
-        _firstByName = _files
+        var counts = listed
             .GroupBy(file => file.Name, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+
+        // No key may equal any reported name, because a caller can pass a plain name in place of a key
+        var taken = new HashSet<string>(counts.Keys, StringComparer.Ordinal);
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        var files = new List<ZipFileItem>(listed.Count);
+        foreach (var (name, index, entry) in listed)
+        {
+            var occurrence = seen.GetValueOrDefault(name);
+            seen[name] = occurrence + 1;
+            files.Add(CreateFile(name, index, entry, occurrence, counts[name], taken));
+        }
+
+        return files;
     }
 
     /// <summary>
@@ -299,9 +335,10 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             stream.ReadExactly(tail);
 
             // A signature too close to the end for a whole record to follow it is a partial end record. It is not a
-            // record, and an archive reader that scans for the last signature may or may not stop on it, so the
-            // archive is refused before anything else is decided: the preflight proceeds only when the last
-            // signature is a whole record
+            // record, and an archive reader that scans for the last signature may stop on it or skip it; refusing
+            // such an archive is a deliberate conservative choice (a rare valid archive whose last end-record bytes
+            // contain a partial signature is refused too), made before anything else is decided: the preflight
+            // proceeds only when the last signature is a whole record
             if (tail.AsSpan().LastIndexOf(EndRecordSignature) > tail.Length - EndRecordSize)
             {
                 throw new InvalidDataException(
@@ -481,7 +518,10 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///     physically occupy: the larger of the announced size and the extent from the directory offset to the end
     ///     record (or to the ZIP64 end record when one is used). A size field of 0xFFFFFFFF that no ZIP64 record
     ///     replaces is unknown, and no limit is ever skipped because a value is unknown: the extent bounds it, and an
-    ///     offset that is unresolved or beyond the records is refused.
+    ///     offset that is unresolved or beyond the records is refused. The rule is the reader's own only where this
+    ///     unit needs it to be: a ZIP64 placeholder end record that starts fewer than 20 bytes from the start of the
+    ///     stream is refused by .NET as an <see cref="InvalidDataException"/>, while this unit takes the raw values
+    ///     of the end record (the archive still ends in an error, because the reader refuses it afterwards).
     /// </remarks>
     /// <param name="stream">The seekable stream that holds the archive.</param>
     /// <param name="record">The bytes of the end record.</param>
@@ -698,17 +738,31 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <param name="entry">The archive entry.</param>
     /// <param name="occurrence">The zero-based position of the entry among the entries with the same name.</param>
     /// <param name="sameName">The number of entries that carry the name.</param>
+    /// <param name="taken">
+    ///     The names and keys that are already in use; the key of the new entry is added when it is not the name.
+    /// </param>
     /// <returns>The entry description.</returns>
-    private static ZipFileItem CreateFile(string name, int index, ZipArchiveEntry entry, int occurrence, int sameName)
+    private static ZipFileItem CreateFile(
+        string name, int index, ZipArchiveEntry entry, int occurrence, int sameName, HashSet<string> taken)
     {
         // A name that is not shared is its own identity; a shared name is told apart by archive position
+        var shown = MessageText.Escape(name);
         if (sameName == 1)
         {
-            return new ZipFileItem(name, name, name, entry);
+            return new ZipFileItem(name, name, shown, entry);
         }
 
-        return new ZipFileItem(
-            name, $"{name}\0{index}", $"{name} (occurrence {occurrence + 1} of {sameName})", entry);
+        // A name that looks like a key must not take the key of another entry, so the key grows until it is new
+        var padding = 0;
+        string key;
+        do
+        {
+            key = $"{name}\0{index}{new string('\0', padding)}";
+            padding++;
+        }
+        while (!taken.Add(key));
+
+        return new ZipFileItem(name, key, $"{shown} (occurrence {occurrence + 1} of {sameName})", entry);
     }
 
     /// <summary>
@@ -719,6 +773,11 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///     every byte actually read, from every entry stream, counts, and the read that passes the limit throws an
     ///     <see cref="InputLimitException"/>. The size that the entry header claims is never trusted (see
     ///     <see cref="GetEntrySize"/>).
+    ///     <para>
+    ///         An entry that the archive reader cannot decode, because it is encrypted or uses a compression method
+    ///         that the reader does not support, fails as an <see cref="InvalidDataException"/> that names the entry
+    ///         and the reason, like every other unreadable entry (see <see cref="OpenDecoded"/>).
+    ///     </para>
     /// </remarks>
     /// <param name="entryPath">
     ///     The relative path of the entry to open. Must match a value returned by
@@ -727,8 +786,56 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <returns>A readable <see cref="Stream"/> over the entry content.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     /// <exception cref="IOException">Thrown when the entry cannot be found or opened.</exception>
-    public Stream OpenEntry(string entryPath) =>
-        new InputLimits.BoundedReadStream(FindEntry(entryPath).Entry.Open(), _expandedBudget);
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the entry is corrupt, encrypted, or uses an unsupported compression method.
+    /// </exception>
+    public Stream OpenEntry(string entryPath)
+    {
+        var file = FindEntry(entryPath);
+        return new InputLimits.BoundedReadStream(OpenDecoded(file), _expandedBudget);
+    }
+
+    /// <summary>
+    ///     Opens the decoded content of an entry, mapping every refusal of the archive reader to decode it to an
+    ///     error that names the entry.
+    /// </summary>
+    /// <remarks>
+    ///     An encrypted entry is refused here, before the reader is asked to open it, because the readers of the
+    ///     supported runtimes differ: one opens it and hands out the encrypted bytes as if they were content, another
+    ///     refuses it as <see cref="InvalidDataException"/> (a password is required) or as
+    ///     <see cref="NotSupportedException"/> (an encryption method it does not know). Refusing it first gives one
+    ///     answer on every runtime. A <see cref="NotSupportedException"/> of the reader for any other entry is reported
+    ///     as an unsupported compression method, and an <see cref="InvalidDataException"/> keeps the reason of the
+    ///     reader (an unsupported compression method, a damaged local header) and gains the name of the entry.
+    ///     The original exception is kept as the inner exception wherever the reader raised one.
+    /// </remarks>
+    /// <param name="file">The entry to open.</param>
+    /// <returns>The stream of the decoded content.</returns>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the entry is encrypted, uses an unsupported compression method, or cannot be opened.
+    /// </exception>
+    private static Stream OpenDecoded(ZipFileItem file)
+    {
+        if (file.Entry.IsEncrypted)
+        {
+            throw new InvalidDataException($"Zip entry '{file.Display}' is encrypted, which is not supported");
+        }
+
+        try
+        {
+            return file.Entry.Open();
+        }
+        catch (NotSupportedException ex)
+        {
+            throw new InvalidDataException(
+                $"Zip entry '{file.Display}' uses a compression method that is not supported", ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidDataException(
+                $"Zip entry '{file.Display}' could not be opened: {MessageText.Sanitize(ex.Message)}", ex);
+        }
+    }
 
     /// <summary>
     ///     Returns the uncompressed size of the specified zip archive entry in bytes.
@@ -760,7 +867,17 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <returns>The file entry.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     /// <exception cref="IOException">Thrown when no file entry has that key or name.</exception>
-    private ZipFileItem FindEntry(string entryPath)
+    private ZipFileItem FindEntry(string entryPath) =>
+        TryFindEntry(entryPath)
+            ?? throw new IOException($"Zip entry '{MessageText.Escape(entryPath)}' not found in '{_displayName}'");
+
+    /// <summary>
+    ///     Looks up the file entry that a key or a reported name refers to.
+    /// </summary>
+    /// <param name="entryPath">A key or a reported name. Must not be null.</param>
+    /// <returns>The file entry, or null when no file entry has that key or name.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
+    private ZipFileItem? TryFindEntry(string entryPath)
     {
         // Validate the entry path before searching the archive
         ArgumentNullException.ThrowIfNull(entryPath);
@@ -768,31 +885,29 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         // Look the entry up by its identity first, then by its forward-slash name, which finds it under
         // whatever name it is stored
         var normalized = entryPath.Replace('\\', '/');
-        return _byKey.GetValueOrDefault(normalized)
-            ?? _firstByName.GetValueOrDefault(normalized)
-            ?? throw new IOException($"Zip entry '{entryPath}' not found in '{_displayName}'");
+        return _byKey.GetValueOrDefault(normalized) ?? _firstByName.GetValueOrDefault(normalized);
     }
 
     /// <summary>
     ///     Returns a display path for the specified entry for use in error messages.
     /// </summary>
     /// <remarks>
-    ///     An entry whose name another entry also has is shown as <c>name (occurrence N of M)</c> so that a
-    ///     message about one of them cannot be mistaken for a message about the other.
+    ///     The entry is found like <see cref="OpenEntry"/> finds it: backslashes are replaced by forward slashes, a
+    ///     key finds its own entry, and a plain name finds the first entry that carries it. An entry whose name
+    ///     another entry also has is shown as <c>name (occurrence N of M)</c> so that a message about one of them
+    ///     cannot be mistaken for a message about the other. The name is escaped (see <see cref="MessageText"/>), so
+    ///     an entry name cannot add a line to a message.
     /// </remarks>
-    /// <param name="entryPath">The relative path (key) of the entry. Must not be null.</param>
+    /// <param name="entryPath">The relative path (key or name) of the entry. Must not be null.</param>
     /// <returns>
     ///     A breadcrumb-style display path of the form <c>"{displayName} > {entryPath}"</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     public string GetDisplayPath(string entryPath)
     {
-        // Validate the entry path before constructing the display string
-        ArgumentNullException.ThrowIfNull(entryPath);
-
-        // Prefix the entry name with the archive display name as a navigation breadcrumb; a key that is
-        // not an entry of the archive is shown as given
-        var display = _byKey.TryGetValue(entryPath, out var file) ? file.Display : entryPath;
+        // Prefix the entry name with the archive display name as a navigation breadcrumb; a path that is not an
+        // entry of the archive is shown as given
+        var display = TryFindEntry(entryPath)?.Display ?? MessageText.Escape(entryPath);
         return $"{_displayName} > {display}";
     }
 

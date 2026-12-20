@@ -13,15 +13,22 @@ sections:
           - title: FileAssertPdfAssert Unit Requirements
             requirements:
               - id: FileAssert-FileAssertPdfAssert-Creation
-                title: The FileAssertPdfAssert class shall be constructed from a validated PDF assertion data object.
+                title: |
+                  The FileAssertPdfAssert class shall validate its PDF assertion configuration when it is
+                  created, rejecting a metadata rule that has no field, no constraint, or a `matches`
+                  pattern that is not a valid regular expression, so that configuration errors are
+                  reported before any file is read.
                 justification: |
-                  Constructing all assertion models at creation time ensures that configuration errors
-                  are detected before any file system or PDF library operations are attempted.
+                  A mistake in the configuration is not a failing document. Detecting it when the
+                  configuration is loaded, before any file system or PDF library operation is
+                  attempted, reports it as a configuration error and not as a misleading assertion
+                  failure later.
                 tests:
                   - FileAssertPdfAssert_Create_ValidData_CreatesPdfAssert
                   - FileAssertPdfAssert_Create_NullData_ThrowsArgumentNullException
                   - FileAssertPdfAssert_Create_MetadataRuleMissingField_ThrowsInvalidOperationException
                   - FileAssertPdfAssert_Create_MetadataRuleMissingContainsAndMatches_ThrowsInvalidOperationException
+                  - FileAssertPdfAssert_Create_MetadataInvalidMatchesPattern_ThrowsArgumentException
 
               - id: FileAssert-FileAssertPdfAssert-ParseError
                 title: |
@@ -71,53 +78,125 @@ sections:
 
               - id: FileAssert-FileAssertPdfAssert-TextAssertions
                 title: |
-                  The FileAssertPdfAssert class shall extract the body text of the PDF document in
-                  reading order and apply each configured text rule to the extracted content. Page
-                  texts shall be joined with a `\n` separator so that text rules see clear page
-                  boundaries.
+                  The FileAssertPdfAssert class shall extract the body text of the PDF document and apply
+                  each configured text rule to the extracted content.
                 justification: |
                   Body text assertions allow users to verify that key content (such as required
                   section headings or legal notices) is present in generated PDF outputs. Using the
                   same FileAssertRule hierarchy as the text: block ensures consistent rule behavior.
-                  Joining pages with `\n` prevents the last token of one page from running into the
-                  first token of the next. Extracting the text in reading order lets users write
-                  rules in the order a person reads the page.
+                children:
+                  - FileAssert-FileAssertPdfAssert-PageTextSeparator
+                  - FileAssert-FileAssertPdfAssert-TextRegexTimeout
+                  - FileAssert-FileAssertPdfAssert-PinnedTextExtraction
                 tests:
                   - FileAssertPdfAssert_Run_TextRule_ContentMissing_WritesError
                   - FileAssertPdfAssert_Run_TextContainsRule_ContentPresent_NoError
                   - FileAssertPdfAssert_Run_TextMatchesRule_PatternMatches_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-PageTextSeparator
+                title: |
+                  The FileAssertPdfAssert class shall separate the text of consecutive pages with a `\n`
+                  so that text rules see clear page boundaries.
+                justification: |
+                  Joining pages with `\n` prevents the last token of one page from running into the
+                  first token of the next, so a rule never matches a word that only exists because two
+                  pages were concatenated.
+                tests:
                   - FileAssertPdfAssert_Run_MultiPageText_PageBoundarySeparated_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-TextRegexTimeout
+                title: |
+                  The FileAssertPdfAssert class shall report a text `matches` rule whose regular
+                  expression times out as an assertion failure of that rule and shall go on applying the
+                  remaining text rules.
+                justification: |
+                  A pattern that backtracks catastrophically must not abort the run with an unhandled
+                  exception. The timeout is a property of the pattern and the text, so it fails that
+                  rule only.
+                tests:
+                  - FileAssertPdfAssert_Run_TextMatchesRule_RegexTimesOut_WritesErrorAndContinues
+
+              - id: FileAssert-FileAssertPdfAssert-PinnedTextExtraction
+                title: |
+                  The FileAssertPdfAssert class shall extract the same text from a document whatever
+                  the default values of the PDF library's text extraction options are.
+                justification: |
+                  Text rules are written against the text a reader sees. If a library update changed
+                  one of its defaults (for example the page text limit, the handling of hidden text, or
+                  the thresholds that classify headers and footers), the same rules could start to pass
+                  or fail on unchanged documents. Every option that affects the extracted text is
+                  therefore stated explicitly, and a test fails when the library gains an option that
+                  has not been decided.
+                tests:
+                  - FileAssertPdfAssert_LayoutOptions_PinEveryContentOption
+                  - FileAssertPdfAssert_LayoutOptions_CoverEveryPublicProperty
 
               - id: FileAssert-FileAssertPdfAssert-TextReadingOrder
                 title: |
                   The FileAssertPdfAssert class shall present multi-column text column by column in
-                  reading order, join the lines of a wrapped paragraph with a single space, and
-                  include header, footer, and other page furniture text.
+                  reading order.
                 justification: |
                   The order in which a PDF producer draws text is not the order a person reads it, so
                   content order would interleave the columns of a page and break `contains` rules
-                  that name a phrase as it reads. A paragraph wrapped across lines must still match
-                  as one phrase. Headers and footers are text a reader sees, so rules that assert a
-                  legal notice or page footer must find them.
+                  that name a phrase as it reads. Extracting the text in reading order lets users
+                  write rules in the order a person reads the page.
+                children:
+                  - FileAssert-FileAssertPdfAssert-WrappedParagraphJoin
+                  - FileAssert-FileAssertPdfAssert-PageFurnitureIncluded
                 tests:
                   - FileAssertPdfAssert_Run_TwoColumnTextDrawnOutOfOrder_ReadingOrderMatched_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-WrappedParagraphJoin
+                title: |
+                  The FileAssertPdfAssert class shall join the lines of a wrapped paragraph with a single
+                  space.
+                justification: |
+                  A paragraph wrapped across lines must still match as one phrase, so a rule names the
+                  sentence as it reads and not the line breaks of one particular layout.
+                tests:
                   - FileAssertPdfAssert_Run_WrappedParagraph_LinesJoinedWithSpace_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-PageFurnitureIncluded
+                title: |
+                  The FileAssertPdfAssert class shall include the text of headers, footers, and other
+                  page furniture in the extracted text.
+                justification: |
+                  Headers and footers are text a reader sees, so rules that assert a legal notice or a
+                  page footer must find them.
+                tests:
                   - FileAssertPdfAssert_Run_ArtifactFooter_FooterTextAsserted_NoError
 
               - id: FileAssert-FileAssertPdfAssert-TextDehyphenation
                 title: |
-                  The FileAssertPdfAssert class shall join a word that is hyphenated across a line
-                  break in a paragraph using PdfKit's dehyphenation, keeping the hyphen of a
-                  compound word and joining a digit or alphanumeric break without a space, without
-                  any hyphenation rule of its own.
+                  The FileAssertPdfAssert class shall find a word that is hyphenated across a line break
+                  in a paragraph as the joined word.
                 justification: |
                   A word that a producer hyphenates at the end of a line is one word to the reader, so
-                  a `contains` rule that names the word as it reads (`understanding`, `well-known`,
-                  `ISO-9001`) must find it. The joining is left to the PDF library, so FileAssert
-                  carries no hyphenation heuristics of its own.
+                  a `contains` rule that names the word as it reads (`understanding`) must find it.
+                children:
+                  - FileAssert-FileAssertPdfAssert-CompoundHyphenKept
+                  - FileAssert-FileAssertPdfAssert-AlphanumericBreakJoined
                 tests:
                   - FileAssertPdfAssert_Run_HyphenatedLineBreak_WordJoined_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-CompoundHyphenKept
+                title: |
+                  The FileAssertPdfAssert class shall keep the hyphen of a compound word that is broken
+                  at its own hyphen across a line break.
+                justification: |
+                  A reader sees `well-known`, so a rule that names the compound word with its hyphen must
+                  find it, and a rule for the word without the hyphen must not.
+                tests:
                   - FileAssertPdfAssert_Run_HyphenatedCompoundBreak_HyphenKept_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-AlphanumericBreakJoined
+                title: |
+                  The FileAssertPdfAssert class shall join a line break between digits, or between letters
+                  and digits, after a hyphen without a space.
+                justification: |
+                  Identifiers such as `ISO-9001` and ranges such as `10-20` are one token to the reader,
+                  so a rule that names them must find them even when a producer broke them across lines.
+                tests:
                   - FileAssertPdfAssert_Run_HyphenatedAlphanumericBreak_JoinedWithoutSpace_NoError
 
               - id: FileAssert-FileAssertPdfAssert-TaggedStructure
@@ -165,45 +244,100 @@ sections:
               - id: FileAssert-FileAssertPdfAssert-PasswordProtectedDocuments
                 title: |
                   The FileAssertPdfAssert class shall open a PDF document that needs a user password
-                  using the configured password, for each encryption scheme the PDF library supports
-                  and also with the owner password, shall ignore the password for a document that
-                  does not need one, and shall treat an empty password as no password.
+                  using the configured password, for each encryption scheme the PDF library supports.
                 justification: |
                   Documents delivered with a user password are common in regulated pipelines, and
                   their content must be testable like any other PDF. Documents use different
-                  encryption schemes, so each one must open. A password that a document does not
-                  need must not make an otherwise valid document fail, and an empty password carries
-                  no information, so it behaves exactly like no password.
+                  encryption schemes, so each one must open.
+                children:
+                  - FileAssert-FileAssertPdfAssert-OwnerPasswordOpens
+                  - FileAssert-FileAssertPdfAssert-UnneededPasswordIgnored
+                  - FileAssert-FileAssertPdfAssert-EmptyPasswordIsNone
                 tests:
                   - FileAssertPdfAssert_Run_UserPasswordPdf_LiteralPassword_NoError
                   - FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-OwnerPasswordOpens
+                title: |
+                  The FileAssertPdfAssert class shall open a PDF document that needs a user password
+                  when the configured password is its owner password.
+                justification: |
+                  The owner password also opens a protected document, so a pipeline that holds only the
+                  owner password must still be able to test the document.
+                tests:
                   - FileAssertPdfAssert_Run_OwnerPasswordAsPassword_NoError
-                  - FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError
                   - FileAssertPdfAssert_Run_OwnerPasswordOnlyPdf_WithOwnerPassword_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-UnneededPasswordIgnored
+                title: |
+                  The FileAssertPdfAssert class shall ignore a configured password for a document that
+                  is not encrypted.
+                justification: |
+                  A password that a document does not need must not make an otherwise valid document
+                  fail, so one configuration can cover a mix of protected and unprotected files.
+                tests:
+                  - FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-EmptyPasswordIsNone
+                title: |
+                  The FileAssertPdfAssert class shall treat an empty password, including a password
+                  that resolves to an empty text, as no password.
+                justification: |
+                  An empty password carries no information, so it behaves exactly like no password and
+                  a document that needs one reports the missing password.
+                tests:
                   - FileAssertPdfAssert_Run_UserPasswordPdf_EmptyPassword_TreatedAsNoPassword
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_EmptyVariable_TreatedAsNoPassword
 
               - id: FileAssert-FileAssertPdfAssert-PasswordEnvironment
                 title: |
                   The FileAssertPdfAssert class shall replace each `${NAME}` reference in the
-                  password with the value of that environment variable when the assertions run,
-                  keep the text around it, treat `$${` as the literal text `${`, fail the file and
-                  name the variable when a referenced variable is not defined, and reject a
-                  malformed reference when the class is created.
+                  password with the value of that environment variable when the assertions run, and
+                  keep the text around it.
                 justification: |
                   A password kept in the configuration file is readable by everyone who can read
                   the file, so a password must be supplied by the environment, for example from a
                   secret of the build system. Whether a variable is defined is a property of the
-                  environment and not of the file, so it is checked only when the password is
-                  needed and fails only the file that needs it, while a malformed reference is a
-                  mistake in the configuration and is rejected as early as possible.
+                  environment and not of the file, so it is read only when the password is needed.
+                children:
+                  - FileAssert-FileAssertPdfAssert-PasswordEscape
+                  - FileAssert-FileAssertPdfAssert-PasswordUndefinedVariable
+                  - FileAssert-FileAssertPdfAssert-PasswordMalformedReference
                 tests:
                   - FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFromEnvironment_NoError
                   - FileAssertPdfAssert_Run_UserPasswordPdf_ReferenceWithSurroundingText_NoError
-                  - FileAssertPdfAssert_Run_UserPasswordPdf_EscapedDollarBrace_UsedAsLiteral_NoError
-                  - FileAssertPdfAssert_Run_UserPasswordPdf_EmptyVariable_TreatedAsNoPassword
-                  - FileAssertPdfAssert_Run_UserPasswordPdf_UndefinedVariable_WritesErrorNamingVariable
-                  - FileAssertPdfAssert_Create_MalformedPasswordReference_ThrowsInvalidOperationException
                   - FileAssertPdfAssert_Create_ValidPasswordReference_CreatesPdfAssert
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordEscape
+                title: |
+                  The FileAssertPdfAssert class shall treat `$${` in the password as the literal text
+                  `${`.
+                justification: |
+                  A password can contain the characters of a reference, so there must be a way to write
+                  them literally.
+                tests:
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_EscapedDollarBrace_UsedAsLiteral_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordUndefinedVariable
+                title: |
+                  The FileAssertPdfAssert class shall fail the file, and name the variable, when a
+                  variable that the password references is not defined.
+                justification: |
+                  Whether a variable is defined is a property of the environment and not of the file,
+                  so a missing secret fails only the file that needs it, and naming the variable tells
+                  the user what to define.
+                tests:
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_UndefinedVariable_WritesErrorNamingVariable
+
+              - id: FileAssert-FileAssertPdfAssert-PasswordMalformedReference
+                title: |
+                  The FileAssertPdfAssert class shall reject a password with a malformed variable
+                  reference when the class is created.
+                justification: |
+                  A malformed reference is a mistake in the configuration and is rejected as early as
+                  possible, before any file is read.
+                tests:
+                  - FileAssertPdfAssert_Create_MalformedPasswordReference_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertPdfAssert-PasswordErrors
                 title: |
@@ -213,10 +347,24 @@ sections:
                 justification: |
                   A missing password and a wrong password need different fixes, so the user must be
                   able to tell them apart, and the first message must say where the password goes.
+                children:
+                  - FileAssert-FileAssertPdfAssert-OwnerOnlyWrongPassword
                 tests:
                   - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
                   - FileAssertPdfAssert_Run_UserPasswordPdf_NoPassword_WritesErrorWithHint
                   - FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
+                  - FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog
+
+              - id: FileAssert-FileAssertPdfAssert-OwnerOnlyWrongPassword
+                title: |
+                  The FileAssertPdfAssert class shall report a configured password that is incorrect as
+                  incorrect also for a document that is protected only by an owner password.
+                justification: |
+                  A document without a user password opens without any password, but a configured
+                  password that matches neither the user nor the owner password is a mistake in the
+                  configuration, and the user must be told so instead of having it ignored silently.
+                tests:
+                  - FileAssertPdfAssert_Run_OwnerOnlyPdf_WrongPassword_IsReportedIncorrect
 
               - id: FileAssert-FileAssertPdfAssert-PasswordSecrecy
                 title: |
@@ -270,64 +418,148 @@ sections:
                   One damaged or unusual document must not stop a run that checks many files, nor hide
                   the results of the others. The failure is reported on the file it belongs to, and the
                   text comes from the PDF library and the runtime, never from the configured password.
+                children:
+                  - FileAssert-FileAssertPdfAssert-FailureTextSafety
                 tests:
                   - FileAssertPdfAssert_RunDocumentAssertions_DisposedDocument_WritesErrorAndRunContinues
                   - FileAssertPdfAssert_RunDocumentAssertions_FailureOnProtectedDocument_LogOmitsPassword
                   - FileAssertPdfAssert_DescribeFailure_PdfException_IncludesTypeAndMessage
 
+              - id: FileAssert-FileAssertPdfAssert-FailureTextSafety
+                title: |
+                  The FileAssertPdfAssert class shall write the exception message that it quotes in a
+                  failure on one line, with control characters visible as escape sequences, and shall
+                  bound its length.
+                justification: |
+                  The exception text of the PDF library can embed names taken from the document, such as
+                  font names, so a crafted document could otherwise start a forged line in the log or
+                  flood it.
+                tests:
+                  - FileAssertPdfAssert_DescribeFailure_ControlCharacters_AreEscaped
+
               - id: FileAssert-FileAssertPdfAssert-DocumentChecks
                 title: |
-                  The FileAssertPdfAssert class shall create the document-level checks from the PDF
-                  assertion data, rejecting an invalid check when it is created, and shall apply them
-                  to the opened document sharing one page layout analysis with the text rules, so no
-                  layout work is done when neither the text rules nor a check needs it.
+                  The FileAssertPdfAssert class shall apply the document-level checks of the `pdf:`
+                  block to the opened document, and shall reject an invalid check when it is created.
                 justification: |
                   The document-level checks belong to the same `pdf:` block as the metadata, page, and
-                  text assertions, so the class that opens the document applies them. Sharing the
-                  layout avoids analyzing every page twice, and skipping it when unused keeps simple
-                  configurations as fast as before.
+                  text assertions, so the class that opens the document applies them together with the
+                  text rules and reports an invalid check as a configuration error before any file is
+                  read.
+                children:
+                  - FileAssert-FileAssertPdfAssert-NoUnneededTextWork
                 tests:
                   - FileAssertPdfAssert_Create_InvalidDocumentCheck_ThrowsInvalidOperationException
                   - FileAssertPdfAssert_Run_DocumentChecksWithTextRules_SharedLayout_NoError
-                  - FileAssertPdfAssert_Run_OnlyDocumentChecks_NoTextWork_NoWarning
                   - FileAssertPdfAssert_Run_TextCompleteOnOversizedPage_WritesError
+
+              - id: FileAssert-FileAssertPdfAssert-NoUnneededTextWork
+                title: |
+                  The FileAssertPdfAssert class shall do no text analysis of the pages, and shall
+                  therefore report no warning about it, when neither a text rule nor a document-level
+                  check that depends on the page text is configured.
+                justification: |
+                  The page text analysis is the expensive step and can reach its limit on a very large
+                  page. A configuration that asks only for metadata, page counts, or checks that do not
+                  read the text must stay as fast as it is without text rules and must not be affected
+                  by the size of a page.
+                tests:
+                  - FileAssertPdfAssert_Run_OnlyDocumentChecks_NoTextWork_NoWarning
 
               - id: FileAssert-FileAssertPdfAssert-SignatureChecks
                 title: |
-                  The FileAssertPdfAssert class shall create the digital signature checks when the
-                  PDF assertion data has a `signatures` block, read the entry a second time to verify
-                  the signatures only then, pass the password to the verification, report a failure to
-                  verify one file as a failure of that file only, and leave a file that is not a PDF
-                  with the parse error alone.
+                  The FileAssertPdfAssert class shall verify the digital signatures of the file and apply
+                  the configured signature checks when the PDF assertion data has a `signatures` block.
                 justification: |
-                  The signature verification needs the raw file, which the PDF library does not keep
-                  once the document is open, so the entry is read again. Reading it only when a
-                  signature check is configured keeps every other configuration unchanged. A failure
-                  must not stop the run or hide the other files, and it must never carry the password.
+                  Users assert that a deliverable is signed, intact, and trusted. The signature
+                  verification works on the raw file, so it is a step of the assertions of the file with
+                  its own configuration block.
+                children:
+                  - FileAssert-FileAssertPdfAssert-SignaturesOnlyWhenConfigured
+                  - FileAssert-FileAssertPdfAssert-SignaturePassword
+                  - FileAssert-FileAssertPdfAssert-SignatureFailureIsolation
+                  - FileAssert-FileAssertPdfAssert-SignatureNonPdf
                 tests:
                   - FileAssertPdfAssert_Run_SignatureChecks_ValidSignedPdf_NoError
                   - FileAssertPdfAssert_Run_SignatureChecks_TamperedPdf_WritesError
                   - FileAssertPdfAssert_Run_SignatureChecks_UntrustedSignedPdf_WritesError
+
+              - id: FileAssert-FileAssertPdfAssert-SignaturesOnlyWhenConfigured
+                title: |
+                  The FileAssertPdfAssert class shall verify the signatures of a file only when the
+                  `pdf:` block has a `signatures` block.
+                justification: |
+                  Verifying signatures needs a second pass over the file. Doing it only when a signature
+                  check is configured keeps every other configuration unchanged in behavior and cost.
+                tests:
                   - FileAssertPdfAssert_Run_NoSignaturesKey_EntryOpenedOnce
+
+              - id: FileAssert-FileAssertPdfAssert-SignaturePassword
+                title: |
+                  The FileAssertPdfAssert class shall verify the signatures of a password-protected
+                  document with the configured password.
+                justification: |
+                  A protected document cannot be read without its password, and the signature checks
+                  must work for it like for any other document.
+                tests:
                   - FileAssertPdfAssert_Run_SignatureChecks_EntryOpenedTwice_PasswordPdf_NoError
+
+              - id: FileAssert-FileAssertPdfAssert-SignatureFailureIsolation
+                title: |
+                  The FileAssertPdfAssert class shall report a failure to verify the signatures of one
+                  file as a failure of that file only, without the password in the message.
+                justification: |
+                  A failure must not stop the run or hide the other files, and the password is a secret
+                  that must never reach a log.
+                tests:
                   - FileAssertPdfAssert_RunSignatureChecks_OpenThrows_WritesCouldNotBeChecked_OtherChecksUnaffected
+                  - FileAssertPdfAssert_RunSignatureChecks_Failure_NoPasswordInLog
+
+              - id: FileAssert-FileAssertPdfAssert-SignatureNonPdf
+                title: |
+                  The FileAssertPdfAssert class shall report only the parse error, and nothing about
+                  signatures, for a file that is not a PDF document.
+                justification: |
+                  A file that cannot be parsed has no signatures to verify, and a second message about
+                  them would only repeat the real problem.
+                tests:
                   - FileAssertPdfAssert_Run_SignatureChecks_NonPdf_WritesParseErrorOnly
 
               - id: FileAssert-FileAssertPdfAssert-NoChecks
                 title: |
-                  The FileAssertPdfAssert class shall reject a pdf block that declares no check, a block
-                  whose only content is a password, a metadata or text list that is empty, and a metadata
-                  rule whose contains or matches is an empty string.
+                  The FileAssertPdfAssert class shall reject a pdf block that declares no check, and a
+                  block whose only content is a password.
                 justification: |
                   A block that opens the file but checks nothing passes whatever the document holds, and
                   a password is the means of opening a document, not a check. Refusing the block, and
                   naming what is missing, reports the mistake before any file is read; the message never
                   contains the password.
+                children:
+                  - FileAssert-FileAssertPdfAssert-EmptyListsRejected
+                  - FileAssert-FileAssertPdfAssert-EmptyMetadataValueRejected
                 tests:
                   - FileAssertPdfAssert_Create_NoChecks_ThrowsInvalidOperationException
                   - FileAssertPdfAssert_Create_PasswordOnly_ThrowsInvalidOperationException
                   - FileAssertPdfAssert_Create_SingleCheck_CreatesPdfAssert
+
+              - id: FileAssert-FileAssertPdfAssert-EmptyListsRejected
+                title: |
+                  The FileAssertPdfAssert class shall reject a metadata list or a text list that is
+                  empty.
+                justification: |
+                  An empty list checks nothing, which is a mistake in the configuration and is reported
+                  before any file is read.
+                tests:
                   - FileAssertPdfAssert_Create_EmptyList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertPdfAssert-EmptyMetadataValueRejected
+                title: |
+                  The FileAssertPdfAssert class shall reject a metadata rule whose `contains` or
+                  `matches` is an empty string.
+                justification: |
+                  An empty substring is always contained and an empty pattern matches everything, so
+                  such a rule can never fail and checks nothing.
+                tests:
                   - FileAssertPdfAssert_Create_MetadataEmptyValue_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertPdfAssert-PagesBounds
