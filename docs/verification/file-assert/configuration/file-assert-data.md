@@ -81,7 +81,7 @@ The following named scenarios exercise the `FileAssertData` schema indirectly vi
 - **A test description is mapped** — The `description` key of a test maps to `FileAssertTestData.Description`, absent
   when not written, and a folded or block scalar arrives as one text.
   Covered by: `FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText` and
-  `FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull`.
+  `FileAssertConfig_Parse_NoDescription_DescriptionIsNull`.
 
 #### Coverage
 

@@ -109,7 +109,7 @@ sections:
                 tests:
                   - FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation
                   - FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted
-                  - FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal
+                  - FileAssertConfig_LoadData_LeadingZeroInteger_IsDecimal
                   - FileAssertConfig_LoadData_EmptyDocument_ReturnsEmptyDataAndNullThrows
                   - FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation
                   - FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation

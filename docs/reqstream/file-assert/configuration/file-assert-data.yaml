@@ -85,4 +85,4 @@ sections:
                   arrives as one text, and the test, not the data class, decides how to show it.
                 tests:
                   - FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText
-                  - FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull
+                  - FileAssertConfig_Parse_NoDescription_DescriptionIsNull

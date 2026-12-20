@@ -84,7 +84,7 @@ internal sealed class FileAssertJsonAssert
             if (d.Query.StartsWith('.') || d.Query.EndsWith('.') || d.Query.Contains(".."))
             {
                 throw new InvalidOperationException(
-                    $"JSON query assertion has malformed path '{d.Query}'");
+                    $"JSON query assertion has malformed path '{MessageText.Sanitize(d.Query)}'");
             }
 
             return new JsonQuery(d.Query, d.Count, d.Min, d.Max);
@@ -165,7 +165,9 @@ internal sealed class FileAssertJsonAssert
                 }
                 catch (InvalidOperationException ex)
                 {
-                    context.WriteError($"File '{displayPath}' query '{q.Query}' could not be evaluated: {MessageText.Sanitize(ex.Message)}");
+                    context.WriteError(
+                        $"File '{displayPath}' query '{MessageText.Sanitize(q.Query)}' could not be evaluated: " +
+                        MessageText.Sanitize(ex.Message));
                     continue;
                 }
 
@@ -245,13 +247,16 @@ internal sealed class FileAssertJsonAssert
         IContext context, string fileName, string query,
         int? count, int? min, int? max, int n)
     {
+        // The query is configuration text of any length: escape and bound it once for every message below
+        var shownQuery = MessageText.Sanitize(query);
+
         // No constraint declared: the query must match at least once, so that it cannot pass checking nothing
         if (count == null && min == null && max == null)
         {
             if (n == 0)
             {
                 context.WriteError(
-                    $"File '{fileName}' query '{query}' matched nothing " +
+                    $"File '{fileName}' query '{shownQuery}' matched nothing " +
                     "(a query that declares none of count, min, or max must match at least once)");
             }
 
@@ -261,20 +266,20 @@ internal sealed class FileAssertJsonAssert
         if (count.HasValue && n != count.Value)
         {
             context.WriteError(
-                $"File '{fileName}' query '{query}' returned {n} result(s) but expected exactly {count.Value}");
+                $"File '{fileName}' query '{shownQuery}' returned {n} result(s) but expected exactly {count.Value}");
             return;
         }
 
         if (min.HasValue && n < min.Value)
         {
             context.WriteError(
-                $"File '{fileName}' query '{query}' returned {n} result(s) which is below the minimum of {min.Value}");
+                $"File '{fileName}' query '{shownQuery}' returned {n} result(s) which is below the minimum of {min.Value}");
         }
 
         if (max.HasValue && n > max.Value)
         {
             context.WriteError(
-                $"File '{fileName}' query '{query}' returned {n} result(s) which exceeds the maximum of {max.Value}");
+                $"File '{fileName}' query '{shownQuery}' returned {n} result(s) which exceeds the maximum of {max.Value}");
         }
     }
 }

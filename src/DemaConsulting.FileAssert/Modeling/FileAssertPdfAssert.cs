@@ -280,14 +280,14 @@ internal sealed class FileAssertPdfAssert
             if (data.Contains == null && data.Matches == null)
             {
                 throw new InvalidOperationException(
-                    $"PDF metadata rule for field '{data.Field}' must specify at least one of 'contains' or 'matches'");
+                    $"PDF metadata rule for field '{MessageText.Sanitize(data.Field)}' must specify at least one of 'contains' or 'matches'");
             }
 
             // An empty 'contains' is always true and an empty 'matches' matches everything, so they check nothing
             if (data.Contains?.Length == 0 || data.Matches?.Length == 0)
             {
                 throw new InvalidOperationException(
-                    $"PDF metadata rule for field '{data.Field}' must not have an empty 'contains' or 'matches'");
+                    $"PDF metadata rule for field '{MessageText.Sanitize(data.Field)}' must not have an empty 'contains' or 'matches'");
             }
 
             return new PdfMetadataRule(data.Field, data.Contains, data.Matches, regexTimeout);
@@ -303,11 +303,14 @@ internal sealed class FileAssertPdfAssert
         {
             ArgumentNullException.ThrowIfNull(context);
 
+            // The field and the rule values are configuration text of any length: escape and bound each one
+            // in the messages below
             // Check contains constraint when specified
             if (Contains != null && (value == null || !value.Contains(Contains, StringComparison.Ordinal)))
             {
                 context.WriteError(
-                    $"File '{fileName}' PDF metadata '{Field}' does not contain '{Contains}'");
+                    $"File '{fileName}' PDF metadata '{MessageText.Sanitize(Field)}' " +
+                    $"does not contain '{MessageText.Sanitize(Contains)}'");
             }
 
             // Check matches constraint using pre-compiled regex when specified; a pattern that backtracks
@@ -319,13 +322,14 @@ internal sealed class FileAssertPdfAssert
                     if (value == null || !_matchesRegex.IsMatch(value))
                     {
                         context.WriteError(
-                            $"File '{fileName}' PDF metadata '{Field}' does not match '{Matches}'");
+                            $"File '{fileName}' PDF metadata '{MessageText.Sanitize(Field)}' does not match '{MessageText.Sanitize(Matches)}'");
                     }
                 }
                 catch (RegexMatchTimeoutException)
                 {
                     context.WriteError(
-                        $"File '{fileName}' PDF metadata '{Field}' could not be evaluated: the regular expression '{Matches}' timed out");
+                        $"File '{fileName}' PDF metadata '{MessageText.Sanitize(Field)}' could not be evaluated: " +
+                        $"the regular expression '{MessageText.Sanitize(Matches)}' timed out");
                 }
             }
         }
@@ -689,7 +693,7 @@ internal sealed class FileAssertPdfAssert
         if (!_password.TryResolve(_environmentLookup, out var resolved, out var undefinedName))
         {
             context.WriteError(
-                $"File '{displayPath}' PDF password could not be resolved because environment variable '{undefinedName}' is not defined");
+                $"File '{displayPath}' PDF password could not be resolved because environment variable '{MessageText.Sanitize(undefinedName, MessageText.MaxNameLength)}' is not defined");
             return false;
         }
 

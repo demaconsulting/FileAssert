@@ -286,7 +286,7 @@ reports.
 
 **Requirement coverage**: `FileAssert-OTS-SharpYaml-AliasExpansionLimit`.
 
-#### FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation, FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted, FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal, and FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
+#### FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation, FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted, FileAssertConfig_LoadData_LeadingZeroInteger_IsDecimal, and FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
 
 **Scenario**: FileAssert deserializes configurations with `yes`, `TRUE`, `010`, and a word where a number is expected.
 

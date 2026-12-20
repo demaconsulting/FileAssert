@@ -618,6 +618,98 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that a display path stays within the path bound at any nesting depth: every level cuts the
+    ///     archive part at the start and keeps the innermost entry visible.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_NestedLongNames_StaysWithinPathBound()
+    {
+        // Arrange - an archive nested four levels deep whose names are far longer than the bound allows
+        var archiveName = new string('a', 600);
+        var entryName = new string('e', 150) + ".zip";
+        var displayName = archiveName;
+        string? lastPath = null;
+        for (var level = 0; level < 4; level++)
+        {
+            using var container = new ZipFileContainer(new MemoryStream(CreateZipBytes([(entryName, "x")])), displayName);
+
+            // Act - the display path of the entry becomes the display name of the next level
+            lastPath = container.GetDisplayPath(entryName);
+            displayName = lastPath;
+
+            // Assert - every level is bounded
+            Assert.True(lastPath.Length <= MessageText.MaxPathLength, $"level {level}: length {lastPath.Length}");
+        }
+
+        // Assert - the innermost entry is still shown, and the cut archive part is marked
+        Assert.EndsWith(" > " + entryName, lastPath);
+        Assert.Contains("...", lastPath);
+    }
+
+    /// <summary>
+    ///     Verifies that a very long entry name that several entries share keeps its occurrence suffix, so the
+    ///     bound on the name never hides which of the entries a message is about.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_LongEntryName_KeepsOccurrenceSuffix()
+    {
+        // Arrange - two entries with the same very long name
+        var longName = new string('n', 400);
+        var bytes = CreateZipBytes([(longName, "one"), (longName, "two")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive.zip");
+        var entries = container.GetFileEntries();
+
+        // Act
+        var first = container.GetDisplayPath(entries[0].Key);
+        var second = container.GetDisplayPath(entries[1].Key);
+
+        // Assert - each display path is bounded, shows the cut name, and ends with its occurrence
+        Assert.EndsWith("... (occurrence 1 of 2)", first);
+        Assert.EndsWith("... (occurrence 2 of 2)", second);
+        Assert.True(first.Length <= MessageText.MaxPathLength, $"length {first.Length}");
+        Assert.True(second.Length <= MessageText.MaxPathLength, $"length {second.Length}");
+    }
+
+    /// <summary>
+    ///     Verifies that control characters in the archive name and in the entry name are escaped in the display
+    ///     path, also when the entry is not in the archive.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_ControlCharacters_AreEscaped()
+    {
+        // Arrange - an archive name with a bidi override and an entry name with an escape character
+        var bytes = CreateZipBytes([("bad-name\u001B.txt", "x")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), "archive\u202E.zip");
+
+        // Act
+        var present = container.GetDisplayPath("bad-name\u001B.txt");
+        var absent = container.GetDisplayPath("no-such\u0007.txt");
+
+        // Assert
+        Assert.Equal("archive\\u202E.zip > bad-name\\u001B.txt", present);
+        Assert.Equal("archive\\u202E.zip > no-such\\u0007.txt", absent);
+    }
+
+    /// <summary>
+    ///     Verifies that a display path cannot be shortened below the entry: a very long entry that is not in the
+    ///     archive is bounded too.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_GetDisplayPath_VeryLongMissingEntry_IsBounded()
+    {
+        // Arrange
+        var bytes = CreateZipBytes([("a.txt", "x")]);
+        using var container = new ZipFileContainer(new MemoryStream(bytes), new string('z', 2000));
+
+        // Act
+        var display = container.GetDisplayPath(new string('m', 2000));
+
+        // Assert
+        Assert.True(display.Length <= MessageText.MaxPathLength, $"length {display.Length}");
+        Assert.Contains(" > ", display);
+    }
+
+    /// <summary>
     ///     Verifies that the display path finds its entry like <see cref="ZipFileContainer.OpenEntry"/> does: a
     ///     backslash path resolves to the forward-slash name, and a plain name that is shared is the first entry.
     /// </summary>

@@ -340,7 +340,7 @@ column 19)`: YAML 1.2 reads these as text.
 
 **Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
 
-##### FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal
+##### FileAssertConfig_LoadData_LeadingZeroInteger_IsDecimal
 
 **Scenario**: `FileAssertConfig.LoadData` is called with `min: 010`.
 
@@ -521,7 +521,7 @@ description over two lines and whose second test has a `|` block scalar descript
 
 **Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.
 
-##### FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull
+##### FileAssertConfig_Parse_NoDescription_DescriptionIsNull
 
 **Scenario**: `FileAssertConfig.Parse` is called with a configuration whose tests have no `description`.
 

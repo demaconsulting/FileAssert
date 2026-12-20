@@ -464,4 +464,61 @@ public class FileAssertRuleTests
         // Assert
         Assert.Equal(0, context.ExitCode);
     }
+
+    /// <summary>
+    ///     Verifies that every rule kind escapes and bounds the configured value that its failure message echoes,
+    ///     and so does the message of a regular expression that times out.
+    /// </summary>
+    /// <param name="key">The rule key under test.</param>
+    [Theory]
+    [InlineData("contains")]
+    [InlineData("does-not-contain")]
+    [InlineData("matches")]
+    [InlineData("does-not-contain-regex")]
+    public void FileAssertRule_Run_OversizedAndControlValue_MessageIsEscapedAndBounded(string key)
+    {
+        // Arrange - a value with a control character, a bidirectional control, and far more characters than the
+        // text bound allows; the content makes the rule fail (it holds the value for the "does not" rules)
+        var value = "\u0001\u202E" + new string('v', 300);
+        var data = new FileAssertRuleData
+        {
+            Contains = key == "contains" ? value : null,
+            DoesNotContain = key == "does-not-contain" ? value : null,
+            Matches = key == "matches" ? value : null,
+            DoesNotContainRegex = key == "does-not-contain-regex" ? value : null
+        };
+        var content = key is "does-not-contain" or "does-not-contain-regex" ? value : "x";
+        var rule = FileAssertRule.Create(data);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        rule.Apply(context, "test.txt", content);
+
+        // Assert - one failure that shows the value escaped and cut at the text bound
+        var message = Assert.Single(context.ErrorMessages);
+        Assert.Contains("'\\u0001\\u202E" + new string('v', 100), message, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('v', 200), message, StringComparison.Ordinal);
+        Assert.Contains("...'", message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u0001', message);
+        Assert.DoesNotContain('\u202E', message);
+    }
+
+    /// <summary>
+    ///     Verifies that the message of a regular expression that times out escapes and bounds the pattern.
+    /// </summary>
+    [Fact]
+    public void FileAssertRule_Run_OversizedAndControlPatternTimesOut_MessageIsEscapedAndBounded()
+    {
+        // Arrange - the timeout message is built from the pattern alone
+        var pattern = "\u0001\u202E" + new string('p', 300);
+
+        // Act
+        var message = RegexTimeout.DescribeTimeout("test.txt", pattern, TimeSpan.FromSeconds(1));
+
+        // Assert
+        Assert.Contains("rule '\\u0001\\u202E" + new string('p', 100), message, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('p', 200), message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u0001', message);
+        Assert.DoesNotContain('\u202E', message);
+    }
 }
