@@ -46,8 +46,8 @@ executable domain objects and drives the assertion logic.
 - Report an immediate error when a file cannot be parsed as the declared format.
 - Apply structured-document query assertions (XPath or dot-notation) to parsed document nodes.
 - Open zip archives, wrap them in `ZipFileContainer`, and apply the full assertion suite to their entries.
-- Report assertion failures via the `IContext` interface from the Cli subsystem, enabling scoped breadcrumb error
-  messages for nested zip assertions.
+- Report assertion failures via the `IContext` interface from the Cli subsystem, with breadcrumb error messages
+  for zip assertions that name the archive (by its display path) and the entry.
 
 ### Object Hierarchy
 
@@ -129,8 +129,9 @@ Domain objects are constructed and executed in the following layers:
 ### Design Decisions
 
 - **`IContext` over `Context`**: All asserters and `FileAssertFile` accept `IContext` rather than
-  the concrete `Context` class. This allows `FileAssertZipAssert` to pass a scoped prefix context
-  to nested asserters without those asserters requiring any knowledge of the scoping mechanism.
+  the concrete `Context` class, so they depend only on the error-reporting contract. A breadcrumb comes from
+  `ZipFileContainer.GetDisplayPath` and the `archive` argument that `FileAssertZipAssert` passes to the asserters,
+  not from a wrapping context.
 - **Factory methods over constructors**: Each domain class provides an `internal static Create`
   method that validates the DTO and constructs the domain object, keeping constructors private.
 - **Error accumulation**: Failures are reported via `context.WriteError` rather than exceptions,

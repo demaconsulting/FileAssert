@@ -224,6 +224,14 @@ made the XML reader throw an `ArgumentOutOfRangeException`.
 
 **Expected**: One error, `File 'data' could not be parsed as an XML document: A local file header is corrupt.`
 
+##### FileAssertXmlAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped
+
+**Scenario**: The entry stream throws an `InvalidDataException` on its first read whose message is
+`bad`, a carriage return, a line feed, and `File 'x' forged`.
+
+**Expected**: One error on one line (no carriage return or line feed), `File 'data' could not be parsed as an XML
+document: bad\r\nFile 'x' forged`, the line break written as the escapes `\r\n`.
+
 ##### FileAssertXmlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
 
 **Scenario**: A well-formed XML document of more than 1,024 bytes is checked with the small limits (1 KiB of content).

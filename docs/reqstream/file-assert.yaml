@@ -481,6 +481,7 @@ sections:
         tags: [system]
         children:
           - FileAssert-Program-Validate
+          - FileAssert-OTS-PdfKitCore-Create
         tests:
           - IntegrationTest_ValidateFlag_RunsValidation
 
@@ -641,6 +642,7 @@ sections:
           - FileAssert-Modeling-FileTypeParseError
           - FileAssert-Modeling-PdfCheckFailureIsolation
           - FileAssert-OTS-PdfKitCore
+          - FileAssert-OTS-PdfKitCore-Language
           - FileAssert-OTS-PdfKitLayout
         tests:
           - IntegrationTest_PdfAssert_InvalidFile_ReturnsNonZero
@@ -673,6 +675,7 @@ sections:
           - FileAssert-OTS-PdfKitCore-DocumentIssues
           - FileAssert-OTS-PdfKitLayout-TextStatistics
           - FileAssert-OTS-PdfKitLayout-TaggedClaim
+          - FileAssert-OTS-PdfKitLayout-ReportsTruncation
         tests:
           - IntegrationTest_PdfDocumentChecks_AllChecksSatisfied_ReturnsZero
           - IntegrationTest_PdfDocumentChecks_ViolatedChecks_ReportsEachFailure
@@ -889,6 +892,7 @@ sections:
           - FileAssert-Modeling-HostileContent
           - FileAssert-Configuration-HostileConfiguration
           - FileAssert-Utilities-YamlLoading
+          - FileAssert-Utilities-MessageSafety
         tests:
           - IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
           - IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash

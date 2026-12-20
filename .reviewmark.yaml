@@ -563,6 +563,21 @@ reviews:
       - "src/**/Utilities/InputLimits.cs"                                      # implementation
       - "test/**/Utilities/InputLimitsTests.cs"                                # unit tests
 
+  # FileAssert-Utilities-MessageText Review (one per unit)
+  - id: FileAssert-Utilities-MessageText
+    title: Review that FileAssert Utilities MessageText Implementation is Correct
+    context:
+      - "docs/design/file-assert.md"
+      - "docs/reqstream/file-assert.yaml"
+      - "docs/design/file-assert/utilities.md"
+      - "docs/reqstream/file-assert/utilities.yaml"
+    paths:
+      - "docs/reqstream/file-assert/utilities/message-text.yaml"               # requirements
+      - "docs/design/file-assert/utilities/message-text.md"                    # design
+      - "docs/verification/file-assert/utilities/message-text.md"              # verification
+      - "src/**/Utilities/MessageText.cs"                                      # implementation
+      - "test/**/Utilities/MessageTextTests.cs"                                # unit tests
+
   # FileAssert-Utilities-YamlLoader Review (one per unit)
   - id: FileAssert-Utilities-YamlLoader
     title: Review that FileAssert Utilities YamlLoader Implementation is Correct
@@ -690,6 +705,7 @@ reviews:
       - "docs/reqstream/ots/pdfkitcore.yaml"                         # OTS requirements
       - "docs/design/ots/pdfkitcore.md"                              # OTS design
       - "docs/verification/ots/pdfkitcore.md"                        # OTS verification
+      - "test/**/Ots/PdfKitCoreTests.cs"                            # OTS verification tests
 
   # OTS-PdfKitLayout Review (one per OTS item)
   - id: OTS-PdfKitLayout
@@ -698,6 +714,7 @@ reviews:
       - "docs/reqstream/ots/pdfkitlayout.yaml"                       # OTS requirements
       - "docs/design/ots/pdfkitlayout.md"                            # OTS design
       - "docs/verification/ots/pdfkitlayout.md"                      # OTS verification
+      - "test/**/Ots/PdfKitLayoutTests.cs"                          # OTS verification tests
 
   # OTS-PdfKitSigning Review (one per OTS item)
   - id: OTS-PdfKitSigning
@@ -706,6 +723,8 @@ reviews:
       - "docs/reqstream/ots/pdfkitsigning.yaml"                      # OTS requirements
       - "docs/design/ots/pdfkitsigning.md"                           # OTS design
       - "docs/verification/ots/pdfkitsigning.md"                     # OTS verification
+      - "test/**/Ots/PdfKitSigningTests.cs"                         # OTS verification tests
+      - "test/**/Ots/TestTimestampAuthority.cs"                     # OTS verification test helper
 
   # OTS-HtmlAgilityPack Review (one per OTS item)
   - id: OTS-HtmlAgilityPack

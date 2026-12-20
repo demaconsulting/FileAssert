@@ -11,11 +11,12 @@ sections:
           - id: FileAssert-OTS-PdfKitCore-Open
             title: PdfKit.Core shall open well-formed PDF documents from a stream.
             justification: |
-              FileAssert depends on PdfKit.Core's `PdfDocument.Open(Stream)` overload to load PDF
-              input from any IFileContainer-supplied stream, including the non-seekable entry
-              streams of archives.
+              FileAssert depends on PdfKit.Core's `PdfDocument.Open(Stream, string?)` overload to
+              load PDF input from any IFileContainer-supplied stream, including the non-seekable
+              entry streams of archives.
             tags: [ots]
             tests:
+              - PdfKitCore_Open_ValidDocument_OpensWithoutException
               - FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
               - FileAssertZipAssert_Run_EntryPdfMatchesConstraint_NoError
 
@@ -42,40 +43,96 @@ sections:
               - FileAssertPdfAssert_Run_MetadataMatchesRule_Matches_NoError
 
           - id: FileAssert-OTS-PdfKitCore-InvalidFile
-            title: PdfKit.Core shall reject files that are not valid PDF documents.
+            title: PdfKit.Core shall refuse input that is not a valid PDF document by raising a PDF exception.
             justification: |
-              FileAssert's PDF-parse error path relies on PdfKit.Core surfacing an exception for
-              malformed input so the asserter can report a clean parse-failure message.
+              FileAssert's PDF-parse error path relies on PdfKit.Core raising an exception for input
+              that is not a PDF document (text, no bytes, a header without a body), instead of
+              returning an empty or repaired document, so the asserter can report a clean
+              parse-failure message and the other assertions are not applied to nothing.
             tags: [ots]
             tests:
+              - PdfKitCore_Open_NonPdfInput_ThrowsPdfException
               - FileAssertPdfAssert_Run_InvalidFile_WritesError
+
+          - id: FileAssert-OTS-PdfKitCore-ExceptionBaseType
+            title: PdfKit.Core shall derive every PDF-specific failure from the single exception type PdfException.
+            justification: |
+              FileAssert classifies a PDF failure as an expected failure with one type test on
+              `PdfException`, so a PDF failure raised while an assertion reads the document is
+              reported as a plain error instead of a crash. That holds only while the format,
+              password, and unsupported-feature exceptions all derive from that type.
+            tags: [ots]
+            tests:
+              - PdfKitCore_Exceptions_PdfFailures_ShareOneBaseType
               - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
 
           - id: FileAssert-OTS-PdfKitCore-ProtectedDocuments
-            title: PdfKit.Core shall refuse to open a PDF document that needs a user password without the password.
+            title: PdfKit.Core shall refuse to open a PDF document that needs a user password when no password is given.
             justification: |
-              FileAssert relies on PdfKit.Core raising a distinct password exception for a document
-              that needs a user password when none is given, which lets the asserter report a clear
+              FileAssert relies on PdfKit.Core raising a password exception for a document that
+              needs a user password when none is given, which lets the asserter report a clear
               message instead of reading unusable content.
             tags: [ots]
             tests:
               - FileAssertPdfAssert_Run_EncryptedPdf_WritesError
 
           - id: FileAssert-OTS-PdfKitCore-OpenWithPassword
-            title: |
-              PdfKit.Core shall open an encrypted PDF document with its user or owner password, and
-              shall raise a distinct failure for a missing password and for an incorrect password.
+            title: PdfKit.Core shall open an encrypted PDF document with its user password, for each encryption scheme it supports.
             justification: |
               FileAssert's `password` option passes the configured password to PdfKit.Core, so it
-              relies on PdfKit.Core decrypting documents of each encryption scheme with the right
-              password, and on the two failures being told apart by their failure code so that the
-              asserter can say whether the password is missing or incorrect without reading the
-              exception text.
+              relies on PdfKit.Core decrypting documents of each encryption scheme (AES-256, AES-128,
+              RC4 128-bit, and RC4 40-bit) with the user password. This requirement also groups
+              the requirements for the other ways a password is used: the owner password, a wrong
+              password, the failure codes, and a password given for a document that is not
+              encrypted.
             tags: [ots]
             tests:
               - FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+            children:
+              - FileAssert-OTS-PdfKitCore-OpenWithOwnerPassword
+              - FileAssert-OTS-PdfKitCore-IncorrectPassword
+              - FileAssert-OTS-PdfKitCore-PasswordFailureCodes
+              - FileAssert-OTS-PdfKitCore-UnencryptedIgnoresPassword
+
+          - id: FileAssert-OTS-PdfKitCore-OpenWithOwnerPassword
+            title: PdfKit.Core shall open an encrypted PDF document with its owner password.
+            justification: |
+              The `password` option may hold the owner password of a document. FileAssert relies on
+              PdfKit.Core accepting it in place of the user password.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_OwnerPasswordAsPassword_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-IncorrectPassword
+            title: PdfKit.Core shall refuse to open an encrypted PDF document with a password that is not its user or owner password, by raising a password exception.
+            justification: |
+              FileAssert reports a wrong password as such, and must not read a document that was not
+              decrypted, so it relies on PdfKit.Core refusing a wrong password instead of opening
+              the document with unusable content.
+            tags: [ots]
+            tests:
               - FileAssertPdfAssert_Run_UserPasswordPdf_WrongPassword_WritesIncorrectPasswordError
+
+          - id: FileAssert-OTS-PdfKitCore-PasswordFailureCodes
+            title: PdfKit.Core shall give a missing password and an incorrect password different failure codes.
+            justification: |
+              FileAssert selects its message, and the hint that tells the user to configure a
+              password, by the failure code of the password exception (`PdfException.Code`) and never
+              by reading the exception text, so the two failures must be told apart by their codes
+              for each encryption scheme.
+            tags: [ots]
+            tests:
               - FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog
+
+          - id: FileAssert-OTS-PdfKitCore-UnencryptedIgnoresPassword
+            title: PdfKit.Core shall ignore a password that is given for a PDF document that is not encrypted.
+            justification: |
+              A `password` option is configured for a whole test, which can match documents that are
+              not encrypted. FileAssert relies on PdfKit.Core opening such a document normally when a
+              password is passed, so that a configured password is never a failure by itself.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError
 
           - id: FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments
             title: PdfKit.Core shall open a PDF document that has only an owner password without a password.
@@ -88,28 +145,96 @@ sections:
               - FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError
 
           - id: FileAssert-OTS-PdfKitCore-Create
-            title: |
-              PdfKit.Core shall create PDF documents with page text, document information, language,
-              tagged structure, XMP conformance identification, attachments, bookmarks, invisible
-              text, encryption, and low-level objects.
+            title: PdfKit.Core shall create PDF documents with pages, text, and document information.
             justification: |
               FileAssert's `FileAssert_Pdf` self-validation test and the test fixtures create PDF
-              files in memory with PdfKit.Core, including tagged documents written with the structure
-              builder, encrypted documents, documents that identify PDF/A and PDF/UA in their XMP
-              metadata, documents with attachments, bookmarks, and invisible text, and documents with
-              form fields and fonts built from low-level objects, so no binary file has to be checked in.
+              files in memory with PdfKit.Core (`PdfDocument.Create`, `AddPage`, the page content
+              builder, the `Info` setters, and `ToArray`), so no binary file has to be checked in. This
+              requirement also groups the requirements for the other kinds of content the fixtures
+              create.
             tags: [ots]
             tests:
               - Validation_Run_WithSilentContext_LogContainsFileAssertPdf
               - FileAssertPdfAssert_Run_MetadataContainsRule_TitleMatches_NoError
+            children:
+              - FileAssert-OTS-PdfKitCore-CreateTagged
+              - FileAssert-OTS-PdfKitCore-CreateEncrypted
+              - FileAssert-OTS-PdfKitCore-CreateConformanceIdentification
+              - FileAssert-OTS-PdfKitCore-CreateAttachments
+              - FileAssert-OTS-PdfKitCore-CreateBookmarks
+              - FileAssert-OTS-PdfKitCore-CreateHiddenText
+              - FileAssert-OTS-PdfKitCore-CreateLowLevelObjects
+
+          - id: FileAssert-OTS-PdfKitCore-CreateTagged
+            title: PdfKit.Core shall create tagged PDF documents with its structure builder.
+            justification: |
+              The test fixtures write tagged documents with `PdfDocument.StructureBuilder`, to check
+              how tagged pages are read and the tagged claim, so no binary file has to be checked in.
+            tags: [ots]
+            tests:
               - FileAssertPdfAssert_Run_TaggedPdf_StructureOrderAndParagraphs_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-CreateEncrypted
+            title: PdfKit.Core shall create encrypted PDF documents with a user password, or with an owner password only, for each encryption scheme it supports.
+            justification: |
+              The test fixtures write encrypted documents with `PdfEncryptionOptions` (AES-256,
+              AES-128, RC4 128-bit, and RC4 40-bit), to check password handling without a binary
+              file in the repository.
+            tags: [ots]
+            tests:
+              - FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
+              - FileAssertPdfAssert_Run_OwnerPasswordOnlyEncryptedPdf_OpensWithoutPassword_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-CreateConformanceIdentification
+            title: PdfKit.Core shall create PDF documents that identify PDF/A and PDF/UA conformance in their XMP metadata.
+            justification: |
+              The test fixtures write documents that claim PDF/A-3B and PDF/UA-1 (`EnablePdfA` and
+              the PDF/UA identification), to check the `conformance`, `pdfa-clean`, and `pdfua-clean`
+              checks against documents that PdfKit itself writes as conforming.
+            tags: [ots]
+            tests:
               - FileAssertPdfDocumentChecks_Apply_ConformancePdfaMatching_NoError
-              - FileAssertPdfDocumentChecks_Apply_Attachments_ComparesCount
-              - FileAssertPdfDocumentChecks_Apply_Bookmarks_CountsEveryLevel
-              - FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
-              - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
               - FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError
               - FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError
+
+          - id: FileAssert-OTS-PdfKitCore-CreateAttachments
+            title: PdfKit.Core shall create PDF documents with embedded files.
+            justification: |
+              The test fixtures write documents with a chosen number of attachments (the embedded
+              file builder), to check the `attachments` check.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_Apply_Attachments_ComparesCount
+
+          - id: FileAssert-OTS-PdfKitCore-CreateBookmarks
+            title: PdfKit.Core shall create PDF documents with an outline of nested bookmarks.
+            justification: |
+              The test fixtures write documents with nested bookmarks (the outline builder), to check
+              the `bookmarks` check counts every level.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_Apply_Bookmarks_CountsEveryLevel
+
+          - id: FileAssert-OTS-PdfKitCore-CreateHiddenText
+            title: PdfKit.Core shall create PDF documents with invisible text.
+            justification: |
+              The test fixtures draw text with the invisible render mode through the content builder,
+              to check the `hidden-text` check and the text rules against the invisible text layer of
+              a scanned page.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_Apply_HiddenText_ReportsMismatch
+
+          - id: FileAssert-OTS-PdfKitCore-CreateLowLevelObjects
+            title: PdfKit.Core shall create PDF documents from low-level objects, such as form fields and fonts without a text mapping.
+            justification: |
+              The test fixtures build form fields and fonts that map no glyph to text from the
+              low-level object model, to check the `form-fields` and `text-complete` checks, which no
+              higher-level builder produces.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
+              - FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
 
           - id: FileAssert-OTS-PdfKitCore-Version
             title: PdfKit.Core shall expose the effective PDF version of an opened document.
@@ -141,20 +266,38 @@ sections:
               - FileAssertPdfDocumentChecks_Apply_Tagged_ReportsMismatch
 
           - id: FileAssert-OTS-PdfKitCore-XmpConformance
-            title: |
-              PdfKit.Core shall expose the XMP metadata of a document with its PDF/A part and level and
-              its PDF/UA part, and shall report a document without XMP metadata and XMP that is not
-              well formed distinctly.
+            title: PdfKit.Core shall expose the XMP metadata of a document with its PDF/A part and level and its PDF/UA part.
             justification: |
               FileAssert's `conformance` check reads the claimed PDF/A and PDF/UA identification from
-              `PdfDocument.GetXmpInfo`, and tells a missing packet and an unreadable packet apart from a
-              packet that makes no claim.
+              `PdfDocument.GetXmpInfo`. This requirement also groups the requirements for a document
+              without XMP metadata and for XMP that is not well formed.
             tags: [ots]
             tests:
               - FileAssertPdfDocumentChecks_Apply_ConformancePdfaMatching_NoError
               - FileAssertPdfDocumentChecks_Apply_ConformancePdfaHandWrittenXmp_NoError
               - FileAssertPdfDocumentChecks_Apply_ConformancePdfuaMatching_NoError
+            children:
+              - FileAssert-OTS-PdfKitCore-XmpMissing
+              - FileAssert-OTS-PdfKitCore-XmpMalformed
+
+          - id: FileAssert-OTS-PdfKitCore-XmpMissing
+            title: PdfKit.Core shall report no XMP information for a document without an XMP metadata stream.
+            justification: |
+              FileAssert tells a document without a metadata packet from a packet that makes no claim
+              and from one that cannot be read, and so relies on PdfKit.Core returning null instead of
+              throwing for a document without a metadata stream.
+            tags: [ots]
+            tests:
               - FileAssertPdfDocumentChecks_Apply_ConformanceNoXmp_ReportsNoXmp
+
+          - id: FileAssert-OTS-PdfKitCore-XmpMalformed
+            title: PdfKit.Core shall report XMP metadata that is not well formed as not well formed, without throwing.
+            justification: |
+              FileAssert reports a metadata packet that cannot be read as a claim that cannot be
+              determined, which relies on PdfKit.Core flagging it through its well-formedness
+              property instead of raising an exception.
+            tags: [ots]
+            tests:
               - FileAssertPdfDocumentChecks_Apply_ConformanceMalformedXmp_ReportsUndeterminable
 
           - id: FileAssert-OTS-PdfKitCore-EncryptionStatus
@@ -196,18 +339,28 @@ sections:
               - FileAssertPdfDocumentChecks_Apply_FormFields_CountsTerminalFields
 
           - id: FileAssert-OTS-PdfKitCore-DocumentIssues
-            title: |
-              PdfKit.Core shall report whether a document had to be repaired and the issues found when
-              its pages are validated, each with a severity and a message.
+            title: PdfKit.Core shall report the issues found when the pages of a document are validated, each with a severity and a message.
             justification: |
-              FileAssert's `well-formed` check reads `PdfDocument.IsRepaired` and the error-severity
-              issues of `PdfDocument.ValidatePages`, and ignores warnings.
+              FileAssert's `well-formed` check reads the error-severity issues of
+              `PdfDocument.ValidatePages` and ignores warnings. This requirement also groups the
+              requirement for the repair status.
+            tags: [ots]
+            tests:
+              - FileAssertPdfDocumentChecks_Apply_WellFormedCleanDocument_NoError
+              - FileAssertPdfDocumentChecks_Apply_WellFormedErrorIssue_ReportsIssueMessage
+              - FileAssertPdfDocumentChecks_Apply_WellFormedWarningOnly_NoError
+            children:
+              - FileAssert-OTS-PdfKitCore-RepairStatus
+
+          - id: FileAssert-OTS-PdfKitCore-RepairStatus
+            title: PdfKit.Core shall report whether a document had to be repaired to be opened.
+            justification: |
+              FileAssert's `well-formed` check fails a document that the library had to repair, and so
+              reads `PdfDocument.IsRepaired`, which is false for a clean document.
             tags: [ots]
             tests:
               - FileAssertPdfDocumentChecks_Apply_WellFormedCleanDocument_NoError
               - FileAssertPdfDocumentChecks_Apply_WellFormedRepairedDocument_ReportsRepair
-              - FileAssertPdfDocumentChecks_Apply_WellFormedErrorIssue_ReportsIssueMessage
-              - FileAssertPdfDocumentChecks_Apply_WellFormedWarningOnly_NoError
 
           - id: FileAssert-OTS-PdfKitCore-PdfAChecker
             title: |
@@ -241,18 +394,19 @@ sections:
             title: |
               PdfKit.Core shall open PDF documents and expose page count, metadata, version, language,
               tagging, XMP conformance identification, encryption, attachments, bookmarks, form
-              fields, and repair status, check documents for PDF/A-3 and PDF/UA problems, and shall
-              create PDF documents.
+              fields, and repair status, report its failures as PDF exceptions, check documents for
+              PDF/A-3 and PDF/UA problems, and shall create PDF documents.
             justification: |
               Composite requirement covering all PdfKit.Core features consumed by FileAssert. This is
-              a non-requirement grouping node; verification evidence is carried by the atomic child
-              requirements below.
+              a non-requirement grouping node; verification evidence is carried by the child
+              requirements it lists.
             tags: [ots]
             children:
               - FileAssert-OTS-PdfKitCore-Open
               - FileAssert-OTS-PdfKitCore-PageCount
               - FileAssert-OTS-PdfKitCore-Metadata
               - FileAssert-OTS-PdfKitCore-InvalidFile
+              - FileAssert-OTS-PdfKitCore-ExceptionBaseType
               - FileAssert-OTS-PdfKitCore-ProtectedDocuments
               - FileAssert-OTS-PdfKitCore-OpenWithPassword
               - FileAssert-OTS-PdfKitCore-OwnerProtectedDocuments

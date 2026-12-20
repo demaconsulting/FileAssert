@@ -6,9 +6,10 @@ item are defined in the SharpYaml OTS Software Requirements document.
 ### Required Functionality
 
 SharpYaml parses the `.fileassert.yaml` configuration and the YAML documents under test. FileAssert requires a YAML 1.2
-node tree with tags, styles, and positions, nesting and alias expansion limits that fail a hostile document as an
-ordinary error, typed deserialization of the configuration with the YAML 1.2 Core scalars, and the reading of the first
-document of a text.
+node tree with tags, styles, and positions, an event stream that reports every document, anchor, alias, and mapping
+entry of a text without building a tree, nesting and alias expansion limits that fail a hostile document as an ordinary
+error (the nesting limit in the event parser and in the deserializer), typed deserialization of the configuration with
+the YAML 1.2 Core scalars, and the reading of the first document of a text.
 
 ### Verification Approach
 
@@ -17,13 +18,17 @@ tests run the real assertion pipeline and the real configuration load with the r
 (`FileAssertYamlAssert_Run_*`, `FileAssertConfig_Parse_*`). Second, a set of pin tests in the `Ots` folder of the test
 project (`SharpYamlTests.cs`) call the public API of the library directly, with explicit options and never the unbounded
 model loader, to record the behaviors that FileAssert depends on and the pipeline cannot show on its own: the fixed
-limits, the places where the library is lenient and FileAssert guards itself (a repeated key, a tag it does not know, a
-malformed later document, an invalid byte in a stream), and the YAML 1.2 scalar rules. A SharpYaml upgrade that changes
-one of those behaviors fails the pin tests first, and the exact-version test
-(`SharpYaml_Assembly_IsTheReviewedVersion`) fails on every bump, so that an upgrade re-runs the pin tests, the fuzz
-campaigns of the `yaml` and `config` targets, and the review of the OTS documents and the SBOM license conclusion on
-purpose. The tests run on every operating system and .NET version in the CI matrix, and their TRX results are consumed
-by ReqStream.
+limits of the deserializer and of the event parser, the events that the alias and repeated-key checks read, the places
+where the library is lenient and FileAssert guards itself (a repeated key, an unknown alias, a tag it does not know, a
+malformed later document, an invalid byte in a stream), and the YAML 1.2 scalar rules. The nesting inputs are modest
+(one level past the limit): they prove that the limit refuses and are not stress inputs. A SharpYaml upgrade that
+changes one of those behaviors fails the pin tests first.
+
+The exact-version test (`SharpYaml_Assembly_IsTheReviewedVersion`) is pin-integrity evidence, not evidence for a
+requirement: it verifies no behavior of the library and is linked to no requirement. It fails on every version bump, so
+that an upgrade re-runs the pin tests, the fuzz campaigns of the `yaml` and `config` targets, and the review of the OTS
+documents and the SBOM license conclusion on purpose. The tests run on every operating system and .NET version in the CI
+matrix, and their TRX results are consumed by ReqStream.
 
 ### Test Environment
 
@@ -33,9 +38,12 @@ is required.
 ### Acceptance Criteria
 
 - The named tests pass on every operating system and .NET version in the CI matrix.
-- The requirements `FileAssert-OTS-SharpYaml-DocumentModel`, `FileAssert-OTS-SharpYaml-Limits`,
-  `FileAssert-OTS-SharpYaml-TypedDeserialization`, and `FileAssert-OTS-SharpYaml-FirstDocument` are linked to their
-  named tests in the ReqStream trace matrix.
+- The requirements `FileAssert-OTS-SharpYaml-DocumentModel`, `FileAssert-OTS-SharpYaml-NodePositions`,
+  `FileAssert-OTS-SharpYaml-RepeatedKeys`, `FileAssert-OTS-SharpYaml-ParseErrors`,
+  `FileAssert-OTS-SharpYaml-Yaml12Text`, `FileAssert-OTS-SharpYaml-Limits`,
+  `FileAssert-OTS-SharpYaml-AliasExpansionLimit`, `FileAssert-OTS-SharpYaml-TypedDeserialization`,
+  `FileAssert-OTS-SharpYaml-EventStream`, `FileAssert-OTS-SharpYaml-FirstDocument`, and
+  `FileAssert-OTS-SharpYaml-StrictStreamDecoding` are linked to their named tests in the ReqStream trace matrix.
 
 ### Test Scenarios
 
@@ -43,9 +51,9 @@ is required.
 
 **Scenario**: The informational version of the SharpYaml assembly is read.
 
-**Expected**: It starts with the version that was reviewed (3.19.1).
+**Expected**: It starts with the version that was reviewed (3.19.1). The test protects the exact pin of the package.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`.
+**Requirement coverage**: none (pin-integrity evidence; see the verification approach).
 
 #### SharpYaml_Deserialize_NodeTree_HasScalarSequenceMappingAndZeroBasedMarks
 
@@ -54,7 +62,17 @@ is required.
 **Expected**: The nodes are a mapping, a sequence, and scalars with their text; the key `tests` is at line 0, column 0
 and the sequence at line 1, column 9: the marks count from zero.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`, `FileAssert-OTS-SharpYaml-NodePositions`.
+
+#### SharpYaml_Deserialize_TaggedNodeAndAliasNode_StartAtTagAndAtAnchor
+
+**Scenario**: A document with a tagged scalar, an anchored scalar, an alias of it, and a tagged flow mapping is
+deserialized.
+
+**Expected**: The tagged scalar and the tagged mapping start at their tag (line 0, column 3 and line 3, column 3); the
+node produced from the alias starts where its anchor does (line 1, column 3), not at the alias (line 2).
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-NodePositions`.
 
 #### SharpYaml_Deserialize_KeyWithNoValue_IsEmptyPlainScalar
 
@@ -81,7 +99,7 @@ rejects unknown tags itself.
 
 **Expected**: The mapping has one key named `<<` that is not expanded.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-Yaml12Text`.
 
 #### SharpYaml_Deserialize_YesNoOnOff_AreTextAndNotBooleans
 
@@ -90,16 +108,73 @@ property.
 
 **Expected**: In the tree they are text; typed, `yes` is a `YamlException` with a position.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`, `FileAssert-OTS-SharpYaml-TypedDeserialization`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-Yaml12Text`, `FileAssert-OTS-SharpYaml-TypedDeserialization`.
 
 #### SharpYaml_YamlMapping_DuplicateKey_LoadsButLookupThrowsArgumentException
 
-**Scenario**: A mapping with a repeated key is deserialized and then searched by key.
+**Scenario**: A mapping with a repeated key is deserialized and then searched with `ContainsKey`, `TryGetValue`, and
+the indexer, for a missing key and for the repeated key.
 
-**Expected**: The mapping loads with both entries; every keyed lookup throws `ArgumentException`, which is why
+**Expected**: The mapping loads with all three entries; every keyed lookup throws `ArgumentException`, which is why
 FileAssert refuses a repeated key itself and enumerates mappings.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-RepeatedKeys`.
+
+#### SharpYaml_Deserialize_MalformedText_ThrowsYamlExceptionWithReasonAndPosition
+
+**Scenario**: A document with an unclosed flow sequence is deserialized.
+
+**Expected**: A `YamlException` whose reason names the flow sequence and whose start is line 2, column 0 (zero-based).
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-ParseErrors`.
+
+#### SharpYaml_Parser_MalformedLaterDocument_ThrowsYamlException
+
+**Scenario**: A valid first document followed by a second document with an unclosed flow sequence is read with the
+event parser.
+
+**Expected**: A `YamlException` with the reason and the position of the problem (line 3, column 0, zero-based), so the
+event pass finds the defect that the deserializer never looks at.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-ParseErrors`.
+
+#### SharpYaml_Parser_NestingBeyondLimit_ThrowsYamlException
+
+**Scenario**: Documents nested 64 and 65 levels in flow form, and 65 levels in block form, are read with the event
+parser created with the depth limit of 64.
+
+**Expected**: 64 levels give 64 sequence events; 65 levels, in either form, fail with a `YamlException` that names the
+limit. This is the refusal that production reaches first for a deeply nested file.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-Limits`.
+
+#### SharpYaml_Parser_EventStream_ReportsDocumentsAnchorsAndAliases
+
+**Scenario**: A text with an implicit first document (an anchored mapping, an anchored sequence that holds an alias, an
+anchored scalar) and a second document that holds an alias is read with the event parser.
+
+**Expected**: The events are, in order, a document start per document, the mapping and sequence start and end events,
+the scalar text, the anchor on each node that has one, and the alias name.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-EventStream`.
+
+#### SharpYaml_Parser_MappingKeysAndValues_AreDistinguishableByPosition
+
+**Scenario**: A mapping with a repeated key and a sequence value is read with the event parser, with positions.
+
+**Expected**: The entries arrive as a key and then its value in the order of the text (the sequence is one value); the
+repeated key arrives twice; each document start, mapping start, sequence start, and scalar carries its zero-based start.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-EventStream`.
+
+#### SharpYaml_Parser_UnknownAliasAndRepeatedKey_AreReportedAsEventsNotRefused
+
+**Scenario**: A text whose alias names no anchor, and a mapping with a repeated key, are read with the event parser.
+
+**Expected**: No exception; the alias and both entries of the repeated key are ordinary events, which is why FileAssert
+checks aliases and repeated keys itself on the event stream.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-EventStream`.
 
 #### SharpYaml_Deserialize_AliasFanOut_IsBoundedByMaxAliasExpansion
 
@@ -108,7 +183,7 @@ alias expansion limit of 100,000.
 
 **Expected**: A `YamlException` naming the bound, promptly.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-Limits`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-AliasExpansionLimit`.
 
 #### SharpYaml_Deserialize_NestingBeyondSixtyFour_ThrowsYamlException
 
@@ -120,7 +195,7 @@ alias expansion limit of 100,000.
 
 #### SharpYaml_Deserialize_NestingOneHundredThousand_FailsWithoutStackOverflow
 
-**Scenario**: A document nested 100,000 levels deep is deserialized.
+**Scenario**: A document nested far beyond the limit is deserialized.
 
 **Expected**: A `YamlException`; the test process survives, which shows that the limit is the protection of the process.
 
@@ -159,7 +234,7 @@ text to events first.
 
 **Expected**: A `DecoderFallbackException`, which is why FileAssert decodes the bytes itself and passes text.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-FirstDocument`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-StrictStreamDecoding`.
 
 #### FileAssertYamlAssert_Run_SequenceCount_Matches_NoError
 
@@ -193,15 +268,23 @@ reports.
 
 **Expected**: The test passes and the result appears in the TRX output.
 
-**Requirement coverage**: `FileAssert-OTS-SharpYaml-DocumentModel`.
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-ParseErrors`.
 
-#### FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly and FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
+#### FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
 
-**Scenario**: FileAssert checks a file of 100,000 nested sequences and a file whose aliases expand beyond the bound.
+**Scenario**: FileAssert checks a file nested far beyond the depth limit.
 
-**Expected**: Each fails its own file with the reason of the library; nothing is thrown to the caller.
+**Expected**: The file fails with the reason of the library; nothing is thrown to the caller.
 
 **Requirement coverage**: `FileAssert-OTS-SharpYaml-Limits`.
+
+#### FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
+
+**Scenario**: FileAssert checks a file whose aliases expand beyond the bound.
+
+**Expected**: The file fails with the reason of the library; nothing is thrown to the caller.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-AliasExpansionLimit`.
 
 #### FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation, FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted, FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal, and FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
 
@@ -211,12 +294,18 @@ reports.
 
 **Requirement coverage**: `FileAssert-OTS-SharpYaml-TypedDeserialization`.
 
-#### FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly, FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile, and FileAssertYamlAssert_Run_InvalidUtf8Bytes_LoadsWithReplacementCharacters
+#### FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly and FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile
 
-**Scenario**: FileAssert checks a two-document file, a file with a malformed second document, and a file with an invalid
-byte.
+**Scenario**: FileAssert checks a two-document file, and a file with a malformed second document.
 
-**Expected**: Only the first document is queried; the malformed later document fails the file; the invalid byte becomes
-U+FFFD and the file is checked.
+**Expected**: Only the first document is queried; the malformed later document fails the file.
 
 **Requirement coverage**: `FileAssert-OTS-SharpYaml-FirstDocument`.
+
+#### FileAssertYamlAssert_Run_InvalidUtf8Bytes_LoadsWithReplacementCharacters
+
+**Scenario**: FileAssert checks a file with an invalid byte.
+
+**Expected**: The invalid byte becomes U+FFFD and the file is checked.
+
+**Requirement coverage**: `FileAssert-OTS-SharpYaml-StrictStreamDecoding`.

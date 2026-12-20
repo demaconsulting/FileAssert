@@ -18,4 +18,7 @@ package FileAssert_FileAssertHtmlAssert {
 
     // Reads the document within the fixed size limit and sets the parser's nesting limit
     dependency FileAssertHtmlAssert to FileAssert_InputLimits::InputLimits;
+
+    // Escapes and bounds the reason text of a parser or archive failure before it is written to the log
+    dependency FileAssertHtmlAssert to FileAssert_MessageText::MessageText;
 }

@@ -8,20 +8,26 @@ Requirements for this OTS item are defined in the PdfKit.Core OTS Software Requi
 PdfKit.Core is the PDF reading and writing library used by FileAssert. FileAssert reads PDF
 documents under test for `pdf:` assertions, and requires opening a document from a stream, the page
 count, the document metadata, the version, the language, the tagged claim, the XMP conformance
-identification, the encryption status, the attachments, the bookmarks, the form fields, the repair status
-and issues, and the detection of files that are not valid PDF documents and of
-documents that need a user password, while a document with only an owner password must open and a
-document with a user password must open when given that password or the owner password. The
-missing-password and incorrect-password failures must be distinct. It
-also creates PDF documents (including tagged and encrypted ones) for the `FileAssert_Pdf`
-self-validation test and for the test fixtures.
+identification, the encryption status, the attachments, the bookmarks, the form fields, the repair
+status and issues, the PDF/A-3 and PDF/UA problem checkers, and the detection of files that are not
+valid PDF documents (every PDF failure deriving from the one `PdfException` type) and of documents
+that need a user password. A document with only an owner password must open, and a document with a
+user password must open when given that password or the owner password. A password given for a
+document that is not encrypted is ignored. The missing-password and incorrect-password failures
+must have different failure codes. PdfKit.Core also creates PDF documents (including tagged and
+encrypted ones) for the `FileAssert_Pdf` self-validation test and for the test fixtures.
 
 ### Verification Approach
 
-PdfKit.Core is verified indirectly through FileAssert's own test suite. Each scenario names a
-specific FileAssert test that exercises PdfKit.Core through the PDF assertion pipeline and records
-its result in a TRX file. A passing CI run for all scenarios constitutes evidence that the
-requirement is satisfied.
+PdfKit.Core is verified mostly indirectly through FileAssert's own test suite. Most scenarios name a
+FileAssert test that exercises PdfKit.Core through the PDF assertion pipeline (the `FileAssertPdfAssert`
+and `FileAssertZipAssert` tests and the `Validation` test); a few run FileAssert's document-check unit
+directly against documents that PdfKit.Core wrote, or call PdfKit.Core directly to pin a behavior of
+the library that the pipeline does not show on its own (the `PdfKitCore_*` tests of the OTS test
+class, the language pin, and the PDF/A and PDF/UA checker pins). `Program_IsExpectedError_ExpectedFailure_ReturnsTrue`
+does not touch the library: it shows that FileAssert's classification of an expected failure relies
+on the `PdfException` base type. Every scenario records its result in a TRX file. A passing CI run
+for all scenarios constitutes evidence that the requirement is satisfied.
 
 ### Test Environment
 
@@ -34,6 +40,14 @@ N/A - Acceptance criteria are managed at the system integration level. This OTS 
 verified when the test scenarios that exercise its functionality pass in the CI pipeline.
 
 ### Test Scenarios
+
+#### PdfKitCore_Open_ValidDocument_OpensWithoutException
+
+**Scenario**: The OTS pin test opens a one-page document, built in memory, from a stream the way FileAssert
+does, without a password; this is the control for the refusal scenarios below.
+
+**Expected**: The document opens without an exception. The test passes and the result appears in the TRX
+output.
 
 #### FileAssertPdfAssert_Run_ValidPdf_PageCountSatisfied_NoError
 
@@ -84,18 +98,39 @@ is satisfied by the field value.
 
 **Expected**: The test passes and the result appears in the TRX output.
 
+#### PdfKitCore_Open_NonPdfInput_ThrowsPdfException
+
+**Scenario**: The OTS pin test opens three inputs that are not PDF documents: a text, no bytes at all, and a
+PDF header without a body.
+
+**Expected**: Each one is refused with an exception of the `PdfException` family; none is opened as an
+empty or repaired document. The test passes and the result appears in the TRX output.
+
 #### FileAssertPdfAssert_Run_InvalidFile_WritesError
 
-**Scenario**: FileAssert attempts to open a file that is not a valid PDF; PdfKit.Core raises a
+**Scenario**: FileAssert attempts to open a text file with a page-count constraint; PdfKit.Core raises a
 parse error that FileAssert reports.
 
-**Expected**: The test passes and the result appears in the TRX output.
+**Expected**: The exit code is 1, the log holds the message that the file could not be parsed as a PDF
+document, and nothing else is written, so the page-count constraint was not applied to an opened document.
+The test passes and the result appears in the TRX output.
+
+#### PdfKitCore_Exceptions_PdfFailures_ShareOneBaseType
+
+**Scenario**: The OTS pin test refuses input that is not a PDF, and a document that needs a user password
+opened without it, and checks the exception types of the PdfKit.Core family.
+
+**Expected**: The exception for the input that is not a PDF derives from `PdfException`, the password
+exception is a `PdfPasswordException` that derives from `PdfException`, and `PdfFormatException`,
+`PdfPasswordException`, and `PdfUnsupportedFeatureException` all derive from `PdfException`. The test passes
+and the result appears in the TRX output.
 
 #### Program_IsExpectedError_ExpectedFailure_ReturnsTrue
 
 **Scenario**: The PdfKit.Core exception types (`PdfFormatException`, `PdfPasswordException`,
 `PdfUnsupportedFeatureException`) are classified as expected failures, so a PDF failure raised after
-the document was opened is reported as a plain error.
+the document was opened is reported as a plain error. The scenario shows FileAssert's reliance on the
+`PdfException` base type, not a behavior of the library.
 
 **Expected**: The test passes and the result appears in the TRX output.
 
@@ -112,6 +147,23 @@ by PdfKit.Core; PdfKit.Core raises a password exception that FileAssert reports 
 opens it without a password and the encrypted metadata, page count, and text are read.
 
 **Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_OwnerPasswordAsPassword_NoError
+
+**Scenario**: FileAssert opens an encrypted PDF that has a user password and a different owner password,
+passing the owner password to PdfKit.Core as the `password` option.
+
+**Expected**: PdfKit.Core opens the document with the owner password and the encrypted metadata, page count,
+and text are read. The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfAssert_Run_UnencryptedPdf_WithPassword_NoError
+
+**Scenario**: FileAssert opens a PDF that is not encrypted with a `password` option configured, so PdfKit.Core
+is given a password for a document that does not need one.
+
+**Expected**: PdfKit.Core ignores the password and opens the document, and the encrypted-document assertions
+of the test (metadata, page count, and text) pass with no error. The test passes and the result appears in the
+TRX output.
 
 #### FileAssertPdfAssert_Run_UserPasswordPdf_AllEncryptionSchemes_NoError
 
@@ -244,6 +296,13 @@ password) and an owner-only document as encrypted.
 
 **Scenario**: PdfKit.Core reports the terminal fields of a form built from low-level objects and does not count a group
 node.
+
+**Expected**: The test passes and the result appears in the TRX output.
+
+#### FileAssertPdfDocumentChecks_Apply_TextCompleteUnmappedGlyphs_NamesPage
+
+**Scenario**: FileAssert creates a page drawn with a font that PdfKit.Core builds from low-level objects and that
+maps no glyph to text, which the test fixture needs to check the text-complete check.
 
 **Expected**: The test passes and the result appears in the TRX output.
 

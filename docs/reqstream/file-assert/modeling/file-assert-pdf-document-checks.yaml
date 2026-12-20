@@ -43,12 +43,12 @@ sections:
               - id: FileAssert-FileAssertPdfDocumentChecks-UncheckedWhenAbsent
                 title: |
                   The FileAssertPdfDocumentChecks class shall leave a check that is not configured
-                  unchecked and shall analyze the page layout only when text completeness or hidden
-                  text is checked.
+                  unchecked, and shall ask for the page text analysis only when a configured check
+                  needs it.
                 justification: |
-                  Every key is optional, so a configuration that names none of them must behave as it
-                  did before the checks existed and must not pay for analyses it does not use. The
-                  layout analysis is the expensive step, so it is created only on demand.
+                  Every key is optional, so a configuration that names none of them must not report
+                  anything about the document and must not pay for analyses it does not use. The page
+                  text analysis is the expensive step, so it is requested on demand.
                 tests:
                   - FileAssertPdfDocumentChecks_Create_NoChecks_DoesNotRequireLayout
                   - FileAssertPdfDocumentChecks_Create_TextStatisticsChecks_RequireLayout
@@ -71,14 +71,15 @@ sections:
                 title: |
                   The FileAssertPdfDocumentChecks class shall report an error when a document does
                   not claim to be a tagged PDF and a tagged PDF is required, or does claim it and an
-                  untagged PDF is required, reusing the page layout analysis when it already exists.
+                  untagged PDF is required.
                 justification: |
                   A tagged PDF carries the logical structure that accessibility and reading order
-                  depend on. The claim (a structure tree marked as such) is read from the cheaper
-                  structure tree unless the page layout is built anyway.
+                  depend on, so users assert the claim in both directions. The claim is the structure
+                  tree marked as such, and the answer is the same whether or not the page text has
+                  been analyzed for another check.
                 tests:
                   - FileAssertPdfDocumentChecks_Apply_Tagged_ReportsMismatch
-                  - FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+                  - FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_Passes
 
               - id: FileAssert-FileAssertPdfDocumentChecks-Encrypted
                 title: |
@@ -153,36 +154,95 @@ sections:
               - id: FileAssert-FileAssertPdfDocumentChecks-PdfuaClean
                 title: |
                   The FileAssertPdfDocumentChecks class shall run the PDF library's PDF/UA problem
-                  checker when `pdfua-clean` is configured, count only error-severity issues as
-                  problems, name the one-based page of an issue that belongs to a page, write
-                  warning-severity issues as warnings that never change the result, and write a
-                  warning when the document claims PDF/UA part 2 because the rules of part 1 are
-                  applied.
+                  checker when `pdfua-clean` is configured, and shall report an error listing the
+                  problems found when `true` is configured and any were found, or stating that
+                  problems are required when `false` is configured and none were found.
                 justification: |
-                  Accessible documents are an obligation for many publishers. The warning-severity
-                  issues of the checker may be false alarms, so failing them would reject good
-                  documents, and the page number lets the user find the problem.
+                  Accessible documents are an obligation for many publishers, and a pipeline that
+                  tests its own detection needs the opposite answer. The checker looks for known
+                  problems and does not validate, so the message says "check found" and never
+                  "conforms".
+                children:
+                  - FileAssert-FileAssertPdfDocumentChecks-PdfuaPageNaming
+                  - FileAssert-FileAssertPdfDocumentChecks-PdfuaWarningsNonFailing
+                  - FileAssert-FileAssertPdfDocumentChecks-PdfuaPart2Warning
                 tests:
                   - FileAssertPdfDocumentChecks_Apply_PdfuaCleanDocument_NoError
                   - FileAssertPdfDocumentChecks_Apply_PdfuaCleanPlainDocument_ListsProblems
-                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage
                   - FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithErrors_NoError
                   - FileAssertPdfDocumentChecks_Apply_PdfuaCleanFalse_WithoutErrors_ReportsRequiredErrors
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-PdfuaPageNaming
+                title: |
+                  The FileAssertPdfDocumentChecks class shall name the one-based page of a PDF/UA
+                  problem that belongs to a page.
+                justification: |
+                  The page number lets the user find the problem in a long document.
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_PdfuaCleanPageProblem_NamesPage
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-PdfuaWarningsNonFailing
+                title: |
+                  The FileAssertPdfDocumentChecks class shall count only error-severity issues of the
+                  PDF/UA problem checker as problems, and shall write warning-severity issues as
+                  warnings that never change the result.
+                justification: |
+                  The warning-severity issues of the checker may be false alarms, so failing them would
+                  reject good documents, while writing them still lets the user see them.
+                tests:
                   - FileAssertPdfDocumentChecks_Apply_PdfuaCleanWarningOnly_WritesWarningNotError
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-PdfuaPart2Warning
+                title: |
+                  The FileAssertPdfDocumentChecks class shall write a warning when the document claims
+                  PDF/UA part 2, because the PDF/UA problem check applies the rules of part 1.
+                justification: |
+                  The user must know that the answer of the check is about the rules of part 1 and not
+                  about the part that the document claims, and the warning must not fail a document
+                  for a limit of the checker.
+                tests:
                   - FileAssertPdfDocumentChecks_Apply_PdfuaCleanClaimsPart2_WritesWarning
 
               - id: FileAssert-FileAssertPdfDocumentChecks-IssueReporting
                 title: |
                   The FileAssertPdfDocumentChecks class shall quote at most five issue messages of a
-                  problem check followed by the number of further issues, and shall replace the control
-                  characters of the quoted text with spaces.
+                  problem check followed by the number of further issues.
                 justification: |
-                  A document can produce thousands of issues, and the messages derive from the document,
-                  so they could carry line breaks that forge log lines. Bounding and sanitizing keeps
-                  the log short and trustworthy.
+                  A document can produce thousands of issues, so quoting all of them would flood the
+                  log. Five messages and a count keep it short and still tell the user what to look at.
+                children:
+                  - FileAssert-FileAssertPdfDocumentChecks-QuotedTextEscaped
+                  - FileAssert-FileAssertPdfDocumentChecks-QuotedTextBounded
                 tests:
                   - FileAssertPdfDocumentChecks_DescribeIssueList_MoreThanFive_AppendsCount
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-QuotedTextEscaped
+                title: |
+                  The FileAssertPdfDocumentChecks class shall write the text that it quotes from the
+                  document in a message, such as a claimed conformance level or an issue message of
+                  the PDF library, on one line, with every control character and line separator visible
+                  as an escape sequence.
+                justification: |
+                  The quoted text derives from the document, so a crafted document could carry line
+                  breaks that forge log lines. Writing them as visible escape sequences keeps one
+                  message on one line and keeps the log trustworthy.
+                tests:
                   - FileAssertPdfDocumentChecks_DescribeIssueList_ControlCharacters_Sanitized
+                  - FileAssertPdfDocumentChecks_DescribeWellFormedProblems_ControlCharacters_AreEscapedAndBounded
+                  - FileAssertPdfDocumentChecks_Apply_ConformanceClaimWithLineFeed_IsEscapedAndBounded
+                  - FileAssertPdfDocumentChecks_Apply_PdfaClaimOfOtherPartWithControlCharacters_IsEscaped
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-QuotedTextBounded
+                title: |
+                  The FileAssertPdfDocumentChecks class shall bound the length of each piece of text
+                  that it quotes from the document in a message and shall mark a cut with an ellipsis.
+                justification: |
+                  The quoted text has no length limit in the document, so an unbounded quote would let
+                  one document flood the log.
+                tests:
+                  - FileAssertPdfDocumentChecks_DescribeIssueList_LongMessage_IsTruncated
+                  - FileAssertPdfDocumentChecks_DescribeWellFormedProblems_ControlCharacters_AreEscapedAndBounded
+                  - FileAssertPdfDocumentChecks_Apply_ConformanceClaimWithLineFeed_IsEscapedAndBounded
 
               - id: FileAssert-FileAssertPdfDocumentChecks-Counts
                 title: |
@@ -262,15 +322,26 @@ sections:
 
               - id: FileAssert-FileAssertPdfDocumentChecks-FailureReporting
                 title: |
-                  The FileAssertPdfDocumentChecks class shall report each violated check once, in
-                  the fixed order version, tagged, encrypted, conformance claim, PDF/A problems, PDF/UA
+                  The FileAssertPdfDocumentChecks class shall report each violated check once.
+                justification: |
+                  One message per violated check tells the user exactly what to fix without repeating
+                  itself.
+                children:
+                  - FileAssert-FileAssertPdfDocumentChecks-FailureOrder
+                tests:
+                  - FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce
+
+              - id: FileAssert-FileAssertPdfDocumentChecks-FailureOrder
+                title: |
+                  The FileAssertPdfDocumentChecks class shall report the violated checks in the fixed
+                  order version, tagged, encrypted, conformance claim, PDF/A problems, PDF/UA
                   problems, attachments, bookmarks, form fields, text completeness, hidden text, and
                   well-formedness.
                 justification: |
-                  One message per violated check tells the user exactly what to fix without repeating
-                  itself, and a fixed order makes the output stable between runs.
+                  A fixed order makes the output stable between runs, so a log can be compared and a
+                  reader always finds the checks in the same sequence.
                 tests:
-                  - FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportEachOnce
+                  - FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportInFixedOrder
 
               - id: FileAssert-FileAssertPdfDocumentChecks-ConfiguredChecks
                 title: |

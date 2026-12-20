@@ -2,9 +2,15 @@
 # SharpYaml OTS Software Requirements
 #
 # Requirements for the SharpYaml library functionality consumed by FileAssert: the YAML node tree that
-# the configuration check and the `yaml:` path assertions read, the nesting and alias limits that make an
-# untrusted document safe to load, the typed deserialization of the configuration, and the reading of the
-# first document of a text. The version is an exact pin; the pin tests of Ots/SharpYamlTests.cs record
+# the configuration check and the `yaml:` path assertions read, the event stream that FileAssert reads to
+# check every document of a text, the nesting and alias limits that make an untrusted document safe to load,
+# the typed deserialization of the configuration, and the reading of the first document of a text. A
+# requirement that several behaviors share keeps its identifier as a grouping node that lists the atomic
+# requirements as children, so the parent requirements that link it stay valid.
+#
+# The version is an exact pin. The test SharpYaml_Assembly_IsTheReviewedVersion in Ots/SharpYamlTests.cs
+# protects that pin (it fails on every version bump so that an upgrade re-runs the pin tests on purpose); it
+# verifies no behavior of the library and is therefore not linked to a requirement. The other pin tests record
 # the behavior FileAssert depends on, so a library upgrade fails them first.
 
 sections:
@@ -15,53 +21,123 @@ sections:
           - id: FileAssert-OTS-SharpYaml-DocumentModel
             title: >-
               SharpYaml shall parse YAML 1.2 text into a node tree of scalars, sequences, and mappings that
-              exposes the text, tag, and style of each scalar, the tag of each node, and the zero-based start
-              position of each node, shall read a mapping that repeats a key without failing, shall report
-              malformed text as a YamlException that carries its position, and shall treat yes, no, on, and off
-              as text.
+              exposes the text, tag, and style of each scalar and the tag of each node.
             justification: |
               FileAssert reads the `.fileassert.yaml` configuration and the YAML files under test as a node
               tree: the schema check reports an unknown key, a section written with nothing in it, or an
               unknown tag with its path, line, and column, and the `yaml:` path assertions count the nodes a
               dot-notation path selects. The tree must keep the difference between an absent key and a bare
-              `key:`, expose the tag and style that separate a quoted empty string from a null, and carry
-              positions. A mapping that repeats a key must load so that FileAssert can report the repeat
-              itself, because a keyed lookup of such a mapping throws. Reading yes and no as text keeps the
-              YAML 1.2 meaning that the user guide documents.
+              `key:`, and expose the tag and style that separate a quoted empty string from a null. The
+              positions, the repeated keys, the parse errors, and the YAML 1.2 reading of plain text are
+              separate requirements, listed as children, because each is verified by its own pin test.
             tags: [ots]
+            children:
+              - FileAssert-OTS-SharpYaml-NodePositions
+              - FileAssert-OTS-SharpYaml-RepeatedKeys
+              - FileAssert-OTS-SharpYaml-ParseErrors
+              - FileAssert-OTS-SharpYaml-Yaml12Text
             # Test IDs below are FileAssert's own tests: the pin tests in Ots/SharpYamlTests.cs and the tests
             # that exercise SharpYaml through the assertion pipeline. Each ID matches a TestCase Name in the
             # test TRX output (artifacts/**/*.trx in CI); ReqStream consumes the artifacts/**/*.trx glob.
             tests:
-              - SharpYaml_Assembly_IsTheReviewedVersion
               - SharpYaml_Deserialize_NodeTree_HasScalarSequenceMappingAndZeroBasedMarks
               - SharpYaml_Deserialize_KeyWithNoValue_IsEmptyPlainScalar
               - SharpYaml_Deserialize_CustomTag_IsAcceptedAndExposedOnTheNode
-              - SharpYaml_Deserialize_MergeKey_IsAnOrdinaryKey
-              - SharpYaml_Deserialize_YesNoOnOff_AreTextAndNotBooleans
-              - SharpYaml_YamlMapping_DuplicateKey_LoadsButLookupThrowsArgumentException
               - FileAssertYamlAssert_Run_SequenceCount_Matches_NoError
               - FileAssertYamlAssert_Run_ScalarValue_CountsAsOne_NoError
               - FileAssertYamlAssert_Run_MinMaxCount_WithinBounds_NoError
+
+          - id: FileAssert-OTS-SharpYaml-NodePositions
+            title: >-
+              SharpYaml shall expose the zero-based start position of every node of the tree, the start of a
+              tagged node being its tag and the start of a node produced from an alias being the start of its
+              anchor.
+            justification: |
+              FileAssert reports the line and column of a problem it finds in the tree (an unknown key, an
+              unknown tag, a repeated key). It converts the library's positions, which count from zero, to the
+              one-based positions of its messages, so the start of every node must be available, and the rules
+              for a tagged node and an alias node must be known: a message about a tagged value points at the
+              tag, and a message about a value that an alias copies points at the anchor that defined it.
+            tags: [ots]
+            tests:
+              - SharpYaml_Deserialize_NodeTree_HasScalarSequenceMappingAndZeroBasedMarks
+              - SharpYaml_Deserialize_TaggedNodeAndAliasNode_StartAtTagAndAtAnchor
+
+          - id: FileAssert-OTS-SharpYaml-RepeatedKeys
+            title: >-
+              SharpYaml shall load a mapping that repeats a key with every entry kept, and every keyed lookup
+              of such a mapping (ContainsKey, TryGetValue, and the indexer) shall throw an ArgumentException.
+            justification: |
+              FileAssert refuses a repeated key as an error of the document, so it must be able to load such a
+              mapping and enumerate its entries instead of failing in the loader. Because every keyed lookup of
+              the loaded mapping throws, FileAssert never looks a key up in a mapping that it has not checked,
+              and it reads mappings by enumeration only.
+            tags: [ots]
+            tests:
+              - SharpYaml_YamlMapping_DuplicateKey_LoadsButLookupThrowsArgumentException
+
+          - id: FileAssert-OTS-SharpYaml-ParseErrors
+            title: >-
+              SharpYaml shall report malformed text, in the deserializer and in the event parser, as a
+              YamlException that carries the reason and the zero-based start position of the problem.
+            justification: |
+              A file that is not valid YAML must fail as an ordinary error that says what is wrong and where,
+              so the author finds the line without a debugger. FileAssert catches the YamlException, shows its
+              reason, and converts its position to the one-based line and column of its messages. A defect in a
+              later document of a text must be reported the same way, so the event parser must report it too.
+            tags: [ots]
+            tests:
+              - SharpYaml_Deserialize_MalformedText_ThrowsYamlExceptionWithReasonAndPosition
+              - SharpYaml_Parser_MalformedLaterDocument_ThrowsYamlException
               - FileAssertYamlAssert_Run_InvalidFile_WritesError
+
+          - id: FileAssert-OTS-SharpYaml-Yaml12Text
+            title: >-
+              SharpYaml shall read yes, no, on, and off as text rather than booleans, and shall read a merge
+              key as an ordinary key that is not expanded.
+            justification: |
+              FileAssert documents YAML 1.2 semantics: yes and no are text, and a merge key is a plain key. A
+              reader that took yes as a boolean or expanded a merge key would change what a configuration or
+              a file under test means, and the YAML 1.2 meaning is what the user guide states.
+            tags: [ots]
+            tests:
+              - SharpYaml_Deserialize_YesNoOnOff_AreTextAndNotBooleans
+              - SharpYaml_Deserialize_MergeKey_IsAnOrdinaryKey
 
           - id: FileAssert-OTS-SharpYaml-Limits
             title: >-
-              SharpYaml shall refuse, with a YamlException and without exhausting the stack or memory, a
-              document nested beyond the configured depth limit and a document whose aliases expand to more
-              nodes than the configured limit, when the document is loaded with the bounded deserializer.
+              SharpYaml shall refuse, with a YamlException and without exhausting the stack, a document nested
+              beyond the configured depth limit, both when it parses a text to events and when it deserializes
+              a text with the bounded deserializer.
             justification: |
-              A document nested a hundred thousand levels deep overflows the stack of the process, which ends
-              it and cannot be caught, and an alias bomb of a few kilobytes expands to billions of nodes.
-              FileAssert reads files that it does not control, so both must be refused by the library as an
-              ordinary parse error with a reason. The limits are passed explicitly, never taken from the
-              defaults of the library, so the pin tests and the design state exactly what is enforced.
+              A document that is nested thousands of levels deep overflows the stack of the process, which ends
+              it and cannot be caught. FileAssert reads files that it does not control, so the nesting must be
+              refused by the library as an ordinary parse error with a reason. FileAssert parses the whole text
+              to events before it deserializes the first document, so the event parser is the first to see a
+              deeply nested file and must hold the same limit as the deserializer. The limit is passed
+              explicitly, never taken from the defaults of the library, so the pin tests and the design state
+              exactly what is enforced.
             tags: [ots]
+            children:
+              - FileAssert-OTS-SharpYaml-AliasExpansionLimit
             tests:
-              - SharpYaml_Deserialize_AliasFanOut_IsBoundedByMaxAliasExpansion
+              - SharpYaml_Parser_NestingBeyondLimit_ThrowsYamlException
               - SharpYaml_Deserialize_NestingBeyondSixtyFour_ThrowsYamlException
               - SharpYaml_Deserialize_NestingOneHundredThousand_FailsWithoutStackOverflow
               - FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
+
+          - id: FileAssert-OTS-SharpYaml-AliasExpansionLimit
+            title: >-
+              SharpYaml shall refuse, with a YamlException, a document whose aliases expand to more nodes than
+              the configured limit, when the document is loaded with the bounded deserializer.
+            justification: |
+              A small document whose aliases multiply level by level expands to a number of nodes that exhausts
+              time and memory. FileAssert reads files that it does not control, so the library must refuse such
+              a document as an ordinary parse error with a reason. The limit is passed explicitly, never taken
+              from the defaults of the library.
+            tags: [ots]
+            tests:
+              - SharpYaml_Deserialize_AliasFanOut_IsBoundedByMaxAliasExpansion
               - FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
 
           - id: FileAssert-OTS-SharpYaml-TypedDeserialization
@@ -87,22 +163,55 @@ sections:
               - FileAssertConfig_Parse_LeadingZeroInteger_IsDecimal
               - FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
 
+          - id: FileAssert-OTS-SharpYaml-EventStream
+            title: >-
+              SharpYaml shall parse a text to events without building a tree, reporting each document start,
+              the anchor of each node, each alias with the name of its anchor, the start and end of each
+              mapping and sequence, and each scalar with its text, with the zero-based start position of each
+              opening event, and shall report an alias of an unknown anchor and a repeated key as ordinary
+              events.
+            justification: |
+              The deserializer checks the aliases of the first document only and builds a tree that cannot be
+              searched when a key repeats. FileAssert therefore reads the whole text as events: it counts the
+              documents, checks that every alias names an anchor that its own document defined, and finds a
+              repeated key in every document by following the mapping and sequence events and the scalar text.
+              That needs the document starts, the anchors, the alias names, the nesting events, the scalar
+              text, and the positions in one pass that is cheap because no tree is built. The parser leaves
+              the unknown alias and the repeated key to the caller, which is why FileAssert checks them.
+            tags: [ots]
+            tests:
+              - SharpYaml_Parser_EventStream_ReportsDocumentsAnchorsAndAliases
+              - SharpYaml_Parser_MappingKeysAndValues_AreDistinguishableByPosition
+              - SharpYaml_Parser_UnknownAliasAndRepeatedKey_AreReportedAsEventsNotRefused
+
           - id: FileAssert-OTS-SharpYaml-FirstDocument
             title: >-
-              SharpYaml shall deserialize only the first document of a text without examining the later ones,
-              shall parse a text to events without building a tree, and shall refuse an undecodable byte when
-              it reads a stream, so that a caller that decodes its own text reads it as a string.
+              SharpYaml shall deserialize only the first document of a text, without examining the later ones.
             justification: |
               A file that holds several documents is queried through its first document, and a damaged later
               document must still fail the file. The library reads only the first document, so FileAssert
-              parses the whole text to events first and so sees the later ones; the pin tests record that
-              behavior. The stream overloads of the library decode strictly and throw for an invalid byte,
-              while FileAssert replaces an invalid byte with the replacement character, so FileAssert decodes
-              the text itself and hands the library a string.
+              parses the whole text to events first and so sees the later ones (the event stream and the
+              parse errors are separate requirements, listed as children); the pin tests record that behavior.
+              Stream decoding is a separate requirement for the same reason.
             tags: [ots]
+            children:
+              - FileAssert-OTS-SharpYaml-EventStream
+              - FileAssert-OTS-SharpYaml-StrictStreamDecoding
             tests:
               - SharpYaml_Deserialize_MalformedSecondDocument_IsIgnored
-              - SharpYaml_DeserializeStream_InvalidUtf8_ThrowsDecoderFallbackException
               - FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly
               - FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile
+
+          - id: FileAssert-OTS-SharpYaml-StrictStreamDecoding
+            title: >-
+              SharpYaml shall refuse an undecodable byte when it reads a stream, so that a caller that decodes
+              its own text reads it as a string.
+            justification: |
+              The stream overloads of the library decode strictly and throw for an invalid byte, while
+              FileAssert replaces an invalid byte with the replacement character. FileAssert therefore decodes
+              the text itself and hands the library a string, so a file with a stray byte is still checked.
+              The pin test records the strict behavior that makes this decoding necessary.
+            tags: [ots]
+            tests:
+              - SharpYaml_DeserializeStream_InvalidUtf8_ThrowsDecoderFallbackException
               - FileAssertYamlAssert_Run_InvalidUtf8Bytes_LoadsWithReplacementCharacters

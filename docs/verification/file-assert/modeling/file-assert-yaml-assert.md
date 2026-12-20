@@ -12,6 +12,11 @@ constraints. SharpYaml is used through `YamlLoader` and is never mocked; hostile
 bomb) are built in the test. Four of the tests (`SequenceCount_Matches`, `ScalarValue_CountsAsOne`,
 `MinMaxCount_WithinBounds`, and `InvalidFile_WritesError`) are also the pipeline evidence of the SharpYaml OTS item.
 
+Several requirements are grouping nodes (`Creation`, `NoMatchingQuery`, `SafeParsing`, `FirstDocument`, `DuplicateKeys`,
+and `TagsAreData`); their children are the independently verifiable criteria, and the scenarios below name the child
+that each one evidences. `QueryValidation` is a child of `Creation`. `NoQueries` and `MalformedQueryRejected` are
+separate requirements that cover the other rejections of `Create`.
+
 #### Test Environment
 
 Tests execute in the standard CI pipeline environment using the xUnit test runner. No
@@ -28,6 +33,9 @@ meets the project minimum threshold.
 | Dependency | Usage in Tests |
 | -------------------------- | ---------------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
+| `CapturingContext` | Private double that records every error for assertions on the text. |
+| `FaultingFileContainer` | Private double whose `OpenEntry` throws a chosen exception or returns a `FaultingStream`. |
+| `FaultingStream` | Private double stream that throws `InvalidDataException` on its first read. |
 | `DirectoryFileContainer` | Used directly to open temporary YAML files as container entries. |
 | Temporary file system | Real temporary files written to disk provide controlled YAML inputs. |
 
@@ -79,6 +87,17 @@ meets the project minimum threshold.
 
 **Boundary / error path**: Malformed query validation.
 
+##### FileAssertYamlAssert_Create_QueryMinGreaterThanMax_ThrowsInvalidOperationException
+
+**Scenario**: `FileAssertYamlAssert.Create` is called with a query whose `min` is 3 and whose `max` is 2.
+
+**Expected**: An `InvalidOperationException` is thrown whose message is `YAML query '<query>' has min greater than
+max`, naming the query.
+
+**Boundary / error path**: No count can satisfy the constraints.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-QueryValidation`.
+
 ##### FileAssertYamlAssert_Run_InvalidFile_WritesError
 
 **Scenario**: `FileAssertYamlAssert.Run` is called with a path that is not valid YAML.
@@ -128,12 +147,40 @@ a count of 1 is asserted.
 ##### FileAssertYamlAssert_Run_EmptyDocument_ReportsZeroCount
 
 **Scenario**: `FileAssertYamlAssert.Run` is called with an empty YAML file (a stream with no
-documents).
+documents), once with a query that declares `min: 1`, once with a query that declares no constraint, and once with a
+query that declares `count: 0`.
 
-**Expected**: The query returns a count of 0; if the assertion specifies `min: 1` an error is
-written; if no lower bound is set no error is written.
+**Expected**: The query counts 0 in each case. The `min: 1` query writes an error (`returned 0 result(s) which is below
+the minimum of 1`); the query with no constraint writes the `matched nothing` error, because the implicit minimum of
+one applies; the `count: 0` query writes no error.
 
 **Boundary / error path**: Empty YAML document edge case.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-NoDocumentCountsZero`.
+
+##### FileAssertYamlAssert_Run_PathThroughSequence_CountsZero
+
+**Scenario**: A document holds a mapping `app` with a key `servers` whose value is a sequence of mappings that each hold
+a `name`. The queries `app.servers` (with `count: 2`) and `app.servers.name` (with `count: 0`) are evaluated.
+
+**Expected**: `app.servers` counts the two items of the sequence; `app.servers.name` counts 0, because a sequence
+reached
+before the end of the path ends the match (there is no indexing and no fan-out), so neither query writes an error.
+
+**Boundary / error path**: A path that passes through a sequence.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-QueryTraversal`.
+
+##### FileAssertYamlAssert_Run_KeyContainingDot_CannotBeQueried
+
+**Scenario**: A document holds only the key `a.b` with a scalar value. The query `a.b` is evaluated with `count: 0`.
+
+**Expected**: The query counts 0 and no error is written: the path is split at every dot into `a` and `b`, so a key that
+contains a dot cannot be addressed.
+
+**Boundary / error path**: Documented limit of dot notation.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-QueryTraversal`.
 
 ##### FileAssertYamlAssert_Run_MinCount_BelowMinimum_WritesError
 
@@ -186,8 +233,7 @@ none of count, min, or max must match at least once`. This is the implicit minim
 **Scenario**: `FileAssertYamlAssert.Create` is called with a valid path that declares none of `Count`, `Min`,
 and `Max`.
 
-**Expected**: An instance is created. The former configuration error for this case no longer exists: a YAML
-query follows the same implicit minimum as the other query kinds.
+**Expected**: An instance is created: a YAML query follows the same implicit minimum as the other query kinds.
 
 ##### FileAssertYamlAssert_Run_QueryWithoutConstraint_EmptyDocument_WritesError
 
@@ -213,7 +259,7 @@ query follows the same implicit minimum as the other query kinds.
 (`maximum nesting depth of 64`) and the position; nothing is thrown to the caller. The test also pins the fixed nesting
 limit.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`, `FileAssert-OTS-SharpYaml-Limits`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`, `FileAssert-OTS-SharpYaml-Limits`.
 
 ##### FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
 
@@ -222,7 +268,7 @@ checked.
 
 **Expected**: One error that starts with `could not be parsed as a YAML document: ` and names the bound of `100000`.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`, `FileAssert-OTS-SharpYaml-Limits`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`, `FileAssert-OTS-SharpYaml-Limits`.
 
 ##### FileAssertYamlAssert_Run_MalformedPlainScalar_FailsFileCleanly
 
@@ -230,7 +276,7 @@ checked.
 
 **Expected**: One error, `could not be parsed as a YAML document`.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`.
 
 ##### FileAssertYamlAssert_Run_AliasAfterNulInScalar_FailsFileCleanly
 
@@ -238,7 +284,7 @@ checked.
 
 **Expected**: One error with a reason; the NUL character is not allowed in YAML 1.2.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`.
 
 ##### FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly
 
@@ -247,7 +293,7 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: One error `could not be parsed as a YAML document` for each; nothing is thrown.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`.
 
 ##### FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly
 
@@ -255,7 +301,7 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: One error `could not be parsed as a YAML document` for each.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`.
 
 ##### FileAssertYamlAssert_Run_CollectionAliasKeyThatLoads_IsQueriedWithoutCrash
 
@@ -263,7 +309,7 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: No crash; the queries count as for any other document.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-KeysMatchedByText`.
 
 ##### FileAssertYamlAssert_Run_NulAndControlCharacters_FailFileCleanly
 
@@ -271,7 +317,7 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: One error each, `could not be parsed as a YAML document: ` and a reason.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`.
 
 ##### FileAssertYamlAssert_Run_MalformedTag_FailsFileCleanly
 
@@ -279,7 +325,7 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: One clean parse failure with a reason.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-SafeParsing`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YamlFailureReported`.
 
 ##### FileAssertYamlAssert_Run_InvalidUtf8Bytes_LoadsWithReplacementCharacters
 
@@ -305,13 +351,35 @@ explicit-key forms (with the alias written `*b :`).
 
 **Requirement coverage**: `FileAssert-FileAssertYamlAssert-DuplicateKeys`.
 
+##### FileAssertYamlAssert_Run_DuplicateKeyInLaterDocument_FailsFile
+
+**Scenario**: A valid first document followed by a second document whose mapping repeats a key.
+
+**Expected**: One error that starts with `could not be parsed as a YAML document: Duplicate key` and names the position
+of the second occurrence in the second document; no query is evaluated, although only the first document would be
+queried.
+
+**Boundary / error path**: The repeated key is in a document that is not queried.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DuplicateKeys`.
+
+##### FileAssertYamlAssert_Run_DuplicateKeyWithEscapedLineFeed_ErrorIsOneLine
+
+**Scenario**: A quoted key whose text holds an escaped line feed and carriage return, and a forged `ERROR:` text, is
+written twice.
+
+**Expected**: One error that holds no line feed or carriage return: both appear as `\n` and `\r`, so the text of a file
+cannot forge a line of the log.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DuplicateKeys`.
+
 ##### FileAssertYamlAssert_Run_NumericAndNullKeys_AreQueriedByText
 
 **Scenario**: A document with the keys `1` and `null` and a nested numeric key, queried by `1`, `null`, and `x.2`.
 
 **Expected**: Each query counts one match.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-DuplicateKeys`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-KeysMatchedByText`.
 
 ##### FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly
 
@@ -327,9 +395,10 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: One error, `could not be parsed as a YAML document: ` and a reason.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-FirstDocument`, `FileAssert-OTS-SharpYaml-FirstDocument`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-LaterDocumentMalformed`,
+`FileAssert-OTS-SharpYaml-FirstDocument`.
 
-##### FileAssertYamlAssert_Run_TagsAreData_CountAsToday
+##### FileAssertYamlAssert_Run_TagsAreData_CountLikeUntaggedNodes
 
 **Scenario**: A tagged scalar, a custom-tagged mapping, a tagged sequence, and a tagged empty mapping are queried.
 
@@ -343,7 +412,7 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: Each counts one scalar.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-YesNoOnOffAreText`.
 
 ##### FileAssertYamlAssert_Run_MergeKey_IsNotExpanded
 
@@ -351,13 +420,27 @@ explicit-key forms (with the alias written `*b :`).
 
 **Expected**: `d.<<` counts 1 and `d.x` counts 0: the merge key is an ordinary key.
 
-**Requirement coverage**: `FileAssert-FileAssertYamlAssert-TagsAreData`.
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-MergeKeyNotExpanded`.
 
 ##### FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason
 
 **Scenario**: The entry stream throws an `InvalidDataException` on its first read.
 
 **Expected**: One error, `File 'data' could not be parsed as a YAML document: A local file header is corrupt.`
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-ReadFailureReported`.
+
+##### FileAssertYamlAssert_Run_ReadFailure_ReportsCouldNotBeRead
+
+**Scenario**: A theory in which the stream of the container's entry throws an `IOException`, and then an
+`UnauthorizedAccessException`, on its first read; the message holds an absolute path.
+
+**Expected**: One error in each case, `File 'data' could not be read as a YAML document`, with no reason, no position,
+and no text of the exception (so the path is not disclosed); nothing is thrown and no query is evaluated.
+
+**Boundary / error path**: A read failure is not a parse failure.
+
+**Requirement coverage**: `FileAssert-FileAssertYamlAssert-ReadFailureReported`.
 
 ##### FileAssertYamlAssert_Run_OverDocumentLimit_FailsFileNamingLimit
 

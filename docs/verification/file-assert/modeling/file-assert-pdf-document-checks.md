@@ -23,8 +23,13 @@ without alternate text, and a structure tree marked as suspect.
 
 The tests apply the checks to the opened document with a lazy layout and read the error log of the
 context, which is flushed when the context is disposed. A "no layout work" test checks that the lazy
-layout was never evaluated. The tests that read a PDF feature through PdfKit also serve as the evidence
-for the PdfKit.Core and PdfKit.Layout OTS requirements that name them.
+layout was never evaluated. The fixed order of the reports is verified by reading the sequence of the error
+lines of one document that violates many checks. The escaping of document text is verified through the
+public paths that quote it: a hand-written XMP packet whose conformance level carries a character reference for a
+line feed (PdfKit returns it as a raw line feed), and the `internal` description methods for the issue lists, which
+are driven directly because a list of hostile issues cannot be produced with the writer. The tests that read a PDF
+feature through PdfKit also serve as the evidence for the PdfKit.Core and PdfKit.Layout OTS requirements that name
+them.
 
 #### Test Environment
 
@@ -166,11 +171,11 @@ minimum only, a maximum only, and `1.10`, which is above `1.9` numerically.
 **Expected**: A matching claim reports nothing; a mismatch reports "is not a tagged PDF but is required to
 be" or "is a tagged PDF but is required not to be". The layout is never created.
 
-##### FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_ReusesLayout
+##### FileAssertPdfDocumentChecks_Apply_TaggedWithExistingLayout_Passes
 
 **Scenario**: The tagged check is applied with a layout that was already evaluated.
 
-**Expected**: The check passes using the existing layout, whose tagged claim is true.
+**Expected**: The check passes, and its answer is the tagged claim of the document, the same as without a layout.
 
 ##### FileAssertPdfDocumentChecks_Apply_Encrypted_ReportsMismatch
 
@@ -447,7 +452,43 @@ validated.
 
 **Scenario**: An issue message that contains a line break and a tab is described.
 
-**Expected**: Each control character is replaced by a space.
+**Expected**: The line break appears as the escape sequence `\n` and the tab as `\t`, so the quoted text is on one
+line.
+
+##### FileAssertPdfDocumentChecks_DescribeIssueList_LongMessage_IsTruncated
+
+**Scenario**: An issue message much longer than the bound of a quoted text is described.
+
+**Expected**: The quoted text is cut at the bound and ends in `...`.
+
+##### FileAssertPdfDocumentChecks_DescribeWellFormedProblems_ControlCharacters_AreEscapedAndBounded
+
+**Scenario**: The well-formed problem text is built for issue messages with a line break, a Unicode line separator,
+and a very long message.
+
+**Expected**: The control characters and the separator appear as escape sequences, the long message is cut and ends
+in `...`, and the whole text is one line.
+
+##### FileAssertPdfDocumentChecks_Apply_ConformanceClaimWithLineFeed_IsEscapedAndBounded
+
+**Scenario**: A document whose hand-written XMP packet states the PDF/A conformance level as `B`, a character
+reference for a line feed, and a forged `File 'x' forged` line, with a very long variant, is checked for PDF/A `3a`.
+PdfKit returns the line feed raw.
+
+**Expected**: The message about the different claim is one line, the line feed appears as `\n`, the forged text
+appears inside the quoted claim and not as a line of its own, and the long claim is cut and ends in `...`.
+
+**Boundary / error path**: Hostile document text in a conformance claim.
+
+##### FileAssertPdfDocumentChecks_Apply_PdfaClaimOfOtherPartWithControlCharacters_IsEscaped
+
+**Scenario**: A document whose XMP claims PDF/A part 1 with a level that contains control characters is checked for
+`pdfa-clean`.
+
+**Expected**: The message that the document cannot be validated is one line and shows the control characters as
+escape sequences.
+
+**Boundary / error path**: Hostile document text in the claim of another PDF/A part.
 
 ##### FileAssertPdfDocumentChecks_PdfKitCore_PdfAChecker_ReportsIssueKinds
 
@@ -470,6 +511,17 @@ with a suspect structure tree.
 `tagged`, `attachments`, `hidden-text`, and `well-formed`.
 
 **Expected**: Four failures, one per check.
+
+##### FileAssertPdfDocumentChecks_Apply_MultipleFailingChecks_ReportInFixedOrder
+
+**Scenario**: One document is checked for several checks that it violates at once: at least `version`, `tagged`,
+`encrypted`, `conformance`, `attachments`, `bookmarks`, `form-fields`, `hidden-text`, and `well-formed`, and also
+`text-complete`, `pdfa-clean`, and `pdfua-clean` where the document can violate them too. The error lines of the log
+are read in the order they were written.
+
+**Expected**: The errors appear in the fixed order version, tagged, encrypted, conformance claim, PDF/A problems,
+PDF/UA problems, attachments, bookmarks, form fields, text completeness, hidden text, and well-formedness, limited to
+the checks the test configured, and each check appears once.
 
 ##### FileAssertPdfDocumentChecks_PdfKitLanguage_RoundTripsThroughSaveAndOpen
 

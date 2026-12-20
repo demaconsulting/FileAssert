@@ -21,6 +21,12 @@ read. The password tests use throwaway passwords, and they assert that neither t
 text around a reference appears in the log, which is read from the log file of the context. The log
 file of the context also receives warnings, so the tests read it to check them.
 
+The options that decide the extracted text are verified without a document: two guard tests compare the
+`internal` option objects of the unit with explicit expected values and with the full list of public properties
+of the PdfKit option records, so the claim that every option is stated explicitly is checked and not only
+written. Hostile exception text is verified through `DescribeFailure` directly, because PdfKit raises no error for
+a document that a test can build with its writer.
+
 #### Test Environment
 
 Tests execute in the standard CI pipeline environment using the xUnit test runner. No
@@ -74,11 +80,22 @@ but neither a `contains` nor a `matches` constraint, exercising the negative val
 
 **Boundary / error path**: Missing metadata constraint guard.
 
+##### FileAssertPdfAssert_Create_MetadataInvalidMatchesPattern_ThrowsArgumentException
+
+**Scenario**: `FileAssertPdfAssert.Create` is called with a metadata rule whose `matches` text is not a valid
+regular expression (an unterminated group).
+
+**Expected**: An `ArgumentException` (the `RegexParseException` of the regular expression engine, which derives from
+it) is thrown, so the pattern is rejected when the unit is created and not when a file is checked.
+
+**Boundary / error path**: Invalid pattern, unwrapped.
+
 ##### FileAssertPdfAssert_Run_InvalidFile_WritesError
 
 **Scenario**: `FileAssertPdfAssert.Run` is called with a path that is not a valid PDF file.
 
-**Expected**: An error is written to the context; exit code is non-zero.
+**Expected**: Exit code is 1, and the log holds exactly one error that says the file could not be parsed as a PDF
+document, with no metadata, page, or text message.
 
 **Boundary / error path**: Invalid PDF file error path.
 
@@ -249,6 +266,27 @@ page and the second page's top line followed by its bottom line.
 **Expected**: Both rules pass and exit code is 0, demonstrating that the fall back to page geometry
 is made page by page.
 
+##### FileAssertPdfAssert_LayoutOptions_PinEveryContentOption
+
+**Scenario**: The layout options and the paragraph text options that the unit uses to extract text are compared with
+explicit expected values: the pages, mode, region detection, image and artifact handling, heading inference, the
+letter limit per page (250,000), the structure coverage threshold (90 percent), the header and footer detection
+thresholds, the invisible text, replacement text, hidden text, annotation appearance, contrast, ligature,
+normalization, and unmapped glyph options, and the line break, dehyphenation, and hidden text options of the
+paragraph text.
+
+**Expected**: Every value equals the expected one, so a change of a PdfKit default or of a value in this unit fails the
+test and is a conscious decision.
+
+##### FileAssertPdfAssert_LayoutOptions_CoverEveryPublicProperty
+
+**Scenario**: By reflection, every public property of the PdfKit layout, text extraction, logical reading, word, line,
+block, reading-order, header and footer, figure, geometric-region, and block-text option records is looked up in the
+table of options that the test pins.
+
+**Expected**: Every property is in the table, and the dehyphenation compound prefixes are the only allowed exception.
+A PdfKit update that adds an option fails this test until the option is decided on and pinned.
+
 ##### FileAssertPdfAssert_Run_PageBeyondLetterLimit_WritesWarning_TextRulesApplied_NoError
 
 **Scenario**: `FileAssertPdfAssert.Run` is called on a one-page PDF with more letters than the text
@@ -416,6 +454,17 @@ the `password` option.
 **Expected**: Exit code is non-zero and the log says that the password is incorrect, not that a
 password is required.
 
+##### FileAssertPdfAssert_Run_OwnerOnlyPdf_WrongPassword_IsReportedIncorrect
+
+**Scenario**: `Run` is given a password that is not the owner password to a PDF that has only an owner password (an
+empty user password).
+
+**Expected**: Exit code is non-zero and the log says that the password is incorrect, so a configured password that
+matches neither password is reported also when the document would open without one, and it contains the wrong
+password nowhere.
+
+**Boundary / error path**: Wrong password for an owner-only document.
+
 ##### FileAssertPdfAssert_Run_UserPasswordPdf_PasswordFailuresAreDistinct_NoSecretInLog
 
 **Scenario**: A theory over the four encryption schemes; each document is read once with no password
@@ -502,6 +551,16 @@ ObjectDisposedException", for the broken file; the good file adds no failure.
 **Scenario**: `DescribeFailure` is called with a `PdfFormatException`.
 
 **Expected**: The text is the type name, a colon, and the message.
+
+##### FileAssertPdfAssert_DescribeFailure_ControlCharacters_AreEscaped
+
+**Scenario**: `DescribeFailure` is called with an exception whose message contains a line feed, a carriage return,
+and a forged `File 'x' ...` line, and with one whose message is very long.
+
+**Expected**: The text is a single line in which the control characters appear as escape sequences, and the long
+message is cut to the bound of `MessageText.Sanitize`.
+
+**Boundary / error path**: Hostile exception text.
 
 ##### FileAssertPdfAssert_Create_InvalidDocumentCheck_ThrowsInvalidOperationException
 

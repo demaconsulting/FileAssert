@@ -4,7 +4,11 @@
 # The FileAssertZipAssert class validates zip archive contents against the full
 # FileAssert assertion suite. It opens a zip entry via IFileContainer, wraps it in
 # a ZipFileContainer, and runs all configured FileAssertFile assertions against the
-# archive contents using a scoped IContext for breadcrumb-style error messages.
+# archive contents. Errors for entries of the archive name the archive with a
+# breadcrumb-style display path.
+#
+# Several requirements are grouping nodes: the original identifier stays as the node that
+# the Modeling subsystem links to, and the independently verifiable criteria are its children.
 
 sections:
   - title: FileAssert Requirements
@@ -21,10 +25,24 @@ sections:
                   Constructing file assertions at creation time rather than at evaluation time avoids
                   repeated per-run construction overhead and allows validation errors (such as missing
                   patterns) to be reported before any file system operations are attempted.
+                children:
+                  - FileAssert-FileAssertZipAssert-EmptyFilesRejected
                 tests:
                   - FileAssertZipAssert_Create_ValidData_CreatesZipAssert
                   - FileAssertZipAssert_Create_NullData_ThrowsArgumentNullException
                   - FileAssertZipAssert_Create_EntryMissingPattern_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertZipAssert-EmptyFilesRejected
+                title: |
+                  The FileAssertZipAssert class shall reject a zip assertion that declares no file assertions,
+                  when it is created, with an error that says so.
+                justification: |
+                  A zip block without file assertions would check nothing and pass for any archive, which hides
+                  a mistake in the configuration. Rejecting it when the configuration is loaded lets the author
+                  fix it at once.
+                tests:
+                  - FileAssertZipAssert_Create_NullFiles_ThrowsInvalidOperationException
+                  - FileAssertZipAssert_Create_EmptyFiles_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertZipAssert-EntryMatching
                 title: |
@@ -36,6 +54,7 @@ sections:
                   is possible for on-disk files.
                 children:
                   - FileAssert-FileAssertZipAssert-BreadcrumbErrors
+                  - FileAssert-FileAssertZipAssert-DuplicateNameWarning
                 tests:
                   - FileAssertZipAssert_Run_MatchingEntriesMeetConstraints_NoError
                   - FileAssertZipAssert_Run_GlobPatternMatchesMultipleEntries_NoError
@@ -73,14 +92,36 @@ sections:
 
               - id: FileAssert-FileAssertZipAssert-BreadcrumbErrors
                 title: |
-                  The FileAssertZipAssert class shall prepend the archive entry's display path to
-                  every error reported by nested file assertions, producing breadcrumb-style messages.
+                  The FileAssertZipAssert class shall ensure that every error reported for an entry of an
+                  archive names the archive by its display path, which for a nested archive is the full path from
+                  the outermost archive (for example `outer.zip > inner.zip`), and that an error about the
+                  content of an entry also names the entry.
                 justification: |
-                  A scoped IContext prepends the archive entry's display path to every error message,
-                  giving users unambiguous breadcrumb-style context that identifies exactly which
-                  archive entry failed which assertion.
+                  A glob can match many archives and an archive can hold other archives, so an error that does
+                  not name the archive does not tell the user which archive failed. A breadcrumb-style path
+                  identifies exactly which archive, and for a content error which entry, failed which assertion.
                 tests:
                   - FileAssertZipAssert_Run_ContentAssertionFails_ErrorContainsBreadcrumbs
+                  - FileAssertZipAssert_Run_NestedArchiveContentFails_ErrorNamesFullBreadcrumb
+                  - FileAssertZipAssert_Run_NestedArchiveCountConstraintFails_ErrorNamesFullBreadcrumb
+
+              - id: FileAssert-FileAssertZipAssert-DuplicateNameWarning
+                title: |
+                  The FileAssertZipAssert class shall write one warning for each entry name that more than one
+                  entry of an archive carries, in ordinal order of the names, naming the archive, the name, and
+                  the number of entries, shall write no warning for an archive whose entry names are all
+                  distinct, and shall not let a warning change the exit code.
+                justification: |
+                  An archive that holds several entries under one name is ambiguous. Every such entry is counted
+                  and checked, and the warning tells the user that the archive is ambiguous so that a surprising
+                  count can be explained. A warning alone is not a failure of the checks.
+                tests:
+                  - FileAssertZipAssert_Run_DuplicateIdenticalNames_BothCountedAndAsserted
+                  - FileAssertZipAssert_Run_DuplicateIdenticalNames_CountOneFails
+                  - FileAssertZipAssert_Run_SlashAndBackslashVariants_BothCountedAndAsserted
+                  - FileAssertZipAssert_Run_DistinctNames_NoWarning
+                  - FileAssertZipAssert_Run_SeveralDuplicateNames_WarnsInOrdinalOrderWithoutFailing
+                  - FileAssertZipAssert_Run_DuplicateNameWithControlCharacters_WarningIsEscaped
 
               - id: FileAssert-FileAssertZipAssert-ParseError
                 title: |
@@ -90,10 +131,24 @@ sections:
                   I/O failures (file not found, access denied) and format errors (invalid zip data)
                   should be reported as clean assertion errors rather than unhandled exceptions,
                   consistent with the behavior of all other file-type assert units.
+                children:
+                  - FileAssert-FileAssertZipAssert-AmbiguousArchiveRefused
                 tests:
                   - FileAssertZipAssert_Run_InvalidZipFile_WritesError
                   - FileAssertZipAssert_Run_NonExistentFile_WritesError
                   - FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason
+
+              - id: FileAssert-FileAssertZipAssert-AmbiguousArchiveRefused
+                title: |
+                  The FileAssertZipAssert class shall report an archive whose end record is ambiguous as an
+                  archive that could not be read, so that it does not pass as an archive with no entries.
+                justification: |
+                  An archive that can be read in two ways, with a fake empty end record hidden in a comment or
+                  appended to it, would otherwise show no entries and satisfy a count of zero. The tool must
+                  fail such an archive instead of passing it.
+                tests:
+                  - FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass
+                  - FileAssertZipAssert_Run_AppendedZeroEntryEndRecord_RefusedAndZeroCountDoesNotPass
 
               - id: FileAssert-FileAssertZipAssert-CorruptEntry
                 title: |
@@ -103,23 +158,63 @@ sections:
                   An archive can open correctly and still hold an entry whose data is damaged. That entry must
                   fail its own check, with the reason, instead of ending the run, so the other entries and
                   the other tests are still checked.
+                children:
+                  - FileAssert-FileAssertZipAssert-EncryptedEntry
                 tests:
                   - FileAssertZipAssert_Run_CorruptEntryData_FailsThatEntryOnly
-                  - FileAssertZipAssert_Run_TwoValidEndRecords_RefusedAndZeroCountDoesNotPass
-                  - FileAssertZipAssert_Run_AppendedZeroEntryEndRecord_RefusedAndZeroCountDoesNotPass
+
+              - id: FileAssert-FileAssertZipAssert-EncryptedEntry
+                title: |
+                  The FileAssertZipAssert class shall report an archive entry that is encrypted, or that uses a
+                  compression method that cannot be read, as a failure of that entry with the reason, whether the
+                  entry is checked as text or is itself an archive, and shall still check the other entries.
+                justification: |
+                  Such an entry cannot be read, and the content of an archive is not trusted. It must fail its own
+                  check with a reason, as a damaged entry does, and must not end the run as an unexpected
+                  failure.
+                tests:
+                  - FileAssertZipAssert_Run_EncryptedTextEntry_FailsWithReason
+                  - FileAssertZipAssert_Run_EncryptedEntryThatIsAnArchive_FailsEntryNamingReason
+                  - FileAssertZipAssert_Run_EncryptedEntryInsideNestedArchive_FailsThatEntryOnly
+                  - FileAssertZipAssert_Run_FuzzRegressionEncryptedEntry_FailsCleanly
 
               - id: FileAssert-FileAssertZipAssert-ArchiveLimits
                 title: |
-                  The FileAssertZipAssert class shall apply the fixed archive limits to every archive it opens
-                  (including nested archives) and shall report an archive over a limit as a failure that names
-                  the limit and its value, without throwing and without ending the checks of other files.
+                  The FileAssertZipAssert class shall apply the fixed archive limits to every archive it opens,
+                  including nested archives.
                 justification: |
                   A zip bomb, an archive with an enormous number of entries, or a nested archive too large to
-                  buffer must be reported as a problem with that archive, so a hostile package cannot exhaust
-                  the machine or hide the results of the other checks.
+                  buffer must be bounded at every level, so a hostile package cannot exhaust the machine. An
+                  archive within the limits must still be checked in full. How a limit failure is reported, and
+                  that the other checks continue, are separate requirements.
+                children:
+                  - FileAssert-FileAssertZipAssert-ArchiveLimitFailure
+                  - FileAssert-FileAssertZipAssert-ArchiveLimitContinues
+                tests:
+                  - FileAssertZipAssert_Run_NestedArchiveWithinLimits_IsChecked
+
+              - id: FileAssert-FileAssertZipAssert-ArchiveLimitFailure
+                title: |
+                  The FileAssertZipAssert class shall report an archive that exceeds a fixed limit (entries, the
+                  size of a nested archive) as a failure of that archive, and each read that passes the
+                  expanded-bytes budget as a failure of the entry being read, with a message that names the limit
+                  and its value, without throwing.
+                justification: |
+                  The user must be able to tell that a limit, and which one, stopped the check, and a hostile
+                  package must not turn a limit into an unexpected failure.
                 tests:
                   - FileAssertZipAssert_Run_TooManyEntries_FailsArchiveNamingLimit
                   - FileAssertZipAssert_Run_ZipBomb_FailsEntriesAfterBudgetAndContinues
                   - FileAssertZipAssert_Run_NestedArchiveTooLarge_FailsArchiveNamingLimit
-                  - FileAssertZipAssert_Run_NestedArchiveWithinLimits_IsChecked
                   - FileAssertZipAssert_Run_PdfEntryOverBudget_FailsNamingLimit
+
+              - id: FileAssert-FileAssertZipAssert-ArchiveLimitContinues
+                title: |
+                  The FileAssertZipAssert class shall still check the other files of the test after it reports a
+                  limit failure of an archive.
+                justification: |
+                  A hostile package must not be able to hide the results of the other checks, so one archive that
+                  exceeds a limit fails only that archive.
+                tests:
+                  - FileAssertZipAssert_Run_ArchiveLimitFailure_OtherFilesStillChecked
+                  - FileAssertZipAssert_Run_ZipBomb_FailsEntriesAfterBudgetAndContinues

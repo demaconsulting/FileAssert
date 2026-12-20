@@ -45,7 +45,7 @@ one or more units:
 | | | FileAssertZipAssert |
 | Utilities | Subsystem | IFileContainer, DirectoryFileContainer, ZipFileContainer, |
 | | | PathHelpers, TemporaryDirectory, EnvironmentTemplate, InputLimits, |
-| | | YamlLoader |
+| | | YamlLoader, MessageText |
 | SelfTest | Subsystem | Validation |
 
 ## Execution Flow
@@ -127,8 +127,8 @@ everything else. Containment has three tiers, from the most to the least specifi
 
 1. **Specific handlers in each file-type assert unit.** Each unit catches the exceptions that its parser or reader
    is documented to raise (for example `InvalidDataException` for corrupt archive data, `XmlException`,
-   `YamlException`, the `InvalidOperationException` that the YAML parser raises for a document nested beyond its
-   depth limit, a regular expression timeout) and writes a precise message that names the file and, for a new
+   `YamlException` (which also covers a document nested beyond the depth limit), a regular expression timeout) and
+   writes a precise message that names the file and, for a new
    cause, the reason.
 2. **A safety net per file in `FileAssertFile`.** Listing the matches, the size check, and every file-type assert
    run inside a guard. A read failure of the expected kind (I/O, access, invalid data) is written as

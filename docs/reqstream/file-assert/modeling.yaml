@@ -443,10 +443,10 @@ sections:
 
           - id: FileAssert-Modeling-ZipEntryBreadcrumbReporting
             title: |
-              The Modeling subsystem shall propagate zip entry assertion failures through a scoped
-              context that produces breadcrumb-style error messages identifying the failing entry.
+              The Modeling subsystem shall report zip entry assertion failures as breadcrumb-style error
+              messages that identify the archive and the failing entry.
             justification: |
-              Breadcrumb error messages must propagate correctly through the scoped context so that
+              Breadcrumb error messages must name the archive and the entry so that
               users receive actionable failure output identifying both the archive and the entry that
               failed, including for archives nested inside other archives.
             children:

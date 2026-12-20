@@ -15,4 +15,7 @@ package FileAssert_FileAssertTextAssert {
 
     // Reads the content within the fixed size limit
     dependency FileAssertTextAssert to FileAssert_InputLimits::InputLimits;
+
+    // Escapes and bounds the reason text of a parser or archive failure before it is written to the log
+    dependency FileAssertTextAssert to FileAssert_MessageText::MessageText;
 }

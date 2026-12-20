@@ -47,7 +47,10 @@ The `Matches` regular expression is compiled with `regexTimeout`, which `FileAss
 takes from its own `regexTimeout` parameter (the shared default of 10 seconds when null). The factory rejects
 a rule with no `Field`, a rule with neither `Contains` nor `Matches`, and a rule whose `Contains` or `Matches`
 is an empty string (`PDF metadata rule for field '<Field>' must not have an empty 'contains' or
-'matches'`): an empty substring is always contained and an empty pattern matches everything.
+'matches'`): an empty substring is always contained and an empty pattern matches everything. A `Matches` text that is
+not a valid regular expression makes the `Regex` constructor throw an `ArgumentException`
+(`RegexParseException`); it is not wrapped, because `Program` already treats an `ArgumentException` from loading the
+configuration as an expected configuration error.
 
 ###### PdfMetadataRule Apply
 
@@ -132,7 +135,9 @@ internal static FileAssertPdfAssert Create(
 
 Creates metadata rules, page constraints, text rules, the document-level checks, and, when a
 `signatures` block is declared, the signature checks from the DTO; an
-invalid document or signature check is rejected here with an `InvalidOperationException`. The `regexTimeout`
+invalid document or signature check is rejected here with an `InvalidOperationException`. A null `data` throws
+`ArgumentNullException`, and a metadata or text `matches` pattern that is not a valid regular expression throws an
+`ArgumentException` (`RegexParseException`) that is not wrapped (see *PdfMetadataRule Factory*). The `regexTimeout`
 parameter is the evaluation timeout of the metadata `matches` regular expressions and of the body text rules (null
 selects `RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. The `chainPolicyFactory`
 parameter is passed to the signature checks, so tests can trust a certificate without installing it
@@ -170,7 +175,8 @@ Execution proceeds in the following steps:
    (including archive entries) are read directly.
 3. If an exception is thrown during open/read, the appropriate error is written and `Run`
    returns immediately. Four layered catch clauses are used:
-   - `catch (IOException ex)` — writes `"File '<displayPath>' could not be read: {ex.Message}"`.
+   - `catch (IOException ex)` — writes `"File '<displayPath>' could not be read: {ex.Message}"`, with the exception
+     text passed through `MessageText.Sanitize` so that control characters are escaped and the length is bounded.
    - `catch (UnauthorizedAccessException ex)` — writes the same `"could not be read"` message.
    - `catch (PdfPasswordException ex)` — the document needs a user password that was not given or
      is wrong. The failure code (`PdfException.Code`), never the exception text, selects the
@@ -179,9 +185,11 @@ Execution proceeds in the following steps:
      any other code (the password is required) writes
      `"File '<displayPath>' could not be parsed as a PDF document because it is encrypted and requires a password; set the 'password' option of the 'pdf:' block"`.
      A document with only an owner password does not throw: it opens without a password.
-   - `catch (Exception)` — fallback for `PdfFormatException`, `PdfUnsupportedFeatureException`,
-     and any unforeseen parse failure. Writes
-     `"File '<displayPath>' could not be parsed as a PDF document"`.
+   - `catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))` — fallback for `PdfFormatException`,
+     `PdfUnsupportedFeatureException`, and any unforeseen parse failure. Writes
+     `"File '<displayPath>' could not be parsed as a PDF document"`. Resource exhaustion (out of memory,
+     insufficient stack) is excluded by the filter and reaches the safety net of `FileAssertFile`, which still
+     contains it to the one file but reports it as an unexpected failure.
 4. Calls `RunDocumentAssertions` (see *Failure Isolation*), which:
    1. Creates a `Lazy<PdfLayoutDocument>` over one `PdfLayoutAnalyzer.Analyze` call for all pages. It
       is evaluated only when the text rules or a document check needs it.
@@ -209,10 +217,12 @@ analyzed. A file that is not a PDF, or that needs a password that was not given,
 the signatures are never attempted for it. The resolved password is handed to the verification as an
 option value and is never stored or written.
 
-`RunSignatureChecks` isolates failures like `RunDocumentAssertions`: a generic `catch (Exception)`
+`RunSignatureChecks` isolates failures like `RunDocumentAssertions`: a
+`catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))`
 writes `File '<displayPath>' PDF signatures could not be checked: <ExceptionTypeName>: <message>`, so
 the test of this file fails and the run continues. A `PdfPasswordException` is described by its failure
-code only, never by its text, as in the open path.
+code only, never by its text, as in the open path. Resource exhaustion is not caught here and reaches the
+safety net of `FileAssertFile`.
 
 ###### FileAssertPdfAssert Failure Isolation
 
@@ -223,18 +233,21 @@ internal static string DescribeFailure(Exception exception)
 
 PdfKit is tolerant of damaged documents after they are opened, but a parse or runtime error can still
 surface while the assertions read the document. `RunDocumentAssertions` wraps the assertions in a
-generic `catch (Exception)` (justified, like the fallback of the open path: any failure type must fail
-only this file) and writes
+`catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))` (justified, like the fallback of the open path: any
+failure type except resource exhaustion must fail only this file; resource exhaustion reaches the safety net of
+`FileAssertFile`) and writes
 
 ```text
 File '<displayPath>' PDF could not be fully checked: <ExceptionTypeName>: <message>
 ```
 
 through `context.WriteError`, so the test fails and the run continues with the next file.
-`DescribeFailure` builds the type-and-message text. The text comes from PdfKit and the runtime, which
-describe the document and never carry the configured password; the password is only ever a local
-variable passed to `PdfDocument.Open`. `RunDocumentAssertions` is `internal` so the unit tests can
-drive it with a document that fails when read (a disposed document), because PdfKit raises no error
+`DescribeFailure` builds the type-and-message text, with the message passed through `MessageText.Sanitize`: PdfKit
+exception text can embed names taken from the document (font names), so control characters are written as visible
+escape sequences and the length is bounded, and a crafted document cannot start a forged line in the log. The text
+comes from PdfKit and the runtime, which describe the document and never carry the configured password; the
+password is only ever a local variable passed to `PdfDocument.Open`. `RunDocumentAssertions` is `internal` so the unit
+tests can drive it with a document that fails when read (a disposed document), because PdfKit raises no error
 for any damaged document a test can build with its writer.
 
 ###### FileAssertPdfAssert Parse Error Message
@@ -252,28 +265,43 @@ text. PdfKit's layout analysis groups the glyphs of each page into blocks and or
 as a reader would read them: from the tagged structure of the document when it is usable, and
 from the page geometry otherwise.
 
-The layout options are a static field stated in full, so a PdfKit update cannot change the
-content contract silently (the single deliberate exception, the dehyphenation compound
-prefixes, is described below the table):
+The layout options are a static field (`LayoutOptions`, `internal` so that the guard tests can read it) that states
+every option affecting the extracted text explicitly, so a PdfKit update cannot change the content contract silently.
+Each value equals PdfKit's own default except the deliberate non-defaults marked in the table; the single deliberate
+exception to the rule that every option is stated, the dehyphenation compound prefixes, is described below the table.
 
 | Option | Value | Reason |
 | :--- | :--- | :--- |
-| Pages | all (one call) | Lets header and footer detection compare pages. |
-| `Mode` | `Automatic` (pinned) | Tagged structure when usable, geometry otherwise; this is the choice. |
-| `RegionDetection` | `Tagged` (pinned) | Only selects how tables and lists are reported as regions. |
-| `IncludeImages` | `false` | FileAssert asserts text only; images are not text. |
+| `PageIndexes` | all pages (one call) | Lets header and footer detection compare pages. |
+| `Mode` | `Automatic` | Tagged structure when usable, geometry otherwise; this is the choice. |
+| `RegionDetection` | `Tagged` | Only selects how tables and lists are reported as regions. |
+| `StructuredRegions`, `GeometricRegions` | PdfKit's values, every property stated | Not used by FileAssert. |
+| `IncludeImages` | `false` (deliberate non-default) | FileAssert asserts text only; images are not text. |
+| `HonorArtifacts` | `true` | Artifacts become decorations; FileAssert appends them itself. |
+| `InferHeadings` | `false` (deliberate non-default) | Heading levels are not text; no font statistics are used. |
+| `MaxLettersPerPage` | 250,000 | The truncation boundary that the truncation warning relies on. |
+| `Reading` | 90 percent coverage, 16,000,000 characters | Decides when a tagged structure is usable. |
+| `Words`, `Lines`, `Blocks`, `ReadingOrder` | PdfKit's values, all stated | Decide the blocks. |
+| `HeadersFooters`, `Figures` | PdfKit's values, all stated | Decide the header and footer decorations. |
+| `Text.IncludeInvisibleText`, `ApplyActualText` | `true` | Keep the OCR layer; honor replacement text. |
 | `Text.HiddenText` | include | Keeps the invisible OCR text layer of a scan searchable. |
 | `Text.AnnotationAppearances` | none | Annotation text is not body text. |
-| `Text.MinimumContrast` | `1` (check off) | No low-contrast hidden-text flagging; the analysis is unchanged. |
-| `InferHeadings` | `false` | Heading levels are not text; no font-statistics inference is run. |
-| `HonorArtifacts` | `true` (pinned) | Artifacts become decorations; FileAssert appends them itself. |
+| `Text.MinimumContrast` | `1` (deliberate non-default) | No low-contrast hidden-text flagging. |
+| Other `Text` options | PdfKit's values, all stated | Limits, ligatures, normalization, unmapped glyph. |
 
-The paragraph text options are a second static field, `Dehyphenate = true` with `LineBreaks =
-false`; `ExcludeHiddenText` is `false`, `ExpandLigatures` is `false`, `UnicodeNormalization` is
-none, and `UnmappedCharacter` is U+FFFD (the Unicode replacement character, built from its code
-point in a named constant), all pinned explicitly.
+The `Reading` options decide when a tagged structure is usable: the structure must cover at least 90 percent of the
+non-artifact text of a page (the default coverage of PdfKit). Two guard tests keep the claim true. One compares every
+pinned value with an explicit expected value. The other lists every public property of the option records
+(`PdfLayoutOptions`, `PdfTextExtractionOptions`, `PdfLogicalReadingOptions`, and the structure-read, word, line,
+block, reading-order, header and footer, figure, geometric-region, and block-text option records) and fails when
+PdfKit gains a property that this unit has not decided on; the compound prefixes are the only allowed exception.
 
-Every option is pinned except one: `CompoundPrefixes`, the list of prefixes whose hyphen survives
+The paragraph text options are a second static field (`ParagraphTextOptions`, also `internal`), `Dehyphenate = true`
+with `LineBreaks = false`; `ExcludeHiddenText` is `false`, `ExpandLigatures` is `false`, `UnicodeNormalization` is
+none, and `UnmappedCharacter` is U+FFFD (the Unicode replacement character, built from its code point in a named
+constant), all stated explicitly.
+
+Every option is stated except one: `CompoundPrefixes`, the list of prefixes whose hyphen survives
 dehyphenation, deliberately follows PdfKit's default. Special-case dehyphenation knowledge belongs to
 PdfKit, and FileAssert inherits its improvements; a PdfKit update may therefore change which
 compound words keep their hyphen, which is the intended behavior.
@@ -429,11 +457,15 @@ The `metadata` field names are `Title`, `Author`, `Subject`, `Keywords`, `Creato
   actionable error message.
 - **PdfKit chosen**: PdfKit is a first-party (same organization), managed .NET library that
   reads metadata and page counts and analyzes page layout, without native dependencies, making
-  it suitable for cross-platform CI/CD environments. Its layout analysis provides reading order,
-  which the previous content-order extraction could not.
+  it suitable for cross-platform CI/CD environments. Its layout analysis provides the reading order
+  that the text rules need.
 - **Reading order instead of content order**: A PDF stores positioned glyphs in the order the
   producer drew them, which for a multi-column page interleaves the columns. Rules are written
   in the order a person reads the page, so the text is extracted in reading order.
+- **No FileAssert byte limit for a PDF**: The size of a PDF is bounded by PdfKit's own open limits (parsed values,
+  object streams, and cross-reference entries) and, for an entry of an archive, by the expanded-bytes budget of the
+  archive. A PDF on disk gets no further FileAssert limit, because a new fixed limit needs a value that is decided
+  for the whole tool and listed among the fixed resource limits.
 - **Decorations are included**: Headers, footers, and page numbers are reported by the layout
   analysis apart from the body blocks. They are text a reader sees, so they are appended per page
   rather than silently dropped.
@@ -529,10 +561,15 @@ Inner class `PdfPages` holds:
 | `TryResolvePassword(...)` *(private)* | Resolves the password; reports an undefined variable by name. |
 | `BuildPageText(PdfLayoutDocument)` *(private)* | Assembles the reading-order text of all pages. |
 | `GetMetadataField(PdfDocument doc, string field)` *(private)* | Maps field to `Info` property. |
-| `PdfMetadataRule.FromData(FileAssertPdfMetadataRuleData)` *(inner)* | Creates a `PdfMetadataRule` from DTO. |
-| `PdfMetadataRule.Apply(IContext, string, string?)` *(inner)* | Applies `Contains`/`Matches` to field value. |
-| `PdfPages.FromData(FileAssertPdfPagesData)` *(inner)* | Creates `PdfPages` from DTO. |
-| `PdfPages.Apply(IContext, string, int)` *(inner)* | Checks `Min`/`Max` against actual page count. |
+
+The inner classes have these factory and apply methods:
+
+| Method | Purpose |
+| :--- | :--- |
+| `PdfMetadataRule.FromData(FileAssertPdfMetadataRuleData data, TimeSpan regexTimeout)` | Creates the rule. |
+| `PdfMetadataRule.Apply(IContext, string, string?)` | Applies `Contains`/`Matches`. |
+| `PdfPages.FromData(FileAssertPdfPagesData data)` | Creates the page constraint. |
+| `PdfPages.Apply(IContext, string, int)` | Checks `Min`/`Max` against the page count. |
 
 #### Error Handling
 
@@ -555,15 +592,19 @@ Inner class `PdfPages` holds:
 | `metadata` or `text` list is empty | `Create` throws `InvalidOperationException`. |
 | `pages` has neither `min` nor `max` | `PdfPages.FromData` throws `InvalidOperationException`. |
 | Metadata `contains` or `matches` is empty | `PdfMetadataRule.FromData` throws `InvalidOperationException`. |
+| Metadata or text `matches` is an invalid regex | `Create` throws `ArgumentException`, unwrapped. |
 | Any exception while the assertions run | Error "could not be fully checked"; the run continues. |
 | Any exception while the signatures are verified | Error "signatures could not be checked"; the run continues. |
+| Resource exhaustion in any of the above | Not caught here; the safety net of `FileAssertFile`. |
+| Exception text quoted in a message | Escaped and bounded with `MessageText.Sanitize`. |
 
 #### Dependencies
 
 - **Delegates to**: `FileAssertRule.Apply` for body text validation, `FileAssertPdfDocumentChecks` for the
   document-level checks, and `FileAssertPdfSignatureChecks` for the digital signature checks.
-- **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password, and `IFileContainer`
-  to open the entry again for the signatures.
+- **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password, `IFileContainer`
+  to open the entry again for the signatures, `InputLimits.IsResourceFatal` for the catch filters, and
+  `MessageText` to escape and bound exception text before it is quoted.
 - **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs (with the password) and reading the
   page count, metadata, and language, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text
   extraction. PdfKit.Signing is not a direct dependency: the signature checks unit owns it.

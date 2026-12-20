@@ -12,14 +12,27 @@ sections:
           - title: FileAssertYamlAssert Unit Requirements
             requirements:
               - id: FileAssert-FileAssertYamlAssert-Creation
-                title: The FileAssertYamlAssert class shall be constructed from a list of query assertion data objects.
+                title: |
+                  The FileAssertYamlAssert class shall be created from a list of query assertion data objects,
+                  keeping for each query its dot-notation path and its count, minimum, and maximum constraints.
                 justification: |
                   Constructing query assertion models at creation time ensures that configuration
                   errors are detected before any file system or YAML parsing operations are attempted.
+                children:
+                  - FileAssert-FileAssertYamlAssert-QueryValidation
                 tests:
                   - FileAssertYamlAssert_Create_ValidData_CreatesYamlAssert
                   - FileAssertYamlAssert_Create_NullData_ThrowsArgumentNullException
-                  - FileAssertYamlAssert_Create_EmptyQueryList_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertYamlAssert-QueryValidation
+                title: |
+                  The FileAssertYamlAssert class shall reject, when it is created, a query whose minimum is
+                  greater than its maximum, with an error that names the query.
+                justification: |
+                  No count can satisfy such a query, so it can only be a mistake in the configuration.
+                  Reporting it when the configuration is loaded, with the query named, lets the author fix it at
+                  once instead of finding a constraint that always fails.
+                tests:
                   - FileAssertYamlAssert_Create_QueryMinGreaterThanMax_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertYamlAssert-ParseErrorReported
@@ -60,7 +73,10 @@ sections:
               - id: FileAssert-FileAssertYamlAssert-QueryTraversal
                 title: |
                   The FileAssertYamlAssert class shall evaluate each configured dot-notation path
-                  against the parsed YAML document and report the number of matching nodes.
+                  against the parsed YAML document and report the number of matching nodes. A path follows
+                  mapping keys only: it counts the items of a sequence at its end, it counts zero when a
+                  sequence or a scalar is reached before its end, and a key that contains a dot cannot be
+                  addressed.
                 justification: |
                   Dot-notation traversal allows users to address required keys inside YAML
                   configuration files, CI/CD pipeline definitions, and infrastructure-as-code
@@ -70,6 +86,8 @@ sections:
                 tests:
                   - FileAssertYamlAssert_Run_ScalarValue_CountsAsOne_NoError
                   - FileAssertYamlAssert_Run_EmptyDocument_ReportsZeroCount
+                  - FileAssertYamlAssert_Run_PathThroughSequence_CountsZero
+                  - FileAssertYamlAssert_Run_KeyContainingDot_CannotBeQueried
 
               - id: FileAssert-FileAssertYamlAssert-QueryMinCount
                 title: |
@@ -106,21 +124,30 @@ sections:
               - id: FileAssert-FileAssertYamlAssert-NoMatchingQuery
                 title: |
                   The FileAssertYamlAssert class shall report an error that names the file and the query when a
-                  query that declares none of count, min, or max matches nothing, and shall accept a
-                  query that declares count 0, max, or min 0 without a match.
+                  query that declares none of count, min, or max matches nothing.
                 justification: |
                   A query that matches nothing would otherwise pass without checking anything, so a
-                  misspelled path or a missing element would keep a CI/CD pipeline green. Any
-                  declared constraint replaces the default of at least one match, so the user can still
-                  state that no match is expected.
+                  misspelled path or a missing element would keep a CI/CD pipeline green.
+                children:
+                  - FileAssert-FileAssertYamlAssert-DeclaredConstraintAcceptsNoMatch
                 tests:
                   - FileAssertYamlAssert_Run_QueryWithoutConstraint_MatchesNothing_WritesError
                   - FileAssertYamlAssert_Run_QueryWithoutConstraint_Matches_NoError
+                  - FileAssertYamlAssert_Run_QueryWithoutConstraint_EmptyDocument_WritesError
+
+              - id: FileAssert-FileAssertYamlAssert-DeclaredConstraintAcceptsNoMatch
+                title: |
+                  The FileAssertYamlAssert class shall accept a query that matches nothing when the query
+                  declares count 0, a maximum, or a minimum of 0, and shall create a query that declares none
+                  of count, min, or max.
+                justification: |
+                  Any declared constraint replaces the default of at least one match, so the user can still
+                  state that no match is expected.
+                tests:
                   - FileAssertYamlAssert_Run_CountZero_MatchesNothing_NoError
                   - FileAssertYamlAssert_Run_MinZero_MatchesNothing_NoError
                   - FileAssertYamlAssert_Run_MaxOnly_MatchesNothing_NoError
                   - FileAssertYamlAssert_Create_QueryWithoutConstraint_CreatesYamlAssert
-                  - FileAssertYamlAssert_Run_QueryWithoutConstraint_EmptyDocument_WritesError
 
               - id: FileAssert-FileAssertYamlAssert-NoQueries
                 title: |
@@ -133,14 +160,25 @@ sections:
 
               - id: FileAssert-FileAssertYamlAssert-SafeParsing
                 title: |
-                  The FileAssertYamlAssert class shall report a YAML file that cannot be parsed, is nested
-                  beyond the fixed depth limit, expands aliases beyond the fixed bound, holds a control
-                  character, or cannot be read (including corrupt archive data), as a failure of that file with
-                  the reason and the position, without ending the run.
+                  The FileAssertYamlAssert class shall report a YAML file that cannot be loaded as a failure of
+                  that file, without ending the run.
                 justification: |
-                  A YAML file nested hundreds of levels deep, an alias bomb, or a malformed file is hostile or
-                  damaged input. The file must fail its own test; a parser limit that was reported as a crash
-                  would hide every other result. The tests pin the fixed limits against a library upgrade.
+                  A YAML file nested hundreds of levels deep, an alias bomb, a malformed file, or an unreadable
+                  file is hostile or damaged input. The file must fail its own test; a parser limit that was
+                  reported as a crash would hide every other result. The kinds of failure and what each one
+                  reports are separate requirements.
+                children:
+                  - FileAssert-FileAssertYamlAssert-YamlFailureReported
+                  - FileAssert-FileAssertYamlAssert-ReadFailureReported
+
+              - id: FileAssert-FileAssertYamlAssert-YamlFailureReported
+                title: |
+                  The FileAssertYamlAssert class shall report a YAML file that cannot be parsed, is nested
+                  beyond the fixed depth limit, expands aliases beyond the fixed bound, or holds a control
+                  character, as a failure of that file with the reason and the position in the YAML text.
+                justification: |
+                  The author of the file needs to find the problem, so the message gives the reason and the line
+                  and column. The tests pin the fixed limits against a library upgrade.
                 tests:
                   - FileAssertYamlAssert_Run_ExcessiveNesting_FailsFileCleanly
                   - FileAssertYamlAssert_Run_AliasExpansionBomb_FailsFileCleanly
@@ -150,6 +188,18 @@ sections:
                   - FileAssertYamlAssert_Run_MalformedTag_FailsFileCleanly
                   - FileAssertYamlAssert_Run_ForwardAliasKey_FailsFileCleanly
                   - FileAssertYamlAssert_Run_CollectionAliasKey_FailsFileCleanly
+
+              - id: FileAssert-FileAssertYamlAssert-ReadFailureReported
+                title: |
+                  The FileAssertYamlAssert class shall report a file that cannot be read as a failure of that
+                  file that says it could not be read as a YAML document, and shall report an archive entry
+                  whose data is corrupt as a failure of that file with the reason.
+                justification: |
+                  A failure to read is not a fault in the YAML text, so it carries no position, and the text of
+                  an I/O exception can disclose a path, so it is not echoed. Corrupt archive data has a reason
+                  that helps the user, and it is reported with it.
+                tests:
+                  - FileAssertYamlAssert_Run_ReadFailure_ReportsCouldNotBeRead
                   - FileAssertYamlAssert_Run_CorruptEntryStream_FailsFileWithReason
 
               - id: FileAssert-FileAssertYamlAssert-TextDecoding
@@ -171,43 +221,97 @@ sections:
               - id: FileAssert-FileAssertYamlAssert-FirstDocument
                 title: |
                   The FileAssertYamlAssert class shall evaluate its queries against the first document of the
-                  file, shall count every query as zero matches for a file with no document, and shall fail
-                  the file when a later document is malformed.
+                  file.
                 justification: |
-                  A file that holds several documents is addressed through its first, as it always has been,
-                  while a damaged later document makes the file unreliable and must not pass unnoticed.
+                  A file that holds several documents is addressed through its first. The other documents are
+                  not addressed, but a count for a file with no document, and a damaged later document, are
+                  defined by separate requirements.
+                children:
+                  - FileAssert-FileAssertYamlAssert-NoDocumentCountsZero
+                  - FileAssert-FileAssertYamlAssert-LaterDocumentMalformed
+                  - FileAssert-OTS-SharpYaml-FirstDocument
                 tests:
                   - FileAssertYamlAssert_Run_MultiDocument_QueriesFirstDocumentOnly
-                  - FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile
+
+              - id: FileAssert-FileAssertYamlAssert-NoDocumentCountsZero
+                title: |
+                  The FileAssertYamlAssert class shall count every query as zero matches for a file with no
+                  document, and shall apply the constraints of the query to that count.
+                justification: |
+                  An empty or comment-only file holds nothing to match. Counting zero lets a query that states
+                  an absence (count 0, or a maximum) pass, while a query that needs a match, including one that
+                  declares no constraint, fails.
+                tests:
                   - FileAssertYamlAssert_Run_EmptyDocument_ReportsZeroCount
+
+              - id: FileAssert-FileAssertYamlAssert-LaterDocumentMalformed
+                title: |
+                  The FileAssertYamlAssert class shall fail the file when a document after the first is
+                  malformed.
+                justification: |
+                  A damaged later document makes the file unreliable and must not pass unnoticed, even though
+                  only the first document is queried.
+                tests:
+                  - FileAssertYamlAssert_Run_MalformedSecondDocument_FailsFile
 
               - id: FileAssert-FileAssertYamlAssert-DuplicateKeys
                 title: |
-                  The FileAssertYamlAssert class shall fail a file whose mapping repeats a key, naming the key
-                  and its position, and shall match keys by their text, so that a numeric or null key is
-                  addressed by the text it is written with.
+                  The FileAssertYamlAssert class shall fail a file in which a mapping of any document repeats a
+                  key, naming the key and its position.
                 justification: |
-                  A repeated key makes the count of a path ambiguous, so the file fails its own test rather
-                  than pass on a guess. Matching by text keeps a path such as `1` or `true` working without
-                  asking the author to know how the key was resolved.
+                  A repeated key makes the count of a path ambiguous, and a mapping that repeats a key is not
+                  valid YAML in any document of the file, so the file fails its own test rather than pass on a
+                  guess.
+                children:
+                  - FileAssert-FileAssertYamlAssert-KeysMatchedByText
                 tests:
                   - FileAssertYamlAssert_Run_DuplicateKey_FailsFileCleanly
+                  - FileAssertYamlAssert_Run_DuplicateKeyInLaterDocument_FailsFile
+
+              - id: FileAssert-FileAssertYamlAssert-KeysMatchedByText
+                title: |
+                  The FileAssertYamlAssert class shall match a path segment against the text of the keys of a
+                  mapping, so that a numeric or null key is addressed by the text it is written with.
+                justification: |
+                  Matching by text keeps a path such as `1` or `true` working without asking the author to know
+                  how the key was resolved. A key that is not a scalar has no text and is never addressed.
+                tests:
                   - FileAssertYamlAssert_Run_NumericAndNullKeys_AreQueriedByText
+                  - FileAssertYamlAssert_Run_CollectionAliasKeyThatLoads_IsQueriedWithoutCrash
 
               - id: FileAssert-FileAssertYamlAssert-TagsAreData
                 title: |
                   The FileAssertYamlAssert class shall count a node that carries a tag like the same node
-                  without it, shall read yes, no, on, and off as ordinary text, and shall treat a merge key
-                  as an ordinary key without expanding it.
+                  without it.
                 justification: |
-                  The files under test are data that FileAssert reports on, not documents it must interpret:
-                  a tag, a YAML 1.1 boolean spelling, or a merge key must not change which nodes a path
-                  selects, so that a count means the same thing as it did before the YAML library changed.
+                  The files under test are data that FileAssert reports on, not documents it must interpret: a
+                  tag must not change which nodes a path selects, so a tagged node counts the same as an
+                  untagged one. How YAML 1.1 boolean spellings and merge keys are read is stated by separate
+                  requirements.
+                children:
+                  - FileAssert-FileAssertYamlAssert-YesNoOnOffAreText
+                  - FileAssert-FileAssertYamlAssert-MergeKeyNotExpanded
                 tests:
-                  - FileAssertYamlAssert_Run_TagsAreData_CountAsToday
+                  - FileAssertYamlAssert_Run_TagsAreData_CountLikeUntaggedNodes
+
+              - id: FileAssert-FileAssertYamlAssert-YesNoOnOffAreText
+                title: |
+                  The FileAssertYamlAssert class shall read the values yes, no, on, and off as ordinary text.
+                justification: |
+                  The files under test are read as YAML 1.2 data, in which these spellings are text, so a count
+                  does not depend on a YAML 1.1 reading that the file's author may not have intended.
+                tests:
                   - FileAssertYamlAssert_Run_YesNoOnOff_AreStrings
+
+              - id: FileAssert-FileAssertYamlAssert-MergeKeyNotExpanded
+                title: |
+                  The FileAssertYamlAssert class shall treat a merge key as an ordinary key without expanding
+                  it.
+                justification: |
+                  A merge key is a convention of YAML 1.1, not data of the file, so it does not change which
+                  nodes a path selects.
+                tests:
                   - FileAssertYamlAssert_Run_MergeKey_IsNotExpanded
-                  - FileAssertYamlAssert_Run_CollectionAliasKeyThatLoads_IsQueriedWithoutCrash
 
               - id: FileAssert-FileAssertYamlAssert-DocumentLimit
                 title: |

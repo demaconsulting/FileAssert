@@ -46,26 +46,41 @@ runtimes, and has no native assets, so it works unchanged on every supported pla
 - The `PdfException` family: `PdfFormatException` for input that is not a valid PDF,
   `PdfPasswordException` for a document that needs a user password and is opened without it or
   with a wrong one, and `PdfUnsupportedFeatureException`; `PdfException` is the single base type
-  for every PDF-specific failure. The failure code of the exception (`PdfException.Code`;
+  for every PDF-specific failure, and a single type test on it is how FileAssert recognizes a PDF
+  failure. The failure code of the exception (`PdfException.Code`;
   `PdfErrorCodes.EncryptionPasswordRequired` or `EncryptionPasswordIncorrect`) tells a missing
   password from an incorrect one, so FileAssert selects its message by the code and never reads or
-  writes the exception text.
+  writes the exception text. Input that is not a PDF at all (text, no bytes, a header without a
+  body) is refused with such an exception and is never opened as an empty or repaired document.
 
 ### Integration Pattern
 
 PdfKit.Core is referenced as a NuGet package by the main `DemaConsulting.FileAssert` project. The
 PDF types are confined to the `FileAssertPdfAssert` unit (open, metadata, page count, and error
-classification), the `FileAssertPdfDocumentChecks` unit (the document-level checks), the `Validation`
-unit (fixture creation), and `Program` (`PdfException` is an expected failure that is reported as a
-plain error). The asserter opens the document under test, reads the page, metadata, and text
-information, and applies the configured rules and checks. A parse failure is caught at the asserter
-boundary and reported through the context; a failure raised later, while the assertions read the
-document, is caught around the assertions and reported as a failure of that file, so the run
-continues. PdfKit messages describe the file and never carry the password FileAssert passed to it.
+classification, including the `PdfPasswordException` that the signature verification raises and that
+the unit catches), the `FileAssertPdfDocumentChecks` unit (the document-level checks), the
+`FileAssertPdfSignatureChecks` unit (the severity type of the signature issues, `PdfIssueSeverity`),
+the `Validation` unit (fixture creation), and `Program` (`PdfException` is an expected failure that
+is reported as a plain error). The asserter opens the document under test, reads the page, metadata,
+and text information, and applies the configured rules and checks. A parse failure is caught at the
+asserter boundary and reported through the context; a failure raised later, while the assertions
+read the document, is caught around the assertions and reported as a failure of that file, so the
+run continues. PdfKit messages describe the file and never carry the password FileAssert passed to
+it.
 
-PdfKit is pre-1.0 and its API can change in any pre-release. The package reference is therefore
-pinned to an exact version, with a comment in the project file, and is bumped together with
-PdfKit.Layout and PdfKit.Signing, which depend on the same version of PdfKit.Core.
+PdfKit is pre-1.0 and its API can change in any pre-release. The package reference therefore names
+one fixed version with no floating range, with a comment in the project file; the version is a
+NuGet minimum version that resolves to exactly that version unless another package raises it. It is
+bumped together with PdfKit.Layout and PdfKit.Signing, which depend on the same version of
+PdfKit.Core.
+
+### Pin Tests
+
+Most of the evidence comes from FileAssert's own tests, which use PdfKit.Core through the PDF
+assertions. The behaviors that those tests cannot show on their own are pinned directly against the
+library in `test/DemaConsulting.FileAssert.Tests/Ots/PdfKitCoreTests.cs` (input that is not a PDF is
+refused with a PDF exception, and every PDF failure derives from `PdfException`), so that a PdfKit
+upgrade that changes one of them fails there first.
 
 ### Licensing
 

@@ -5,6 +5,10 @@
 # ZipArchive opened from a caller-supplied Stream, exposing archive entries as a
 # virtual container. It supports nested zip assertion (zip-in-zip) by accepting a
 # Stream rather than a file path.
+#
+# Several requirements are grouping nodes: the original identifier stays as the node that the
+# Utilities subsystem and the system requirements link to, and the independently verifiable
+# criteria are its children (the same pattern as EntryEnumeration).
 
 sections:
   - title: FileAssert Requirements
@@ -35,28 +39,62 @@ sections:
                   and measure that entry by the same name. An entry that can be listed but not opened would
                   turn a valid archive into a failed run, so every listed name must resolve to its entry.
                 tests:
-                  - ZipFileContainer_StoredOddNames_AreOpenableUnderReportedNames
+                  - ZipFileContainer_OpenEntry_StoredOddNames_OpensUnderReportedNames
 
               - id: FileAssert-ZipFileContainer-DuplicateNames
                 title: |
-                  The ZipFileContainer class shall keep every file entry whose reported name another entry also
-                  has (the same stored name twice, or names that differ only in the separator), give each an
-                  identity that opens, sizes, and displays that entry alone, and report which names are shared so
-                  that the caller can warn.
+                  The ZipFileContainer class shall handle an archive in which several file entries report the
+                  same name (the same stored name twice, or names that differ only in the separator) without
+                  dropping, merging, or confusing any of them.
                 justification: |
                   Silently dropping an entry would let an archive pass without one of its entries being counted
-                  or checked, which defeats the purpose of the tool. Keeping each entry under an unambiguous
-                  identity makes the counts include every entry and makes every matched entry be asserted, and
-                  the shared names let the tool tell the user that the archive is ambiguous.
+                  or checked, which defeats the purpose of the tool. The behavior has three independently
+                  verifiable parts: every entry is kept, each entry has an identity that refers to it alone
+                  whatever the stored names are, and the shared names are reported so that the caller can warn.
+                children:
+                  - FileAssert-ZipFileContainer-DuplicateNamesKept
+                  - FileAssert-ZipFileContainer-DuplicateIdentity
+                  - FileAssert-ZipFileContainer-DuplicateNamesReported
+
+              - id: FileAssert-ZipFileContainer-DuplicateNamesKept
+                title: |
+                  The ZipFileContainer class shall list every file entry whose reported name another entry also
+                  has, once per entry.
+                justification: |
+                  Counts and glob matches must include every entry, so that every matched entry is asserted and
+                  no entry can escape its checks by sharing a name with another.
+                tests:
+                  - ZipFileContainer_SlashAndBackslashVariants_BothKeptWithDistinctKeys
+                  - ZipFileContainer_IdenticalNamesStoredTwice_BothKeptAndPlainNameIsFirst
+
+              - id: FileAssert-ZipFileContainer-DuplicateIdentity
+                title: |
+                  The ZipFileContainer class shall give every listed file entry an identity that is distinct from
+                  the identity of every other entry in the archive, and that opens, sizes, and displays that entry
+                  alone, whatever characters the stored entry names contain.
+                justification: |
+                  The asserters carry the identity of a matched entry and later read, measure, and report that
+                  entry by it. If two entries could receive the same identity, a crafted archive (for example
+                  one whose entry names contain a NUL character) would either fail to open or have one entry
+                  read in place of another, so the identity must be unique by construction and not rely on a
+                  character that stored names are assumed not to contain.
+                tests:
+                  - ZipFileContainer_SlashAndBackslashVariants_BothKeptWithDistinctKeys
+                  - ZipFileContainer_IdenticalNamesStoredTwice_BothKeptAndPlainNameIsFirst
+                  - ZipFileContainer_Constructor_NulNameCollidingWithDuplicateKey_KeepsEveryEntryDistinct
+
+              - id: FileAssert-ZipFileContainer-DuplicateNamesReported
+                title: |
+                  The ZipFileContainer class shall report each reported name that more than one entry carries,
+                  with the number of entries that carry it, and shall report no name for an archive whose names
+                  are all distinct.
+                justification: |
+                  The container has no access to the run context, so it hands the shared names to its caller,
+                  which tells the user that the archive is ambiguous.
                 tests:
                   - ZipFileContainer_SlashAndBackslashVariants_BothKeptWithDistinctKeys
                   - ZipFileContainer_IdenticalNamesStoredTwice_BothKeptAndPlainNameIsFirst
                   - ZipFileContainer_DistinctNames_HaveNoDuplicatesAndNameIsKey
-                  - FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized
-                  - FileAssertZipAssert_Run_DuplicateIdenticalNames_BothCountedAndAsserted
-                  - FileAssertZipAssert_Run_DuplicateIdenticalNames_CountOneFails
-                  - FileAssertZipAssert_Run_SlashAndBackslashVariants_BothCountedAndAsserted
-                  - FileAssertZipAssert_Run_DistinctNames_NoWarning
 
               - id: FileAssert-ZipFileContainer-SlashNormalization
                 title: |
@@ -68,6 +106,7 @@ sections:
                 tests:
                   - ZipFileContainer_GetEntries_ReturnsFileEntriesWithForwardSlashes
                   - ZipFileContainer_BackslashEntryPath_OpensAndSizesAfterNormalization
+                  - ZipFileContainer_GetDisplayPath_BackslashPath_ResolvesLikeOpenEntry
 
               - id: FileAssert-ZipFileContainer-DirectoryMarkerExclusion
                 title: |
@@ -84,16 +123,44 @@ sections:
                 justification: |
                   Breadcrumb display paths (displayName > entryPath) give users enough context to
                   identify which archive an error occurred in, which is essential for nested archives.
+                children:
+                  - FileAssert-ZipFileContainer-EntryNameDisplay
                 tests:
                   - ZipFileContainer_GetDisplayPath_ReturnsDisplayNamePrefixedPath
+
+              - id: FileAssert-ZipFileContainer-EntryNameDisplay
+                title: |
+                  The ZipFileContainer class shall show an entry name that contains control characters with those
+                  characters escaped, so that the display path and every message that names an entry stay on one
+                  line.
+                justification: |
+                  Entry names come from the archive and are chosen by whoever built it. A name that contains a
+                  line feed would otherwise let that author write a forged line into the report.
+                tests:
+                  - ZipFileContainer_GetDisplayPath_NameWithLineFeed_IsEscaped
 
               - id: FileAssert-ZipFileContainer-OpenEntry
                 title: The ZipFileContainer class shall open a readable stream for a named archive entry.
                 justification: |
                   Accepting a Stream rather than a file path enables zip-in-zip assertion where the
                   outer zip entry stream is passed directly to the inner container.
+                children:
+                  - FileAssert-ZipFileContainer-EncryptedEntry
                 tests:
                   - ZipFileContainer_OpenEntry_ExistingEntry_ReturnsStream
+
+              - id: FileAssert-ZipFileContainer-EncryptedEntry
+                title: |
+                  The ZipFileContainer class shall report an entry that is encrypted, or that uses a compression
+                  method the platform cannot read, as invalid data, with a message that names the entry and the
+                  reason, when that entry is opened.
+                justification: |
+                  Such an entry cannot be read, and the content of an archive is not trusted. Reporting it as an
+                  ordinary unreadable entry lets every assertion fail that one entry with a reason and carry on,
+                  instead of ending as an unexpected failure.
+                tests:
+                  - ZipFileContainer_OpenEntry_EncryptedEntry_ThrowsInvalidDataExceptionNamingEntry
+                  - ZipFileContainer_OpenEntry_UnsupportedCompressionMethod_ThrowsInvalidDataException
 
               - id: FileAssert-ZipFileContainer-MissingEntryException
                 title: The ZipFileContainer class shall throw an IOException when a named entry does not exist.
@@ -115,54 +182,108 @@ sections:
 
               - id: FileAssert-ZipFileContainer-EntryCountLimit
                 title: |
-                  The ZipFileContainer class shall reject an archive whose end-of-central-directory record
-                  (including its ZIP64 form) announces more entries than the fixed entry limit, or a central
-                  directory larger than the fixed directory-size limit or than the archive itself, before the
-                  archive reader parses the directory, shall refuse an archive that holds more than one valid
-                  end record or whose last end-record signature (the one the archive reader uses) is not its
-                  real end record, and shall check the entry
-                  count of the opened archive again, with an exception that names the limit.
+                  The ZipFileContainer class shall reject an archive whose end record (including its ZIP64 form)
+                  announces more entries than the fixed entry limit, before the archive reader parses the central
+                  directory, with an exception that names the limit. The end record is the
+                  end-of-central-directory record that the archive reader uses: the last record signature in the
+                  stream.
                 justification: |
                   The archive reader materializes every entry of the central directory when it opens, so an
                   archive with an enormous number of entries costs memory and time before any entry is read.
-                  Reading only the end record first, and comparing what it announces with fixed limits and with
-                  the archive length, turns that into a clean failure of the archive without the directory being
-                  allocated. The end record is located by its comment length reaching the end of the archive,
-                  because the signature can also occur inside the comment, where the archive reader would read
-                  it as the record and show the wrong (for example zero) entries; such an archive is refused
-                  rather than read silently wrong. The count of the opened archive is kept as a backstop.
+                  Reading only the end record first, and comparing the number of entries it announces with the
+                  fixed limit, turns that into a clean failure of the archive without the directory being
+                  allocated. The directory-size limit, the refusal of an archive whose directory does not fit, the
+                  refusal of an ambiguous end record, and the release of the stream are separate requirements
+                  that complete the same preflight.
+                children:
+                  - FileAssert-ZipFileContainer-DirectorySizeLimit
+                  - FileAssert-ZipFileContainer-DirectoryFit
+                  - FileAssert-ZipFileContainer-AmbiguousEndRecord
+                  - FileAssert-ZipFileContainer-ReleasesStream
                 tests:
                   - ZipFileContainer_Constructor_TooManyEntries_ThrowsInputLimitException
                   - ZipFileContainer_Constructor_EntriesAtLimit_Opens
                   - ZipFileContainer_Constructor_NoLimits_UsesDefaults
                   - ZipFileContainer_Constructor_AnnouncedEntriesOverLimit_ThrowsBeforeReadingDirectory
-                  - ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException
-                  - ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException
                   - ZipFileContainer_Constructor_Zip64EntriesOverLimit_ThrowsInputLimitException
-                  - ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException
                   - ZipFileContainer_Constructor_Zip64WithinLimits_Opens
+                  - ZipFileContainer_Constructor_Zip64DiskNumberPlaceholder_UsesZip64Values
                   - ZipFileContainer_Constructor_NonSeekableAnnouncedEntriesOverLimit_Throws
-                  - ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
                   - ZipFileContainer_Constructor_FakeEndRecordInComment_RealRecordStillChecked
-                  - ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_FitFakeEndRecordOverLimit_IsRejected
-                  - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
                   - ZipFileContainer_Constructor_FakeZip64RecordsBeforeOrdinaryEndRecord_ArchiveOpens
                   - ZipFileContainer_Constructor_GenuineZip64OverLimit_IsRejected
+                  - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+
+              - id: FileAssert-ZipFileContainer-DirectorySizeLimit
+                title: |
+                  The ZipFileContainer class shall reject an archive whose central directory is larger than the
+                  fixed directory-size limit, before the archive reader parses the directory, with an exception
+                  that names the limit. The size of the directory is the larger of the size that the end record
+                  announces and the distance from the directory offset to the end record.
+                justification: |
+                  The archive reader ignores the directory size that an end record announces, so the memory a
+                  directory can take is bounded by what it can physically occupy. A size that is unknown or
+                  understated must never let the bound be skipped.
+                tests:
+                  - ZipFileContainer_Constructor_AnnouncedDirectoryOverLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_Zip64DirectoryOverLimit_ThrowsInputLimitException
                   - ZipFileContainer_Constructor_UnknownOrUnderstatedDirectorySize_OversizedDirectoryRejectedByExtent
                   - ZipFileContainer_Constructor_UnknownDirectorySize_SmallDirectoryOpens
+
+              - id: FileAssert-ZipFileContainer-DirectoryFit
+                title: |
+                  The ZipFileContainer class shall refuse, with an InvalidDataException, an archive that has no
+                  end record, or whose end record describes a central directory that does not lie inside the
+                  archive and end before the record.
+                justification: |
+                  A directory that cannot be located inside the archive cannot be read or bounded, and a record
+                  that describes none would make the archive reader show the wrong entries. The archive is
+                  refused instead of being read silently wrong.
+                tests:
+                  - ZipFileContainer_Constructor_NoEndRecord_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_DirectoryBeyondStream_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_Zip64LocatorPointingOutside_IsRefusedAsInvalidData
                   - ZipFileContainer_Constructor_UnresolvedDirectoryOffset_IsRefusedAsInvalidData
                   - ZipFileContainer_Constructor_Zip64DirectoryOffsetAfterRecord_IsRefusedAsInvalidData
-                  - ZipFileContainer_Constructor_OrdinaryComment_Opens
-                  - ZipFileContainer_Constructor_EndRecordWithTrailingBytes_StillChecked
+                  - ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused
+
+              - id: FileAssert-ZipFileContainer-AmbiguousEndRecord
+                title: |
+                  The ZipFileContainer class shall refuse, with an InvalidDataException, an archive whose end
+                  record is ambiguous. The genuine end record is the end-of-central-directory record whose
+                  comment reaches exactly the end of the stream. The end record is ambiguous when the archive
+                  holds more than one end-of-central-directory record that describes a central directory, when
+                  the last end-of-central-directory signature in the stream does not belong to the genuine end
+                  record, or when the stream ends with a partial signature.
+                justification: |
+                  The signature of an end record can also occur inside the comment of the archive or in data
+                  appended to it, where the archive reader would take it for the record and show the wrong
+                  entries (for example none). An archive that can be read in two ways is refused rather than read
+                  silently wrong. The refusal of a trailing partial signature is a deliberate conservative
+                  choice: a rare valid archive whose end-record fields contain the signature bytes is refused as
+                  well, which fails loudly and safely.
+                tests:
+                  - ZipFileContainer_Constructor_FakeEndRecordInComment_NormalArchiveIsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_TrailingPartialSignatureAfterRecord_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_AppendedZeroEntryFakeRecord_IsRefused
                   - ZipFileContainer_Constructor_AppendedSelfDescribingEmptyRecord_IsRefusedAsAmbiguous
-                  - ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens
-                  - ZipFileContainer_Constructor_EndRecordDescribingNoDirectory_IsRefused
                   - ZipFileContainer_Constructor_TwoValidEndRecords_IsRefusedAsAmbiguous
                   - ZipFileContainer_Constructor_PartialSignatureAtEnd_IsRefusedAsAmbiguous
+                  - ZipFileContainer_Constructor_GenuinelyEmptyArchive_Opens
+                  - ZipFileContainer_Constructor_OrdinaryComment_Opens
                   - ZipFileContainer_Constructor_InnerArchiveStoredInEntry_Opens
+
+              - id: FileAssert-ZipFileContainer-ReleasesStream
+                title: |
+                  The ZipFileContainer class shall close the stream it was given when it is disposed, and when its
+                  constructor fails after the archive has been opened.
+                justification: |
+                  The container owns the stream once it has accepted it. An archive that fails part-way through
+                  opening must not leave the stream, or a buffered copy of it, held until the caller gets to it.
+                tests:
+                  - ZipFileContainer_Dispose_ClosesStream
+                  - ZipFileContainer_Constructor_FailureAfterArchiveOpened_ClosesStream
 
               - id: FileAssert-ZipFileContainer-ExpandedSizeLimit
                 title: |
@@ -177,20 +298,39 @@ sections:
                 tests:
                   - ZipFileContainer_OpenEntry_ExpandedBudgetExceeded_ThrowsDuringRead
                   - ZipFileContainer_OpenEntry_BudgetSharedAcrossEntries_ThrowsOnTotal
-                  - ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted
-                  - ZipFileContainer_HeaderSizeOverstated_SizeIsTheClaimAndReadsAreCounted
+                  - ZipFileContainer_OpenEntry_HeaderSizeLies_ReadsClampedAndCounted
+                  - ZipFileContainer_GetEntrySize_HeaderSizeOverstated_ReportsClaimAndCountsReads
 
               - id: FileAssert-ZipFileContainer-NestedArchiveLimit
                 title: |
-                  The ZipFileContainer class shall buffer an archive that is read from a stream that cannot seek
-                  only up to the fixed nested-archive limit, with an exception that names the limit, and shall
-                  read an archive on a seekable stream in place.
+                  The ZipFileContainer class shall bound the memory it uses to read an archive from a stream, so
+                  that a nested archive cannot exhaust memory.
                 justification: |
                   An archive inside another archive is read from a compressed entry stream that cannot seek, so
-                  the archive reader copies it into memory. Bounding that copy keeps a nested archive from
-                  exhausting memory, while a stream that can seek needs no copy and is not subject to the
-                  buffer limit.
+                  the archive reader copies it into memory. The two parts, the bound on that copy and the
+                  exemption of a stream that can seek, are verified separately.
+                children:
+                  - FileAssert-ZipFileContainer-NestedBufferLimit
+                  - FileAssert-ZipFileContainer-SeekableInPlace
+
+              - id: FileAssert-ZipFileContainer-NestedBufferLimit
+                title: |
+                  The ZipFileContainer class shall buffer an archive that is read from a stream that cannot seek
+                  only up to the fixed nested-archive limit, and shall fail with an exception that names the limit
+                  when the archive is larger.
+                justification: |
+                  Bounding the copy of a nested archive keeps it from exhausting memory, and a failure that names
+                  the limit tells the user why the archive was refused.
                 tests:
-                  - ZipFileContainer_NestedNonSeekableStream_OverLimit_Throws
-                  - ZipFileContainer_NestedNonSeekableStream_WithinLimit_Opens
-                  - ZipFileContainer_SeekableStream_NotSubjectToNestedLimit
+                  - ZipFileContainer_Constructor_NonSeekableStreamOverNestedLimit_ThrowsInputLimitException
+                  - ZipFileContainer_Constructor_NonSeekableStreamWithinNestedLimit_Opens
+
+              - id: FileAssert-ZipFileContainer-SeekableInPlace
+                title: |
+                  The ZipFileContainer class shall read an archive on a stream that can seek in place, without
+                  copying it and without applying the nested-archive buffer limit.
+                justification: |
+                  A stream that can seek needs no copy, so copying it would use memory for nothing and refuse
+                  archives that can be read safely.
+                tests:
+                  - ZipFileContainer_Constructor_SeekableStream_NotSubjectToNestedLimit
