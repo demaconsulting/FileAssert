@@ -95,6 +95,7 @@ sections:
               - FileAssert-FileAssertConfigSchema-UnknownKeyHint
             tests:
               - Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
+              - Configuration_LoadYaml_CloseKey_GivesSuggestionWithoutAdvice
 
           - id: FileAssert-Configuration-AllErrors
             title: |
@@ -113,14 +114,16 @@ sections:
             tests:
               - Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
               - Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
+              - Configuration_LoadYaml_MoreThanTwentyErrors_ReportsTwentyAndCount
+              - Configuration_LoadYaml_SyntaxError_ReportedAlone
+              - Configuration_ReadFromFile_InvalidYaml_ThrowsException
 
           - id: FileAssert-Configuration-EscapedMessageText
             title: |
               The Configuration subsystem shall echo text of the configuration file and of the command line
               that its errors name (an unknown key, a tag, a path, a filter, the path of the file) with
-              control characters and bidirectional controls escaped and long text bounded, and shall carry
-              the schema findings as separate items, so that every finding is one line and none can start
-              another.
+              control characters and bidirectional controls escaped and long text bounded, so that every
+              finding is one line and none can start another.
             justification: |
               A key written as a quoted string can hold a line break, and a filter or a path from the command
               line can hold any character. An error that echoed such text as it is would let a file or an
@@ -131,6 +134,8 @@ sections:
               - FileAssert-FileAssertConfig-EscapedCommandLineText
             tests:
               - Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding
+              - Configuration_Run_UnmatchedFilterWithControlCharacters_IsEscaped
+              - Configuration_LoadYaml_TagWithControlCharacters_IsEscaped
           - id: FileAssert-Configuration-TestName
             title: |
               The Configuration subsystem shall reject, when the file is loaded, a test name that holds a
@@ -183,6 +188,8 @@ sections:
               the file is loaded, with its position, reports the mistake before any test runs.
             children:
               - FileAssert-FileAssertConfig-Yaml12Scalars
+              - FileAssert-FileAssertConfig-Yaml12Structure
+              - FileAssert-FileAssertConfig-UndecodableBytes
               - FileAssert-FileAssertConfigSchema-UnknownTags
               - FileAssert-FileAssertConfigSchema-DuplicateKeys
               - FileAssert-FileAssertConfigSchema-SingleDocument
@@ -233,6 +240,8 @@ sections:
               - FileAssert-FileAssertTest-Description
             tests:
               - Configuration_LoadYaml_TestDescription_BuildsTestWithDescription
+              - Configuration_LoadYaml_BlankDescription_ReportsConfigurationError
+              - Configuration_LoadYaml_DescriptionOnNonTestBlock_ReportsConfigurationError
 
           - id: FileAssert-Configuration-PdfDocumentChecksOptions
             title: |
@@ -291,6 +300,7 @@ sections:
               - FileAssert-FileAssertData-PdfPassword
             tests:
               - Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
+              - Configuration_LoadYaml_MalformedPasswordReference_ReportsConfigurationError
 
           - id: FileAssert-Configuration-HostileConfiguration
             title: |
@@ -308,3 +318,4 @@ sections:
               - FileAssert-FileAssertConfigSchema-LongKeySuggestion
             tests:
               - Configuration_HostileConfig_DeepNestingAndHugeKey_ReportConfigurationError
+              - Configuration_HostileConfig_AliasExpansionBeyondLimit_ReportsYamlError

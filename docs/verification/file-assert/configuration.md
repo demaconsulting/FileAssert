@@ -16,6 +16,16 @@ All collaborators at the subsystem boundary (`Context`, `FileAssertConfig`, `Pat
 their real implementations. Temporary directories are used for configuration files and test
 artifacts so that tests remain isolated and leave no permanent file-system side-effects.
 
+The tests also use the following items that are not collaborators of the subsystem, only helpers that read what
+it produced:
+
+- `Program.DescribeError` and `Program.IsExpectedError` (Cli) render a `YamlException` the way a user reads it
+  and tell whether a failure is a documented configuration error.
+- `ConfigTarget` and `TargetSupport` (the fuzz harness) are driven with in-memory text to show that the harness
+  uses the same load path as a user.
+- `FileAssertPdfSignatureChecksTests.BuildSignedPdf` (Modeling tests) builds the signed PDF that the signature
+  scenario runs against, and `DemaConsulting.PdfKit` generates the other PDF documents.
+
 ### Test Environment
 
 Tests execute in the standard CI pipeline environment using the xUnit test runner against
@@ -110,8 +120,6 @@ a value or remove it`; the second throws a message that starts with `Empty item 
 **Expected**: One `InvalidOperationException` whose four lines name the four problems with their own paths and
 positions, in the order of the file, across file entries and tests and across kinds of error.
 
-**Requirement coverage**: `FileAssert-Configuration-AllErrors`.
-
 #### Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding
 
 **Scenario** (negative): A configuration file whose only problem is the key `"bad\nkey\u001B[0m\u202E"` (a quoted key
@@ -123,8 +131,6 @@ that names no file is read.
 message is one line; the `FileNotFoundException` names the missing file with the escape as text and holds no raw escape
 character.
 
-**Requirement coverage**: `FileAssert-Configuration-EscapedMessageText`.
-
 #### Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
 
 **Scenario** (negative): A configuration file with an unknown key whose value carries an unsupported tag, and a file
@@ -132,8 +138,6 @@ entry whose `pdf:` value is `!other {}`, is loaded.
 
 **Expected**: One `InvalidOperationException` of four lines in the order of the file: the unknown key, the tag below
 it, the empty section `pdf` (the key comes first), and the tag of its value.
-
-**Requirement coverage**: `FileAssert-Configuration-AllErrors`.
 
 #### Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation
 
@@ -143,8 +147,6 @@ unknown key, is loaded.
 **Expected**: One `InvalidOperationException` of two lines: `Test name in tests[0] (line 2, column 5) must be a single
 line without control characters`, then the unknown key, in the order of the file.
 
-**Requirement coverage**: `FileAssert-Configuration-TestName`.
-
 #### Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
 
 **Scenario** (negative): A configuration file whose file entry has a `description` key, which no file entry key is
@@ -153,7 +155,13 @@ close to, is loaded.
 **Expected**: `Unknown key 'description' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a
 comment`.
 
-**Requirement coverage**: `FileAssert-Configuration-UnknownKeyHint`.
+#### Configuration_LoadYaml_CloseKey_GivesSuggestionWithoutAdvice
+
+**Scenario** (negative): A configuration file whose test has the key `tag`, one letter away from the known key
+`tags`, is loaded.
+
+**Expected**: One finding that holds `did you mean 'tags'?` and does not hold the advice `remove it`, so a key that
+is close to a known key gets the suggestion and no advice.
 
 #### Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
 
@@ -220,6 +228,23 @@ failed` and does not mention a description, so each test carries only its own he
 
 **Expected**: The first test has the description, and the second has none (`null`).
 
+#### Configuration_LoadYaml_BlankDescription_ReportsConfigurationError
+
+**Scenario** (negative): A configuration file whose test has a blank `description` (quoted white space), followed by
+an unknown key in the same test, is loaded.
+
+**Expected**: Two findings in document order: `Empty value for 'description' in tests[0] (line 3, column 5) - give it
+a value or remove it`, then the unknown key `bogus` at line 4, column 5.
+
+#### Configuration_LoadYaml_DescriptionOnNonTestBlock_ReportsConfigurationError
+
+**Scenario** (negative): A configuration file with a `description` key at the top level, on a file entry, and on a
+`pdf:` block is loaded.
+
+**Expected**: Three `Unknown key 'description'` findings, in document order, for the top level (line 1, column 1),
+`tests[0].files[0]` (line 6, column 9), and `tests[0].files[0].pdf` (line 8, column 11), so a description is accepted
+on a test only.
+
 #### Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
 
 **Scenario**: A YAML file with a `pdf:` block whose `password` refers to a unique environment
@@ -228,6 +253,15 @@ sets the variable in the real process environment (the test collection is sequen
 in a `finally` block.
 
 **Expected**: The hierarchy runs without errors; exit code is 0.
+
+#### Configuration_LoadYaml_MalformedPasswordReference_ReportsConfigurationError
+
+**Scenario** (negative): A YAML file with a `pdf:` block whose `password` holds an unterminated environment variable
+reference is loaded.
+
+**Expected**: `FileAssertConfig.ReadFromFile` throws an `InvalidOperationException` that says `malformed environment
+variable reference` and does not hold the password text, so the mistake is found at load time and the password is
+never echoed.
 
 #### Configuration_LoadYaml_PdfDocumentChecks_BuildsAndRuns_NoError
 
@@ -266,16 +300,53 @@ maximum is loaded.
 **Expected**: `FileAssertConfig.ReadFromFile` throws an `InvalidOperationException` that names the key, so
 the mistake is a configuration error found at load time.
 
-#### Configuration_LoadYaml_InvalidYaml_ThrowsOrReportsParseError
+#### Configuration_ReadFromFile_InvalidYaml_ThrowsException
 
-**Scenario** (negative): A YAML file containing syntactically invalid YAML (for example, an
-unbalanced bracket or a stray tab character that breaks the parser) is supplied to
+**Scenario** (negative): A YAML file containing syntactically invalid YAML (an unclosed flow sequence) is supplied to
 `FileAssertConfig.ReadFromFile`.
 
-**Expected**: `FileAssertConfig.ReadFromFile` does not return a partially-constructed configuration.
-A YAML deserialization exception (`SharpYaml.YamlException`, surfaced through the loader)
-propagates to the caller; no test hierarchy is constructed and no assertions are executed. The
-caller is responsible for translating the exception into the appropriate non-zero exit code.
+**Expected**: `FileAssertConfig.ReadFromFile` throws a `SharpYaml.YamlException` (surfaced through the loader) and
+does not return a partially-constructed configuration; no test hierarchy is constructed and no assertions are
+executed. The caller is responsible for translating the exception into the appropriate non-zero exit code.
+
+#### Configuration_LoadYaml_SyntaxError_ReportedAlone
+
+**Scenario** (negative): A configuration file with an unknown key followed by an unterminated flow sequence is loaded.
+
+**Expected**: A `YamlException` with a position (line 1 or later) whose rendered text names no unknown key, not a
+`ConfigurationFindingsException`, so the syntax error is reported alone.
+
+#### Configuration_LoadYaml_MoreThanTwentyErrors_ReportsTwentyAndCount
+
+**Scenario** (negative): A configuration file whose file entry has twenty-five unknown keys is loaded.
+
+**Expected**: A `ConfigurationFindingsException` with exactly twenty findings, each an unknown key; its message has
+twenty-one lines, the last being `... and 5 more`.
+
+#### Configuration_HostileConfig_AliasExpansionBeyondLimit_ReportsYamlError
+
+**Scenario** (negative): `FileAssertConfig.Parse` is called with a configuration that the test builds in a loop, in
+which each level holds nine aliases of the level below, six levels deep, so that the aliases expand beyond the fixed
+bound.
+
+**Expected**: A `YamlException` whose reason is `The aliases of the document expand to more than 100,000 nodes` and
+whose rendered text carries a position, so the error names the bound instead of exhausting memory.
+
+#### Configuration_Run_UnmatchedFilterWithControlCharacters_IsEscaped
+
+**Scenario** (negative): A valid configuration is loaded and run with one filter that holds a line break, an escape
+character, and a right-to-left override and selects no test.
+
+**Expected**: Exactly one error, `Error: no test matches 'night\nly\u001B[0m\u202E'`, with the control characters as
+escape sequences, so the filter cannot split or disguise the message.
+
+#### Configuration_LoadYaml_TagWithControlCharacters_IsEscaped
+
+**Scenario** (negative): A configuration file whose test name carries a verbatim tag that decodes to text with a
+right-to-left override is loaded.
+
+**Expected**: One finding that starts with `Unknown tag 'tag:bad\u202Etag' in tests[0].name`, and a message that holds
+no raw override character.
 
 #### Configuration_HostileConfig_DeepNestingAndHugeKey_ReportConfigurationError
 
@@ -288,15 +359,14 @@ the key is not echoed whole.
 
 #### Configuration_LoadYaml_Yaml12Rules_ReportConfigurationErrors
 
-**Scenario** (negative): `FileAssertConfig.Parse` is called with five configurations: a boolean `tagged` written as
+**Scenario** (negative): `FileAssertConfig.Parse` is called with six configurations: a boolean `tagged` written as
 `yes`, a `min-size` written with the tag `!custom`, a file entry that repeats `pattern`, a second YAML document after
-a `---` marker, and 100 nested flow sequences.
+a `---` marker, `min` written as the word `five`, and 100 nested flow sequences.
 
 **Expected**: Each call throws with its reason and position: `Invalid boolean scalar 'yes'. (line 6, column 19)`;
 `Unknown tag '!custom'` at line 5, column 19; `Duplicate key pattern (line 5, column 9)`;
-`The configuration holds more than one YAML document (line 5, column 1)`; and `maximum nesting depth of 64`.
-
-**Requirement coverage**: `FileAssert-Configuration-Yaml12`.
+`The configuration holds more than one YAML document (line 5, column 1)`;
+`Invalid integer scalar 'five'. (line 5, column 14)`; and `maximum nesting depth of 64`.
 
 #### Configuration_EveryEntryPoint_UnsafeYaml_IsRefused
 
@@ -309,8 +379,6 @@ is loaded with every way to load a configuration: `FileAssertConfig.ReadFromFile
 repeated key and with `The configuration holds more than one YAML document` for the three others, so no entry point
 skips the safeguards of `YamlLoader`.
 
-**Requirement coverage**: `FileAssert-Configuration-Yaml12`.
-
 #### Configuration_FuzzConfigTarget_UnsafeYaml_IsTheSameConfigurationError
 
 **Scenario** (negative): The same three kinds of refused text (a repeated key, a second document, a syntax error in a
@@ -319,8 +387,6 @@ second document) are loaded with `FileAssertConfig.Parse` and run through the fu
 **Expected**: The failure of `Parse` is a documented configuration error (`Program.IsExpectedError`) and the target
 handles the text without reporting a crash, so the fuzzer sees the same errors that a user sees.
 
-**Requirement coverage**: `FileAssert-Configuration-Yaml12`.
-
 #### Configuration_FuzzLoadFileData_FixedConfiguration_UsesTheSafeLoadPath
 
 **Scenario**: The fuzz harness reads a valid fixed configuration and one that repeats `pattern` with
@@ -328,5 +394,3 @@ handles the text without reporting a crash, so the fuzzer sees the same errors t
 
 **Expected**: The valid one gives its first file entry (`a.txt`); the other throws a `YamlException` that starts with
 `Duplicate key pattern`.
-
-**Requirement coverage**: `FileAssert-Configuration-Yaml12`.

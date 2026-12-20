@@ -1,7 +1,7 @@
 ### FileAssertConfig Verification
 
 This document describes the unit-level verification design for the `FileAssertConfig` unit. It
-defines the test scenarios, dependency usage, and requirement coverage for
+defines the test scenarios and dependency usage for
 `Configuration/FileAssertConfig.cs`.
 
 #### Verification Approach
@@ -27,6 +27,9 @@ meets the project minimum threshold.
 | ---------------- | -------------------------------------------------------------- |
 | `Context` | Used directly (not mocked) — created with controlled flags. |
 | `PathHelpers` | Used internally to create the folder of the results file; not mocked. |
+| `FileAssertConfigSchema`, `YamlLoader`, `MessageText` | Used internally by every load; not mocked. |
+| `BuildSignedPdf` (Modeling tests) | Builds the signed PDF of the signature scenario; a test helper. |
+| `DemaConsulting.PdfKit` | Generates the PDF documents that the PDF scenarios run against. |
 
 #### Test Scenarios
 
@@ -132,8 +135,6 @@ selects no test.
 
 **Boundary / error path**: A filter from the command line is echoed escaped.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
-
 ##### FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue
 
 **Scenario**: A test with a 300-character name is run with a filter that differs from the name in its last character,
@@ -144,8 +145,6 @@ of the name; the second run selects the test, so no such error is reported and t
 
 **Boundary / error path**: A filter longer than the display bound; matching uses the full value.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
-
 ##### FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded
 
 **Scenario**: `ReadFromFile` is called with a path of more than 700 characters that names no file.
@@ -155,15 +154,32 @@ of the name; the second run selects the test, so no such error is reported and t
 
 **Boundary / error path**: A path longer than the path bound.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
-
 ##### FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath
 
 **Scenario**: `ReadFromFile` is called with a path that holds an escape character and names no file.
 
 **Expected**: The `FileNotFoundException` message ends with `missing\u001B.yaml`, written with the escape as text.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+##### FileAssertConfig_Run_UnsupportedResultsExtensionWithControlCharacters_IsEscaped
+
+**Scenario**: `Run` is called with a `--results` path whose extension holds a control character, a right-to-left
+override, and 300 more characters, so that it is neither `.trx` nor `.xml`.
+
+**Expected**: One `Unsupported results file format` error whose text shows the control character and the override as
+escape sequences (`\u0001\u202E`), holds neither raw character, is cut with `...`, and is shorter than 200 characters;
+no results file is written.
+
+**Boundary / error path**: An extension from the command line is echoed escaped and bounded to the name bound.
+
+##### FileAssertConfig_Run_ResultsWriteFailureWithLongPath_IsBoundedAndEscaped
+
+**Scenario**: `Run` is called with a `.trx` results path below an existing file, with a 700-character folder name, so
+that the folder cannot be created.
+
+**Expected**: The exit code is 1; one `Error: Failed to write results file: ` message, on one line, whose detail is
+no longer than `MessageText.MaxPathLength` (512) characters plus the three characters of `...`.
+
+**Boundary / error path**: The exception text of a failed results write embeds the path and is bounded.
 
 ##### FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
 
@@ -232,8 +248,6 @@ and no `tests`.
 **Expected**: One `InvalidOperationException` whose three lines are the three unknown keys, the first with the
 suggestion `tests` and the other two with the advice to remove the key or turn it into a comment; the missing tests
 list is not reported, because the schema check comes first.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-StrictRead`.
 
 ##### FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
 
@@ -327,10 +341,8 @@ key check does not replace the error for a value of the wrong shape.
 **Scenario**: `Parse` is called with a `pdf:` block whose boolean key `tagged` is written `yes`, `no`, `on`, `off`,
 `Yes`, `Y`, or `n`.
 
-**Expected**: A `YamlException` that `Program.DescribeError` words as `Invalid boolean scalar '<spelling>'. (line 6,
-column 19)`: YAML 1.2 reads these as text.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+**Expected**: A `YamlException` whose reason is `Invalid boolean scalar '<spelling>'.` at line 6, column 19: YAML 1.2
+reads these as text.
 
 ##### FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted
 
@@ -338,15 +350,11 @@ column 19)`: YAML 1.2 reads these as text.
 
 **Expected**: The configuration loads.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
-
 ##### FileAssertConfig_LoadData_LeadingZeroInteger_IsDecimal
 
 **Scenario**: `FileAssertConfig.LoadData` is called with `min: 010`.
 
 **Expected**: The value is 10, not 8.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
 
 ##### FileAssertConfig_LoadData_EmptyDocument_ReturnsEmptyDataAndNullThrows
 
@@ -356,8 +364,6 @@ column 19)`: YAML 1.2 reads these as text.
 
 **Boundary / error path**: Empty document and null guard of the single safe load path.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
-
 ##### FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation
 
 **Scenario**: `LoadData` is called with the misspelled key `teests`.
@@ -365,33 +371,24 @@ column 19)`: YAML 1.2 reads these as text.
 **Expected**: An `InvalidOperationException` that names `Unknown key 'teests'`, so the schema check runs before the
 deserializer.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
-
 ##### FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
 
 **Scenario**: `Parse` is called with `min: abc` and `min: 1.5`.
 
-**Expected**: `Invalid integer scalar '<value>'. (line 5, column 14)`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
+**Expected**: A `YamlException` whose reason is `Invalid integer scalar '<value>'.` at line 5, column 14.
 
 ##### FileAssertConfig_Parse_DuplicateKey_ThrowsWithLocation
 
 **Scenario**: `Parse` is called with a test that has the key `name` twice.
 
-**Expected**: `Duplicate key name (line 3, column 5)`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`,
-`FileAssert-FileAssertConfigSchema-DuplicateKeys`.
+**Expected**: A `YamlException` whose reason is `Duplicate key name` at line 3, column 5.
 
 ##### FileAssertConfig_Parse_MultipleDocuments_ThrowsWithLocation
 
 **Scenario**: `Parse` is called with a configuration followed by `---` and a second document.
 
-**Expected**: `The configuration holds more than one YAML document (line 8, column 1)`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`,
-`FileAssert-FileAssertConfigSchema-SingleDocument`.
+**Expected**: A `YamlException` whose reason is `The configuration holds more than one YAML document` at line 8,
+column 1.
 
 ##### FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
 
@@ -400,15 +397,11 @@ deserializer.
 **Expected**: An `InvalidOperationException` that starts with
 `Unknown tag '!custom' in tests[0].name (line 2, column 11)`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`, `FileAssert-FileAssertConfigSchema-UnknownTags`.
-
 ##### FileAssertConfig_ReadFromFile_InvalidUtf8InValue_LoadsWithReplacementCharacter
 
 **Scenario**: `ReadFromFile` is called with a file whose test name holds the byte `0xFF`.
 
 **Expected**: The configuration loads and the name ends with U+FFFD.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-Yaml12Scalars`.
 
 ##### FileAssertConfig_Run_WithResultsFile_WritesTrxWithPassedOutcome
 
@@ -451,16 +444,12 @@ failing test with a description and a passing test with a description.
 result starts with `Test 'Failing' failed - description: The license header is present` on its own line followed by the
 error text; the passing result has no `<Message>`.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsFailureMessages`.
-
 ##### FileAssertConfig_Run_FailingDescribedTest_JUnitMessageCarriesDescriptionHeader
 
 **Scenario**: The failing described test is run with a `.xml` results path.
 
 **Expected**: The exit code is 1, and the `<failure>` element's message (and text) contains `Test 'Failing' failed -
 description: The license header is present`.
-
-**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsFailureMessages`.
 
 ##### FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
 
@@ -503,8 +492,6 @@ of an existing file.
 
 **Expected**: The results path holds the TRX document, the other name keeps its content, and the exit code is 0.
 
-**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsAtomic`.
-
 ##### FileAssertConfig_ReadFromFile_PdfAssertConfig_ParsesCorrectly
 
 **Scenario**: `FileAssertConfig.ReadFromFile` is called with a YAML file that includes PDF
@@ -519,12 +506,93 @@ description over two lines and whose second test has a `|` block scalar descript
 
 **Expected**: The first description is `First part and second part`, and the second holds its two lines.
 
-**Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.
-
 ##### FileAssertConfig_Parse_NoDescription_DescriptionIsNull
 
 **Scenario**: `FileAssertConfig.Parse` is called with a configuration whose tests have no `description`.
 
 **Expected**: Every test has a `null` description.
 
-**Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.
+##### FileAssertConfig_ReadFromFile_PdfPassword_OpensProtectedPdf_NoError
+
+**Scenario**: `ReadFromFile` is called with a file whose first test has a quoted literal `password` and whose second
+test has an unquoted `${...}` environment variable reference as its `password`, both for an encrypted PDF. The test
+sets the variable in the process environment (the test collection is sequential) and removes it in a `finally` block,
+and `Run` is called.
+
+**Expected**: Both tests are built and run without an error; the exit code is 0.
+
+##### FileAssertConfig_ReadFromFile_PdfPasswordMalformedReference_ThrowsInvalidOperationException
+
+**Scenario** (negative): `ReadFromFile` is called with a `password` that holds an unterminated `${` reference.
+
+**Expected**: An `InvalidOperationException` that says `malformed environment variable reference` and does not hold
+the password text.
+
+##### FileAssertConfig_ReadFromFile_PdfDocumentChecks_ParsesAllKeys_NoError
+
+**Scenario**: `ReadFromFile` is called with a `pdf:` block that sets `version` (an unquoted `1.4` and `2.0`), `tagged`,
+`encrypted`, `conformance.pdfa` (an unquoted `3b`), `attachments`, `bookmarks`, `form-fields`, `well-formed`,
+`text-complete`, and `hidden-text`, and `Run` is called against a generated PDF/A-3B document with a language, one
+attachment, and two bookmarks.
+
+**Expected**: The PDF assertion is built and the exit code is 0, so a document that satisfies every key passes. The
+value that each key carries into the data is asserted by `FileAssertConfig_LoadData_PdfDocumentChecks_MapsEveryKey`.
+
+##### FileAssertConfig_ReadFromFile_PdfConformanceChecks_ParsesKeys_NoError
+
+**Scenario**: `ReadFromFile` is called with `pdfa-clean: true` and `pdfua-clean: false`, and `Run` is called against a
+generated blank-page PDF/A-3B document.
+
+**Expected**: The PDF assertion is built and the exit code is 0.
+
+##### FileAssertConfig_ReadFromFile_PdfSignatureChecks_ParsesAllKeys_ReportsOnlyUntrusted
+
+**Scenario**: `ReadFromFile` is called with a `signatures` block that sets `count`, `valid`, `trusted`, and
+`covers-whole-file`, and `Run` is called against a generated signed PDF whose self-signed signature is valid and covers
+the file.
+
+**Expected**: The exit code is 1 and exactly one error is counted (the signature is not trusted), so the other keys
+were read and satisfied.
+
+##### FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidVersion_ThrowsInvalidOperationException
+
+**Scenario** (negative): `ReadFromFile` is called with `version.min: "seven"`.
+
+**Expected**: An `InvalidOperationException` whose message contains `'seven' is not a valid version`.
+
+##### FileAssertConfig_ReadFromFile_PdfDocumentChecksInvalidPdfa_ThrowsInvalidOperationException
+
+**Scenario** (negative): `ReadFromFile` is called with `conformance.pdfa: 5z`.
+
+**Expected**: An `InvalidOperationException` whose message contains `pdfa '5z' is not valid`.
+
+##### FileAssertConfig_LoadData_PdfDocumentChecks_MapsEveryKey
+
+**Scenario**: `LoadData` is called with a `pdf:` block that gives each document-level key a different value (`version`
+1.4 to 2.0, `tagged: false`, `encrypted: true`, `conformance` 3b and 2, and distinct ranges for `attachments`,
+`bookmarks`, and `form-fields`, `well-formed`, `text-complete`, `hidden-text`).
+
+**Expected**: Each property of the data holds the value that was written for its own key, so a key cannot be read into
+the wrong member.
+
+##### FileAssertConfig_LoadData_PdfConformanceChecks_MapsEveryKey
+
+**Scenario**: `LoadData` is called with `pdfa-clean: true` and `pdfua-clean: false`.
+
+**Expected**: `PdfaClean` is true and `PdfuaClean` is false.
+
+##### FileAssertConfig_LoadData_PdfSignatureChecks_MapsEveryKey
+
+**Scenario**: `LoadData` is called with a `signatures` block (`count` 1 to 2, `valid: true`, `trusted: false`,
+`covers-whole-file: true`).
+
+**Expected**: `Count`, `Valid`, `Trusted`, and `CoversWholeFile` hold the written values.
+
+##### FileAssertConfig_LoadData_FullConfiguration_MapsEveryProperty
+
+**Scenario**: `LoadData` is called with a configuration that uses every key of the format: the test (`name`,
+`description`, `tags`), the file entry (`pattern`, `min`, `max`, `count`, `min-size`, `max-size`), the four text rule
+kinds, the `xml`, `html`, `yaml`, and `json` queries with a different `count`, `min`, and `max` each, a `zip` block
+with a nested file entry, and a `pdf` block (`password`, two `metadata` rules, `pages`, a `text` rule).
+
+**Expected**: Every property of the data holds the value that was written for its own key.

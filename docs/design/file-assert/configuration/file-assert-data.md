@@ -2,6 +2,13 @@
 
 ![Configuration Structure](ConfigurationView.svg)
 
+#### Purpose
+
+The `FileAssertData` file defines the complete set of YAML data transfer objects (DTOs) used
+by `FileAssertConfig.LoadData` to deserialize the `.fileassert.yaml` configuration, and the two attributes
+(`BlankValueAttribute`, `SingleLineValueAttribute`) that describe how the schema check judges a string value. Each
+class carries no business logic and serves exclusively as a container for raw values produced by SharpYaml.
+
 #### Overview
 
 `FileAssertData` is the set of YAML data transfer objects (DTOs) used by SharpYaml to
@@ -10,6 +17,36 @@ and is intentionally free of business logic. Domain objects are constructed from
 by the Modeling subsystem.
 
 #### Class Structure
+
+##### BlankValuePolicy and BlankValueAttribute
+
+`BlankValuePolicy` says how the schema walk judges a string value that is written as blank; `BlankValueAttribute`
+(`[BlankValue(policy)]`, on a property, read through its `Policy` property) attaches a policy to a property.
+
+| Policy | A blank value is... |
+| :---------------- | :------------------------------------------------------------------------------ |
+| `Reject` | An error when empty or whitespace-only. The default for a string property with no attribute. |
+| `RejectEmptyOnly` | An error only when empty; a whitespace-only string is a value (a text to look for). |
+| `Allow` | Accepted, including the empty string (the empty user password of a PDF). |
+
+##### SingleLineValueAttribute
+
+`[SingleLineValue("subject")]` marks a string property whose value must be one line without a control character; the
+walk names the value by `Subject` in its finding (`Test name in <path> ... must be a single line without control
+characters`).
+
+##### Policy per string property
+
+| Property | Policy |
+| :---------------------------------------------------- | :------------------------ |
+| `FileAssertRuleData`: the four rule keys | `RejectEmptyOnly` |
+| `FileAssertPdfMetadataRuleData`: `Contains`, `Matches` | `RejectEmptyOnly` |
+| `FileAssertPdfData.Password` | `Allow` |
+| `FileAssertTestData.Name` | `Reject` and `[SingleLineValue("Test name")]` |
+| every other string property | `Reject` (default) |
+
+The four rule keys are `Contains`, `DoesNotContain`, `Matches`, and `DoesNotContainRegex`. The other string properties
+are `Pattern`, `Query`, `Field`, `Description`, a tag, and the `Version` and `Pdfa` texts.
 
 ##### FileAssertRuleData
 
@@ -117,8 +154,8 @@ Represents the `signatures` block of the `pdf:` block: the digital signature che
 | Property | YAML alias | Type | Description |
 | :--- | :--- | :--- | :--- |
 | `Count` | `count` | `FileAssertPdfCountData?` | Bounds of the number of signatures, including document timestamps. |
-| `Valid` | `valid` | `bool?` | Every signature is intact (only true is accepted). |
-| `Trusted` | `trusted` | `bool?` | Every signature is intact and trusted (only true is accepted). |
+| `Valid` | `valid` | `bool?` | At least one signature, every one intact (only true is accepted). |
+| `Trusted` | `trusted` | `bool?` | At least one signature, every one intact and trusted (only true is accepted). |
 | `CoversWholeFile` | `covers-whole-file` | `bool?` | A signature covers the whole file (only true is accepted). |
 
 ##### FileAssertPdfData
@@ -190,13 +227,6 @@ The `FileAssertData` classes contain no validation or business logic, delegating
 validation to the factory methods in the Modeling subsystem. This maintains a clean
 separation between deserialization and domain object construction.
 
-#### Purpose
-
-The `FileAssertData` file defines the complete set of YAML data transfer objects (DTOs) used
-by `FileAssertConfig.ReadFromFile` to deserialize the `.fileassert.yaml` configuration. Each
-class carries no business logic and serves exclusively as a container for raw values produced
-by SharpYaml.
-
 #### Data Model
 
 | DTO Class | Fields |
@@ -214,6 +244,7 @@ by SharpYaml.
 | `FileAssertPdfSignaturesData` | `Count?, Valid?, Trusted?, CoversWholeFile?` |
 | `FileAssertQueryData` | `Query?, Count?, Min?, Max?` (none of `Count`, `Min`, `Max` means at least one match) |
 | `FileAssertZipData` | `Files: List<FileAssertFileData>?` (deserialized from the YAML `files:` key) |
+| `BlankValuePolicy`, `BlankValueAttribute`, `SingleLineValueAttribute` | Schema metadata (see above) |
 
 All properties are nullable so that absent YAML keys deserialize cleanly to `null`. Every property
 carries a `[JsonPropertyName("...")]`: the names are the YAML keys and also the schema of
@@ -229,20 +260,27 @@ only describe the schema and are read by the walk, so the DTOs still hold no val
 
 #### Key Methods
 
-N/A — DTOs are pure data containers. All properties are public `get`/`set`. No methods
-are defined.
+The DTO classes define no methods; all their properties are public `get`/`set`. The only constructors are those of the
+two attributes:
+
+| Constructor | Purpose |
+| :--- | :--- |
+| `BlankValueAttribute(BlankValuePolicy policy)` | Stores the policy that the walk applies (`Policy`). |
+| `SingleLineValueAttribute(string subject)` | Stores the name of the value for the finding (`Subject`). |
 
 #### Error Handling
 
-N/A — DTOs contain no validation logic. Any malformed YAML, or a value of the wrong type, causes SharpYaml to throw
-a `YamlException` that propagates directly to `FileAssertConfig.ReadFromFile`. Constraint
-validation (e.g. exactly one rule type per `FileAssertRuleData`) is the responsibility of
-the Modeling subsystem factory methods. An unknown key is reported before deserialization by
-`FileAssertConfigSchema`, and the strict deserializer rejects one that slipped past it.
+DTOs contain no validation logic and catch nothing. Any malformed YAML, or a value of the wrong type, causes SharpYaml
+to throw a `YamlException` that propagates directly to `FileAssertConfig.LoadData`. Constraint validation (e.g. exactly
+one rule type per `FileAssertRuleData`) is the responsibility of the Modeling subsystem factory methods. An unknown key
+is reported before deserialization by `FileAssertConfigSchema`, and the strict deserializer rejects one that slipped
+past it.
 
 #### Dependencies
 
-- None.
+- **SharpYaml**: the typed deserializer fills the DTOs (the SysML2 model records this dependency).
+- **`System.Text.Json.Serialization`**: the `[JsonPropertyName]` attribute, which SharpYaml reads, names the YAML key
+  of each property.
 
 #### Callers
 

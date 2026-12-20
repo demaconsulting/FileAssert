@@ -13,8 +13,10 @@ package FileAssert_FileAssertData {
             requirementFiles = ("docs/reqstream/file-assert/configuration/file-assert-data.yaml");
         }
 
-        // The attributes below model the `description` of a test and the `pdf:` block (FileAssertPdfData and its
-        // nested data objects); the other data objects of this unit are not modeled as attributes yet.
+        // The attributes below model the `description` of a test and the scalar and range keys of the `pdf:` block
+        // (password, version, conformance, the problem checks, counts, flags, signatures, and pages). The lists of the
+        // `pdf:` block (`metadata[]` and `text[]`) and the other data objects of this unit are not modeled as
+        // attributes yet.
         attribute testDescription : String [0..1];
         attribute pdfPassword : String [0..1];
         attribute pdfVersionMin : String [0..1];

@@ -15,7 +15,9 @@ sections:
               - id: FileAssert-FileAssertConfigSchema-UnknownKeys
                 title: |
                   The FileAssertConfigSchema class shall report every key of a configuration document that
-                  is not part of the schema, in document order, each with its path and its line and column.
+                  is not part of the schema, in document order, each with its path and its line and column,
+                  except a key below an unknown key or in a subtree of the wrong shape, which have no schema
+                  to check against.
                 justification: |
                   A misspelled key must be found where it is written, however deeply it is nested, so the
                   message gives the full path from the top of the file and the position of the key. Every
@@ -58,17 +60,16 @@ sections:
                   tag, unknown key, empty section, key with no value, empty value, empty item, test name that
                   is not a single line), in document order (by line, then column, so a key is reported before
                   the tag of its own value), and throw one InvalidOperationException whose message has one line
-                  for each; it shall continue past a problem to the next key or item, and shall leave a YAML
-                  syntax error to be reported alone.
+                  for each problem that is listed (at most 20, then a count of the rest); it shall continue past
+                  a problem to the next key or item, and shall leave a YAML syntax error to be reported alone.
                 justification: |
                   Stopping at the first problem makes the user run the tool once for each mistake. The walk is
                   driven by the node graph, which survives a schema problem, so it can go on and list them all,
                   and the tag scan is independent of it, so both feed one collector.
                   The findings are ordered by their position and not by the order in which the walk happens to
                   find them, so the report reads like the file. A syntax error is thrown by the loader before
-                  the walk starts, because the parser cannot continue past it. The exception type stays the
-                  same, so every caller that already handles it keeps working, and a single problem gives the
-                  same one-line message as before.
+                  the walk starts, because the parser cannot continue past it. The exception type is an
+                  InvalidOperationException, so every caller that handles an invalid configuration keeps working.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
@@ -84,13 +85,12 @@ sections:
                 title: |
                   The FileAssertConfigSchema class shall list at most 20 problems in its message, the first 20
                   in document order, and add the last line '... and N more' that counts the others when there
-                  are more than 20, and shall build the message of a problem only when it is listed.
+                  are more than 20, however many problems the document has, in bounded time and memory.
                 justification: |
                   A file that is wrong throughout, such as one written for another tool, would otherwise print
-                  hundreds of lines. The count tells the user that more remain. Building a message can cost a
-                  suggestion search, so a hostile file with a huge number of problems is held to one counter
-                  increment for each problem beyond the cap, and only the 20 first findings are kept, so the
-                  memory stays bounded however many problems the file has.
+                  hundreds of lines. The count tells the user that more remain. A hostile file with a huge
+                  number of problems must not cost more than a bounded amount of time and memory, so only the
+                  first 20 findings are kept and each further problem only adds to the count.
                 tests:
                   - FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder
                   - FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
@@ -190,7 +190,8 @@ sections:
                   document that is written as a quoted empty or blank string where such a value could never
                   be meaningful (a test name, a pattern, a query, a PDF metadata field, a PDF version bound,
                   a PDF/A claim, and a tag, and for a text rule value or PDF metadata contains or matches the
-                  empty string only), with its key, its path, and its line and column, in document order, and
+                  empty string only), with its key (an item of a list, such as a tag, is reported as an empty
+                  item), its path, and its line and column, in document order, and
                   shall accept a whitespace-only text to look for, a blank PDF password, and a quoted spelling
                   of null.
                 justification: |
@@ -262,7 +263,6 @@ sections:
                   - FileAssertConfigSchema_Validate_ExcessiveNesting_ThrowsConfigurationError
                   - FileAssertConfigSchema_Validate_ZipNestedNineteenLevels_Loads
                   - FileAssertConfigSchema_Validate_ZipNestedTwentyLevels_ThrowsYamlException
-                  - IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
 
               - id: FileAssert-FileAssertConfigSchema-AliasExpansionBound
                 title: |
@@ -314,8 +314,6 @@ sections:
                   - FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce
                   - FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
                   - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
-                  - FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
-                  - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
 
               - id: FileAssert-FileAssertConfigSchema-DuplicateKeys
                 title: |
@@ -329,8 +327,6 @@ sections:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_DuplicateKey_ThrowsWithPosition
-                  - FileAssertConfig_Parse_DuplicateKey_ThrowsWithLocation
-                  - IntegrationTest_ConfigDuplicateKey_ReportsErrorWithLocation
 
               - id: FileAssert-FileAssertConfigSchema-SingleDocument
                 title: |
@@ -345,8 +341,6 @@ sections:
                   - FileAssert-OTS-SharpYaml-FirstDocument
                 tests:
                   - FileAssertConfigSchema_Validate_MultipleDocuments_ThrowsAtSecondDocument
-                  - FileAssertConfig_Parse_MultipleDocuments_ThrowsWithLocation
-                  - IntegrationTest_ConfigMultipleDocuments_ReportsErrorWithLocation
 
               - id: FileAssert-FileAssertConfigSchema-LongKeySuggestion
                 title: |

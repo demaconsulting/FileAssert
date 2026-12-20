@@ -816,7 +816,8 @@ public class ConfigurationTests
     }
 
     /// <summary>
-    ///     Verifies that an unknown tag that decodes to text with a bidirectional control is echoed escaped by the\n    ///     finding that reports it.
+    ///     Verifies that an unknown tag that decodes to text with a bidirectional control is echoed escaped by the
+    ///     finding that reports it.
     /// </summary>
     [Fact]
     public void Configuration_LoadYaml_TagWithControlCharacters_IsEscaped()

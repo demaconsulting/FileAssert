@@ -1991,6 +1991,7 @@ public class FileAssertConfigTests
         Assert.Equal(query, single.Query);
         Assert.Equal((count, min, max), (single.Count, single.Min, single.Max));
     }
+
     /// <summary>
     ///     Verifies that loading the data of an empty or comment-only document gives empty data, and a null text is
     ///     refused.
