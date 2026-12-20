@@ -114,8 +114,12 @@ internal sealed class DirectoryFileContainer : IFileContainer, IDisposable
     /// <summary>
     ///     Returns the full file-system path of the specified entry for use in error messages.
     /// </summary>
+    /// <remarks>
+    ///     File names on disk can hold control characters, so the path is escaped (see <see cref="MessageText"/>) and
+    ///     cannot add a line to a message.
+    /// </remarks>
     /// <param name="entryPath">Relative path of the entry. Must not be null.</param>
-    /// <returns>The absolute file-system path of the entry.</returns>
+    /// <returns>The absolute file-system path of the entry, escaped for display.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entryPath"/> is null.</exception>
     public string GetDisplayPath(string entryPath)
     {
@@ -123,7 +127,7 @@ internal sealed class DirectoryFileContainer : IFileContainer, IDisposable
         ArgumentNullException.ThrowIfNull(entryPath);
 
         // Return the full path so error messages identify the exact file on disk
-        return Path.Combine(BasePath, entryPath);
+        return MessageText.Escape(Path.Combine(BasePath, entryPath));
     }
 
     /// <summary>

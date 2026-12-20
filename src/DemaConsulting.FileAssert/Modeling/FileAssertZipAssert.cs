@@ -31,8 +31,7 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///     block is declared in the YAML configuration.
 /// </summary>
 /// <remarks>
-///     Unlike the previous implementation that only checked entry counts, this implementation
-///     opens the zip entry as a <see cref="ZipFileContainer"/> and runs each
+///     This unit opens the zip entry as a <see cref="ZipFileContainer"/> and runs each
 ///     <see cref="FileAssertFile"/> assertion against the virtual file system exposed by the
 ///     archive. This enables the full assertion suite — text, XML, HTML, YAML, JSON, PDF,
 ///     and recursively nested zip — to be applied to zip entries without any asserter needing
@@ -81,7 +80,11 @@ internal sealed class FileAssertZipAssert
     /// </param>
     /// <returns>A new <see cref="FileAssertZipAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when any entry data does not specify a pattern.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the <c>files:</c> list is null or empty, or when <see cref="FileAssertFile.Create"/> rejects
+    ///     an entry (no pattern, an absolute or UNC pattern, more than one assertion key, or an empty assertion
+    ///     block).
+    /// </exception>
     internal static FileAssertZipAssert Create(
         FileAssertZipData data, string? testName = null, InputLimits? limits = null)
     {
@@ -111,8 +114,9 @@ internal sealed class FileAssertZipAssert
     ///     and runs all configured file assertions against it.
     /// </summary>
     /// <remarks>
-    ///     Each file assertion is run with a scoped context that prepends the zip display path
-    ///     to every error message, providing breadcrumb-style context for nested archives.
+    ///     Each file assertion is run with the display path of this archive, so every error that it writes
+    ///     for an entry of the archive names the archive (and, for nested archives, the whole breadcrumb of
+    ///     archives that lead to it).
     ///     If the entry cannot be opened or parsed as a zip archive, a single error is written
     ///     and no further assertions are evaluated. An archive that exceeds a fixed limit (see
     ///     <see cref="InputLimits"/>: too many entries, or a nested archive too large to buffer) fails the same way,
@@ -159,7 +163,8 @@ internal sealed class FileAssertZipAssert
         {
             // A fixed limit (entry count, nested archive size, expanded bytes) fails the archive, and the message
             // names the limit and its value
-            context.WriteError($"File '{displayPath}' could not be read as a zip archive: {ex.Message}");
+            context.WriteError(
+                $"File '{displayPath}' could not be read as a zip archive: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -170,7 +175,8 @@ internal sealed class FileAssertZipAssert
         catch (InvalidDataException ex)
         {
             // Not a zip archive, or corrupt archive data: the file fails, and the message carries the reason
-            context.WriteError($"File '{displayPath}' could not be read as a zip archive: {ex.Message}");
+            context.WriteError(
+                $"File '{displayPath}' could not be read as a zip archive: {MessageText.Sanitize(ex.Message)}");
             return;
         }
 
@@ -182,7 +188,7 @@ internal sealed class FileAssertZipAssert
             foreach (var (name, count) in zipContainer.DuplicateNames.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 context.WriteWarning(
-                    $"Zip archive '{displayPath}' holds {count} entries named '{name}'; " +
+                    $"Zip archive '{displayPath}' holds {count} entries named '{MessageText.Escape(name)}'; " +
                     "every one is counted and checked");
             }
 

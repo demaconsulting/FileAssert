@@ -24,6 +24,7 @@ using System.Linq;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Modeling;
+using DemaConsulting.FileAssert.Tests.Utilities;
 using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
 
@@ -178,6 +179,7 @@ public sealed class FileAssertZipAssertTests
     {
         private readonly List<string> _errors = [];
         private readonly List<string> _warnings = [];
+        private readonly List<string> _unexpected = [];
 
         /// <summary>Gets all error messages captured since this context was created.</summary>
         public ReadOnlyCollection<string> Errors => _errors.AsReadOnly();
@@ -185,11 +187,21 @@ public sealed class FileAssertZipAssertTests
         /// <summary>Gets all warning messages captured since this context was created.</summary>
         public ReadOnlyCollection<string> Warnings => _warnings.AsReadOnly();
 
+        /// <summary>Gets the errors that were reported as unexpected failures (also listed in <see cref="Errors"/>).</summary>
+        public ReadOnlyCollection<string> Unexpected => _unexpected.AsReadOnly();
+
         /// <inheritdoc/>
         public void WriteLine(string message) { }
 
         /// <inheritdoc/>
         public void WriteError(string message) => _errors.Add(message);
+
+        /// <inheritdoc/>
+        public void WriteUnexpectedError(string message)
+        {
+            _unexpected.Add(message);
+            WriteError(message);
+        }
 
         /// <inheritdoc/>
         public void WriteWarning(string message) => _warnings.Add(message);
@@ -343,7 +355,8 @@ public sealed class FileAssertZipAssertTests
         var data = new FileAssertZipData { Files = null };
 
         // Act / Assert
-        Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(data));
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(data));
+        Assert.Equal("Zip assertion must specify at least one entry under 'files:'", ex.Message);
     }
 
     /// <summary>
@@ -357,7 +370,8 @@ public sealed class FileAssertZipAssertTests
         var data = new FileAssertZipData { Files = [] };
 
         // Act / Assert
-        Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(data));
+        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertZipAssert.Create(data));
+        Assert.Equal("Zip assertion must specify at least one entry under 'files:'", ex.Message);
     }
 
     /// <summary>
@@ -1857,5 +1871,364 @@ public sealed class FileAssertZipAssertTests
         var error = Assert.Single(context.Errors);
         Assert.Contains($"{path} > doc.pdf' could not be read: ", error, StringComparison.Ordinal);
         Assert.Contains("The expanded content of one zip archive exceeds the fixed limit of 16,384 bytes", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Builds an archive in memory from entries of raw bytes.
+    /// </summary>
+    /// <param name="entries">The entry names and contents, in order.</param>
+    /// <returns>The archive bytes.</returns>
+    private static byte[] BuildArchive(params (string Name, byte[] Content)[] entries)
+    {
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in entries)
+            {
+                using var stream = archive.CreateEntry(name).Open();
+                stream.Write(content, 0, content.Length);
+            }
+        }
+
+        return memory.ToArray();
+    }
+
+    /// <summary>
+    ///     Runs a zip assertion with the given file entries against archive bytes, as the only file of a directory.
+    /// </summary>
+    /// <param name="archive">The bytes of the archive.</param>
+    /// <param name="entries">The file entries to apply inside the archive.</param>
+    /// <returns>The context that captured the errors and warnings, and the display path of the archive.</returns>
+    private static (CapturingContext Context, string DisplayPath) RunArchive(
+        byte[] archive, params FileAssertFileData[] entries) =>
+        RunEntries(path => File.WriteAllBytes(path, archive), entries, InputLimits.Default);
+
+    /// <summary>
+    ///     Runs a zip assertion with several file entries against an archive that the given action creates, under the
+    ///     given limits, and returns what the run reported.
+    /// </summary>
+    /// <param name="createArchive">Creates the archive at the path it is given.</param>
+    /// <param name="entries">The file entries to apply inside the archive.</param>
+    /// <param name="limits">The fixed limits to apply.</param>
+    /// <returns>The context that captured the errors and warnings, and the display path of the archive.</returns>
+    private static (CapturingContext Context, string DisplayPath) RunEntries(
+        Action<string> createArchive, FileAssertFileData[] entries, InputLimits limits)
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            createArchive(tempFile);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData { Files = [.. entries] }, null, limits);
+            var context = new CapturingContext();
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+
+            zipAssert.Run(context, container, Path.GetFileName(tempFile));
+            return (context, container.GetDisplayPath(Path.GetFileName(tempFile)));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Creates the file entry that requires the text <c>good</c> in every text entry of an archive.
+    /// </summary>
+    /// <param name="pattern">The pattern of the entries.</param>
+    /// <returns>The file entry.</returns>
+    private static FileAssertFileData RequireGood(string pattern) => new()
+    {
+        Pattern = pattern,
+        Text = [new FileAssertRuleData { Contains = "good" }]
+    };
+
+    /// <summary>
+    ///     Verifies that an encrypted text entry fails with the reason instead of ending in the unexpected-failure
+    ///     safety net, and that the other entry of the archive is still checked.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EncryptedTextEntry_FailsWithReason()
+    {
+        // Arrange - secret.txt is flagged as encrypted; plain.txt does not hold the required text
+        var archive = BuildArchive(("secret.txt", "good"u8.ToArray()), ("plain.txt", "bad"u8.ToArray()));
+        IFileContainerTests.PatchEntryHeaders(archive, "secret.txt", flags => (ushort)(flags | 1), null);
+
+        // Act
+        var (context, path) = RunArchive(archive, RequireGood("*.txt"));
+
+        // Assert - the entry listed first (plain.txt) fails its rule, the encrypted entry fails with the reason, and
+        // nothing was reported as an unexpected failure
+        Assert.Equal(2, context.Errors.Count);
+        Assert.Contains($"{path} > plain.txt' does not contain expected text 'good'", context.Errors[0], StringComparison.Ordinal);
+        Assert.Equal(
+            $"File '{path} > secret.txt' could not be read as text: Zip entry 'secret.txt' is encrypted, which is not supported",
+            context.Errors[1]);
+        Assert.Empty(context.Unexpected);
+    }
+
+    /// <summary>
+    ///     Verifies the shape that fuzzing found: an encrypted entry that is itself an archive fails that entry with
+    ///     the reason, the other entry of the archive is still checked, and the failure is an ordinary error.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EncryptedEntryThatIsAnArchive_FailsEntryNamingReason()
+    {
+        // Arrange - inner.zip is flagged as encrypted; top.txt does not hold the required text
+        var inner = BuildArchive(("a.txt", "good"u8.ToArray()));
+        var archive = BuildArchive(("inner.zip", inner), ("top.txt", "bad"u8.ToArray()));
+        IFileContainerTests.PatchEntryHeaders(archive, "inner.zip", flags => (ushort)(flags | 1), null);
+        var innerEntry = new FileAssertFileData
+        {
+            Pattern = "inner.zip",
+            Zip = new FileAssertZipData { Files = [RequireGood("*.txt")] }
+        };
+
+        // Act
+        var (context, path) = RunArchive(archive, innerEntry, RequireGood("top.txt"));
+
+        // Assert - one ordinary error for the archive entry, naming it and the reason, and top.txt was checked
+        Assert.Equal(2, context.Errors.Count);
+        Assert.Equal(
+            $"File '{path} > inner.zip' could not be read as a zip archive: " +
+            "Zip entry 'inner.zip' is encrypted, which is not supported",
+            context.Errors[0]);
+        Assert.Contains($"{path} > top.txt' does not contain expected text 'good'", context.Errors[1], StringComparison.Ordinal);
+        Assert.Empty(context.Unexpected);
+    }
+
+    /// <summary>
+    ///     Verifies that an encrypted entry inside a nested archive fails only that entry, naming the whole breadcrumb,
+    ///     and that the other entries of the nested archive are still checked.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_EncryptedEntryInsideNestedArchive_FailsThatEntryOnly()
+    {
+        // Arrange - the nested archive holds an encrypted entry, a good entry, and a bad entry
+        var inner = BuildArchive(
+            ("a-secret.txt", "good"u8.ToArray()), ("b-good.txt", "good"u8.ToArray()), ("c-bad.txt", "bad"u8.ToArray()));
+        IFileContainerTests.PatchEntryHeaders(inner, "a-secret.txt", flags => (ushort)(flags | 1), null);
+        var archive = BuildArchive(("inner.zip", inner));
+        var innerEntry = new FileAssertFileData
+        {
+            Pattern = "inner.zip",
+            Zip = new FileAssertZipData { Files = [RequireGood("*.txt")] }
+        };
+
+        // Act
+        var (context, path) = RunArchive(archive, innerEntry);
+
+        // Assert - only the encrypted and the bad entry fail, each under the full breadcrumb
+        Assert.Equal(2, context.Errors.Count);
+        Assert.Equal(
+            $"File '{path} > inner.zip > a-secret.txt' could not be read as text: " +
+            "Zip entry 'a-secret.txt' is encrypted, which is not supported",
+            context.Errors[0]);
+        Assert.Contains($"{path} > inner.zip > c-bad.txt' does not contain expected text 'good'", context.Errors[1], StringComparison.Ordinal);
+        Assert.Empty(context.Unexpected);
+    }
+
+    /// <summary>
+    ///     Verifies that the input that the fuzzer found to crash (an encrypted entry that is an archive), replayed
+    ///     from the committed seed through the file loop, fails the entry as an ordinary error and never reaches
+    ///     the unexpected-failure safety net.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_FuzzRegressionEncryptedEntry_FailsCleanly()
+    {
+        // Arrange - the committed seed, presented as fuzz.zip with the entries of the fuzz target's configuration
+        var seed = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus", "zip", "regression-encrypted-entry.seed");
+        using var tempDir = new TemporaryDirectory();
+        File.Copy(seed, tempDir.GetFilePath("fuzz.zip"));
+        var file = FileAssertFile.Create(
+            new FileAssertFileData
+            {
+                Pattern = "fuzz.zip",
+                Zip = new FileAssertZipData
+                {
+                    Files =
+                    [
+                        new FileAssertFileData { Pattern = "**/*", Min = 0, MinSize = 0, MaxSize = 1024 * 1024 },
+                        RequireGood("**/*.txt"),
+                        new FileAssertFileData
+                        {
+                            Pattern = "**/*.zip",
+                            Min = 0,
+                            Zip = new FileAssertZipData { Files = [RequireGood("**/*.txt")] }
+                        }
+                    ]
+                }
+            },
+            "fuzz-zip",
+            InputLimits.Fuzz);
+        var context = new CapturingContext();
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the encrypted entry failed with its reason, as an ordinary error
+        Assert.Contains(
+            context.Errors,
+            error => error.Contains("is encrypted, which is not supported", StringComparison.Ordinal));
+        Assert.Empty(context.Unexpected);
+        Assert.All(
+            context.Errors,
+            error => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, error, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that a failing rule inside an archive that is nested in another archive reports the full
+    ///     breadcrumb: the outer archive, the nested archive, and the entry.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_NestedArchiveContentFails_ErrorNamesFullBreadcrumb()
+    {
+        // Arrange - readme.txt of inner.zip does not hold the required text
+        var inner = BuildArchive(("readme.txt", "bad"u8.ToArray()));
+        var archive = BuildArchive(("inner.zip", inner));
+        var innerEntry = new FileAssertFileData
+        {
+            Pattern = "inner.zip",
+            Zip = new FileAssertZipData { Files = [RequireGood("readme.txt")] }
+        };
+
+        // Act
+        var (context, path) = RunArchive(archive, innerEntry);
+
+        // Assert
+        var error = Assert.Single(context.Errors);
+        Assert.Equal($"File '{path} > inner.zip > readme.txt' does not contain expected text 'good'", error);
+    }
+
+    /// <summary>
+    ///     Verifies that a count constraint that fails inside a nested archive names the whole breadcrumb of archives.
+    /// </summary>
+    /// <param name="constraint">The count constraint to violate: min, max, or count.</param>
+    /// <param name="expected">The text of the error up to the archive.</param>
+    [Theory]
+    [InlineData("min", "Pattern '*.txt' matched 1 file(s), but expected at least 2")]
+    [InlineData("max", "Pattern '*.txt' matched 1 file(s), but expected at most 0")]
+    [InlineData("count", "Pattern '*.txt' matched 1 file(s), but expected exactly 3")]
+    public void FileAssertZipAssert_Run_NestedArchiveCountConstraintFails_ErrorNamesFullBreadcrumb(
+        string constraint, string expected)
+    {
+        // Arrange - the nested archive holds one text entry, which violates the constraint
+        var inner = BuildArchive(("a.txt", "good"u8.ToArray()));
+        var archive = BuildArchive(("inner.zip", inner));
+        var innerEntry = new FileAssertFileData
+        {
+            Pattern = "inner.zip",
+            Zip = new FileAssertZipData
+            {
+                Files =
+                [
+                    new FileAssertFileData
+                    {
+                        Pattern = "*.txt",
+                        Min = constraint == "min" ? 2 : null,
+                        Max = constraint == "max" ? 0 : null,
+                        Count = constraint == "count" ? 3 : null
+                    }
+                ]
+            }
+        };
+
+        // Act
+        var (context, path) = RunArchive(archive, innerEntry);
+
+        // Assert - the error ends with the outer archive, the nested archive, in breadcrumb form
+        var error = Assert.Single(context.Errors);
+        Assert.Equal($"{expected} in '{path} > inner.zip'", error);
+    }
+
+    /// <summary>
+    ///     Verifies that the warnings for several shared names come in ordinal name order, whatever the order of the
+    ///     entries in the archive, and that they are not failures.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_SeveralDuplicateNames_WarnsInOrdinalOrderWithoutFailing()
+    {
+        // Arrange - z.txt twice, then a.txt three times, in that order; every copy holds the required text
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CreateZipFileWithContent(
+                tempFile,
+                [("z.txt", "good"), ("a.txt", "good"), ("z.txt", "good"), ("a.txt", "good"), ("a.txt", "good")]);
+            var zipAssert = FileAssertZipAssert.Create(new FileAssertZipData { Files = [RequireGood("*.txt")] });
+            var captured = new CapturingContext();
+            using var counted = Context.Create(["--silent"]);
+            using var container = new DirectoryFileContainer(Path.GetDirectoryName(tempFile)!);
+            var fileName = Path.GetFileName(tempFile);
+
+            // Act
+            zipAssert.Run(captured, container, fileName);
+            zipAssert.Run(counted, container, fileName);
+
+            // Assert - two warnings, a.txt (3) before z.txt (2), no error, and the exit code stays 0
+            Assert.Empty(captured.Errors);
+            Assert.Equal(2, captured.Warnings.Count);
+            Assert.Contains("holds 3 entries named 'a.txt'", captured.Warnings[0], StringComparison.Ordinal);
+            Assert.Contains("holds 2 entries named 'z.txt'", captured.Warnings[1], StringComparison.Ordinal);
+            Assert.Equal(0, counted.ExitCode);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that a shared name with control characters is shown escaped in the warning, so it stays one line.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_DuplicateNameWithControlCharacters_WarningIsEscaped()
+    {
+        // Arrange / Act - a name with a line feed stored twice
+        var (context, archive) = RunRequiringGood("*", null, [("a\nb.txt", "good"), ("a\nb.txt", "good")]);
+
+        // Assert - one warning on one line, with the line feed written as \n
+        var warning = Assert.Single(context.Warnings);
+        Assert.StartsWith("Zip archive '", warning, StringComparison.Ordinal);
+        Assert.Contains(archive, warning, StringComparison.Ordinal);
+        Assert.EndsWith("' holds 2 entries named 'a\\nb.txt'; every one is counted and checked", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain('\n', warning);
+    }
+
+    /// <summary>
+    ///     Verifies that an archive that fails a fixed limit fails only itself: the other archive that the same pattern
+    ///     matches is still checked.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_ArchiveLimitFailure_OtherFilesStillChecked()
+    {
+        // Arrange - a.zip holds nine entries against a limit of eight; b.zip holds one entry that fails a rule
+        using var tempDir = new TemporaryDirectory();
+        CreateZipFileWithContent(
+            tempDir.GetFilePath("a.zip"), Enumerable.Range(1, 9).Select(i => ($"f{i}.txt", "good")));
+        CreateZipFileWithContent(tempDir.GetFilePath("b.zip"), [("x.txt", "bad")]);
+        var file = FileAssertFile.Create(
+            new FileAssertFileData
+            {
+                Pattern = "*.zip",
+                Zip = new FileAssertZipData { Files = [RequireGood("*.txt")] }
+            },
+            null,
+            InputLimits.Small);
+        var context = new CapturingContext();
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - a.zip fails with the limit named, and b.zip was still read and checked
+        Assert.Equal(2, context.Errors.Count);
+        Assert.Equal(
+            $"File '{tempDir.GetFilePath("a.zip")}' could not be read as a zip archive: " +
+            "The zip archive holds 9 entries, more than the fixed limit of 8 entries",
+            context.Errors[0]);
+        Assert.Equal(
+            $"File '{tempDir.GetFilePath("b.zip")} > x.txt' does not contain expected text 'good'",
+            context.Errors[1]);
     }
 }
