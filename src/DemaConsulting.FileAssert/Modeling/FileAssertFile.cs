@@ -18,7 +18,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using System.Buffers;
 using System.Text;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
@@ -401,25 +400,46 @@ internal sealed class FileAssertFile
     {
         for (var index = 0; index < text.Length;)
         {
-            var status = Rune.DecodeFromUtf16(text.AsSpan(index), out var rune, out var consumed);
-            if (status != OperationStatus.Done)
+            if (IsInvalidAt(text, index, out var units, out value))
             {
-                // A lone surrogate (the only way a string fails to decode)
-                value = text[index];
                 return index;
             }
 
-            if (IsNoncharacter(rune.Value))
-            {
-                value = rune.Value;
-                return index;
-            }
-
-            index += consumed;
+            index += units;
         }
 
         value = 0;
         return -1;
+    }
+
+    /// <summary>
+    ///     Classifies the character at an index of a text: a lone surrogate or a noncharacter is invalid.
+    /// </summary>
+    /// <remarks>
+    ///     Works on the UTF-16 units directly, so it needs no decoder state: a high surrogate that is followed by a low
+    ///     surrogate is one supplementary code point of two units; any other surrogate, including a high surrogate
+    ///     at the end of the text or one followed by anything but a low surrogate, is lone and is one invalid unit.
+    ///     Every call consumes at least one unit, so a loop that advances by <paramref name="units"/> always ends.
+    ///     Pure function.
+    /// </remarks>
+    /// <param name="text">The text. Must not be null.</param>
+    /// <param name="index">The index of the character; less than the length of the text.</param>
+    /// <param name="units">The number of UTF-16 units of the character: 1 or 2.</param>
+    /// <param name="value">The UTF-16 value of a lone surrogate, or the code point otherwise.</param>
+    /// <returns>True when the character is a lone surrogate or a noncharacter.</returns>
+    private static bool IsInvalidAt(string text, int index, out int units, out int value)
+    {
+        var current = text[index];
+        if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+        {
+            units = 2;
+            value = char.ConvertToUtf32(current, text[index + 1]);
+            return IsNoncharacter(value);
+        }
+
+        units = 1;
+        value = current;
+        return char.IsSurrogate(current) || IsNoncharacter(current);
     }
 
     /// <summary>
@@ -455,18 +475,17 @@ internal sealed class FileAssertFile
         builder.Append(name, 0, first);
         for (var index = first; index < name.Length;)
         {
-            var status = Rune.DecodeFromUtf16(name.AsSpan(index), out var rune, out var consumed);
-            var invalid = status != OperationStatus.Done || IsNoncharacter(rune.Value);
+            var invalid = IsInvalidAt(name, index, out var units, out _);
             if (invalid)
             {
                 builder.Append(Rune.ReplacementChar);
             }
             else
             {
-                builder.Append(name, index, consumed);
+                builder.Append(name, index, units);
             }
 
-            index += consumed;
+            index += units;
         }
 
         return builder.ToString();

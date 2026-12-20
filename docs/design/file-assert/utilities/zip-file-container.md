@@ -122,7 +122,10 @@ closes the underlying `stream` automatically.
   `ZipArchive` raise an `ArgumentException` (such as `ArgumentOutOfRangeException` from a stream that refuses a
   position), a `NotSupportedException`, or an `OverflowException` that it does not document; the unit reports each as
   `InvalidDataException` (`The zip archive could not be read ({Type}): {reason}`) with the original exception as the
-  inner exception, so that it is a failed archive and never an unexpected failure. No other exception, and no
+  inner exception, so that it is a failed archive and never an unexpected failure. The same translation covers the
+  reads: the buffering of a nested archive (a failure while the stream is read) and every read of an entry stream, which
+  `OpenEntry` wraps so that the exception of a lazily decoding entry becomes `InvalidDataException`
+  (`Zip entry '{name}' could not be read ({Type}): {reason}`). No other exception, and no
   resource-exhaustion exception, is converted.
 - `InputLimitException`: a fixed limit is exceeded (announced or actual entries, central directory size, or nested
   archive size).

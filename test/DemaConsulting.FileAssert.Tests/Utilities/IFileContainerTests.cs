@@ -1848,6 +1848,219 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that an exception that the archive reader raises while the stream of a nested archive is read (the
+    ///     read happens in the constructor) is reported as an invalid archive, that an
+    ///     <see cref="InvalidDataException"/> and a limit pass through, and that resource exhaustion is never converted.
+    /// </summary>
+    /// <param name="kind">The exception: 0 argument, 1 not supported, 2 overflow, 3 invalid data, 4 out of memory.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ZipFileContainer_Constructor_NestedStreamFailsDuringRead_IsTranslated(int kind)
+    {
+        // Arrange - a stream that cannot seek and throws when it is read, as the stream of a damaged entry does
+        using var stream = new ThrowingReadStream(ReadFailure(kind));
+
+        // Act
+        var ex = Record.Exception(() => new ZipFileContainer(stream, "outer.zip > inner.zip", InputLimits.Small));
+
+        // Assert - refusals of the reader are invalid data with the original kept; the rest is unchanged
+        if (kind <= 2)
+        {
+            var invalid = Assert.IsType<InvalidDataException>(ex);
+            Assert.StartsWith("The zip archive could not be read (", invalid.Message, StringComparison.Ordinal);
+            Assert.Same(stream.Failure, invalid.InnerException);
+        }
+        else
+        {
+            Assert.Same(stream.Failure, ex);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that an exception that the archive reader raises while an entry stream is read (the entry decodes
+    ///     lazily, so it is not raised by the open) is reported as invalid data that names the entry, and that resource
+    ///     exhaustion is never converted.
+    /// </summary>
+    /// <param name="kind">The exception: 0 argument, 1 not supported, 2 overflow, 3 invalid data, 4 out of memory.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ZipFileContainer_OpenEntry_EntryStreamFailsDuringRead_IsTranslated(int kind)
+    {
+        // Arrange - a stored entry on a stream that fails when the entry data is read, after the open has succeeded
+        var bytes = CreateStoredZipBytes("a.txt", "hello world");
+        var failure = ReadFailure(kind);
+        using var stream = new FailingRegionStream(bytes, from: 35, to: 46, failure);
+        using var container = new ZipFileContainer(stream, "archive.zip", InputLimits.Small);
+        using var entry = container.OpenEntry("a.txt");
+
+        // Act
+        var ex = Record.Exception(() => entry.ReadByte());
+
+        // Assert
+        if (kind <= 2)
+        {
+            var invalid = Assert.IsType<InvalidDataException>(ex);
+            Assert.StartsWith("Zip entry 'a.txt' could not be read (", invalid.Message, StringComparison.Ordinal);
+            Assert.Same(failure, invalid.InnerException);
+        }
+        else
+        {
+            Assert.Same(failure, ex);
+        }
+    }
+
+    /// <summary>
+    ///     Creates the exception that a stream of a test throws.
+    /// </summary>
+    /// <param name="kind">0 argument, 1 not supported, 2 overflow, 3 invalid data, 4 out of memory.</param>
+    /// <returns>The exception.</returns>
+    private static Exception ReadFailure(int kind) => kind switch
+    {
+        0 => new ArgumentOutOfRangeException(nameof(kind), "Stream length must be non-negative"),
+        1 => new NotSupportedException("not supported"),
+        2 => new OverflowException("overflow"),
+        3 => new InvalidDataException("invalid data"),
+        _ => new OutOfMemoryException("memory")
+    };
+
+    /// <summary>
+    ///     Creates an archive with one stored entry.
+    /// </summary>
+    /// <param name="name">The name of the entry.</param>
+    /// <param name="content">The text of the entry.</param>
+    /// <returns>The bytes of the archive.</returns>
+    private static byte[] CreateStoredZipBytes(string name, string content)
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var writer = new StreamWriter(archive.CreateEntry(name, CompressionLevel.NoCompression).Open());
+            writer.Write(content);
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     A stream that cannot seek and throws when it is read.
+    /// </summary>
+    /// <param name="failure">The exception to throw.</param>
+    private sealed class ThrowingReadStream(Exception failure) : Stream
+    {
+        /// <summary>
+        ///     Gets the exception that every read throws.
+        /// </summary>
+        public Exception Failure => failure;
+
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw failure;
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    ///     A seekable stream over bytes that throws when a read starts inside a region, as a stream that fails while the
+    ///     data of one entry is read.
+    /// </summary>
+    /// <param name="bytes">The bytes the stream holds.</param>
+    /// <param name="from">The first position of the region.</param>
+    /// <param name="to">The position after the region.</param>
+    /// <param name="failure">The exception to throw.</param>
+    private sealed class FailingRegionStream(byte[] bytes, long from, long to, Exception failure) : Stream
+    {
+        private readonly MemoryStream _inner = new(bytes);
+
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => true;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => _inner.Length;
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => _inner.Position;
+            set => _inner.Position = value;
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) =>
+            _inner.Position >= from && _inner.Position < to ? throw failure : _inner.Read(buffer, offset, count);
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
     ///     Creates an archive with one stored entry, <c>inner.zip</c>, whose local and central headers claim a length.
     /// </summary>
     /// <param name="content">The bytes of the entry.</param>

@@ -632,6 +632,26 @@ as a memory stream does for an offset beyond 2 GiB.
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
 
+##### ZipFileContainer_Constructor_NestedStreamFailsDuringRead_IsTranslated
+
+**Scenario**: A nested archive is opened from a stream that cannot seek and throws when it is read, with an argument,
+not-supported, overflow, invalid-data, or out-of-memory exception.
+
+**Expected**: The first three are reported as `InvalidDataException` (`The zip archive could not be read (Type): ...`,
+original as the inner exception); the invalid-data and out-of-memory exceptions leave the constructor unchanged.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
+##### ZipFileContainer_OpenEntry_EntryStreamFailsDuringRead_IsTranslated
+
+**Scenario**: A stored entry is opened on a stream that throws when the data of the entry is read (after the open
+succeeded), with the same five exceptions.
+
+**Expected**: The first three are reported by the read as `InvalidDataException` that starts with
+`Zip entry 'a.txt' could not be read (` and keeps the original; the other two pass through unchanged.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
 ##### ZipFileContainer_Constructor_SeekableStream_NotSubjectToNestedLimit
 
 **Scenario**: An archive larger than the nested limit on a seekable stream is opened.

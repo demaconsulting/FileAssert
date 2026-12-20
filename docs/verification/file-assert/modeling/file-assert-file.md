@@ -478,6 +478,26 @@ threw before) with
 
 **Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
 
+##### FileAssertFile_Run_GlobEntryNameWithUnpairedSurrogate_IsMatchedAndTerminates
+
+**Scenario**: One entry whose name holds an unpaired surrogate (low at the start, in the middle, and at the end; high at
+the end; high before an ordinary character; two highs; a valid pair before a lone high; a lone high alone) is listed
+with `*` and matched with a pattern whose `?` stands for each unpaired surrogate, on a worker with a 30 s limit.
+
+**Expected**: The listing and the match end, no error is written, and the entry is selected under its own name. A high
+surrogate at the end of a name once stopped the replacement loop from advancing (a hang).
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
+##### FileAssertFile_Run_GlobDirectoryAndZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
+
+**Scenario**: A directory and a zip archive hold entries named with U+FFFE and U+1FFFF; `*.txt` and `a?b.txt` are
+matched.
+
+**Expected**: The entries are selected under their own names in both kinds of container.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
 ##### FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException
 
 **Scenario**: `//a.txt`, `//server/share/a.txt`, `\\server\share\a.txt`, `///a.txt`, `/\a.txt`, `C:\a.txt`,

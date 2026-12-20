@@ -172,6 +172,8 @@ sections:
                   the entry as a person would expect.
                 tests:
                   - FileAssertFile_Run_GlobEntryNameWithInvalidCodePoint_IsMatchedUnderItsOwnName
+                  - FileAssertFile_Run_GlobEntryNameWithUnpairedSurrogate_IsMatchedAndTerminates
+                  - FileAssertFile_Run_GlobDirectoryAndZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
                 children:
                   - FileAssert-OTS-FileScope-MalformedPattern
 

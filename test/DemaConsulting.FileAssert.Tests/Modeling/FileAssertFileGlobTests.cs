@@ -420,6 +420,99 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
+    ///     Verifies that an entry name with an unpaired surrogate in any place (at the start, in the middle, at the end,
+    ///     a high surrogate at the end of the name, a high surrogate followed by a character that is not a low
+    ///     surrogate, two high surrogates, and a valid pair followed by a lone high surrogate) is matched, with a single
+    ///     character wildcard standing for each unpaired surrogate, and that matching ends.
+    /// </summary>
+    /// <remarks>
+    ///     A high surrogate at the end of a name once made the replacement loop stop advancing (the decoder reported that
+    ///     it needed more data and consumed nothing), so the listing hung. The test fails by timeout in that case.
+    /// </remarks>
+    /// <param name="shape">The shape of the name, 0 to 7 (see <see cref="UnpairedSurrogateName"/>).</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public async Task FileAssertFile_Run_GlobEntryNameWithUnpairedSurrogate_IsMatchedAndTerminates(int shape)
+    {
+        // Arrange - one entry whose name holds the unpaired surrogate(s), and the pattern that the replacement matches
+        var (name, pattern) = UnpairedSurrogateName(shape);
+        var container = new ListContainer([name]);
+        var context = new UnexpectedFailureContext();
+        var everything = FileAssertFile.Create(new FileAssertFileData { Pattern = "*", Count = 1 });
+
+        // Act - on a worker, so that a loop that does not end fails the test instead of the run
+        var work = Task.Run(() =>
+        {
+            everything.Run(context, container);
+            return Match(pattern, container);
+        });
+        var first = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Same(work, first);
+        Assert.Empty(context.Errors);
+        Assert.Equal([name], await work);
+    }
+
+    /// <summary>
+    ///     Builds an entry name with unpaired surrogates, and the pattern that matches it once each is replaced.
+    /// </summary>
+    /// <param name="shape">The shape of the name, 0 to 7.</param>
+    /// <returns>The name and a pattern with <c>?</c> in place of each unpaired surrogate.</returns>
+    private static (string Name, string Pattern) UnpairedSurrogateName(int shape)
+    {
+        const char high = (char)55296;
+        const char low = (char)56320;
+        return shape switch
+        {
+            0 => ($"{low}ab", "?ab"),
+            1 => ($"a{low}b", "a?b"),
+            2 => ($"ab{low}", "ab?"),
+            3 => ($"ab{high}", "ab?"),
+            4 => ($"a{high}b", "a?b"),
+            5 => ($"a{high}{high}", "a??"),
+            6 => ($"a\U0001F600{high}", "a\U0001F600?"),
+            _ => ($"{high}", "?")
+        };
+    }
+
+    /// <summary>
+    ///     Verifies that the entries of a directory and of a zip archive whose names hold a noncharacter are matched
+    ///     by a wildcard under their own names, with no failure.
+    /// </summary>
+    /// <remarks>
+    ///     A zip archive stores names as UTF-8, which cannot hold an unpaired surrogate, so a noncharacter is the case
+    ///     that both kinds of container can carry; the unpaired surrogates are covered by a list of names.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Run_GlobDirectoryAndZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames()
+    {
+        // Arrange - a name with the last character of the basic plane, and one with the last of the second plane
+        string[] names = ["a\uFFFEb.txt", "x\U0001FFFFy.txt"];
+        using var scratch = ScratchDirectory.Create();
+        WriteFiles(scratch, names);
+        using var directory = new DirectoryFileContainer(scratch.Path);
+        using var zip = CreateZipContainer(names);
+
+        // Act
+        var inDirectory = Match("*.txt", directory);
+        var inZip = Match("*.txt", zip);
+        var single = Match("a?b.txt", zip);
+
+        // Assert
+        Assert.Equal(names.Order(StringComparer.Ordinal), inDirectory);
+        Assert.Equal(names.Order(StringComparer.Ordinal), inZip);
+        Assert.Equal(["a\uFFFEb.txt"], single);
+    }
+
+    /// <summary>
     ///     Verifies that a trailing slash, a final <c>**</c> segment, and <c>**</c> alone select the files
     ///     beneath a folder, never an entry that has the folder's own name, and that a trailing slash after a
     ///     file name selects nothing.
