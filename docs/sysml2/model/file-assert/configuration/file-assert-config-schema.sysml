@@ -21,4 +21,7 @@ package FileAssert_FileAssertConfigSchema {
 
     // Reads the YAML key names of the data transfer objects, which are the schema of the file
     dependency FileAssertConfigSchema to FileAssert_FileAssertData::FileAssertData;
+
+    // Escapes and bounds the keys, tags, and path segments of the file that a finding echoes
+    dependency FileAssertConfigSchema to FileAssert_MessageText::MessageText;
 }

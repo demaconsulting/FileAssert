@@ -124,10 +124,49 @@ internal static class SeedGenerator
             "tests:\n  - name: zip\n    files:\n      - pattern: \"*.zip\"\n        zip:\n          files:\n            - pattern: \"**/*.txt\"\n              text:\n                - matches: \"v[0-9]+\"\n            - pattern: \"inner.zip\"\n              zip:\n                files:\n                  - pattern: \"*.xml\"\n");
         yield return FromText("config", "unknown-key", "tests:\n  - name: bad\n    files:\n      - pattern: \"*.txt\"\n        mincount: 1\n");
         yield return FromText("config", "empty-section", "tests:\n  - name: empty\n    files:\n      - pattern: \"*.txt\"\n        text:\n");
+        yield return FromText("config", "many-schema-errors", ManySchemaErrors());
+        yield return FromText(
+            "config",
+            "unknown-key-control",
+            "\"bad\\nkey\": 1\n\"esc\\u001B-key\": 2\n\"rtl\\u202E-key\": 3\n\"tag\\rkey\": 4\ntests:\n  - name: control\n    description: \"escape \\u001B[31m and bidi \\u202E done\"\n    files:\n      - pattern: \"*.txt\"\n        \"min\\tsize\": 1\n");
+        yield return FromText(
+            "config",
+            "description",
+            "tests:\n  - name: folded\n    description: \"A description that\n      continues on a second line\"\n    files:\n      - pattern: \"*.txt\"\n  - name: block\n    description: |\n      Literal block\n      with two lines\n    files:\n      - pattern: \"*.md\"\n");
+        yield return FromText("config", "description-blank", "tests:\n  - name: blank\n    description: \"   \"\n    files:\n      - pattern: \"*.txt\"\n");
+        yield return FromText(
+            "config",
+            "unknown-key-tagged-value",
+            "bogus: !custom\n  inner: !other x\n  list:\n    - !third y\ntests:\n  - name: tagged\n    files:\n      - pattern: \"*.txt\"\n        pdf: !custom {}\n");
+        yield return FromText(
+            "config",
+            "tags-in-complex-keys-and-shapes",
+            "? [!custom a, {k: !other b}]\n: &anchor !third {x: 1}\nalias: *anchor\ntests:\n  - name: shapes\n    tags: [[!custom x], {y: !other z}]\n    ? !key [!deep {n: !leaf v}]\n    : 1\n    files:\n      - pattern: [!custom \"*.txt\"]\n");
+        yield return FromText(
+            "config",
+            "name-multi-line",
+            "tests:\n  - name: |\n      first line\n      second line\n    files:\n      - pattern: \"*.txt\"\n  - name: \"tab\\there\\u2028and separator\"\n    files:\n      - pattern: \"*.md\"\n");
         yield return FromText(
             "config",
             "yaml-features",
             "# a comment\nanchors:\n  base: &base\n    pattern: \"*.md\"\ntests:\n  - name: \"quoted: name\"\n    files:\n      - <<: *base\n        text:\n          - does-not-contain-regex: 'TODO|FIXME'\n");
+    }
+
+    /// <summary>
+    ///     Creates the text of a configuration with more schema errors than a report lists, so that the cap and the
+    ///     <c>... and N more</c> line are reached: twenty-five unknown keys (one of them close to a known key) and
+    ///     one empty section.
+    /// </summary>
+    /// <returns>The configuration text.</returns>
+    private static string ManySchemaErrors()
+    {
+        var text = new StringBuilder("tests:\n  - name: many\n    files:\n      - pattern: \"*.txt\"\n        szie: 1\n");
+        for (var index = 1; index < 25; index++)
+        {
+            text.Append("        unknown-").Append(index).Append(": 1\n");
+        }
+
+        return text.Append("        text:\n").ToString();
     }
 
     /// <summary>

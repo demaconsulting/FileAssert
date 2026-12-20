@@ -37,8 +37,9 @@ internal static partial class Validation
     /// </summary>
     /// <remarks>
     ///     Verifies that a misspelled key inside a file entry is reported with its path, its line and column,
-    ///     and a suggestion, and that a misspelled top-level key is reported as an unknown key rather
-    ///     than as a missing <c>tests</c> list.
+    ///     and a suggestion, that a misspelled top-level key is reported as an unknown key rather
+    ///     than as a missing <c>tests</c> list, and that a file with several problems reports every one of them
+    ///     in document order, a key with no close match with the advice to remove it or turn it into a comment.
     /// </remarks>
     /// <param name="context">The context for output.</param>
     /// <param name="testResults">The test results collection.</param>
@@ -49,6 +50,7 @@ internal static partial class Validation
             using var tempDir = new TemporaryDirectory();
             var nestedFile = tempDir.GetFilePath("unknown-key.yaml");
             var topLevelFile = tempDir.GetFilePath("unknown-top-level-key.yaml");
+            var severalFile = tempDir.GetFilePath("several-unknown-keys.yaml");
 
             // A file entry with a misspelled optional key, which would otherwise be dropped silently
             File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
@@ -68,7 +70,23 @@ internal static partial class Validation
                   - name: FileAssert_UnknownKey
                 """);
 
+            // Two unknown keys in one file entry: one with a close match, one without
+            File.WriteAllText(severalFile,
+                """
+                tests:
+                  - name: FileAssert_UnknownKey
+                    files:
+                      - pattern: "present.txt"
+                        szie: 1
+                        description: "a note"
+                """);
+
             // Each configuration must fail, naming the key, where it is, and the key that was probably meant
+            // or what to do with a key that matches nothing
+            var closeMatch = "Error: Unknown key 'szie' in tests[0].files[0] (line 5, column 9)" +
+                             " - did you mean 'min-size'?";
+            var noMatch = "Error: Unknown key 'description' in tests[0].files[0] (line 6, column 9)" +
+                          " - remove it or turn it into a comment";
             return RunExpectingFailure(
                        ["--config", nestedFile],
                        "Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?",
@@ -76,7 +94,11 @@ internal static partial class Validation
                    ?? RunExpectingFailure(
                        ["--config", topLevelFile],
                        "Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?",
-                       "Unknown top-level key");
+                       "Unknown top-level key")
+                   ?? RunExpectingFailure(
+                       ["--config", severalFile],
+                       closeMatch + Environment.NewLine + noMatch,
+                       "Several unknown keys");
         });
     }
 

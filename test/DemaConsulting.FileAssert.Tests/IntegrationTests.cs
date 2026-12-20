@@ -1321,6 +1321,152 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a filter from the command line that holds control and bidirectional characters is echoed escaped in
+    ///     the no-test-matches error, so the error is one line without them.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped()
+    {
+        // Arrange: a valid passing configuration and a filter with an escape character and a right-to-left override
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile, "bad\u001B[0m\u202E");
+
+        // Assert: the filter is written as escape sequences on the console and in the log, which hold no raw control
+        const string Expected = "Error: no test matches 'bad\\u001B[0m\\u202E'";
+        Assert.Equal(1, exitCode);
+        Assert.Contains(Expected, output);
+        Assert.Contains(ReadLogLines(logFile), line => line == Expected);
+        Assert.DoesNotContain('\u001B', File.ReadAllText(logFile));
+        Assert.DoesNotContain('\u202E', File.ReadAllText(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a configuration key that holds a line break (written as an escape in a quoted key) is reported as
+    ///     exactly one error line, with the line break shown escaped, so the key cannot forge an error line.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine()
+    {
+        // Arrange: a configuration whose only problem is a key that holds a line break and looks like an error line
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(
+            configPath,
+            "\"bad\\nError: forged\": 1\ntests:\n  - name: \"Present\"\n    files:\n      - pattern: \"present.txt\"\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exactly one error line, which shows the line break as text, so the key forges no second one
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(
+            "Error: Unknown key 'bad\\nError: forged' at the top level (line 1, column 1) - remove it or turn it into a comment",
+            Assert.Single(lines, line => line.StartsWith("Error: ", StringComparison.Ordinal)));
+        Assert.Single(lines, line => line.Contains("forged", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Test that an escape character in the description of a failing test is escaped in the failure header on the
+    ///     console and in the log file, so the header is one line without a raw control character.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped()
+    {
+        // Arrange: a described test whose description holds an ANSI escape sequence and a line break
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: \"Docs\"\n    description: \"Red \\u001B[31mtext\\u001B[0m\\nsecond line\"\n" +
+            "    files:\n      - pattern: \"a-*.none\"\n");
+        const string Header = "Test 'Docs' failed - description: Red \\u001B[31mtext\\u001B[0m second line";
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+
+        // Assert: the header is one escaped line on the console and in the log, which hold no raw escape character
+        Assert.Equal(1, exitCode);
+        Assert.Contains(Header, output);
+        Assert.Contains(ReadLogLines(logFile), line => line == Header);
+        Assert.DoesNotContain('\u001B', File.ReadAllText(logFile));
+    }
+
+    /// <summary>
+    ///     Test that an oversized test name, description, and pattern from the configuration are cut with the ellipsis
+    ///     in the failure header and in the error line on the console and in the log, and that the full name given as a
+    ///     filter still selects the test.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingTestWithOversizedNameDescriptionAndPattern_MessagesAreBounded()
+    {
+        // Arrange: a test whose name has 250 characters, whose description folds to 499 characters, and whose pattern has 256
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        var name = new string('n', 250);
+        var description = string.Join(' ', Enumerable.Repeat("word", 100));
+        var pattern = new string('q', 250) + "*.none";
+        File.WriteAllText(
+            configPath,
+            $"tests:\n  - name: \"{name}\"\n    description: \"{description}\"\n    files:\n      - pattern: \"{pattern}\"\n");
+        var shownName = name[..200] + "...";
+        var header = $"Test '{shownName}' failed - description: {description[..200]}...";
+        var error = $"Error: pattern '{pattern[..200]}...' in test '{shownName}' matched no files";
+
+        // Act: run all tests, then run only the test selected by its full name
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+        var filteredExit = Runner.Run(out var filteredOutput, "dotnet", _dllPath, "--config", configPath, name);
+
+        // Assert: the header and the error show the bounded text on the console and in the log
+        Assert.Equal(1, exitCode);
+        Assert.Contains(header, output);
+        Assert.Contains(error, output);
+        Assert.Contains(ReadLogLines(logFile), line => line == header);
+        Assert.Contains(ReadLogLines(logFile), line => line == error);
+        Assert.DoesNotContain(new string('n', 201), output);
+
+        // The full name selects the test (it runs and fails), so matching did not use the bounded text
+        Assert.Equal(1, filteredExit);
+        Assert.Contains(header, filteredOutput);
+        Assert.DoesNotContain("no test matches", filteredOutput);
+    }
+
+    /// <summary>
+    ///     Test that an explicit configuration file path that is very long and names no file is cut with the ellipsis
+    ///     in the error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MissingConfigFileWithVeryLongPath_ErrorIsBounded()
+    {
+        // Arrange: a path of 700 characters that names no file
+        using var tempDir = new TemporaryDirectory();
+        var path = tempDir.GetFilePath(string.Join('/', Enumerable.Repeat(new string('d', 100), 7)) + "/missing.yaml");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", path);
+
+        // Assert: the first 512 characters of the path and the ellipsis
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"Configuration file not found: '{path[..512]}...'", output);
+    }
+
+    /// <summary>
     ///     Test that an unknown key is reported with its path, its location, and a suggestion.
     /// </summary>
     [Fact]
@@ -1370,6 +1516,101 @@ public partial class IntegrationTests
         Assert.Contains(
             "Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?", output);
         Assert.DoesNotContain("at least one test", output);
+    }
+
+    /// <summary>
+    ///     Test that several unknown keys are each reported on their own error line, in document order, with a
+    ///     suggestion when a known key is close and the advice to remove the key otherwise.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion()
+    {
+        // Arrange: a misspelled key, a key that matches nothing, and a misspelled test key
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                tag: [smoke]
+                files:
+                  - pattern: "present.txt"
+                    szie: 100
+                    description: "A note"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: one error line for each, in the order of the file, and nothing ran
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("Error: Unknown key 'tag' in tests[0] (line 3, column 5) - did you mean 'tags'?", lines[0]);
+        Assert.Equal(
+            "Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?", lines[1]);
+        Assert.Equal(
+            "Error: Unknown key 'description' in tests[0].files[0] (line 7, column 9)" +
+            " - remove it or turn it into a comment",
+            lines[2]);
+    }
+
+    /// <summary>
+    ///     Test that more than twenty configuration errors are reported as twenty error lines followed by the count
+    ///     of the rest.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder()
+    {
+        // Arrange: 25 unknown keys that match no known key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        var yaml = new System.Text.StringBuilder("tests:\n  - name: \"Many\"\n    files:\n      - pattern: \"*.txt\"\n");
+        for (var index = 1; index <= 25; index++)
+        {
+            yaml.Append("        bogus").Append(index).Append(": 1\n");
+        }
+
+        File.WriteAllText(configPath, yaml.ToString());
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1, twenty findings in document order, then the remainder
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(21, lines.Length);
+        Assert.StartsWith("Error: Unknown key 'bogus1' ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Unknown key 'bogus20' ", lines[19], StringComparison.Ordinal);
+        Assert.Equal("Error: ... and 5 more", lines[20]);
+        Assert.DoesNotContain("bogus21", output);
+    }
+
+    /// <summary>
+    ///     Test that a YAML syntax error is reported alone, even when the text before it has schema errors.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError()
+    {
+        // Arrange: an unknown key, then a flow sequence that is never closed
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "bogus: 1\ntests: [a, b\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: one error line, from the YAML parser
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Single(lines);
+        Assert.DoesNotContain("Unknown key", output);
     }
 
     /// <summary>
@@ -1585,6 +1826,327 @@ public partial class IntegrationTests
             trx.Descendants().First(e => e.Name.LocalName == "Message").Value);
         var failure = System.Xml.Linq.XDocument.Load(xmlFile).Descendants("failure").Single();
         Assert.Contains("Copyright", (string?)failure.Attribute("message"));
+    }
+
+    /// <summary>
+    ///     Reads the lines of a log file written by the tool.
+    /// </summary>
+    /// <param name="logFile">The log file.</param>
+    /// <returns>The lines of the log, without line terminators.</returns>
+    private static string[] ReadLogLines(string logFile) => File.ReadAllLines(logFile);
+
+    /// <summary>
+    ///     Test that a failing test with a description is introduced by one header line that carries the description,
+    ///     on the console and in the log file, once for the test and directly before its first error line.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog()
+    {
+        // Arrange - a described test with two failing entries
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: The documentation files are generated
+                files:
+                  - pattern: "a-*.none"
+                  - pattern: "b-*.none"
+            """);
+        const string Header = "Test 'Docs' failed - description: The documentation files are generated";
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+
+        // Assert - exit code 1, the header on the console, and in the log once, directly before the first error
+        Assert.Equal(1, exitCode);
+        Assert.Contains(Header, output);
+        var lines = ReadLogLines(logFile);
+        var headerIndex = Array.IndexOf(lines, Header);
+        Assert.True(headerIndex >= 0, "The header is missing from the log");
+        Assert.Equal(1, lines.Count(l => l == Header));
+        Assert.Contains("pattern 'a-*.none' in test 'Docs' matched no files", lines[headerIndex + 1], StringComparison.Ordinal);
+        Assert.Contains("pattern 'b-*.none' in test 'Docs' matched no files", lines[headerIndex + 2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a failing test without a description is introduced by a header that names only the test, with no
+    ///     separator, placeholder, or empty line.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader()
+    {
+        // Arrange - a test without a description whose only entry fails
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                files:
+                  - pattern: "a-*.none"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+
+        // Assert - the header line is exactly the name-only text and the error line follows it directly
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Test 'Docs' failed", output);
+        Assert.DoesNotContain("description", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("(none)", output);
+        var lines = ReadLogLines(logFile);
+        var headerIndex = Array.IndexOf(lines, "Test 'Docs' failed");
+        Assert.True(headerIndex >= 0, "The name-only header is missing from the log");
+        Assert.Contains("pattern 'a-*.none' in test 'Docs' matched no files", lines[headerIndex + 1], StringComparison.Ordinal);
+        Assert.DoesNotContain(lines.Skip(headerIndex), string.IsNullOrWhiteSpace);
+    }
+
+    /// <summary>
+    ///     Test that a passing test writes no header, with or without a description.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_PassingTest_ShowsNoHeader()
+    {
+        // Arrange - a described test and a test without a description that both pass
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: The present file exists
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+              - name: "Plain"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert - nothing mentions a failure or the description
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("failed", output);
+        Assert.DoesNotContain("The present file exists", output);
+    }
+
+    /// <summary>
+    ///     Test that with <c>--silent</c> the failure header is not written to the console but is in the log file.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingDescribedTest_Silent_LogOnly()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: The documentation files are generated
+                files:
+                  - pattern: "a-*.none"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output, "dotnet", _dllPath, "--silent", "--config", configPath, "--log", logFile);
+
+        // Assert - the console is silent, the log has the header, and the exit code is the same as without it
+        Assert.Equal(1, exitCode);
+        Assert.Equal(string.Empty, output);
+        Assert.Contains(
+            "Test 'Docs' failed - description: The documentation files are generated",
+            ReadLogLines(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a failing test records its header first in the failure message of the TRX and JUnit results
+    ///     files, and that the passing test beside it carries no message.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader()
+    {
+        // Arrange - a failing described test, a failing test without a description, and a passing test
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: The documentation files are generated
+                files:
+                  - pattern: "a-*.none"
+              - name: "Plain"
+                files:
+                  - pattern: "b-*.none"
+              - name: "Passing"
+                description: The present file exists
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var trxExit = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", trxFile);
+        var xmlExit = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--results", xmlFile);
+
+        // Assert - exit codes are unchanged and each failure message begins with its header
+        Assert.Equal(1, trxExit);
+        Assert.Equal(1, xmlExit);
+        var trxMessages = System.Xml.Linq.XDocument.Load(trxFile).Descendants()
+            .Where(e => e.Name.LocalName == "Message")
+            .Select(e => e.Value)
+            .ToList();
+        Assert.Equal(2, trxMessages.Count);
+        Assert.StartsWith("Test 'Described' failed - description: The documentation files are generated", trxMessages[0], StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", trxMessages[1], StringComparison.Ordinal);
+        var failures = System.Xml.Linq.XDocument.Load(xmlFile).Descendants("failure").ToList();
+        Assert.Equal(2, failures.Count);
+        Assert.StartsWith("Test 'Described' failed - description: The documentation files are generated", (string?)failures[0].Attribute("message"), StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", (string?)failures[1].Attribute("message"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a multi-line description is shown as one line with its whitespace collapsed.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MultiLineDescription_HeaderIsOneLine()
+    {
+        // Arrange - a folded double-quoted description over two lines, and a failing entry
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: "The documentation is generated and
+                  contains the dependency report"
+                files:
+                  - pattern: "a-*.none"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath, "--log", logFile);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Test 'Docs' failed - description: The documentation is generated and contains the dependency report",
+            ReadLogLines(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a blank description is reported as a configuration error with its location.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_BlankDescription_ReportsLocation()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                description: ""
+                files:
+                  - pattern: "*.txt"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Empty value for 'description' in tests[0] (line 3, column 5) - give it a value or remove it",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that a test name written over several lines is reported with its location, so the failure header
+    ///     and the results can never be broken by a line break in the name.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MultiLineTestName_ReportsLocation()
+    {
+        // Arrange - a block scalar name with two lines
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "tests:\n  - name: |\n      Docs\n      more\n    files:\n      - pattern: \"*.txt\"\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Test name in tests[0] (line 2, column 5) must be a single line without control characters",
+            output);
+    }
+
+    /// <summary>
+    ///     Test that an unknown key and the unsupported tag in its value are both reported, and that a key is
+    ///     reported before the tag of its own value, in the order of the file.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownKeyWithTag_ReportsKeyAndTagInDocumentOrder()
+    {
+        // Arrange - an unknown key with a tagged value, then an empty section with a tagged value
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(
+            configPath,
+            "bogus: !custom x\ntests:\n  - name: Docs\n    files:\n      - pattern: \"*.txt\"\n        pdf: !other {}\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Error: Unknown key 'bogus' at the top level (line 1, column 1)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Unknown tag '!custom' in bogus (line 1, column 8)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Empty section 'pdf' in tests[0].files[0] (line 6, column 9)", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Unknown tag '!other' in tests[0].files[0].pdf (line 6, column 14)", lines[3], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a description on a file entry is reported as an unknown key, because only a test has one.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Docs"
+                files:
+                  - pattern: "*.txt"
+                    description: Why
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: Unknown key 'description' in tests[0].files[0] (line 5, column 9)" +
+            " - remove it or turn it into a comment",
+            output);
     }
 
     /// <summary>

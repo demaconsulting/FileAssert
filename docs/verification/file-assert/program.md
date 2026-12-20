@@ -123,6 +123,63 @@ closed.
 **Expected**: The return value is 1 and the `Error:` line ends with `(line 4, column 1)`, the position where
 the YAML parser found the problem.
 
+#### Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine
+
+**Scenario**: `Program.Main` is invoked with `--config` naming a file whose file entry has 22 unknown keys.
+
+**Expected**: The return value is 1 and standard error has 21 lines, each starting with `Error: `: the first 20
+unknown keys (`bogus1` first) and `Error: ... and 2 more`.
+
+**Requirement coverage**: `FileAssert-Program-MultiLineErrors`.
+
+#### Program_FormatError_SingleLine_IsErrorPrefixed
+
+**Scenario**: `Program.FormatError` is called with an `InvalidOperationException` whose message is one line.
+
+**Expected**: The result is `Error: message`, the same as before multi-line messages were prefixed.
+
+**Requirement coverage**: `FileAssert-Program-MultiLineErrors`.
+
+#### Program_FormatError_CrLfMessage_PrefixesEachLine
+
+**Scenario**: `Program.FormatError` is called with messages whose two lines are separated by a carriage return and a
+line feed, and by a line feed only.
+
+**Expected**: Both give `Error: one` and `Error: two` joined by the platform line break, with no carriage return left
+in a line.
+
+**Requirement coverage**: `FileAssert-Program-MultiLineErrors`.
+
+#### Program_FormatError_ConfigurationFindings_OneErrorLineForEachItem
+
+**Scenario**: `Program.FormatError` is called with a `ConfigurationFindingsException` that carries two findings and a
+count of three.
+
+**Expected**: `Error: first finding`, `Error: second finding`, and `Error: ... and 3 more`, joined by the platform line
+break.
+
+**Requirement coverage**: `FileAssert-Program-FindingsErrorLines`.
+
+#### Program_FormatError_ConfigurationFindingWithLineBreak_StaysOneErrorLine
+
+**Scenario**: `Program.FormatError` is called with a finding that holds a line feed followed by the text
+`Error: forged`.
+
+**Expected**: One line, `Error: Unknown key 'a\nError: forged'`, with the line feed written as the two characters `\n`.
+
+**Boundary / error path**: Text of a finding cannot start an `Error:` line of its own.
+
+**Requirement coverage**: `FileAssert-Program-FindingsErrorLines`.
+
+#### Program_Main_KeyWithEscapedNewline_ReportsOneErrorLine
+
+**Scenario**: `Program.Main` is invoked with `--config` naming a file whose only problem is the key `"bad\nkey"`.
+
+**Expected**: The return value is 1 and standard error is exactly one line, `Error: Unknown key 'bad\nkey' at the top
+level (line 1, column 1) - remove it or turn it into a comment`.
+
+**Requirement coverage**: `FileAssert-Program-FindingsErrorLines`.
+
 #### Program_IsExpectedError_ExpectedFailure_ReturnsTrue
 
 **Scenario**: `Program.IsExpectedError` is called with an `ArgumentException`,

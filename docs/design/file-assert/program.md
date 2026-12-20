@@ -58,18 +58,41 @@ internal static int Execute(string[] args, Action<Context> run)
 **Purpose**: The body of `Main`, with the program logic injected so that a unit test can pass a delegate that
 throws and prove that no exception reaches the caller.
 
-**Algorithm**: First calls `HelpCommand.Default.TryRun(args, out exitCode)`. The `help` command
-is not an option, so `Context.Create` would take it as a test filter; when the help command
-answers, `Execute` returns its exit code (see *Help Command* in the system design). Otherwise creates
-a `Context` via `Context.Create(args)`, calls `run(context)`, and returns
-`context.ExitCode`. Catches any exception for which `IsExpectedError` returns `true` to print
-`Error: {message}` to standard error and return exit code `1`. Any other exception is printed to
-standard error as `Error: Unexpected error: {Type}: {Message}` and exit code `1` is returned; the exception is
-never re-thrown, so the process cannot end with a runtime stack trace.
+**Algorithm**: First calls `HelpCommand.Default.TryRun(args, out exitCode)`. The `help` command is not an option, so
+`Context.Create` would take it as a test filter; when the help command answers, `Execute` returns its exit code (see
+*Help Command* in the system design). Otherwise creates a `Context` via `Context.Create(args)`, calls `run(context)`,
+and returns `context.ExitCode`. Catches any exception for which `IsExpectedError` returns `true` to print
+`FormatError(ex)` to standard error (`Error: {message}`, see below) and return exit code `1`. Any other exception is
+printed to standard error as `Error: Unexpected error: {Type}: {Message}` and exit code `1` is returned; the exception
+is never re-thrown, so the process cannot end with a runtime stack trace.
 
 **Preconditions**: `args` is not null; `run` is not null.
 
 **Post-conditions**: Returns `0` for success or a non-zero value for failure; never throws.
+
+#### FormatError Method
+
+```csharp
+internal static string FormatError(Exception ex)
+```
+
+**Purpose**: Formats an expected failure as the text that `Execute` writes to standard error, so that a failure
+that reports several problems prints one self-contained `Error:` line for each.
+
+**Algorithm**: A `ConfigurationFindingsException` (the configuration schema check, which lists every problem of the
+file, at most 20, and ends with `... and N more` when there are more) is formatted from its items: `Error: ` in front of
+each line of `Lines`, so there is exactly one `Error:` line for each finding and one for the count, whatever text of the
+file a finding echoes. The message is never split for this type, because a finding is one line of escaped text (see
+`MessageText`) and splitting the joined message would be the way for a key with a line break to start a line of its own.
+For any other failure the algorithm takes the description of the failure from `DescribeError(ex)`, splits it on the line
+feed, drops a trailing carriage return from each line, puts `Error: ` in front of every line, and joins the lines with
+`Environment.NewLine`. A one-line message gives the single line `Error: {message}`, as before. The count line is
+prefixed like the others (`Error: ... and N more`), so the output is uniform and each line can be read, searched, and
+logged on its own.
+
+**Preconditions**: `ex` must not be null.
+
+**Post-conditions**: Returns a non-empty string; no side effects; thread-safe.
 
 #### IsExpectedError Method
 
@@ -178,7 +201,7 @@ assertions have been executed and their outcomes reflected in `context.ExitCode`
 
 | Exception | Handling |
 | :--- | :--- |
-| Expected failure (`IsExpectedError`) | Caught in `Execute`; `Error: {message}` on standard error; exit code `1` |
+| Expected failure (`IsExpectedError`) | `Execute` prints `FormatError` (`Error: ` on every line); exit code `1` |
 | All other exceptions | Caught in `Execute`; `Error: Unexpected error: {Type}: {Message}`; exit code `1` |
 
 Detection:

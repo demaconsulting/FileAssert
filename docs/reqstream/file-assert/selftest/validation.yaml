@@ -193,11 +193,12 @@ sections:
 
               - id: FileAssert-Validation-UnknownKeyTest
                 title: |
-                  The Validation class shall include a self-test that verifies an unknown configuration
-                  key is reported as an error.
+                  The Validation class shall include a self-test that verifies unknown configuration
+                  keys are reported as errors, every one of them, each with a suggestion or advice.
                 justification: |
-                  Demonstrates in the deployment environment that a misspelled key fails with its location
-                  and a suggestion instead of being ignored and skipping a check.
+                  Demonstrates in the deployment environment that misspelled keys fail with their location
+                  and a suggestion (or the advice to remove a key that matches nothing), all in one run,
+                  instead of being ignored and skipping a check.
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertUnknownKey
 
@@ -221,6 +222,18 @@ sections:
                   absent key and skipping a check.
                 tests:
                   - Validation_Run_WithSilentContext_LogContainsFileAssertEmptySection
+
+              - id: FileAssert-Validation-TestDescriptionTest
+                title: |
+                  The Validation class shall include a self-test that verifies a failed test is introduced
+                  by a header line that carries its description when it has one, and that a passing test
+                  has no header.
+                justification: |
+                  Demonstrates in the deployment environment that a failed test names itself, with its
+                  description, before its error lines, with and without a description, and that a passing
+                  test stays quiet.
+                tests:
+                  - Validation_Run_WithSilentContext_LogContainsFileAssertTestDescription
 
               - id: FileAssert-Validation-NullContext
                 title: The Validation class shall reject a null context argument.

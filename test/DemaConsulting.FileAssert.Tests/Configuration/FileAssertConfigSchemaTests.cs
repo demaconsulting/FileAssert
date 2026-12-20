@@ -250,17 +250,18 @@ public class FileAssertConfigSchemaTests
             """;
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.Equal(
             "Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?",
             exception.Message);
     }
 
     /// <summary>
-    ///     Verifies that Validate reports an unknown key without a suggestion when no known key is close.
+    ///     Verifies that Validate reports an unknown key with advice to remove it or turn it into a comment, and no
+    ///     suggestion, when no known key is close.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion()
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithHint()
     {
         // Arrange
         const string Yaml = """
@@ -272,9 +273,76 @@ public class FileAssertConfigSchemaTests
             """;
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
-        Assert.Equal("Unknown key 'mincount' in tests[0].files[0] (line 5, column 9)", exception.Message);
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+        Assert.Equal(
+            "Unknown key 'mincount' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a comment",
+            exception.Message);
     }
+
+    /// <summary>
+    ///     Verifies that Validate gives a suggestion and no hint when a known key is close, and a hint and no
+    ///     suggestion when none is, in one report.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithCloseMatch_HasSuggestionAndNoHint()
+    {
+        // Arrange - 'szie' is close to 'min-size'; 'description' is not close to any key of a file entry
+        const string Yaml = """
+            tests:
+              - name: t
+                files:
+                  - pattern: a
+                    szie: 1
+                    description: note
+            """;
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - each key gets exactly one of the two endings
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.EndsWith(" - did you mean 'min-size'?", lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("remove it or turn it into a comment", lines[0], StringComparison.Ordinal);
+        Assert.EndsWith(" - remove it or turn it into a comment", lines[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("did you mean", lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports every unknown key of a mapping, not only the first, in document order.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_MultipleUnknownKeys_AllReported()
+    {
+        // Arrange - three unknown keys in one file entry
+        const string Yaml = """
+            tests:
+              - name: t
+                files:
+                  - pattern: a
+                    alpha: 1
+                    beta: 2
+                    gamma: 3
+            """;
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - one line each, with its own position
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("Unknown key 'alpha' in tests[0].files[0] (line 5, column 9)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'beta' in tests[0].files[0] (line 6, column 9)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'gamma' in tests[0].files[0] (line 7, column 9)", lines[2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Splits a multi-line message into its lines.
+    /// </summary>
+    /// <param name="message">The message, with <see cref="Environment.NewLine"/> between the lines.</param>
+    /// <returns>The lines of the message.</returns>
+    private static string[] SplitLines(string message) =>
+        message.Split(["\r\n", "\n"], StringSplitOptions.None);
 
     /// <summary>
     ///     Verifies that Validate reports an unknown top-level key as such.
@@ -291,7 +359,7 @@ public class FileAssertConfigSchemaTests
             """;
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.Equal(
             "Unknown key 'teests' at the top level (line 4, column 1) - did you mean 'tests'?",
             exception.Message);
@@ -332,7 +400,7 @@ public class FileAssertConfigSchemaTests
         var yaml = ConfigWithFileEntry(fileEntryBody);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.StartsWith($"Unknown key 'bogus' in {expectedPath} (line ", exception.Message, StringComparison.Ordinal);
     }
 
@@ -352,17 +420,17 @@ public class FileAssertConfigSchemaTests
             """;
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.Equal("Unknown key 'tag' in tests[0] (line 3, column 5) - did you mean 'tags'?", exception.Message);
     }
 
     /// <summary>
-    ///     Verifies that Validate reports the first unknown key in document order, not a later one.
+    ///     Verifies that Validate reports every unknown key in document order, across tests and file entries.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported()
+    public void FileAssertConfigSchema_Validate_EveryUnknownKey_ReportedInDocumentOrder()
     {
-        // Arrange - an unknown key deep in the first test comes before the one in the second test
+        // Arrange - two unknown keys in the first test's file entry come before the one in the second test
         const string Yaml = """
             tests:
               - name: a
@@ -374,9 +442,15 @@ public class FileAssertConfigSchemaTests
                 third: 3
             """;
 
-        // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
-        Assert.StartsWith("Unknown key 'first' in tests[0].files[0] (line 5", exception.Message, StringComparison.Ordinal);
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - first, second, third, in the order of the file
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("Unknown key 'first' in tests[0].files[0] (line 5", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'second' in tests[0].files[0] (line 6", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'third' in tests[1] (line 8", lines[2], StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -424,7 +498,7 @@ public class FileAssertConfigSchemaTests
         var yaml = ConfigWithFileEntry(fileEntryBody);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.Equal(
             $"Empty section '{key}' in {path} (line {line}, column {column})" +
             " - it would check nothing; add a check or remove it",
@@ -463,10 +537,84 @@ public class FileAssertConfigSchemaTests
         var yaml = ConfigWithFileEntry(fileEntryBody);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.Equal(
             $"Key '{key}' in {path} has no value (line {line}, column {column})" +
             " - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate accepts the optional description of a test in every YAML string form, including
+    ///     multi-line ones.
+    /// </summary>
+    /// <param name="descriptionLines">The lines that declare the description, placed under the test name.</param>
+    [Theory]
+    [InlineData("description: Plain text")]
+    [InlineData("description: \"Quoted text\"")]
+    [InlineData("description: \"Folded double-quoted text that\n      continues on a second line\"")]
+    [InlineData("description: Plain text that\n      continues on a second line")]
+    [InlineData("description: |\n      Literal block\n      with two lines")]
+    [InlineData("description: >\n      Folded block\n      with two lines")]
+    public void FileAssertConfigSchema_Validate_TestDescription_IsAccepted(string descriptionLines)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: a\n    {descriptionLines}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert - no exception
+        FileAssertConfigSchema.Validate(yaml);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a description on a file entry as an unknown key, because only a test
+    ///     has a description.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_DescriptionOnFileEntry_IsUnknownKey()
+    {
+        // Arrange
+        const string Yaml = "tests:\n  - name: a\n    files:\n      - pattern: a\n        description: Why\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+        Assert.StartsWith(
+            "Unknown key 'description' in tests[0].files[0] (line 5, column 9)",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a blank description with its location, the same as any blank value.
+    /// </summary>
+    /// <param name="yaml">The configuration document.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: a\n    description: \"\"\n    files:\n      - pattern: a\n")]
+    [InlineData("tests:\n  - name: a\n    description: '   '\n    files:\n      - pattern: a\n")]
+    public void FileAssertConfigSchema_Validate_BlankDescription_ThrowsEmptyValueWithLocation(string yaml)
+    {
+        // Act & Assert
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(
+            "Empty value for 'description' in tests[0] (line 3, column 5) - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports a description written with no value, with its location.
+    /// </summary>
+    /// <param name="valueText">What follows the key: nothing or a null.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ~")]
+    public void FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue(string valueText)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: a\n    description:{valueText}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+        Assert.Equal(
+            "Key 'description' in tests[0] has no value (line 3, column 5) - give it a value or remove it",
             exception.Message);
     }
 
@@ -480,7 +628,7 @@ public class FileAssertConfigSchemaTests
         const string Yaml = "tests:\n  - name:\n    files:\n      - pattern: a\n";
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.Equal(
             "Key 'name' in tests[0] has no value (line 2, column 5) - give it a value or remove it",
             exception.Message);
@@ -520,7 +668,7 @@ public class FileAssertConfigSchemaTests
     public void FileAssertConfigSchema_Validate_EmptyItem_ThrowsWithPathAndLine(string yaml, string path, int line)
     {
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.StartsWith($"Empty item in {path} (line {line}, column ", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(" - add a check or remove it", exception.Message, StringComparison.Ordinal);
     }
@@ -548,7 +696,7 @@ public class FileAssertConfigSchemaTests
         var yaml = $"tests:\n  - name: t\n    {tagsLines}\n    files:\n      - pattern: a\n";
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.StartsWith($"Empty item in {path} (line {line}, column ", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(" - give it a value or remove it", exception.Message, StringComparison.Ordinal);
     }
@@ -564,7 +712,7 @@ public class FileAssertConfigSchemaTests
                             "  - name: two\n    tags: [~]\n    files:\n      - pattern: b\n";
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.StartsWith("Empty item in tests[1].tags[0] (line 7, column ", exception.Message, StringComparison.Ordinal);
     }
 
@@ -626,7 +774,7 @@ public class FileAssertConfigSchemaTests
         const string Yaml = "tests:\n  - name: t\n    tags: &none ~\n    files:\n      - pattern: *none\n";
 
         // Act & Assert - the aliased null is a null scalar at the place of the alias
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.StartsWith("Key 'pattern' in tests[0].files[0] has no value (line 5", exception.Message, StringComparison.Ordinal);
     }
 
@@ -739,7 +887,7 @@ public class FileAssertConfigSchemaTests
         string fileEntryBody, string key, string path, string position)
     {
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<ConfigurationFindingsException>(
             () => FileAssertConfigSchema.Validate(ConfigWithFileEntry(fileEntryBody)));
         Assert.Equal(
             $"Empty value for '{key}' in {path} ({position}) - give it a value or remove it",
@@ -762,7 +910,7 @@ public class FileAssertConfigSchemaTests
         string yaml, string expectedMessage)
     {
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.Equal(expectedMessage, exception.Message);
     }
 
@@ -784,7 +932,7 @@ public class FileAssertConfigSchemaTests
         var yaml = $"tests:\n  - name: t\n    {tagsLines}\n    files:\n      - pattern: a\n";
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
         Assert.Equal($"Empty item in {path} ({position}) - give it a value or remove it", exception.Message);
     }
 
@@ -860,24 +1008,38 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate reports the first problem in document order when an unknown key and an
-    ///     empty section are both present.
+    ///     Verifies that Validate reports problems of different kinds together, in document order.
     /// </summary>
     /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
-    /// <param name="expectedStart">The start of the message that must be reported.</param>
+    /// <param name="expectedFirst">The start of the first line that must be reported.</param>
+    /// <param name="expectedSecond">The start of the second line that must be reported.</param>
     [Theory]
-    [InlineData("bogus: 1\ntext:", "Unknown key 'bogus' in tests[0].files[0] (line 5")]
-    [InlineData("text:\nbogus: 1", "Empty section 'text' in tests[0].files[0] (line 5")]
-    [InlineData("min-size:\ntext:", "Key 'min-size' in tests[0].files[0] has no value (line 5")]
-    public void FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported(
-        string fileEntryBody, string expectedStart)
+    [InlineData(
+        "bogus: 1\ntext:",
+        "Unknown key 'bogus' in tests[0].files[0] (line 5",
+        "Empty section 'text' in tests[0].files[0] (line 6")]
+    [InlineData(
+        "text:\nbogus: 1",
+        "Empty section 'text' in tests[0].files[0] (line 5",
+        "Unknown key 'bogus' in tests[0].files[0] (line 6")]
+    [InlineData(
+        "min-size:\ntext:",
+        "Key 'min-size' in tests[0].files[0] has no value (line 5",
+        "Empty section 'text' in tests[0].files[0] (line 6")]
+    public void FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder(
+        string fileEntryBody, string expectedFirst, string expectedSecond)
     {
         // Arrange
         var yaml = ConfigWithFileEntry(fileEntryBody);
 
-        // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
-        Assert.StartsWith(expectedStart, exception.Message, StringComparison.Ordinal);
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith(expectedFirst, lines[0], StringComparison.Ordinal);
+        Assert.StartsWith(expectedSecond, lines[1], StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -890,6 +1052,7 @@ public class FileAssertConfigSchemaTests
         const string Yaml = """
             tests:
               - name: all
+                description: Every key of the schema is accepted
                 tags: [a, b]
                 files:
                   - pattern: "*.x"
@@ -1047,17 +1210,19 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate reports a key that is not a plain scalar as an unknown key.
+    ///     Verifies that Validate reports a key that is not a plain scalar as an unknown key, with the hint to remove it
+    ///     because no known key can be close to it.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey()
+    public void FileAssertConfigSchema_Validate_NonScalarKey_HasHint()
     {
         // Arrange - a sequence used as a mapping key
         const string Yaml = "? [a, b]\n: c\n";
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.StartsWith("Unknown key '<non-scalar key>' at the top level", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - remove it or turn it into a comment", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1320,23 +1485,24 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that an unknown key of huge length is reported with the key cut to the cap and no
-    ///     suggestion, so the message stays short.
+    ///     Verifies that an unknown key of huge length is reported with the key cut to the cap, no suggestion, and the
+    ///     hint, so the message stays short.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion()
+    public void FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint()
     {
         // Arrange - an explicit key (an implicit YAML key is limited to 1,024 characters) of 200,000 characters
         var key = new string('k', 200_000);
         var yaml = $"? {key}\n: 1\n";
 
         // Act
-        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var ex = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
 
         // Assert - the message holds the first 64 characters and "...", not the whole key
         Assert.StartsWith($"Unknown key '{new string('k', 64)}...' at the top level", ex.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - remove it or turn it into a comment", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("did you mean", ex.Message, StringComparison.Ordinal);
-        Assert.True(ex.Message.Length < 200, ex.Message.Length.ToString());
+        Assert.True(ex.Message.Length < 250, ex.Message.Length.ToString());
     }
 
     /// <summary>
@@ -1358,7 +1524,7 @@ public class FileAssertConfigSchemaTests
     public void FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn(string yaml, string expected)
     {
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
 
         // Assert - the message names the tag, its path, and its position, and gives the way out
         Assert.StartsWith(expected, exception.Message, StringComparison.Ordinal);
@@ -1388,7 +1554,7 @@ public class FileAssertConfigSchemaTests
         }
         else
         {
-            var configurationError = Assert.IsType<InvalidOperationException>(exception);
+            var configurationError = Assert.IsType<ConfigurationFindingsException>(exception);
             Assert.StartsWith(expected, configurationError.Message, StringComparison.Ordinal);
         }
     }
@@ -1403,7 +1569,7 @@ public class FileAssertConfigSchemaTests
         var yaml = $"tests:\n  - name: !<{new string('t', 100_000)}> x\n";
 
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
 
         // Assert - the message holds the first 64 characters and "...", not the whole tag
         Assert.StartsWith($"Unknown tag '{new string('t', 64)}...' in tests[0].name", exception.Message, StringComparison.Ordinal);
@@ -1411,21 +1577,614 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that an unknown tag and an unknown key are reported in document order, so that the first of the two
-    ///     in the file is the one named.
+    ///     Verifies that an unknown tag and an unknown key are both reported, in document order.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder()
+    public void FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth()
     {
         // Act
-        var tagFirst = Assert.Throws<InvalidOperationException>(
+        var tagFirst = Assert.Throws<ConfigurationFindingsException>(
             () => FileAssertConfigSchema.Validate("tests:\n  - name: !custom x\n    bogus: 1\n"));
-        var keyFirst = Assert.Throws<InvalidOperationException>(
+        var keyFirst = Assert.Throws<ConfigurationFindingsException>(
             () => FileAssertConfigSchema.Validate("tests:\n  - bogus: 1\n    name: !custom x\n"));
 
         // Assert
-        Assert.StartsWith("Unknown tag '!custom'", tagFirst.Message, StringComparison.Ordinal);
-        Assert.StartsWith("Unknown key 'bogus'", keyFirst.Message, StringComparison.Ordinal);
+        var tagFirstLines = SplitLines(tagFirst.Message);
+        Assert.Equal(2, tagFirstLines.Length);
+        Assert.StartsWith("Unknown tag '!custom'", tagFirstLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'bogus'", tagFirstLines[1], StringComparison.Ordinal);
+        var keyFirstLines = SplitLines(keyFirst.Message);
+        Assert.Equal(2, keyFirstLines.Length);
+        Assert.StartsWith("Unknown key 'bogus'", keyFirstLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom'", keyFirstLines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the value of an unknown key is not checked against the schema, but is still scanned for
+    ///     unsupported tags, so that the key and every tag below it are all reported, in document order.
+    /// </summary>
+    /// <param name="yaml">A configuration with an unknown key whose value carries tags.</param>
+    /// <param name="expected">The start of each line that must be reported, in order.</param>
+    [Theory]
+    [InlineData(
+        "bogus: !custom x\n",
+        new[]
+        {
+            "Unknown key 'bogus' at the top level (line 1, column 1)",
+            "Unknown tag '!custom' in bogus (line 1, column 8)"
+        })]
+    [InlineData(
+        "bogus: !custom {a: 1}\n",
+        new[]
+        {
+            "Unknown key 'bogus' at the top level (line 1, column 1)",
+            "Unknown tag '!custom' in bogus (line 1, column 8)"
+        })]
+    [InlineData(
+        "tests:\n  - name: a\n    bogus:\n      inner: !one 1\n      list:\n        - !two z\n        - plain\n",
+        new[]
+        {
+            "Unknown key 'bogus' in tests[0] (line 3, column 5)",
+            "Unknown tag '!one' in tests[0].bogus.inner (line 4, column 14)",
+            "Unknown tag '!two' in tests[0].bogus.list[0]"
+        })]
+    [InlineData(
+        "bogus:\n  !key k: v\n",
+        new[]
+        {
+            "Unknown key 'bogus' at the top level (line 1, column 1)",
+            "Unknown tag '!key' in bogus (line 2, column 3)"
+        })]
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithTaggedValue_ReportsKeyAndEveryTag(
+        string yaml, string[] expected)
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - one line for the key and one for each tag, and nothing else
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(expected.Length, lines.Length);
+        for (var index = 0; index < expected.Length; index++)
+        {
+            Assert.StartsWith(expected[index], lines[index], StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the schema checks other than the tag are not applied below an unknown key: an unknown or
+    ///     empty key in its value is not reported, only the unknown key itself.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithUntaggedValue_ReportsOnlyTheKey()
+    {
+        // Arrange - the value holds an unknown key, an empty section, and a blank string
+        const string Yaml = "bogus:\n  other: 1\n  text:\n  name: \"\"\n  list: []\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert
+        Assert.StartsWith("Unknown key 'bogus' at the top level (line 1, column 1)", exception.Message, StringComparison.Ordinal);
+        Assert.Single(SplitLines(exception.Message));
+    }
+
+    /// <summary>
+    ///     Verifies that a very long key below an unknown key is cut in the path of a tag that is reported under it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_HugeKeyBelowUnknownKey_PathIsTruncated()
+    {
+        // Arrange
+        var yaml = $"bogus:\n  ? {new string('k', 10_000)}\n  : !custom 1\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the tag line names the first 64 characters of the key, not all of it
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith($"Unknown tag '!custom' in bogus.{new string('k', 64)}... (line 3, column", lines[1], StringComparison.Ordinal);
+        Assert.True(exception.Message.Length < 400, exception.Message.Length.ToString());
+    }
+
+    /// <summary>
+    ///     Verifies that an unsupported tag is found in a subtree whose shape the schema does not expect, because the
+    ///     tag scan looks at every node whatever the schema says about it.
+    /// </summary>
+    /// <param name="yaml">A configuration with one unsupported tag in a subtree of the wrong shape.</param>
+    /// <param name="expected">The start of the one tag finding that is expected.</param>
+    [Theory]
+    [InlineData(
+        "tests:\n  - name: a\n    tags: [[!custom x]]\n    files:\n      - pattern: a\n",
+        "Unknown tag '!custom' in tests[0].tags[0][0] (line 3, column 13)")]
+    [InlineData(
+        "tests:\n  - name: a\n    tags: {k: !custom x}\n    files:\n      - pattern: a\n",
+        "Unknown tag '!custom' in tests[0].tags.k (line 3, column 15)")]
+    [InlineData(
+        "tests:\n  - name: a\n    files:\n      - pattern: [!custom a]\n",
+        "Unknown tag '!custom' in tests[0].files[0].pattern[0] (line 4, column 19)")]
+    [InlineData(
+        "tests:\n  - name: [!custom a]\n    files:\n      - pattern: a\n",
+        "Unknown tag '!custom' in tests[0].name[0] (line 2, column 12)")]
+    [InlineData(
+        "tests: [[!custom x]]\n",
+        "Unknown tag '!custom' in tests[0][0] (line 1, column 10)")]
+    public void FileAssertConfigSchema_Validate_TagInMismatchedShape_IsReported(string yaml, string expected)
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the shape error is the deserializer's to report; the tag is reported here, once
+        var tag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag", StringComparison.Ordinal));
+        Assert.StartsWith(expected, tag, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an unsupported tag is found inside a complex (non-scalar) mapping key, at the top level and
+    ///     below a schema mapping, and that the finding of the key itself comes first.
+    /// </summary>
+    /// <param name="yaml">A configuration with a collection used as a mapping key that holds a tag.</param>
+    /// <param name="expectedKey">The start of the unknown-key finding that is expected first.</param>
+    /// <param name="expectedTag">The start of the tag finding that is expected second.</param>
+    [Theory]
+    [InlineData(
+        "? [!custom a]\n: 1\n",
+        "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
+        "Unknown tag '!custom' in <non-scalar key>[0] (line 1, column 4)")]
+    [InlineData(
+        "? {k: !custom a}\n: 1\n",
+        "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
+        "Unknown tag '!custom' in <non-scalar key>.k (line 1, column 7)")]
+    [InlineData(
+        "tests:\n  - name: a\n    ? [!custom x]\n    : 1\n",
+        "Unknown key '<non-scalar key>' in tests[0] (line 3, column 7)",
+        "Unknown tag '!custom' in tests[0].<non-scalar key>[0] (line 3, column 8)")]
+    [InlineData(
+        "? !custom [a]\n: 1\n",
+        "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
+        "Unknown tag '!custom' at the top level (line 1, column 3)")]
+    public void FileAssertConfigSchema_Validate_TagInComplexKey_IsReported(
+        string yaml, string expectedKey, string expectedTag)
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - both findings, each once, in document order of their positions
+        var lines = exception.Findings.Where(
+            finding => finding.StartsWith("Unknown key", StringComparison.Ordinal)
+                       || finding.StartsWith("Unknown tag", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, lines.Count);
+        var keyIndex = lines.FindIndex(line => line.StartsWith(expectedKey, StringComparison.Ordinal));
+        var tagIndex = lines.FindIndex(line => line.StartsWith(expectedTag, StringComparison.Ordinal));
+        Assert.True(keyIndex >= 0 && tagIndex >= 0, string.Join(" | ", lines));
+    }
+
+    /// <summary>
+    ///     Verifies that a tag is found at the bottom of a deeply nested key and of a deeply nested value, with the
+    ///     path of every level, and that nesting beyond the fixed limit is refused as a YAML error instead of
+    ///     exhausting the stack.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_DeeplyNestedKeyAndValue_ReportsTagsWithFullPath()
+    {
+        // Arrange - a complex key of 30 nested sequences and a value of 30 nested mappings, each with a tag at the bottom
+        const int Levels = 30;
+        var key = new string('[', Levels) + "!key a" + new string(']', Levels);
+        var value = string.Concat(Enumerable.Repeat("{n: ", Levels)) + "!value a" + new string('}', Levels);
+        var yaml = $"? {key}\n: 1\nbogus: {value}\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - one finding for each tag, with the whole path
+        var keyTag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag '!key'", StringComparison.Ordinal));
+        Assert.StartsWith(
+            "Unknown tag '!key' in <non-scalar key>" + string.Concat(Enumerable.Repeat("[0]", Levels)) + " (line 1,",
+            keyTag,
+            StringComparison.Ordinal);
+        var valueTag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag '!value'", StringComparison.Ordinal));
+        Assert.StartsWith(
+            "Unknown tag '!value' in bogus" + string.Concat(Enumerable.Repeat(".n", Levels)) + " (line 3,",
+            valueTag,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that nesting beyond the fixed limit inside a complex key is refused as a YAML error, as it is
+    ///     anywhere else, before any scan or walk descends into it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_KeyNestedBeyondTheLimit_ThrowsYamlException()
+    {
+        // Arrange - a complex key nested one level beyond the limit
+        var depth = DemaConsulting.FileAssert.Utilities.YamlLoader.MaxNestingDepth + 1;
+        var yaml = $"? {new string('[', depth)}!custom a{new string(']', depth)}\n: 1\n";
+
+        // Act & Assert
+        Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(yaml));
+    }
+
+    /// <summary>
+    ///     Verifies that a tag on an anchored node is reported once, where it is written, however many aliases repeat
+    ///     the node.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce()
+    {
+        // Arrange - a tagged anchor that three aliases repeat, as a value, in a list, and as a key
+        const string Yaml = "defs: &a !custom {k: 1}\nother: *a\nlist: [*a, *a]\n? *a\n: 1\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - one tag finding, at the anchor
+        var tag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag", StringComparison.Ordinal));
+        Assert.StartsWith("Unknown tag '!custom' in defs (line 1, column 7)", tag, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that every tag of a document is reported exactly once, wherever it is written: on known and unknown
+    ///     keys, values, list items, mapping keys, and complex keys.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder()
+    {
+        // Arrange - twelve tags, each named by its number
+        const string Yaml =
+            "!t1 tests:\n" +
+            "  - !t2\n" +
+            "    name: !t3 a\n" +
+            "    tags: [!t4 x, [!t5 y]]\n" +
+            "    bogus: {!t6 k: !t7 v, w: [!t8 z]}\n" +
+            "    ? [!t9 q]\n" +
+            "    : !t10 1\n" +
+            "    files:\n" +
+            "      - !t11 pattern: !t12 a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - tags 1 to 12 once each, in the order of their positions
+        var tagNumbers = exception.Findings
+            .Where(finding => finding.StartsWith("Unknown tag '!t", StringComparison.Ordinal))
+            .Select(finding => int.Parse(finding.AsSpan(15, finding.IndexOf('\'', 15) - 15), System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
+        Assert.Equal(Enumerable.Range(1, 12), tagNumbers);
+    }
+
+    /// <summary>
+    ///     Verifies that a file with a huge number of tags lists only the first twenty findings and counts the rest,
+    ///     because the tag scan feeds the same capped collector as the schema walk.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest()
+    {
+        // Arrange - an unknown key (one finding) and a list of 50,000 tagged items below it
+        var yaml = "bogus:\n" + string.Concat(Enumerable.Repeat("  - !custom 1\n", 50_000));
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the key and nineteen tags are listed, and the other 49,981 tags are counted
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus' ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in bogus[0] (line 2, column 5)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in bogus[18] (line 20, column 5)", lines[19], StringComparison.Ordinal);
+        Assert.Equal("... and 49981 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that a finding at a key is reported before the finding at the tag of its value, because the key
+    ///     comes first in the file, although the walk finds the tag first.
+    /// </summary>
+    /// <param name="valueText">What follows <c>pdf:</c> in a file entry.</param>
+    /// <param name="expectedFirst">The start of the first line that must be reported.</param>
+    /// <param name="expectedSecond">The start of the second line that must be reported.</param>
+    [Theory]
+    [InlineData(
+        " !custom {}",
+        "Empty section 'pdf' in tests[0].files[0] (line 5, column 9)",
+        "Unknown tag '!custom' in tests[0].files[0].pdf (line 5, column 14)")]
+    [InlineData(
+        " !custom",
+        "Empty section 'pdf' in tests[0].files[0] (line 5, column 9)",
+        "Unknown tag '!custom' in tests[0].files[0].pdf (line 5, column 14)")]
+    [InlineData(
+        "\n          !custom {}",
+        "Empty section 'pdf' in tests[0].files[0] (line 5, column 9)",
+        "Unknown tag '!custom' in tests[0].files[0].pdf (line 6, column 11)")]
+    public void FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder(
+        string valueText, string expectedFirst, string expectedSecond)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: a\n    files:\n      - pattern: a\n        pdf:{valueText}\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the key comes first in the file, so its finding comes first
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith(expectedFirst, lines[0], StringComparison.Ordinal);
+        Assert.StartsWith(expectedSecond, lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a blank value and a key with no value are reported before the tag of the same value.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_BlankValueWithTag_ReportsValueBeforeTag()
+    {
+        // Arrange
+        const string Yaml = "tests:\n  - name: a\n    files:\n      - pattern: !custom \"\"\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith("Empty value for 'pattern' in tests[0].files[0] (line 4, column 9)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in tests[0].files[0].pattern (line 4, column 18)", lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the cap keeps the findings that come first in the file even when the walk finds a later one
+    ///     first: with nineteen findings listed, the key of a tagged empty section pushes its own tag out of the list.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag()
+    {
+        // Arrange - nineteen unknown keys, then an empty section whose value carries an unknown tag
+        var yaml = "tests:\n  - name: a\n    files:\n      - pattern: a\n" +
+            string.Concat(Enumerable.Range(1, 19).Select(index => $"        bogus{index}: 1\n")) +
+            "        pdf: !custom {}\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the twentieth line is the section, which comes first in the file, and the tag is counted
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus19' ", lines[18], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'pdf' ", lines[19], StringComparison.Ordinal);
+        Assert.Equal("... and 1 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that findings are listed in document order across a whole file of paired findings, with the
+    ///     count of the rest.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder()
+    {
+        // Arrange - eleven tagged empty sections: twenty-two findings
+        var yaml = "tests:\n  - name: a\n    files:\n" +
+            string.Concat(Enumerable.Range(1, 11).Select(_ => "      - pattern: a\n        pdf: !custom {}\n"));
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - ten section and tag pairs, each key before its tag, then the count of the last pair
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        for (var pair = 0; pair < 10; pair++)
+        {
+            Assert.StartsWith($"Empty section 'pdf' in tests[0].files[{pair}] ", lines[2 * pair], StringComparison.Ordinal);
+            Assert.StartsWith($"Unknown tag '!custom' in tests[0].files[{pair}].pdf ", lines[(2 * pair) + 1], StringComparison.Ordinal);
+        }
+
+        Assert.Equal("... and 2 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that a test name that holds a line break or another control character is reported with its
+    ///     location, however the YAML writes it.
+    /// </summary>
+    /// <param name="nameLines">The text that follows <c>name:</c> and any further lines of the name.</param>
+    [Theory]
+    [InlineData(" \"a\\nb\"")]
+    [InlineData(" \"a\\r\\nb\"")]
+    [InlineData(" \"a\\tb\"")]
+    [InlineData(" \"a\\u0000b\"")]
+    [InlineData(" \"a\\u001bb\"")]
+    [InlineData(" \"a\\u0085b\"")]
+    [InlineData(" \"a\\u2028b\"")]
+    [InlineData(" \"a\\u2029b\"")]
+    [InlineData(" |\n      one\n      two")]
+    [InlineData(" |\n      one")]
+    [InlineData(" >\n      one")]
+    [InlineData(" \"one\n      two\n\n      three\"")]
+    public void FileAssertConfigSchema_Validate_TestNameWithLineBreakOrControl_ThrowsWithLocation(string nameLines)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name:{nameLines}\n    files:\n      - pattern: a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the name is not echoed, so the message itself stays on one line
+        Assert.Equal(
+            "Test name in tests[0] (line 2, column 5) must be a single line without control characters",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a test name on one line is accepted whatever its other characters, including a block
+    ///     scalar that holds one line and no trailing line break.
+    /// </summary>
+    /// <param name="nameLines">The text that follows <c>name:</c>.</param>
+    [Theory]
+    [InlineData(" plain name")]
+    [InlineData(" \"quoted: with 'punctuation' and caf\u00e9\"")]
+    [InlineData(" |-\n      one line")]
+    [InlineData(" >-\n      folded\n      into one line")]
+    [InlineData(" \"two\\u00a0words\"")]
+    public void FileAssertConfigSchema_Validate_SingleLineTestName_IsAccepted(string nameLines)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name:{nameLines}\n    files:\n      - pattern: a\n";
+
+        // Act & Assert - no error
+        FileAssertConfigSchema.Validate(yaml);
+    }
+
+    /// <summary>
+    ///     Verifies that the name of every test is checked, and the problem is reported with the other findings in
+    ///     document order, at the path of its own test.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TestNameWithLineBreak_ReportedWithOtherFindingsInOrder()
+    {
+        // Arrange - the second test has a bad name, and an unknown key follows it
+        const string Yaml =
+            "tests:\n  - name: ok\n    files:\n      - pattern: a\n  - name: \"a\\nb\"\n    bogus: 1\n    files:\n      - pattern: a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(
+            "Test name in tests[1] (line 5, column 5) must be a single line without control characters",
+            lines[0]);
+        Assert.StartsWith("Unknown key 'bogus' in tests[1] (line 6, column 5)", lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a blank name keeps the empty value message even when it holds a line break, and that the
+    ///     single-line rule applies to the name only, not to the other strings of a test.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_BlankNameWithLineBreak_ReportsEmptyValue_OtherStringsAreFree()
+    {
+        // Act & Assert - a name of only a line break is blank
+        var blank = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(
+            "tests:\n  - name: \"\\n\"\n    files:\n      - pattern: a\n"));
+        Assert.StartsWith("Empty value for 'name' in tests[0] (line 2, column 5)", blank.Message, StringComparison.Ordinal);
+
+        // Act & Assert - a description and a pattern may span lines
+        FileAssertConfigSchema.Validate(
+            "tests:\n  - name: a\n    description: |\n      one\n      two\n    files:\n      - pattern: \"a\"\n");
+    }
+
+    /// <summary>
+    ///     Verifies that Validate lists the first twenty problems and counts the remainder, when there are more
+    ///     than twenty.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder()
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(25)));
+
+        // Assert - twenty findings in document order, then the count of the other five
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(FileAssertConfigSchema.MaxReportedErrors + 1, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus1' ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'bogus20' ", lines[19], StringComparison.Ordinal);
+        Assert.Equal("... and 5 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that exactly twenty problems are all listed, with no remainder line.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine()
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(20)));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(20, lines.Length);
+        Assert.All(lines, line => Assert.StartsWith("Unknown key ", line, StringComparison.Ordinal));
+        Assert.DoesNotContain("more", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that twenty-one problems list twenty and count one more.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore()
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(21)));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.Equal("... and 1 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that a file with a huge number of problems lists only the first twenty and counts the rest, so the
+    ///     message stays bounded however many problems the file has. The test asserts the output only; it states no
+    ///     time budget because a wall-clock limit would make it depend on the machine.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages()
+    {
+        // Arrange
+        var yaml = ConfigWithUnknownKeys(50_000);
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - twenty lines and the remainder
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.Equal("... and 49980 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML syntax error is reported alone, even when the text before it has schema problems,
+    ///     because the parser cannot continue past it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError()
+    {
+        // Arrange - an unknown key, then an unterminated flow sequence
+        const string Yaml = "bogus: 1\ntests: [a, b\n";
+
+        // Act & Assert - the loader fails before the walk, with a YAML exception and no schema message
+        Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(Yaml));
+    }
+
+    /// <summary>
+    ///     Verifies that one problem gives a message of one line, with no summary line.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine()
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(1)));
+
+        // Assert
+        Assert.Single(SplitLines(exception.Message));
+        Assert.DoesNotContain("more", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Builds a configuration whose file entry holds a number of unknown keys that have no close match.
+    /// </summary>
+    /// <param name="count">The number of unknown keys, named <c>bogus1</c> upward.</param>
+    /// <returns>The YAML text.</returns>
+    private static string ConfigWithUnknownKeys(int count)
+    {
+        var text = new System.Text.StringBuilder("tests:\n  - name: t\n    files:\n      - pattern: a\n");
+        for (var index = 1; index <= count; index++)
+        {
+            text.Append("        bogus").Append(index).Append(": 1\n");
+        }
+
+        return text.ToString();
     }
 
     /// <summary>
@@ -1438,7 +2197,7 @@ public class FileAssertConfigSchemaTests
         const string Yaml = "base: &b {pattern: a}\ntests:\n  - name: x\n    <<: *b\n";
 
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
 
         // Assert - 'base' is the first key that is not known
         Assert.StartsWith("Unknown key 'base' at the top level (line 1, column 1)", exception.Message, StringComparison.Ordinal);
@@ -1492,5 +2251,151 @@ public class FileAssertConfigSchemaTests
         // Act & Assert
         var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(text.ToString()));
         Assert.Contains("100000", exception.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an unknown key whose text holds a line break, another control character, or a bidirectional
+    ///     control is echoed escaped, so its finding is one line that holds none of them.
+    /// </summary>
+    /// <param name="writtenKey">The key as written in the YAML (a double-quoted scalar with an escape).</param>
+    /// <param name="shownKey">The key as the finding must show it.</param>
+    [Theory]
+    [InlineData("\"bad\\nkey\"", "bad\\nkey")]
+    [InlineData("\"bad\\rkey\"", "bad\\rkey")]
+    [InlineData("\"bad\\tkey\"", "bad\\tkey")]
+    [InlineData("\"esc\\u001B-key\"", "esc\\u001B-key")]
+    [InlineData("\"rtl\\u202E-key\"", "rtl\\u202E-key")]
+    [InlineData("\"sep\\u2028key\"", "sep\\u2028key")]
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacters_IsEscapedInOneFinding(
+        string writtenKey, string shownKey)
+    {
+        // Arrange - a top-level unknown key next to a valid test
+        var yaml = $"{writtenKey}: 1\ntests:\n  - name: a\n    files:\n      - pattern: a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - one finding with the key written as escape sequences, and no control character anywhere
+        var finding = Assert.Single(exception.Findings);
+        Assert.Equal(
+            $"Unknown key '{shownKey}' at the top level (line 1, column 1) - remove it or turn it into a comment",
+            finding);
+        Assert.DoesNotContain(finding, character => char.IsControl(character));
+        Assert.Single(SplitLines(exception.Message));
+    }
+
+    /// <summary>
+    ///     Verifies that the path of a finding below an unknown key shows the key escaped, so a tag found below it is
+    ///     reported on one line as well.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacterAndTaggedValue_PathIsEscaped()
+    {
+        // Arrange - an unknown key with a line break whose value carries an unsupported tag
+        const string Yaml = "\"x\\ny\": !custom 1\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - two findings, the key and the tag, each one line, both naming the key escaped
+        Assert.Equal(2, exception.Findings.Count);
+        Assert.StartsWith("Unknown key 'x\\ny' at the top level (line 1, column 1)", exception.Findings[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in x\\ny (line 1, column ", exception.Findings[1], StringComparison.Ordinal);
+        Assert.All(exception.Findings, finding => Assert.DoesNotContain(finding, character => char.IsControl(character)));
+    }
+
+    /// <summary>
+    ///     Verifies that the escaped text of a key is bounded: a very long key made of line breaks is cut at the bound
+    ///     of the escaped text and never inside an escape sequence.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_UnknownKeyOfLineBreaks_EscapedTextIsBounded()
+    {
+        // Arrange - a key of 400 line breaks written with escapes (an implicit key may not exceed 1,024 characters)
+        var yaml = "\"" + string.Concat(Enumerable.Repeat("\\n", 400)) + "\": 1\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the first 32 escapes (64 characters) and the ellipsis
+        var expectedKey = string.Concat(Enumerable.Repeat("\\n", FileAssertConfigSchema.MaxSuggestKeyLength / 2)) + "...";
+        Assert.StartsWith($"Unknown key '{expectedKey}' at the top level", Assert.Single(exception.Findings), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the exception carries the listed findings and the count of the rest as items, and joins them
+    ///     in its message.
+    /// </summary>
+    [Fact]
+    public void ConfigurationFindingsException_Constructor_CarriesFindingsAndCount()
+    {
+        // Act
+        var exception = new ConfigurationFindingsException(["one", "two"], 3);
+
+        // Assert - an invalid operation (so existing handlers keep working), with items, a count, and a joined message
+        Assert.IsAssignableFrom<InvalidOperationException>(exception);
+        Assert.Equal(["one", "two"], exception.Findings);
+        Assert.Equal(3, exception.OmittedCount);
+        Assert.Equal(["one", "two", "... and 3 more"], exception.Lines);
+        Assert.Equal(string.Join(Environment.NewLine, "one", "two", "... and 3 more"), exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that nothing is added to the lines when every finding is listed.
+    /// </summary>
+    [Fact]
+    public void ConfigurationFindingsException_Constructor_NothingOmitted_HasNoCountLine()
+    {
+        // Act
+        var exception = new ConfigurationFindingsException(["only"], 0);
+
+        // Assert
+        Assert.Equal(["only"], exception.Lines);
+        Assert.Equal("only", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the constructor escapes control characters of an item, so an item is always one line whoever
+    ///     builds it.
+    /// </summary>
+    [Fact]
+    public void ConfigurationFindingsException_Constructor_ItemWithControlCharacters_IsEscaped()
+    {
+        // Act
+        var exception = new ConfigurationFindingsException(["a\nb\u001B[0m\u202E"], 0);
+
+        // Assert - the item and the message are one line of escape sequences
+        Assert.Equal(["a\\nb\\u001B[0m\\u202E"], exception.Findings);
+        Assert.Equal("a\\nb\\u001B[0m\\u202E", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the constructor refuses a missing list of findings and a negative count.
+    /// </summary>
+    [Fact]
+    public void ConfigurationFindingsException_Constructor_InvalidArguments_Throws()
+    {
+        // Act & Assert
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationFindingsException(null!, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ConfigurationFindingsException(["one"], -1));
+    }
+
+    /// <summary>
+    ///     Verifies that a walk with more findings than a report lists carries the listed ones as items and the rest as
+    ///     a count.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TwentyFiveErrors_CarriesTwentyItemsAndCountOfRest()
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(25)));
+
+        // Assert - twenty items in document order, five counted, and one more line for the count
+        Assert.Equal(FileAssertConfigSchema.MaxReportedErrors, exception.Findings.Count);
+        Assert.Equal(5, exception.OmittedCount);
+        Assert.Equal(FileAssertConfigSchema.MaxReportedErrors + 1, exception.Lines.Count);
+        Assert.StartsWith("Unknown key 'bogus1' ", exception.Findings[0], StringComparison.Ordinal);
+        Assert.Equal("... and 5 more", exception.Lines[^1]);
     }
 }

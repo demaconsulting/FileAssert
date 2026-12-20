@@ -27,4 +27,7 @@ package FileAssert_FileAssertConfig {
 
     // Serializes the assertion results to the TRX or JUnit results file
     dependency FileAssertConfig to OtsDependencies::TestResults;
+
+    // Escapes a filter and a file path from the command line that an error echoes
+    dependency FileAssertConfig to FileAssert_MessageText::MessageText;
 }

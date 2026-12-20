@@ -122,6 +122,49 @@ filter selects does not; exit code is 1.
 
 **Expected**: The results file is still written.
 
+##### FileAssertConfig_Run_FilterWithControlCharacters_ErrorEscapesIt
+
+**Scenario**: `Run` is called with the filter `bad`, a line feed, `\u001B[0m`, and a right-to-left override, which
+selects no test.
+
+**Expected**: The log holds exactly one `no test matches` line,
+`Error: no test matches 'bad\n\u001B[0m\u202E'`, and neither the escape character nor the override.
+
+**Boundary / error path**: A filter from the command line is echoed escaped.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
+##### FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue
+
+**Scenario**: A test with a 300-character name is run with a filter that differs from the name in its last character,
+and then with a filter equal to the full name.
+
+**Expected**: The first run reports `Error: no test matches '<first 200 characters>...'` and the log holds no longer run
+of the name; the second run selects the test, so no such error is reported and the exit code is 0.
+
+**Boundary / error path**: A filter longer than the display bound; matching uses the full value.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
+##### FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded
+
+**Scenario**: `ReadFromFile` is called with a path of more than 700 characters that names no file.
+
+**Expected**: The `FileNotFoundException` message is `Configuration file not found: ` followed by the first
+`MessageText.MaxPathLength` (512) characters of the path and `...`.
+
+**Boundary / error path**: A path longer than the path bound.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
+##### FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath
+
+**Scenario**: `ReadFromFile` is called with a path that holds an escape character and names no file.
+
+**Expected**: The `FileNotFoundException` message ends with `missing\u001B.yaml`, written with the escape as text.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
 ##### FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
 
 **Scenario**: `ReadFromFile` is called with a file that has content but no `tests` key.
@@ -173,13 +216,24 @@ tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or re
 
 **Boundary / error path**: A key that the deserializer reads as an absent key.
 
-##### FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+##### FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsBothInDocumentOrder
 
 **Scenario**: `ReadFromFile` is called with two files: one whose entry has `pdf: {}` before a misspelled key,
 and one with the misspelled key before `pdf: {}`.
 
-**Expected**: The first file reports `Empty section 'pdf'`; the second reports `Unknown key 'szie'`. The one that
-comes first in the document wins.
+**Expected**: Each file reports both problems in a two-line message, in the order of the file: the first file
+`Empty section 'pdf'` then `Unknown key 'szie'`, the second the reverse.
+
+##### FileAssertConfig_Parse_SeveralSchemaErrors_ThrowsOneMessageWithEveryError
+
+**Scenario**: `Parse` is called with a text that has the misspelled top-level key `teests` and two other unknown keys,
+and no `tests`.
+
+**Expected**: One `InvalidOperationException` whose three lines are the three unknown keys, the first with the
+suggestion `tests` and the other two with the advice to remove the key or turn it into a comment; the missing tests
+list is not reported, because the schema check comes first.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-StrictRead`.
 
 ##### FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
 
@@ -375,7 +429,8 @@ temporary `.xml` path, and at least one assertion fails.
 **Scenario**: `FileAssertConfig.Run` is called with a silent context whose `ResultsFile` is a `.trx`
 path, for one test whose text assertion fails.
 
-**Expected**: The exit code is 1, and the `<Message>` of the TRX `<Output>` contains the error message
+**Expected**: The exit code is 1, and the `<Message>` of the TRX `<Output>` starts with the failure header
+(`Test 'LicenseCheck' failed`) and contains the error message
 the context recorded for the test, which names the missing text.
 
 **Boundary / error path**: The silent flag does not remove the message from the file.
@@ -385,7 +440,27 @@ the context recorded for the test, which names the missing text.
 **Scenario**: The same failing test is run with a `.xml` results path.
 
 **Expected**: The exit code is 1, and the single `<failure>` element has a non-empty `message`
-attribute that contains the error message the context recorded for the test.
+attribute that contains the failure header and the error message the context recorded for the test.
+
+##### FileAssertConfig_Run_FailingDescribedTest_TrxMessageStartsWithDescriptionHeader
+
+**Scenario**: `FileAssertConfig.Run` is called with a silent context whose `ResultsFile` is a `.trx` path, for a
+failing test with a description and a passing test with a description.
+
+**Expected**: The exit code is 1 and one error is counted (the header is not an error). The `<Message>` of the failing
+result starts with `Test 'Failing' failed - description: The license header is present` on its own line followed by the
+error text; the passing result has no `<Message>`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsFailureMessages`.
+
+##### FileAssertConfig_Run_FailingDescribedTest_JUnitMessageCarriesDescriptionHeader
+
+**Scenario**: The failing described test is run with a `.xml` results path.
+
+**Expected**: The exit code is 1, and the `<failure>` element's message (and text) contains `Test 'Failing' failed -
+description: The license header is present`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-ResultsFailureMessages`.
 
 ##### FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
 
@@ -436,3 +511,20 @@ of an existing file.
 assertion configuration (pages, metadata, text rules).
 
 **Expected**: The PDF assertion config is correctly deserialized with all fields populated.
+
+##### FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText
+
+**Scenario**: `FileAssertConfig.ReadFromFile` is called with a YAML file whose first test has a folded double-quoted
+description over two lines and whose second test has a `|` block scalar description.
+
+**Expected**: The first description is `First part and second part`, and the second holds its two lines.
+
+**Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.
+
+##### FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull
+
+**Scenario**: `FileAssertConfig.Parse` is called with a configuration whose tests have no `description`.
+
+**Expected**: Every test has a `null` description.
+
+**Requirement coverage**: `FileAssert-FileAssertData-TestDescription`.

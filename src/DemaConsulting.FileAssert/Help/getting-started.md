@@ -49,6 +49,7 @@ examples:
     content: |
       tests:
         - name: Report
+          description: The build report is generated and says that the build passed
           tags:
             - docs
           files:
@@ -83,12 +84,14 @@ that matches nothing, is a failure too.
    ```
 
 2. Write a test suite named fileassert.yaml (full file: [[#first]]). Each
-   test has a `name` and a list of `files` entries; each entry has a
-   `pattern` and the checks that the matching files must pass (more in
-   [[configuration]]).
+   test has a `name`, an optional `description`, and a list of `files`
+   entries; each entry has a `pattern` and the checks that the matching
+   files must pass (more in [[configuration]]).
 
-3. Run it. A passing run prints only the banner and exits 0; every failed
-   assertion prints one line, and the run exits 1:
+3. Run it. A passing run prints only the banner and exits 0. A failed test
+   prints one header line, `Test 'NAME' failed` followed by
+   ` - description: ...` when the test has a description, and then one line
+   for every failed assertion; the run exits 1:
 
    ```shell
    dotnet {{tool}} --config fileassert.yaml

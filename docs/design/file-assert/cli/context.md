@@ -25,7 +25,7 @@ provides a unified interface for writing output and errors throughout the tool's
 | `Filters` | `IReadOnlyList<string>` | Positional arguments treated as test name or tag filters. |
 | `ExitCode` | `int` | Returns `1` if any errors have been reported; otherwise `0`. |
 | `ErrorCount` | `int` | Monotonically increasing count of `WriteError` calls. |
-| `ErrorMessages` | `IReadOnlyList<string>` | Every `WriteError` message, in the order reported. |
+| `ErrorMessages` | `IReadOnlyList<string>` | Every `WriteError` and `WriteErrorNote` message, in the order reported. |
 | `OutputLines` | `IReadOnlyList<string>` | Every `WriteLine` message, in the order written. |
 
 ##### Factory Method
@@ -49,17 +49,21 @@ code 1. Returns the fully initialized `Context` instance.
 ```csharp
 public void WriteLine(string message)
 public void WriteError(string message)
+public void WriteErrorNote(string message)
 public void WriteWarning(string message)
 ```
 
 `WriteLine` writes to stdout and the log file (unless `--silent` suppresses console output).
 `WriteError` sets the internal error flag, writes to stderr in red (unless silent), and writes
-to the log file. `WriteWarning` writes `Warning: ` followed by the message to stderr in yellow
+to the log file. `WriteErrorNote` writes a line of failure output that is not an error (the failure header of a
+test) the same way, through one private helper shared with `WriteError`, but touches neither the error flag nor
+the error count, so it cannot change the exit code or a per-test outcome. `WriteWarning` writes `Warning: ` followed
+by the message to stderr in yellow
 (unless silent) and to the log file; it does not set the error flag or change the error count, so
-the exit code is unaffected. `WriteLine` and `WriteError` also append the message, unchanged, to
-`OutputLines` and `ErrorMessages`, whether or not `--silent` is set, so a caller can read back what
-was reported while one test ran. A warning is not recorded there and is not written to the results
-file, which reports test outcomes.
+the exit code is unaffected. `WriteLine` appends the message, unchanged, to `OutputLines`, and `WriteError` and
+`WriteErrorNote` append it, unchanged, to `ErrorMessages`, whether or not `--silent` is set, so a caller can read back
+what was reported while one test ran (a note comes before the errors it introduces). A warning is not recorded there
+and is not written to the results file, which reports test outcomes.
 
 ##### Argument Parsing
 
@@ -73,7 +77,12 @@ The private nested class `ArgumentParser` processes each argument in order:
   rather than a log file named `--silent`; any other value, including one that starts with `-`, is
   accepted.
 - The `--depth` argument additionally validates that the value is an integer between 1 and 6.
-- Unknown flag arguments (starting with `-`) throw `ArgumentException` ("Unsupported argument '{arg}'").
+- Unknown flag arguments (starting with `-`) throw `ArgumentException` ("Unsupported argument '{arg}'"); the argument
+  comes from the command line, so it is escaped and bounded to 200 characters by `MessageText.Sanitize` (a line break,
+  an escape character, or a bidirectional control is written as `\n` or `\uXXXX`, and a longer text ends with `...`).
+  The path of a log file that cannot be opened is escaped in its message in the same way and bounded to
+  `MessageText.MaxPathLength` (512) characters. Only the message is bounded; the argument itself is used as it was
+  given.
 - All other arguments are accumulated in the `Filters` list.
 - Every `ArgumentException` is created without a parameter name, so its message is exactly the text
   above with no `(Parameter 'args')` suffix when `Program` prints it.
@@ -97,6 +106,11 @@ The private nested class `ArgumentParser` processes each argument in order:
   written, so they carry exactly the text of the console and the log: the assertion units already keep secrets such as a
   PDF password out of every message, so the record holds none either. Recording does not depend on `--silent`, which
   only hides the console.
+- **Error notes are failure output that is not an error**: The header that introduces a failed test belongs to the
+  failure report, so it follows `--silent` and `--log` and is recorded with the errors for the results file, but it is
+  not a failure of its own. `WriteErrorNote` therefore records and emits like `WriteError` (one shared private helper
+  writes the red console line and the log line) without setting `_hasErrors` or counting `_errorCount`, so the exit
+  code and the per-test outcome, which are derived from the error count, are unchanged.
 - **Warnings never affect the exit code**: `WriteWarning` touches neither the error flag nor
   the error count, so a notice cannot fail a run or a named test. The `Warning: ` prefix is added by `Context` so every
   warning is labeled the same way and the log tells it from an error. Warnings go to stderr like errors, so stdout stays
@@ -116,7 +130,7 @@ to the console.
 | `_logWriter` | `StreamWriter?` | Open log-file stream; `null` when `--log` was not specified. |
 | `_hasErrors` | `bool` | Set on the first `WriteError` call; drives `ExitCode`. |
 | `_errorCount` | `int` | Monotonically increasing count of `WriteError` calls. |
-| `_errorMessages` | `List<string>` | Messages passed to `WriteError`, in order. |
+| `_errorMessages` | `List<string>` | Messages passed to `WriteError` and `WriteErrorNote`, in order. |
 | `_outputLines` | `List<string>` | Messages passed to `WriteLine`, in order. |
 | `Version` | `bool` | `true` when `--version` / `-v` is present. |
 | `Help` | `bool` | `true` when `--help` / `-h` / `-?` is present. |
@@ -137,6 +151,7 @@ to the console.
 | `Context.Create(string[])` | Factory: parses args, opens log file, returns initialized instance. |
 | `WriteLine(string)` | Writes to stdout (unless silent) and log file. |
 | `WriteError(string)` | Sets error flag and counter; writes to stderr/log (unless silent). |
+| `WriteErrorNote(string)` | Records and writes like an error; sets no error flag and no counter. |
 | `WriteWarning(string)` | Writes `Warning: ` and the message to stderr/log (unless silent); no error state. |
 | `Dispose()` | Closes and disposes the log-file stream writer. |
 | `ArgumentParser.ParseArguments(string[])` | Inner class: translates argument array into named parser state. |

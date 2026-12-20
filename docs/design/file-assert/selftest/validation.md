@@ -11,14 +11,16 @@ file.
 
 #### Class Structure
 
-`Validation` is implemented as a `partial class` spread across 11 source files:
+`Validation` is implemented as a `partial class` spread across 12 source files:
 `Validation.cs`, `ValidationFile.cs`, `ValidationText.cs`, `ValidationHtml.cs`,
 `ValidationXml.cs`, `ValidationYaml.cs`, `ValidationJson.cs`, `ValidationPdf.cs`,
-`ValidationZip.cs`, `ValidationNothingChecked.cs`, and `ValidationInvalidConfig.cs`. The orchestrating
+`ValidationZip.cs`, `ValidationNothingChecked.cs`, `ValidationInvalidConfig.cs`, and `ValidationDescription.cs`. The
+orchestrating
 `Run()` method and shared utilities remain in `Validation.cs`; each per-type test method lives in its own
 file, the five tests for runs that must fail because nothing was checked share
-`ValidationNothingChecked.cs`, and the three tests for configuration that must be rejected share
-`ValidationInvalidConfig.cs`.
+`ValidationNothingChecked.cs`, the three tests for configuration that must be rejected share
+`ValidationInvalidConfig.cs`, and the test for the failure header and the description of a test is in
+`ValidationDescription.cs`.
 
 ##### Run Method
 
@@ -59,7 +61,7 @@ Entry point for self-validation. Executes the following steps:
 | `FileAssert_UnknownKey` |
 | `FileAssert_MultiKeyRule` |
 | `FileAssert_EmptySection` |
-
+| `FileAssert_TestDescription` |
 The first eleven tests exercise success paths. The next five expect the run to fail with exit code 1 and to
 write a specific message, which proves that a run that checks nothing is not reported as a pass:
 
@@ -77,15 +79,25 @@ write a specific message, which proves that a run that checks nothing is not rep
 The last three expect the run to fail for configuration that the tool would otherwise ignore:
 
 - `FileAssert_UnknownKey`: a misspelled `szie` in a file entry fails with
-  `Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, and a file
+  `Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, a file
   whose only key is the misspelled `teests` fails with
   `Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?`, which proves that the
-  unknown key is reported before the missing `tests` list.
+  unknown key is reported before the missing `tests` list, and a file entry with both `szie` and a
+  `description` fails with two lines, `Error: ` before each, the second being
+  `Unknown key 'description' in tests[0].files[0] (line 6, column 9) - remove it or turn it into a comment`, which
+  proves that every problem is reported, in order, and the advice for a key with no close match.
 - `FileAssert_MultiKeyRule`: a text rule with `contains` and `matches`, in either order, fails with
   `Rule must specify only one key, but specifies 'contains' and 'matches'`.
 - `FileAssert_EmptySection`: `text:` with no value fails with
   `Empty section 'text' in tests[0].files[0] (line 5, column 9)`, and `pdf: {}` fails with
   `Empty section 'pdf' in tests[0].files[0] (line 5, column 9)`.
+
+One more test checks the failure header of a test (`ValidationDescription.cs`):
+
+- `FileAssert_TestDescription`: a failing test with a `description` fails with
+  `Test 'FileAssert_TestDescription_Described' failed - description: The present file is at least 1000 bytes`, a failing
+  test without one fails with `Test 'FileAssert_TestDescription_Plain' failed` on a line of its own, and a passing test
+  writes no `failed` text and exits 0.
 
 Each test is dispatched via `RunValidationTest`, which handles the common boilerplate:
 
@@ -140,7 +152,8 @@ private static string? RunExpectingFailure(string[] args, string expectedText, s
 
 `RunCapturing` runs `Program.Run` in-process with `--silent` and a log file, and returns the exit code and the
 text that the run wrote. An expected failure that escapes `Program.Run` (see `Program.IsExpectedError`) is
-mapped the way `Program.Main` maps it: exit code 1 and an `Error: ` line from `Program.DescribeError`, so a
+mapped the way `Program.Main` maps it: exit code 1 and the `Error: ` lines of `Program.FormatError` (one for every
+line of the message), so a
 load-time error such as an empty suite is seen the way a user sees it. `RunExpectingFailure` returns `null`
 when the run exits with code 1 and its text contains `expectedText`, and otherwise a message that starts
 with `scenario`. The tests that expect a failure are built on it.
@@ -211,6 +224,8 @@ width of the value column of the information table.
 | `RunUnknownKeyTest(Context, TestResults)` *(private)* |
 | `RunMultiKeyRuleTest(Context, TestResults)` *(private)* |
 | `RunEmptySectionTest(Context, TestResults)` *(private)* |
+| `RunTestDescriptionTest(Context, TestResults)` *(private)* |
+| `RunExpectingNoHeader(string, string)` *(private)* |
 | `RunCapturing(string[])` *(private)* |
 | `RunExpectingFailure(string[], string, string)` *(private)* |
 | `RunValidationTest(Context, TestResults, string, Func<string?>)` *(private)* |

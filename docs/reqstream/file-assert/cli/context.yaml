@@ -46,6 +46,18 @@ sections:
                   - Context_Create_LogFlag_WithoutValue_ThrowsArgumentException
                   - Context_Create_ResultsFlag_WithoutValue_ThrowsArgumentException
 
+              - id: FileAssert-Context-EscapedArgument
+                title: |
+                  The Context class shall escape and bound, with the shared MessageText class, the unsupported
+                  argument and the log file path that it names in an error.
+                justification: |
+                  An argument and a path come from the command line, where a line break or an escape sequence
+                  can be written, and that can be very long. Escaping and bounding them keeps the error one short
+                  line that cannot forge another.
+                tests:
+                  - Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
+                  - Context_Create_OversizedUnknownArgument_MessageIsBounded
+
               - id: FileAssert-Context-Output
                 title: The Context class shall write output to the console and optionally to a log file.
                 justification: |
@@ -174,6 +186,24 @@ sections:
                 tests:
                   - Context_Messages_Silent_AreRecordedInOrder
                   - Context_Messages_Warning_IsNotRecorded
+
+              - id: FileAssert-Context-ErrorNote
+                title: |
+                  The Context class shall write an error note to the error console unless the silent flag
+                  is set and to the log file, and record it with the error messages, without marking the
+                  context as having errors, counting it as an error, or recording it as output.
+                justification: |
+                  A failed test is introduced by a header that is part of the failure report but is not
+                  a failure itself. The header must follow the silent flag and the log file like the
+                  errors it introduces, and be recorded with them so the results file carries it, yet it
+                  must not change the exit code or the per-test outcome, which are derived from the
+                  error count.
+                tests:
+                  - Context_WriteErrorNote_NotSilent_WritesToErrorConsole
+                  - Context_WriteErrorNote_Silent_DoesNotWriteToConsole
+                  - Context_WriteErrorNote_WritesToLogFile
+                  - Context_WriteErrorNote_DoesNotChangeExitCodeOrErrorCount
+                  - Context_WriteErrorNote_IsRecordedInErrorMessagesAndNotOutputLines
 
               - id: FileAssert-Context-Depth
                 title: The Context class shall parse a --depth argument between 1 and 6 for markdown heading depth.

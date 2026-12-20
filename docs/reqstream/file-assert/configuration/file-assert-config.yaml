@@ -60,29 +60,30 @@ sections:
 
               - id: FileAssert-FileAssertConfig-StrictRead
                 title: |
-                  The FileAssertConfig class shall reject an unknown key when the file is loaded, before it
-                  reports a missing or empty tests list.
+                  The FileAssertConfig class shall reject every unknown key when the file is loaded, in one
+                  error that lists them in document order, before it reports a missing or empty tests list.
                 justification: |
                   A key that the deserializer would ignore silently must never reach the test hierarchy.
                   Checking the keys first also means that a misspelled top-level key, which leaves the
                   file without a tests key, is reported as the misspelling that it is and not as an empty
-                  suite.
+                  suite, and reporting all of them lets one run show the whole job.
                 tests:
                   - FileAssertConfig_ReadFromFile_UnknownKey_ThrowsWithPathAndLocation
                   - FileAssertConfig_ReadFromFile_MisspelledTests_ReportsUnknownKeyNotMissingTests
+                  - FileAssertConfig_Parse_SeveralSchemaErrors_ThrowsOneMessageWithEveryError
 
               - id: FileAssert-FileAssertConfig-EmptySections
                 title: |
                   The FileAssertConfig class shall reject a section, key, or list item written with nothing
-                  in it when the file is loaded, and report the first problem in document order, whether
+                  in it when the file is loaded, and report every problem in document order, whether
                   it is an empty section or an unknown key.
                 justification: |
                   An empty section must never reach the test hierarchy, where it would be indistinguishable
-                  from an absent key. The file order decides which of two mistakes is reported first, so
-                  the message is predictable.
+                  from an absent key. The file order decides the order of the lines when there are several
+                  mistakes, so the message is predictable.
                 tests:
                   - FileAssertConfig_ReadFromFile_EmptySection_ThrowsWithPathAndLocation
-                  - FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+                  - FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsBothInDocumentOrder
                   - FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
                   - FileAssertConfig_ReadFromFile_NullScalar_ThrowsNoValueWithLocation
                   - FileAssertConfig_ReadFromFile_BlankString_ThrowsEmptyValueWithLocation
@@ -131,6 +132,22 @@ sections:
                   - FileAssertConfig_Run_NonMatchingTag_WritesError
                   - FileAssertConfig_Run_NonMatchingFilter_StillWritesResultsFile
 
+              - id: FileAssert-FileAssertConfig-EscapedCommandLineText
+                title: |
+                  The FileAssertConfig class shall escape and bound, with the shared MessageText class, a filter that
+                  selects no test and the path of a configuration file that does not exist when it names them in
+                  an error, so that the error is one line of bounded length, while filtering uses the full filter.
+                justification: |
+                  A filter and a path come from the command line, where a line break or an escape sequence can be
+                  written. Echoed as they are, they would start a line of their own in the log or move the
+                  cursor of a terminal, or flood the log with a very long value. Escaping and bounding them keeps the error one
+                  short readable line.
+                tests:
+                  - FileAssertConfig_Run_FilterWithControlCharacters_ErrorEscapesIt
+                  - FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath
+                  - FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue
+                  - FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded
+
               - id: FileAssert-FileAssertConfig-ResultsTrx
                 title: |
                   The FileAssertConfig class shall write per-test pass/fail results to a TRX file
@@ -164,13 +181,15 @@ sections:
               - id: FileAssert-FileAssertConfig-ResultsFailureMessages
                 title: |
                   The FileAssertConfig class shall record, for each test in the results file, the error
-                  messages raised while that test ran as its failure message, and its output as the
-                  captured output of the test.
+                  messages raised while that test ran as its failure message, including the failure header
+                  that introduces them, and its output as the captured output of the test.
                 justification: |
                   A failed test with an empty failure forces the reader of a CI test report to open the
                   log to find the cause. Taking the messages the test reported, and only those, puts the
                   reason beside the failed test in both the TRX and the JUnit file. The messages are the
                   ones the assertion units already keep free of secrets, and the exit code is unchanged.
+                  The failure header is recorded with them, so the name and the description of the test
+                  are the first line of its failure message, with no change to the format of either file.
                 children:
                   - FileAssert-Context-MessageRecord
                 tests:
@@ -178,6 +197,8 @@ sections:
                   - FileAssertConfig_Run_FailingTest_WritesFailureMessageToJUnit
                   - FileAssertConfig_Run_MixedTests_MessagesBelongToTheirTest
                   - FileAssertConfig_CreateResult_OutputLines_AreSerializedAsStandardOutput
+                  - FileAssertConfig_Run_FailingDescribedTest_TrxMessageStartsWithDescriptionHeader
+                  - FileAssertConfig_Run_FailingDescribedTest_JUnitMessageCarriesDescriptionHeader
 
               - id: FileAssert-FileAssertConfig-ResultsFolder
                 title: >-

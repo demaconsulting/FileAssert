@@ -69,6 +69,35 @@ sections:
               - Cli_OutputPipeline_WithLogPathAndSilentFlag_WritesMessagesToLogFile
               - Cli_OutputPipeline_WithoutSilentFlag_WritesMessagesToConsole
 
+          - id: FileAssert-Cli-ErrorNotes
+            title: |
+              The Cli subsystem shall report a line of failure output that is not an error, such as the
+              header of a failed test, through the same pipeline as errors, without changing the exit
+              code or the error count.
+            justification: |
+              The header that introduces a failed test belongs to the failure report: it must be hidden
+              by the silent flag, written to the log file, and recorded with the error messages for the
+              results file, like the errors it introduces. It is not a failure of its own, so it must not
+              change the exit code that CI/CD pipelines rely on.
+            children:
+              - FileAssert-Context-ErrorNote
+              - FileAssert-IContext-ErrorNote
+            tests:
+              - Cli_ErrorNote_FollowsSilentAndLog_AndDoesNotFailRun
+
+          - id: FileAssert-Cli-EscapedArgument
+            title: |
+              The Cli subsystem shall echo an argument that it rejects with control characters and
+              bidirectional controls escaped and long text bounded, so that the error is one short line.
+            justification: |
+              An argument comes from the command line, where a line break or an escape sequence can be
+              written, so an error that echoed it as it is would forge a line or disguise itself. Escaping
+              it keeps the error one readable line.
+            children:
+              - FileAssert-Context-EscapedArgument
+            tests:
+              - Cli_UnsupportedArgumentWithControlCharacters_MessageIsEscaped
+
           - id: FileAssert-Cli-HelpTopics
             title: The Cli subsystem shall answer the `help` command from built-in help cards.
             justification: |

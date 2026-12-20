@@ -72,6 +72,28 @@ internal sealed class BlankValueAttribute : Attribute
 }
 
 /// <summary>
+///     Marks a string property of a data transfer object whose value must stay on one line and hold no control
+///     character; the schema walk reports a value that does with the line and column of its key.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+internal sealed class SingleLineValueAttribute : Attribute
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="SingleLineValueAttribute"/> class.
+    /// </summary>
+    /// <param name="subject">What the value is, as the error message names it (for example <c>Test name</c>).</param>
+    public SingleLineValueAttribute(string subject)
+    {
+        Subject = subject;
+    }
+
+    /// <summary>
+    ///     Gets what the value is, as the error message names it.
+    /// </summary>
+    public string Subject { get; }
+}
+
+/// <summary>
 ///     YAML data transfer object representing a single file assertion rule.
 /// </summary>
 /// <remarks>
@@ -527,10 +549,17 @@ internal sealed class FileAssertQueryData
 internal sealed class FileAssertTestData
 {
     /// <summary>
-    ///     Gets or sets the name of this test.
+    ///     Gets or sets the name of this test; it must be a single line without control characters.
     /// </summary>
     [JsonPropertyName("name")]
+    [SingleLineValue("Test name")]
     public string? Name { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the optional description of this test, shown when the test fails.
+    /// </summary>
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
     /// <summary>
     ///     Gets or sets the optional list of tags used for test filtering.

@@ -25,6 +25,7 @@ internal interface IContext
     void WriteError(string message);
     void WriteWarning(string message);
     void WriteUnexpectedError(string message) => WriteError(message);
+    void WriteErrorNote(string message) => WriteLine(message);
 }
 ```
 
@@ -34,10 +35,16 @@ internal interface IContext
 | `WriteError(string message)` | Writes an error message and marks the context as having errors. |
 | `WriteWarning(string message)` | Writes a warning message. Does not affect the error state or the exit code. |
 | `WriteUnexpectedError(string)` | Writes an error for a contained surprise; defaults to `WriteError`. |
+| `WriteErrorNote(string)` | Writes failure output that is not an error; defaults to `WriteLine`. |
 
 `WriteUnexpectedError` is a typed signal that the safety net of the failure containment uses. Its default
 implementation makes the output, the exit code, and the results identical to those of `WriteError`, so `Context` and
 the test doubles need no code; the fuzz harness overrides it to record that a defect was contained.
+
+`WriteErrorNote` carries a line that belongs to the report of a failure but is not an error, which today is the
+header that introduces a failed test (`FileAssertTest.Run`). `Context` overrides it to emit the line like an error
+(error console unless silent, log file, recorded messages) without marking an error or counting one. Its default
+implementation writes an ordinary line, so the test doubles and the fuzz harness need no code and no stub changes.
 
 #### Design Rationale
 

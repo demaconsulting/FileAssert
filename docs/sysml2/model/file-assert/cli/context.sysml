@@ -15,4 +15,7 @@ package FileAssert_Context {
 
     // Opens the log file as a replace-at-open stream, creating its missing folders
     dependency Context to FileAssert_PathHelpers::PathHelpers;
+
+    // Escapes the unsupported argument and the log file path that an error echoes
+    dependency Context to FileAssert_MessageText::MessageText;
 }

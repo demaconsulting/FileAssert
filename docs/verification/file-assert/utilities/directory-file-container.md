@@ -77,6 +77,16 @@ is called.
 
 **Expected**: Returns `5L`.
 
+##### DirectoryFileContainer_GetDisplayPath_VeryLongPath_IsBoundedWithEllipsis
+
+**Scenario**: `GetDisplayPath` is called with a relative path of 700 characters.
+
+**Expected**: The first `MessageText.MaxPathLength` (512) characters of the full path, followed by `...`.
+
+**Boundary / error path**: A path longer than the display bound; only the displayed text is bounded.
+
+**Requirement coverage**: `FileAssert-DirectoryFileContainer-DisplayPath`.
+
 ##### DirectoryFileContainer_GetDisplayPath_RootEntry_ReturnsFullPath
 
 **Scenario**: `GetDisplayPath("report.pdf")` is called on a container with a known base path.

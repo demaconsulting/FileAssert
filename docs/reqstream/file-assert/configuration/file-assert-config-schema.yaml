@@ -14,28 +14,116 @@ sections:
             requirements:
               - id: FileAssert-FileAssertConfigSchema-UnknownKeys
                 title: |
-                  The FileAssertConfigSchema class shall report the first key of a configuration document
-                  that is not part of the schema, in document order, with its path and its line and column.
+                  The FileAssertConfigSchema class shall report every key of a configuration document that
+                  is not part of the schema, in document order, each with its path and its line and column.
                 justification: |
                   A misspelled key must be found where it is written, however deeply it is nested, so the
-                  message gives the full path from the top of the file and the position of the key. Only
-                  the first unknown key is reported so that the message stays short and the order of the
-                  file decides which mistake is fixed first.
+                  message gives the full path from the top of the file and the position of the key. Every
+                  unknown key is reported, and the order of the file decides the order of the lines, so one
+                  run shows all the mistakes to fix.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_UnknownKey_ThrowsWithPathLineAndColumn
-                  - FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion
                   - FileAssertConfigSchema_Validate_TopLevelUnknownKey_ThrowsAtTheTopLevel
                   - FileAssertConfigSchema_Validate_UnknownKeyInEveryBlock_ReportsPath
                   - FileAssertConfigSchema_Validate_UnknownKeyInTest_ReportsTestPath
-                  - FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported
-                  - FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
+                  - FileAssertConfigSchema_Validate_MultipleUnknownKeys_AllReported
+                  - FileAssertConfigSchema_Validate_EveryUnknownKey_ReportedInDocumentOrder
                   - FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey
                   - FileAssertConfigSchema_Validate_ShapeMismatch_DoesNotThrow
                   - FileAssertConfigSchema_Validate_InvalidYaml_ThrowsYamlException
                   - FileAssertConfigSchema_Validate_NullText_ThrowsArgumentNullException
 
+              - id: FileAssert-FileAssertConfigSchema-UnknownKeyHint
+                title: |
+                  The FileAssertConfigSchema class shall end the message of an unknown key for which no
+                  known key is close, including a key that is not a plain scalar and a key longer than 64
+                  characters, with ' - remove it or turn it into a comment', and shall end it with the
+                  'did you mean' suggestion and no advice when a known key is close.
+                justification: |
+                  A key with no close match gives the reader nothing to act on. The two ways out, removing the
+                  key or turning it into a YAML comment, are named in the message itself, in the same style as
+                  the advice of the other configuration errors. A key with a close match keeps the suggestion,
+                  which is the more specific help, so the two endings never appear together.
+                tests:
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithHint
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithCloseMatch_HasSuggestionAndNoHint
+                  - FileAssertConfigSchema_Validate_NonScalarKey_HasHint
+                  - FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint
+
+              - id: FileAssert-FileAssertConfigSchema-AllErrors
+                title: |
+                  The FileAssertConfigSchema class shall collect every problem that its tag scan and its walk find (unknown
+                  tag, unknown key, empty section, key with no value, empty value, empty item, test name that
+                  is not a single line), in document order (by line, then column, so a key is reported before
+                  the tag of its own value), and throw one InvalidOperationException whose message has one line
+                  for each; it shall continue past a problem to the next key or item, and shall leave a YAML
+                  syntax error to be reported alone.
+                justification: |
+                  Stopping at the first problem makes the user run the tool once for each mistake. The walk is
+                  driven by the node graph, which survives a schema problem, so it can go on and list them all,
+                  and the tag scan is independent of it, so both feed one collector.
+                  The findings are ordered by their position and not by the order in which the walk happens to
+                  find them, so the report reads like the file. A syntax error is thrown by the loader before
+                  the walk starts, because the parser cannot continue past it. The exception type stays the
+                  same, so every caller that already handles it keeps working, and a single problem gives the
+                  same one-line message as before.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
+                tests:
+                  - FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder
+                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
+                  - FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder
+                  - FileAssertConfigSchema_Validate_BlankValueWithTag_ReportsValueBeforeTag
+                  - FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
+                  - FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError
+                  - FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine
+
+              - id: FileAssert-FileAssertConfigSchema-ErrorCap
+                title: |
+                  The FileAssertConfigSchema class shall list at most 20 problems in its message, the first 20
+                  in document order, and add the last line '... and N more' that counts the others when there
+                  are more than 20, and shall build the message of a problem only when it is listed.
+                justification: |
+                  A file that is wrong throughout, such as one written for another tool, would otherwise print
+                  hundreds of lines. The count tells the user that more remain. Building a message can cost a
+                  suggestion search, so a hostile file with a huge number of problems is held to one counter
+                  increment for each problem beyond the cap, and only the 20 first findings are kept, so the
+                  memory stays bounded however many problems the file has.
+                tests:
+                  - FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder
+                  - FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
+                  - FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore
+                  - FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
+                  - FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
+                  - FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
+                  - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
+
+              - id: FileAssert-FileAssertConfigSchema-EscapedFindings
+                title: |
+                  The FileAssertConfigSchema class shall escape and bound every text of the configuration file that
+                  a finding echoes (an unknown key, a tag, and the segments of a path), so that each finding is one
+                  line without a line break, another control character, or a bidirectional control, and shall
+                  carry the findings as separate items of an exception that is an InvalidOperationException, with
+                  the count of the findings that are not listed.
+                justification: |
+                  A key written as a quoted string can hold a line break, so a finding that echoed it as it is
+                  would start a line of its own, and a reader or a log scraper that takes a line for a finding
+                  would see a forged one. Escaping the text with the shared MessageText class keeps every finding
+                  one line and every key readable, and carrying the findings as items, not as a joined text that a
+                  reporter must split, lets a reporter print exactly one line for each finding. The exception stays
+                  an InvalidOperationException, so a caller that handles the schema error as an invalid operation
+                  keeps working.
+                tests:
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacters_IsEscapedInOneFinding
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacterAndTaggedValue_PathIsEscaped
+                  - FileAssertConfigSchema_Validate_UnknownKeyOfLineBreaks_EscapedTextIsBounded
+                  - FileAssertConfigSchema_Validate_TwentyFiveErrors_CarriesTwentyItemsAndCountOfRest
+                  - ConfigurationFindingsException_Constructor_CarriesFindingsAndCount
+                  - ConfigurationFindingsException_Constructor_NothingOmitted_HasNoCountLine
+                  - ConfigurationFindingsException_Constructor_ItemWithControlCharacters_IsEscaped
+                  - ConfigurationFindingsException_Constructor_InvalidArguments_Throws
               - id: FileAssert-FileAssertConfigSchema-Suggestion
                 title: |
                   The FileAssertConfigSchema class shall suggest the closest known key for an unknown key
@@ -68,7 +156,7 @@ sections:
 
               - id: FileAssert-FileAssertConfigSchema-EmptySection
                 title: |
-                  The FileAssertConfigSchema class shall report the first section, key, or list item of a
+                  The FileAssertConfigSchema class shall report every section, key, or list item of a
                   configuration document that is written with no value, as an empty list, or as an empty
                   mapping, with its path and its line and column, in document order, including a null item
                   of the tags list, and shall not report an absent or empty tests, files, or tags list or a
@@ -94,11 +182,11 @@ sections:
                   - FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
                   - FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
                   - FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
-                  - FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+                  - FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder
 
               - id: FileAssert-FileAssertConfigSchema-EmptyValue
                 title: |
-                  The FileAssertConfigSchema class shall report the first string value of a configuration
+                  The FileAssertConfigSchema class shall report every string value of a configuration
                   document that is written as a quoted empty or blank string where such a value could never
                   be meaningful (a test name, a pattern, a query, a PDF metadata field, a PDF version bound,
                   a PDF/A claim, and a tag, and for a text rule value or PDF metadata contains or matches the
@@ -119,6 +207,44 @@ sections:
                   - FileAssertConfigSchema_Validate_BlankNameOrPattern_ThrowsEmptyValueWithLocation
                   - FileAssertConfigSchema_Validate_BlankTag_ThrowsEmptyItem
                   - FileAssertConfigSchema_Validate_BlankForEveryStringProperty_ReportedOrExempt
+
+              - id: FileAssert-FileAssertConfigSchema-TestDescription
+                title: |
+                  The FileAssertConfigSchema class shall accept the optional description of a test in any
+                  YAML string form, including a multi-line one, report a blank description or one written
+                  with no value with its key, path, line, and column, and keep a description anywhere but
+                  on a test an unknown key.
+                justification: |
+                  The description is documentation of a test, so a block scalar or a folded quoted string
+                  that spans lines must be accepted. A blank description adds nothing and is reported like
+                  every other blank value, and a description on a file entry or another block would never
+                  be shown, so it stays an unknown key that the user can fix.
+                tests:
+                  - FileAssertConfigSchema_Validate_TestDescription_IsAccepted
+                  - FileAssertConfigSchema_Validate_DescriptionOnFileEntry_IsUnknownKey
+                  - FileAssertConfigSchema_Validate_BlankDescription_ThrowsEmptyValueWithLocation
+                  - FileAssertConfigSchema_Validate_DescriptionWithoutValue_ThrowsNoValue
+                  - FileAssertConfigSchema_Validate_AllKnownKeys_NoError
+
+              - id: FileAssert-FileAssertConfigSchema-TestName
+                title: |
+                  The FileAssertConfigSchema class shall report a test name that holds a line break or another
+                  control character (including tab and the Unicode line and paragraph separators), however the
+                  YAML writes it, as 'Test name in tests[N] (line L, column C) must be a single line without
+                  control characters', in document order with the other findings, and shall accept a name on
+                  one line, including a block scalar written without a trailing line break.
+                justification: |
+                  The test name is echoed in the failure header, the error lines, the results files, and the
+                  test filters, all of which are one line each, so a name with a line break would break them.
+                  A block scalar or an escape in a quoted string can write such a name without the author
+                  noticing, so the schema walk, which knows the position, rejects it with the other
+                  configuration errors instead of letting the output break. The rule is declared on the data
+                  transfer object, like the blank-value policy, and a blank name keeps the empty value message.
+                tests:
+                  - FileAssertConfigSchema_Validate_TestNameWithLineBreakOrControl_ThrowsWithLocation
+                  - FileAssertConfigSchema_Validate_SingleLineTestName_IsAccepted
+                  - FileAssertConfigSchema_Validate_TestNameWithLineBreak_ReportedWithOtherFindingsInOrder
+                  - FileAssertConfigSchema_Validate_BlankNameWithLineBreak_ReportsEmptyValue_OtherStringsAreFree
 
               - id: FileAssert-FileAssertConfigSchema-ExcessiveNesting
                 title: |
@@ -153,24 +279,41 @@ sections:
 
               - id: FileAssert-FileAssertConfigSchema-UnknownTags
                 title: |
-                  The FileAssertConfigSchema class shall report the first node of a configuration document that
+                  The FileAssertConfigSchema class shall report every node of a configuration document that
                   carries a tag other than the seven YAML 1.2 Core schema tags (null, bool, int, float, str,
                   seq, and map), on a key, a value, a list item, a mapping, or a sequence, with the tag, its
                   path, and its line and column, in document order, showing no more than the first 64
-                  characters of the tag, and shall accept the Core tags and an untagged node.
+                  characters of the tag, and shall accept the Core tags and an untagged node. The tags shall be
+                  found by one pass over every node of the document that is independent of the schema, so that a
+                  tag is reported wherever it stands: below an unknown key (whose value has no schema, so nothing
+                  else in it is checked), in a subtree whose shape the schema does not expect, and inside a
+                  mapping key that is itself a collection, at any depth within the nesting limit. A tagged anchor
+                  shall be reported once, and no tag shall be reported twice.
                 justification: |
                   SharpYaml accepts any tag silently, so a tag such as !custom or !!binary would be ignored and
                   the value it decorates read as plain text, which is not what the author wrote. Rejecting every
                   tag the schema does not know reports the mistake where it is written. The Core tags stay valid
                   because a value written with !!null is an empty value that the schema check must still
-                  recognize.
+                  recognize. A tag is wrong wherever it stands, so the check does not depend on what the schema
+                  knows about the node: a schema-coupled check misses the tag of a node that the walk does not
+                  reach, and the user would be told about it one run later, after fixing the other findings.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn
                   - FileAssertConfigSchema_Validate_CoreTags_AreAccepted
                   - FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
-                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder
+                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithTaggedValue_ReportsKeyAndEveryTag
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithUntaggedValue_ReportsOnlyTheKey
+                  - FileAssertConfigSchema_Validate_HugeKeyBelowUnknownKey_PathIsTruncated
+                  - FileAssertConfigSchema_Validate_TagInMismatchedShape_IsReported
+                  - FileAssertConfigSchema_Validate_TagInComplexKey_IsReported
+                  - FileAssertConfigSchema_Validate_DeeplyNestedKeyAndValue_ReportsTagsWithFullPath
+                  - FileAssertConfigSchema_Validate_KeyNestedBeyondTheLimit_ThrowsYamlException
+                  - FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce
+                  - FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
+                  - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
                   - FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
                   - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
 
@@ -217,4 +360,4 @@ sections:
                 tests:
                   - FileAssertConfigSchema_Suggest_KeyLongerThanCap_ReturnsNull
                   - FileAssertConfigSchema_Suggest_KeyAtCap_StillCompared
-                  - FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion
+                  - FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint

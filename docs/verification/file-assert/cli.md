@@ -94,6 +94,24 @@ called with a message.
 
 **Expected**: The message appears on standard output; exit code is 0.
 
+#### Cli_ErrorNote_FollowsSilentAndLog_AndDoesNotFailRun
+
+**Scenario**: A context with `--silent` and `--log <path>` is created and `WriteErrorNote` is called with
+`Test 'A' failed - description: Why`.
+
+**Expected**: The log file contains the line and `ExitCode` is still 0.
+
+**Requirement coverage**: `FileAssert-Cli-ErrorNotes`.
+
+#### Cli_UnsupportedArgumentWithControlCharacters_MessageIsEscaped
+
+**Scenario**: `Context.Create` is called with an option that holds a line feed, an escape character, and a right-to-left
+override.
+
+**Expected**: The `ArgumentException` message is `Unsupported argument '--bad\n\u001B-opt\u202E'`, one line.
+
+**Requirement coverage**: `FileAssert-Cli-EscapedArgument`.
+
 #### Cli_HelpCommand_TopicRequested_PrintsTopic
 
 **Scenario**: Arguments `["help", "command-line"]` are offered to `HelpCommand.TryRun` on a help

@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Cli;
+using DemaConsulting.FileAssert.Configuration;
 
 namespace DemaConsulting.FileAssert.Tests;
 
@@ -419,6 +420,152 @@ public class ProgramTests
     {
         // Act & Assert
         Assert.Equal("message", Program.DescribeError(new InvalidOperationException("message")));
+    }
+
+    /// <summary>
+    ///     Test that a configuration with several schema errors is reported with <c>Error: </c> in front of every line
+    ///     of the message, so each line stands alone, and returns exit code 1.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine()
+    {
+        // Arrange: a configuration with 22 unknown keys, two more than a report lists; capture stderr
+        var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
+        var text = new System.Text.StringBuilder("tests:\n  - name: a\n    files:\n      - pattern: a\n");
+        for (var index = 1; index <= 22; index++)
+        {
+            text.Append("        bogus").Append(index).Append(": 1\n");
+        }
+
+        File.WriteAllText(configFile, text.ToString());
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with the configuration file
+            var result = Program.Main(["--config", configFile]);
+
+            // Assert: twenty findings and the remainder, each its own error line
+            var lines = errWriter.ToString().Trim().Split(["\r\n", "\n"], StringSplitOptions.None);
+            Assert.Equal(1, result);
+            Assert.Equal(21, lines.Length);
+            Assert.All(lines, line => Assert.StartsWith("Error: ", line, StringComparison.Ordinal));
+            Assert.StartsWith("Error: Unknown key 'bogus1' ", lines[0], StringComparison.Ordinal);
+            Assert.Equal("Error: ... and 2 more", lines[20]);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            File.Delete(configFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that the formatted error of a one-line failure is the single line <c>Error: {message}</c>.
+    /// </summary>
+    [Fact]
+    public void Program_FormatError_SingleLine_IsErrorPrefixed()
+    {
+        // Act & Assert
+        Assert.Equal("Error: message", Program.FormatError(new InvalidOperationException("message")));
+    }
+
+    /// <summary>
+    ///     Test that a message with Windows or Unix line endings is split into lines and each is prefixed, with no
+    ///     carriage return left behind.
+    /// </summary>
+    [Fact]
+    public void Program_FormatError_CrLfMessage_PrefixesEachLine()
+    {
+        // Act
+        var windows = Program.FormatError(new InvalidOperationException("one\r\ntwo"));
+        var unix = Program.FormatError(new InvalidOperationException("one\ntwo"));
+
+        // Assert
+        var expected = "Error: one" + Environment.NewLine + "Error: two";
+        Assert.Equal(expected, windows);
+        Assert.Equal(expected, unix);
+    }
+
+    /// <summary>
+    ///     Test that a failure that carries its findings is formatted from the items: one <c>Error: </c> line for each
+    ///     finding and one for the count of the rest.
+    /// </summary>
+    [Fact]
+    public void Program_FormatError_ConfigurationFindings_OneErrorLineForEachItem()
+    {
+        // Arrange - two findings and three that were not listed
+        var failure = new ConfigurationFindingsException(["first finding", "second finding"], 3);
+
+        // Act
+        var text = Program.FormatError(failure);
+
+        // Assert
+        Assert.Equal(
+            string.Join(Environment.NewLine, "Error: first finding", "Error: second finding", "Error: ... and 3 more"),
+            text);
+    }
+
+    /// <summary>
+    ///     Test that text of an item that would split into several lines never adds an <c>Error:</c> line: the item is
+    ///     one line of escaped text.
+    /// </summary>
+    [Fact]
+    public void Program_FormatError_ConfigurationFindingWithLineBreak_StaysOneErrorLine()
+    {
+        // Arrange - a finding that holds a line break, which the carrier escapes
+        var failure = new ConfigurationFindingsException(["Unknown key 'a\nError: forged'"], 0);
+
+        // Act
+        var text = Program.FormatError(failure);
+
+        // Assert
+        Assert.Equal("Error: Unknown key 'a\\nError: forged'", text);
+    }
+
+    /// <summary>
+    ///     Test that a configuration with a key that holds a line break is reported through <see cref="Program.Main"/> as
+    ///     exactly one <c>Error:</c> line, with the line break written as an escape sequence, and returns exit code 1.
+    /// </summary>
+    [Fact]
+    public void Program_Main_KeyWithEscapedNewline_ReportsOneErrorLine()
+    {
+        // Arrange: a configuration whose only problem is a key with a line break (a YAML escape in a quoted key)
+        var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
+        File.WriteAllText(
+            configFile,
+            "\"bad\\nkey\": 1\ntests:\n  - name: a\n    files:\n      - pattern: a\n");
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with the configuration file
+            var result = Program.Main(["--config", configFile]);
+
+            // Assert: one error line that names the key as escape text
+            var lines = errWriter.ToString().Trim().Split(["\r\n", "\n"], StringSplitOptions.None);
+            Assert.Equal(1, result);
+            Assert.Equal(
+                "Error: Unknown key 'bad\\nkey' at the top level (line 1, column 1) - remove it or turn it into a comment",
+                Assert.Single(lines));
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            File.Delete(configFile);
+        }
     }
 
     /// <summary>

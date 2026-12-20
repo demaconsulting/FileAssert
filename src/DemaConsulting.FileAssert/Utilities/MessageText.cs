@@ -53,6 +53,11 @@ internal static class MessageText
     internal const int MaxTextLength = 200;
 
     /// <summary>
+    ///     The length bound for a file path echoed in a message: a configuration file, a log file, a directory entry.
+    /// </summary>
+    internal const int MaxPathLength = 512;
+
+    /// <summary>
     ///     The number of items a message lists before it summarizes the rest as "and N more".
     /// </summary>
     internal const int MaxListedItems = 5;

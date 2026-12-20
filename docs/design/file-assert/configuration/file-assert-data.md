@@ -51,6 +51,7 @@ Represents a named test within the configuration.
 | Property | YAML alias | Type | Description |
 | :------- | :--------- | :-------------------------- | :------------------------------------------- |
 | `Name` | `name` | `string?` | Human-readable name for the test. |
+| `Description` | `description` | `string?` | Optional description, shown when the test fails. |
 | `Tags` | `tags` | `List<string>?` | Tags used for command-line filter selection. |
 | `Files` | `files` | `List<FileAssertFileData>?` | File assertions belonging to this test. |
 
@@ -201,7 +202,7 @@ by SharpYaml.
 | DTO Class | Fields |
 | :------------------------------ | :-------------------------------------------------------------------------- |
 | `FileAssertConfigData` | `Tests: List<FileAssertTestData>?` |
-| `FileAssertTestData` | `Name?, Tags (list)?, Files (list)?` |
+| `FileAssertTestData` | `Name?, Description?, Tags (list)?, Files (list)?` |
 | `FileAssertFileData` | Pattern, Min, Max, Count, MinSize, MaxSize; Text/Pdf/Xml/Html/Yaml/Json/Zip |
 | `FileAssertRuleData` | `Contains?, DoesNotContain?, Matches?, DoesNotContainRegex?` |
 | `FileAssertPdfData` | `Metadata (list)?, Pages?, Text (list)?, Password?`, and the document-check properties above |
@@ -222,7 +223,9 @@ value, as `[]`, or as `{}`, because the deserializer cannot tell that from an ab
 quoted empty or blank string. A string property may carry `[BlankValue(BlankValuePolicy)]` to change how a blank
 value is judged: `RejectEmptyOnly` for the text rule keys and the PDF metadata `contains` and `matches` (a
 whitespace-only text is a value), and `Allow` for `password`; the default rejects empty and whitespace-only values.
-The attribute only describes the schema and is read by the walk, so the DTOs still hold no validation logic.
+A string property may also carry `[SingleLineValue("subject")]` (today only the test `Name`, with the subject
+`Test name`), which makes the walk reject a value that holds a line break or another control character. Both attributes
+only describe the schema and are read by the walk, so the DTOs still hold no validation logic.
 
 #### Key Methods
 

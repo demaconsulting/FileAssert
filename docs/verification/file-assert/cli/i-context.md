@@ -49,3 +49,12 @@ No external dependencies require mocking at this level.
 **Scenario**: `context.WriteWarning("Test warning message")` is called on a valid context.
 
 **Expected**: `context.ExitCode` is `0` and `context.ErrorCount` is `0`.
+
+##### IContext_WriteErrorNote_DefaultImplementation_WritesLine
+
+**Scenario**: `WriteErrorNote("Test 'A' failed")` is called through the `IContext` interface on a test double that
+implements only the required members.
+
+**Expected**: The default implementation writes the text as an ordinary line of output (`WriteLine`).
+
+**Requirement coverage**: `FileAssert-IContext-ErrorNote`.

@@ -1,0 +1,12 @@
+tests:
+  - name: folded
+    description: "A description that
+      continues on a second line"
+    files:
+      - pattern: "*.txt"
+  - name: block
+    description: |
+      Literal block
+      with two lines
+    files:
+      - pattern: "*.md"

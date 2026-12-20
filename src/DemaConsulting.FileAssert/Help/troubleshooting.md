@@ -7,7 +7,7 @@ aliases:
   - faq
 tags:
   - troubleshooting
-order: 10
+order: 11
 see-also:
   - configuration
   - command-line
@@ -35,7 +35,7 @@ examples:
   - name: typo-run
     kind: command
     language: shell
-    description: Run it. The first unknown key is an error, with a suggestion. Exits 1.
+    description: Run it. Both unknown keys are errors. Exits 1.
     content: '{{tool}} --config broken.yaml'
     exit: 1
     expect: "Unknown key 'counts'"
@@ -101,18 +101,17 @@ Find the message you see, then apply the fix below it.
   or no content.
 - `Error: Test 'NAME' must specify at least one entry under 'files:'`: The test has no `files` or an empty list.
 - `Error: Unsupported argument 'X'`: An unknown or misspelled option.
-- `Error: --log requires a filename argument`: An option that takes a value was last or was followed by another option.
-- `Error: Unknown key 'KEY' in PATH (line N, column N)`, with `- did you mean 'KEY'?` when a known key is close: The
-  file has a key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]). Only the
-  first unknown key is reported, so fix it and run again. A top-level key is reported as `at the top level`
-  ([[configuration]]).
+- `Error: --log requires a filename argument`: An option that needs a value was last or was followed by another option.
+- `Error: Unknown key 'KEY' in PATH (line N, column N)`, then `- did you mean 'KEY'?` or `- remove it or turn it
+  into a comment`: A key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]).
+  Every problem is listed, up to 20, then `Error: ... and N more`.
 - `Error: Rule must specify only one key, but specifies 'A' and 'B'`: A text rule has more than one of `contains`,
   `does-not-contain`, `matches`, and `does-not-contain-regex`. Write one rule item per check ([[text]]).
 - `File 'FILE' query 'QUERY' matched nothing`: A query has none of count, min, and max, which means `min: 1`, and it
   matches nothing. Fix the query, or write `count: 0` or `max: 0` when no match is expected ([[xml-html]]).
 - `Error: Empty section 'KEY' in PATH`, `Error: Key 'KEY' in PATH has no value`, or `Error: Empty item in PATH`, each
   with `(line N, column N)`: A block, key, or list item is written with nothing in it (example: [[#empty-key]]). Add
-  the check, give the value, or remove it ([[configuration]]).
+  the check, give the value, or remove it.
 - `Error: PDF assertion must specify at least one check`: A `pdf` block has no check; a `password` is not one ([[pdf]]).
 - `Error: Empty value for 'KEY' in PATH (line N, column N)`: A string such as a test `name`, a `pattern`, a `query`,
   or a text rule value is written as `""` or only blanks ([[configuration]]).
@@ -129,7 +128,7 @@ Find the message you see, then apply the fix below it.
   option of the `pdf` block ([[pdf]]).
 - `encrypted and the password is incorrect` for a PDF document: The `password` is not the password of the document.
 - `environment variable 'NAME' is not defined` for a PDF password: The password refers to a variable that the run does
-  not have. Set it, for example from a secret of the build system.
+  not have. Set it, for example from a CI secret.
 - `malformed environment variable reference` after `Error:`: The `password` has a `${` that is not a valid reference.
   Write `$${` for the literal text `${`.
 
@@ -139,10 +138,12 @@ test matches`, and `Error: No configuration file found`: they follow
 --silent and --log like a failed assertion. Every message above comes with
 exit code 1.
 
-## A check passes that should fail
+## No results file on a configuration error
 
-- An XML query in a document with a default namespace, such as SVG, selects nothing unless it uses `local-name()`
-  ([[xml-html]]).
+When the configuration cannot be loaded, FileAssert writes no --results file:
+it prints the error, exits 1, and adds no pseudo test result.
+The exit code and the console error are the failure signal; a pipeline that
+continues after a failure must handle the missing file.
 
 ## Other mistakes
 

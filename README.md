@@ -37,12 +37,15 @@ FileAssert provides:
 - 🗂️ **JSON and YAML Queries**: Count the nodes a dot-notation path selects in JSON and YAML files
 - 📦 **Zip Archive Checks**: Apply the content checks to zip entries, including entries of nested zips
 - 🏷️ **Tag Filtering**: Run a subset of the tests by name or tag, such as `smoke` or `release`
+- 💬 **Test Descriptions**: An optional `description` says why a test exists, and a failed test is introduced by one
+  header line (`Test 'NAME' failed - description: ...`) so the output explains itself
 - 📊 **TRX and JUnit Results**: Saves test results for CI test reports with `--results`, written in one step so a
   reader never sees a partial file
 - 🚦 **CI-Ready Exit Codes**: Exits non-zero when an assertion fails, or when a run checks nothing, so it can gate a
   build
 - 🧐 **Strict Configuration**: An unknown or misspelled key, a text rule with several keys, or a section written with
-  nothing in it is an error with its location and a suggestion, never silently ignored; the file is read as YAML 1.2,
+  nothing in it is an error with its location and a suggestion or a hint, never silently ignored; every problem of the
+  file is reported in one run (the first 20, then a count); the file is read as YAML 1.2,
   so `yes` is not a boolean, and a tag, a repeated key, or a second document is an error too
 - 🛡️ **Damaged Files Fail One Test**: A corrupt archive, a malformed or hostile file, or a runaway regular expression
   fails only the test that checks it, never the run; fixed limits on file size, nesting, YAML alias expansion, and zip
@@ -67,6 +70,7 @@ Describe the files to check in `.fileassert.yaml`:
 ```yaml
 tests:
   - name: Release_OutputsValid
+    description: The release package and the user guide are built
     tags: [release]
     files:
       - pattern: "output/*.nupkg"
@@ -99,7 +103,8 @@ without tests, a filter that selects no test, and a missing `.fileassert.yaml` a
 configuration that would otherwise be ignored: an unknown key such as `szie` (`Unknown key 'szie' in
 tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?`), a text rule that has more than one key, or a
 section such as `text:` that is written with nothing in it (`Empty section 'text' in tests[0].files[0] (line 6,
-column 9)`).
+column 9)`). A run reports every such problem of the file at once, in file order, up to 20, followed by a count of the
+rest (`... and N more`).
 
 ## Learn More
 

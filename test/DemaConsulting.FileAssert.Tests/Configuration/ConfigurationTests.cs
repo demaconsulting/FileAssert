@@ -70,6 +70,87 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem loads the optional description of a test, and that a failing
+    ///     test with a description and one without each get their own failure header in the results messages.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TestDescription_BuildsTestWithDescription()
+    {
+        // Arrange - one test with a description and one without
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: Why this test exists
+                files:
+                  - pattern: "*.txt"
+                    count: 0
+              - name: "Plain"
+                files:
+                  - pattern: "*.txt"
+                    count: 0
+            """);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Equal("Why this test exists", config.Tests[0].Description);
+        Assert.Null(config.Tests[1].Description);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem carries the failure header of each failed test, with the
+    ///     description when it has one, as the first line of that test's message in both results formats.
+    /// </summary>
+    [Fact]
+    public void Configuration_Run_FailingTests_ResultsFilesCarryHeaders()
+    {
+        // Arrange - a described failing test and a failing test without a description
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Described"
+                description: Why this test exists
+                files:
+                  - pattern: "a-*.none"
+              - name: "Plain"
+                files:
+                  - pattern: "b-*.none"
+            """);
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Act
+        using (var context = Context.Create(["--silent", "--results", trxFile]))
+        {
+            config.Run(context, []);
+            Assert.Equal(1, context.ExitCode);
+            Assert.Equal(2, context.ErrorCount);
+        }
+
+        using (var context = Context.Create(["--silent", "--results", xmlFile]))
+        {
+            config.Run(context, []);
+        }
+
+        // Assert - each message starts with its own header, and the descriptions do not leak across tests
+        var trxMessages = XDocument.Load(trxFile).Descendants()
+            .Where(e => e.Name.LocalName == "Message")
+            .Select(e => e.Value)
+            .ToList();
+        Assert.StartsWith("Test 'Described' failed - description: Why this test exists", trxMessages[0], StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", trxMessages[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("description", trxMessages[1], StringComparison.Ordinal);
+        var failures = XDocument.Load(xmlFile).Descendants("failure").ToList();
+        Assert.StartsWith("Test 'Described' failed - description: Why this test exists", (string?)failures[0].Attribute("message"), StringComparison.Ordinal);
+        Assert.StartsWith("Test 'Plain' failed", (string?)failures[1].Attribute("message"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem executes only tests that match
     ///     the provided filters when running a configuration with multiple tests.
     /// </summary>
@@ -210,7 +291,7 @@ public class ConfigurationTests
             // The blocks are written as keys of a file entry; indent them to sit beside 'pattern'
             var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
             File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
-            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
             Assert.Contains($" in {path} (line ", exception.Message);
         }
     }
@@ -246,7 +327,7 @@ public class ConfigurationTests
         {
             var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
             File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
-            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
             Assert.StartsWith($"Empty section '{key}' in {path} (line ", exception.Message, StringComparison.Ordinal);
         }
     }
@@ -264,7 +345,7 @@ public class ConfigurationTests
 
         // Act & Assert - the key with no value
         File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a\n        min-size:\n");
-        var noValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var noValue = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it",
             noValue.Message);
@@ -273,8 +354,97 @@ public class ConfigurationTests
         File.WriteAllText(
             configPath,
             "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: x\n          -\n");
-        var emptyItem = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var emptyItem = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.StartsWith("Empty item in tests[0].files[0].text[1] (line 7, column ", emptyItem.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem reports every schema error of a file, in document order, across
+    ///     the blocks of the file and across kinds of error.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder()
+    {
+        // Arrange - an unknown key with a close match, an empty section, a key with no value, and an unknown key in
+        // the second test
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n" +
+            "  - name: a\n" +
+            "    files:\n" +
+            "      - pattern: a\n" +
+            "        szie: 1\n" +
+            "        text:\n" +
+            "        min-size:\n" +
+            "  - name: b\n" +
+            "    note: x\n" +
+            "    files:\n" +
+            "      - pattern: b\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert - four lines, in the order of the file
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5, column 9)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'text' in tests[0].files[0] (line 6, column 9)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Key 'min-size' in tests[0].files[0] has no value (line 7, column 9)", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'note' in tests[1] (line 9, column 5)", lines[3], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem echoes text of the file escaped: a key that holds a line break, an
+    ///     escape character, and a bidirectional control is one finding that shows them as escape sequences, a filter
+    ///     with control characters is echoed escaped, and a missing file is named escaped.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding()
+    {
+        // Arrange - one unknown key whose text would split the message and disguise it
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "\"bad\\nkey\\u001B[0m\\u202E\": 1\ntests:\n  - name: a\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var missing = Assert.Throws<FileNotFoundException>(
+            () => FileAssertConfig.ReadFromFile(Path.Combine(tempDir.DirectoryPath, "missing\u001B.yaml")));
+
+        // Assert - one finding, escaped, and a message of one line that names the missing file escaped
+        Assert.Equal(
+            "Unknown key 'bad\\nkey\\u001B[0m\\u202E' at the top level (line 1, column 1) - remove it or turn it into a comment",
+            Assert.Single(exception.Findings));
+        Assert.Single(exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None));
+        Assert.Contains("missing\\u001B.yaml", missing.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001B', missing.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem tells the user what to do with an unknown key that matches
+    ///     no known key, and keeps the suggestion for one that does.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint()
+    {
+        // Arrange - 'description' is not a key of a file entry, and is not close to one
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        description: x\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Equal(
+            "Unknown key 'description' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a comment",
+            exception.Message);
     }
 
     /// <summary>
@@ -292,17 +462,70 @@ public class ConfigurationTests
         File.WriteAllText(
             configPath,
             "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: \"\"\n");
-        var emptyValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var emptyValue = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Empty value for 'contains' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
             emptyValue.Message);
 
         // Act & Assert - a blank tag
         File.WriteAllText(configPath, "tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n");
-        var blankTag = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var blankTag = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Empty item in tests[0].tags[1] (line 3, column 15) - give it a value or remove it",
             blankTag.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem rejects a test name that holds a line break or another control
+    ///     character when the file is loaded, naming the test and the position of the name, and reports it in document
+    ///     order with the other findings of the file.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation()
+    {
+        // Arrange - a block scalar name that spans two lines, and an unknown key after it
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: |\n      one\n      two\n    bogus: 1\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(
+            "Test name in tests[0] (line 2, column 5) must be a single line without control characters",
+            lines[0]);
+        Assert.StartsWith("Unknown key 'bogus' in tests[0] (line 5, column 5)", lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem reports an unknown key and the unsupported tags in its value
+    ///     together, and a key before the tag of its own value, in the order of the file.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder()
+    {
+        // Arrange - an unknown key with a tagged value, then an empty section with a tagged value
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    bogus: !custom x\n    files:\n      - pattern: a\n        pdf: !other {}\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus' in tests[0] (line 3, column 5)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in tests[0].bogus (line 3, column 12)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 6, column 9)", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!other' in tests[0].files[0].pdf (line 6, column 14)", lines[3], StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -803,7 +1026,7 @@ public class ConfigurationTests
 
         // Act
         var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
-        var keyError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
+        var keyError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
 
         // Assert - both are configuration errors; the first names the limit, the second does not echo the whole key
         Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
@@ -829,7 +1052,7 @@ public class ConfigurationTests
 
         // Act
         var booleanError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(boolean, "c.yaml"));
-        var tagError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
+        var tagError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
         var duplicateError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(duplicate, "c.yaml"));
         var documentsError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(documents, "c.yaml"));
         var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "c.yaml"));

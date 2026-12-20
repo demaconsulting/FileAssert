@@ -115,6 +115,26 @@ with a test message.
 **Expected**: The `ArgumentException` message is exactly `Unsupported argument '--unknown'`, with
 no `(Parameter 'args')` suffix.
 
+##### Context_Create_OversizedUnknownArgument_MessageIsBounded
+
+**Scenario**: `Context.Create` is called with an unknown option of 400 characters.
+
+**Expected**: The `ArgumentException` message is `Unsupported argument '<first 200 characters>...'`.
+
+**Boundary / error path**: An argument longer than the display bound.
+
+**Requirement coverage**: `FileAssert-Context-EscapedArgument`.
+
+##### Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
+
+**Scenario**: `Context.Create` is called with an option that holds a line feed, an escape character, and a right-to-left
+override.
+
+**Expected**: The `ArgumentException` message is `Unsupported argument '--bad\n\u001B-opt\u202E'`, one line of escape
+sequences.
+
+**Requirement coverage**: `FileAssert-Context-EscapedArgument`.
+
 ##### Context_Create_LogFlag_FollowedByOption_ThrowsArgumentException
 
 **Scenario**: `Context.Create` is called with `["--log", "--silent"]`.
@@ -364,3 +384,39 @@ each in the order written and unchanged, although nothing reached the console.
 **Scenario**: `Context.Create` is called with `["--config"]` (value missing).
 
 **Expected**: An `ArgumentException` is thrown.
+
+##### Context_WriteErrorNote_NotSilent_WritesToErrorConsole
+
+**Scenario**: `WriteErrorNote("Test 'A' failed")` is called on a context created without `--silent`, with the error
+stream redirected.
+
+**Expected**: The error stream contains the line.
+
+##### Context_WriteErrorNote_Silent_DoesNotWriteToConsole
+
+**Scenario**: `WriteErrorNote` is called on a context created with `--silent`, with the output and error streams
+redirected.
+
+**Expected**: Neither stream contains the line.
+
+##### Context_WriteErrorNote_WritesToLogFile
+
+**Scenario**: `WriteErrorNote` is called on a silent context that has a log file.
+
+**Expected**: The log file contains the line.
+
+##### Context_WriteErrorNote_DoesNotChangeExitCodeOrErrorCount
+
+**Scenario**: `WriteErrorNote` is called on a fresh silent context.
+
+**Expected**: `ExitCode` is 0 and `ErrorCount` is 0.
+
+##### Context_WriteErrorNote_IsRecordedInErrorMessagesAndNotOutputLines
+
+**Scenario**: `WriteErrorNote("Test 'A' failed")` and then `WriteError("File 'x' is missing")` are called on a silent
+context.
+
+**Expected**: `ErrorMessages` holds both lines in that order, `ErrorCount` is 1 (only the error), and `OutputLines`
+is empty.
+
+**Requirement coverage**: `FileAssert-Context-ErrorNote`.

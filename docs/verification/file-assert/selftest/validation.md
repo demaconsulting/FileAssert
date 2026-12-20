@@ -213,7 +213,9 @@ run from an empty folder with no `--config` failed with exit code 1 and `No conf
 
 **Expected**: The log reports the `FileAssert_UnknownKey` self-validation test as passed, which means a
 misspelled key in a file entry and a misspelled top-level key each failed with exit code 1 and an error that
-names the key, its position, and the key that was probably meant.
+names the key, its position, and the key that was probably meant, and a file entry with a misspelled key and a key
+that matches nothing failed with both errors, in the order of the file, each line starting with `Error: `, the
+second one ending with `- remove it or turn it into a comment`.
 
 ##### Validation_Run_WithSilentContext_LogContainsFileAssertMultiKeyRule
 
@@ -230,6 +232,14 @@ only one key, but specifies 'contains' and 'matches'`.
 **Expected**: The log reports the `FileAssert_EmptySection` self-validation test as passed, which means `text:`
 with no value and `pdf: {}` each failed with exit code 1 and `Empty section '<key>' in tests[0].files[0] (line 5,
 column 9)`.
+
+##### Validation_Run_WithSilentContext_LogContainsFileAssertTestDescription
+
+**Scenario**: `Validation.Run` is called with a context that has logging enabled.
+
+**Expected**: The log reports the `FileAssert_TestDescription` self-validation test as passed, which means a failing
+test with a description was introduced by `Test '<name>' failed - description: <description>`, a failing test without
+one by `Test '<name>' failed` on a line of its own, and a passing test wrote no `failed` text and exited with code 0.
 
 ##### Validation_Run_WithDepth_UsesSpecifiedHeadingDepth
 

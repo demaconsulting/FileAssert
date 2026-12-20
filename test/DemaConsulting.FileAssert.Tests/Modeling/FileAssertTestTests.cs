@@ -407,6 +407,458 @@ public class FileAssertTestTests
     }
 
     /// <summary>
+    ///     Verifies that Create keeps the description, trimmed at both ends.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_Description_IsKeptTrimmed()
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = "Alpha", Description = "  Why it matters  ", Files = AnyFiles() };
+
+        // Act
+        var test = FileAssertTest.Create(data);
+
+        // Assert
+        Assert.Equal("Why it matters", test.Description);
+    }
+
+    /// <summary>
+    ///     Verifies that a test without a description has a null description.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_NoDescription_IsNull()
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = "Alpha", Files = AnyFiles() };
+
+        // Act
+        var test = FileAssertTest.Create(data);
+
+        // Assert
+        Assert.Null(test.Description);
+    }
+
+    /// <summary>
+    ///     Verifies that Create throws <see cref="InvalidOperationException"/> for an empty or blank description.
+    /// </summary>
+    /// <param name="description">The blank description.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\n")]
+    public void FileAssertTest_Create_BlankDescription_ThrowsInvalidOperationException(string description)
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = "Alpha", Description = description, Files = AnyFiles() };
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal("Test 'Alpha' has an empty description - give it a value or remove it", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create rejects a name that holds a line break or another control character, which would
+    ///     break the single-line failure header, and accepts a name on one line.
+    /// </summary>
+    /// <param name="name">The name to try.</param>
+    [Theory]
+    [InlineData("Alpha\nBeta")]
+    [InlineData("Alpha\r\nBeta")]
+    [InlineData("Alpha\rBeta")]
+    [InlineData("Alpha\tBeta")]
+    [InlineData("Alpha\u0000Beta")]
+    [InlineData("Alpha\u001bBeta")]
+    [InlineData("Alpha\u0085Beta")]
+    [InlineData("Alpha\u2028Beta")]
+    [InlineData("Alpha\u2029Beta")]
+    public void FileAssertTest_Create_NameWithLineBreakOrControl_ThrowsInvalidOperationException(string name)
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = name, Files = AnyFiles() };
+
+        // Act & Assert - the message does not echo the name
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(data));
+        Assert.Equal("Test name must be a single line without control characters", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that Create keeps a name on one line, with spaces and punctuation, as it is written.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_SingleLineName_IsKept()
+    {
+        // Arrange
+        var data = new FileAssertTestData { Name = "Alpha: the 'first' test \u2013 \u00e9", Files = AnyFiles() };
+
+        // Act
+        var test = FileAssertTest.Create(data);
+
+        // Assert
+        Assert.Equal("Alpha: the 'first' test \u2013 \u00e9", test.Name);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test with a description reports its header once, before its first error, however
+    ///     many errors it has.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_DescribedTestFails_WritesHeaderOnceBeforeFirstError()
+    {
+        // Arrange - two entries that match nothing, so each writes an error
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = "The docs are generated",
+            Files =
+            [
+                new FileAssertFileData { Pattern = "a-*.none" },
+                new FileAssertFileData { Pattern = "b-*.none" }
+            ]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - one note first, then the two errors unchanged
+        Assert.Equal(3, context.Events.Count);
+        Assert.Equal(("note", "Test 'Docs' failed - description: The docs are generated"), context.Events[0]);
+        Assert.Equal("error", context.Events[1].Kind);
+        Assert.Contains("pattern 'a-*.none' in test 'Docs' matched no files", context.Events[1].Message, StringComparison.Ordinal);
+        Assert.Equal("error", context.Events[2].Kind);
+        Assert.Contains("pattern 'b-*.none' in test 'Docs' matched no files", context.Events[2].Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test without a description reports a header that names only the test, with no
+    ///     separator, placeholder, or extra line.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_TestWithoutDescriptionFails_WritesNameOnlyHeader()
+    {
+        // Arrange - one entry that matches nothing
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header is exactly the name-only text, followed directly by the error
+        Assert.Equal(2, context.Events.Count);
+        Assert.Equal(("note", "Test 'Docs' failed"), context.Events[0]);
+        Assert.Equal("error", context.Events[1].Kind);
+        Assert.DoesNotContain(context.Events, e => e.Message.Contains("description", StringComparison.Ordinal));
+        Assert.DoesNotContain(context.Events, e => string.IsNullOrWhiteSpace(e.Message));
+    }
+
+    /// <summary>
+    ///     Verifies that a passing test writes no header, with or without a description.
+    /// </summary>
+    /// <param name="description">The description of the test, or null for none.</param>
+    [Theory]
+    [InlineData("The sample is absent")]
+    [InlineData(null)]
+    public void FileAssertTest_Run_PassingTest_WritesNoHeader(string? description)
+    {
+        // Arrange - an entry that passes when nothing matches
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = description,
+            Files = AnyFiles()
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert
+        Assert.Empty(context.Events);
+    }
+
+    /// <summary>
+    ///     Verifies that an oversized description is cut in the header on the folded one-line text and marked with the
+    ///     ellipsis, while the test keeps the full description.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_OversizedDescription_HeaderIsBoundedOnFoldedText()
+    {
+        // Arrange - a description of 100 nine-letter words on separate lines, which fold to 999 characters
+        using var tempDir = new TemporaryDirectory();
+        var description = string.Join("\n", Enumerable.Repeat("abcdefghi", 100));
+        var folded = string.Join(' ', Enumerable.Repeat("abcdefghi", 100));
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = description,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the bound counts the folded text (a fold from the raw text would end elsewhere), and the full value is kept
+        Assert.Equal(
+            ("note", $"Test 'Docs' failed - description: {folded[..MessageText.MaxTextLength]}..."),
+            context.Events[0]);
+        Assert.Equal(description, test.Description);
+    }
+
+    /// <summary>
+    ///     Verifies that an oversized test name is cut in the header and in the error lines that name the test, while
+    ///     filtering still matches the full name.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_OversizedName_MessagesAreBoundedAndFilterUsesFullName()
+    {
+        // Arrange - a name of 300 characters and an entry that matches nothing
+        using var tempDir = new TemporaryDirectory();
+        var name = new string('n', 300);
+        var shown = new string('n', MessageText.MaxTextLength) + "...";
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = name,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header and the error line show the bounded name; the full name still matches a filter
+        Assert.Equal(("note", $"Test '{shown}' failed"), context.Events[0]);
+        Assert.Contains($"in test '{shown}' matched no files", context.Events[1].Message, StringComparison.Ordinal);
+        Assert.Equal(name, test.Name);
+        Assert.True(test.MatchesFilter([name]));
+        Assert.False(test.MatchesFilter([shown]));
+    }
+
+    /// <summary>
+    ///     Verifies that the name of a test is cut in the message that rejects the test.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_OversizedName_MessageIsBounded()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = new string('n', 300),
+            Description = " ",
+            Files = [new FileAssertFileData { Pattern = "a" }]
+        }));
+
+        // Assert
+        Assert.Equal(
+            $"Test '{new string('n', MessageText.MaxTextLength)}...' has an empty description - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the whitespace of a multi-line description, including its line breaks, is collapsed so the
+    ///     header is a single line.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_MultiLineDescription_HeaderIsOneLine()
+    {
+        // Arrange - a block-scalar style description with line breaks, indentation, and repeated spaces
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = "First line\n  second   line\r\nthird\tline\n",
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert
+        Assert.Equal(("note", "Test 'Docs' failed - description: First line second line third line"), context.Events[0]);
+    }
+
+    /// <summary>
+    ///     Verifies that a control character or a bidirectional control in a description is escaped in the header, while
+    ///     the whitespace (including the line breaks) still folds to single spaces, so the header is one line that is
+    ///     safe for a terminal or a log.
+    /// </summary>
+    /// <param name="description">The description as configured.</param>
+    /// <param name="expectedText">The description as the header must show it.</param>
+    [Theory]
+    [InlineData("Looks \u001B[31m red\u001B[0m", "Looks \\u001B[31m red\\u001B[0m")]
+    [InlineData("bidi \u202E evil", "bidi \\u202E evil")]
+    [InlineData("a\u001Bb\nc\r\nd\te\u0085f", "a\\u001Bb c d e f")]
+    [InlineData("nul\0byte", "nul\\u0000byte")]
+    public void FileAssertTest_Run_DescriptionWithControlCharacters_HeaderEscapesThem(
+        string description, string expectedText)
+    {
+        // Arrange - a failing test with the description
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = description,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header is one line, shows the description escaped, and holds no control character
+        var (kind, header) = context.Events[0];
+        Assert.Equal("note", kind);
+        Assert.Equal($"Test 'Docs' failed - description: {expectedText}", header);
+        Assert.DoesNotContain(header, character => char.IsControl(character));
+    }
+
+    /// <summary>
+    ///     Verifies that a bidirectional control in the name of a test (which the name check allows) is escaped in the
+    ///     header and in the messages that name the test.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_NameWithBidirectionalControl_HeaderEscapesIt()
+    {
+        // Arrange - a failing test whose name holds a right-to-left override
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Do\u202Ecs",
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header and the error line both show the name escaped
+        Assert.Equal(("note", "Test 'Do\\u202Ecs' failed"), context.Events[0]);
+        Assert.Contains("in test 'Do\\u202Ecs'", context.Events[1].Item2, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u202E', context.Events[1].Item2);
+    }
+
+    /// <summary>
+    ///     Verifies that the name of a test is escaped in the message that rejects the test.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Do\u202Ecs",
+            Description = " ",
+            Files = [new FileAssertFileData { Pattern = "a" }]
+        }));
+
+        // Assert
+        Assert.Equal("Test 'Do\\u202Ecs' has an empty description - give it a value or remove it", exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that the header is not an error: the error count equals the number of real errors, the header is
+    ///     the first recorded message, and it is not output.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_FailingTest_HeaderIsNotAnError()
+    {
+        // Arrange - two failing entries on a real context
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = "The docs are generated",
+            Files =
+            [
+                new FileAssertFileData { Pattern = "a-*.none" },
+                new FileAssertFileData { Pattern = "b-*.none" }
+            ]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - two errors counted, three messages recorded, the header first, and no output lines
+        Assert.Equal(2, context.ErrorCount);
+        Assert.Equal(3, context.ErrorMessages.Count);
+        Assert.Equal("Test 'Docs' failed - description: The docs are generated", context.ErrorMessages[0]);
+        Assert.Empty(context.OutputLines);
+        Assert.Equal(1, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that an unexpected failure of a file entry is reported through the unexpected-error member after
+    ///     the header, so the header does not hide it from a context that treats it as a defect.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError()
+    {
+        // Arrange - a context whose first ordinary error write throws, as in the file-entry guard test
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext { ThrowOnFirstError = true };
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header came first, and the failure arrived as an unexpected error
+        Assert.Equal(("note", "Test 'Docs' failed"), context.Events[0]);
+        Assert.Equal("unexpected", context.Events[1].Kind);
+        Assert.StartsWith("Test 'Docs' pattern 'a-*.none' failed unexpectedly", context.Events[1].Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     A context that records, in order, every error, unexpected error, and error note written to it.
+    /// </summary>
+    private sealed class RecordingContext : IContext
+    {
+        /// <summary>Gets the recorded writes as (kind, message) pairs.</summary>
+        public List<(string Kind, string Message)> Events { get; } = [];
+
+        /// <summary>Gets or sets a value indicating whether the first ordinary error write throws.</summary>
+        public bool ThrowOnFirstError { get; init; }
+
+        private bool _thrown;
+
+        /// <inheritdoc/>
+        public void WriteLine(string message) { }
+
+        /// <inheritdoc/>
+        public void WriteError(string message)
+        {
+            if (ThrowOnFirstError && !_thrown)
+            {
+                _thrown = true;
+                throw new InvalidOperationException("context broke");
+            }
+
+            Events.Add(("error", message));
+        }
+
+        /// <inheritdoc/>
+        public void WriteUnexpectedError(string message) => Events.Add(("unexpected", message));
+
+        /// <inheritdoc/>
+        public void WriteErrorNote(string message) => Events.Add(("note", message));
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message) { }
+    }
+
+    /// <summary>
     ///     A context whose first error write throws, to simulate an unexpected failure inside a file entry; later
     ///     writes are recorded.
     /// </summary>

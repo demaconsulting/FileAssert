@@ -41,13 +41,16 @@ the user, not read from the files under test. `Parse`:
 1. Validates that `text` and `path` are not null.
 2. Calls `LoadData`, which first calls `FileAssertConfigSchema.Validate` on the text. That loads it through `YamlLoader`
    (a `YamlException` for invalid YAML, a repeated key, a second document, nesting beyond 64 levels, or alias expansion
-   beyond 100,000 nodes) and throws an `InvalidOperationException` for the first problem in document order: an unknown
+   beyond 100,000 nodes) and throws one `InvalidOperationException` whose message lists every problem of the walk in
+   document order, one line each (at most 20, then `... and N more`): an unknown
    tag (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
-   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a section, key,
+   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close and the advice
+   `- remove it or turn it into a comment` when none is), or a section, key,
    or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
    `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted empty or
    blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
-   `Empty item in <path>[<i>] ...` for a tag).
+   `Empty item in <path>[<i>] ...` for a tag), or a test name that holds a line break or another control character
+   (`Test name in <path> ... must be a single line without control characters`).
 3. Deserializes the text, still inside `LoadData`, with the private `Deserialize`: SharpYaml's typed deserializer with
    the options of `YamlLoader.CreateOptions(JsonUnmappedMemberHandling.Disallow)` (the YAML 1.2 Core schema, the fixed
    limits, and an unmapped key refused), so a key that the schema check did not catch would still fail the load instead
@@ -81,9 +84,10 @@ Execution proceeds as follows:
    location, not the working directory.
 2. The `filters` collection is materialized to avoid multiple enumeration.
 3. Each filter for which no test satisfies `MatchesFilter([filter])` is reported with
-   `context.WriteError("Error: no test matches '<filter>'")`. This is checked per filter, so a
-   misspelled name or tag is reported even when other filters select tests; the tests that other
-   filters select still run and the results file is still written.
+   `context.WriteError("Error: no test matches '<filter>'")`, where the filter (which comes from the command line) is
+   escaped and bounded to 200 characters by `MessageText.Sanitize` so that the error is one bounded line (matching uses
+   the full filter). This is checked per filter, so a misspelled name or tag is reported even when other filters select
+   tests; the tests that other filters select still run and the results file is still written.
 4. A `TestResults` collection is created when `context.ResultsFile` is set.
 5. For each test that satisfies `MatchesFilter(filterList)`:
    a. The test's start time, the current `context.ErrorCount`, and the counts of
@@ -92,7 +96,9 @@ Execution proceeds as follows:
    c. If results serialization is active, a `TestResult` is appended, built by `CreateResult`, with outcome
       `Passed` when no new errors were recorded, or `Failed` when
       `context.ErrorCount` increased during the test's execution. Its `ErrorMessage` is
-      the error messages recorded during the test joined with line breaks, and its
+      the error messages recorded during the test joined with line breaks (the first of them is the failure header
+      of the test, `Test '<name>' failed`, with ` - description: <description>` when the test has one, which
+      `FileAssertTest.Run` records as an error note; a passing test records none), and its
       `SystemOutput` is the output lines recorded during the test joined the same way;
       each is empty when the test recorded none.
 6. When results serialization is active, the results file is written in TRX format
@@ -117,8 +123,10 @@ The serializers write `ErrorMessage` and `SystemOutput` into the results: the TR
 attribute and text. A failed test therefore shows the reason for the failure in a CI test report
 without opening the log. The messages are recorded whether or not `--silent` is set, because
 `--silent` only hides the console. They are the messages the assertion units report, which never
-contain a secret such as a PDF password, so the results file holds none. The exit code is
-unaffected.
+contain a secret such as a PDF password, so the results file holds none. The failure header is the first line of a
+failed test's message, so a CI test report shows the name and the description of the test without a change to the
+format of either file; the header is an error note, not an error, so the outcome and the exit code are unaffected. The
+exit code is unaffected.
 
 #### YAML Configuration Format
 
@@ -127,6 +135,7 @@ The top-level YAML structure is:
 ```yaml
 tests:
   - name: "Test Name"
+    description: "What the test shows"
     tags:
       - tag1
       - tag2
@@ -145,7 +154,9 @@ tests:
 the tool writes `Error: No configuration file found at '<file>'. Create a configuration file or
 specify one with '--config <file>'.` and exits with a non-zero code, so a CI step run from the wrong
 folder cannot pass without checking anything. When an explicitly specified
-file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code.
+file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code. The path
+comes from the command line, so every one of these messages (and the one of `ReadFromFile`) echoes it through
+`MessageText.Sanitize` bounded to `MessageText.MaxPathLength` (512) characters.
 
 #### Design Decisions
 
@@ -206,9 +217,9 @@ serialization.
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Repeated key, second document, nesting or alias limit | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
 | Value of the wrong type (`yes` for a boolean) | `YamlException` from the typed deserialization, with position. |
-| Unknown tag anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
-| Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
-| Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
+| Unknown tag anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
+| Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
+| Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `Parse` (`Error:`, exit 1). |
 | Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |

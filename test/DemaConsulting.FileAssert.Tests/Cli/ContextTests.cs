@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using DemaConsulting.FileAssert.Cli;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.FileScope;
 
 namespace DemaConsulting.FileAssert.Tests.Cli;
@@ -232,6 +233,36 @@ public class ContextTests
 
         // Assert: the message is the intended text only, as Program prints it to the user
         Assert.Equal("Unsupported argument '--unknown'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Test that an unsupported argument with a control or bidirectional character is echoed escaped, so the
+    ///     message is one line.
+    /// </summary>
+    [Fact]
+    public void Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem()
+    {
+        // Act: parse an unknown option that holds a line break, an escape character, and a right-to-left override
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--bad\n\u001B-opt\u202E"]));
+
+        // Assert
+        Assert.Equal("Unsupported argument '--bad\\n\\u001B-opt\\u202E'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Test that an unknown argument that is very long is cut with the ellipsis in the message that reports it.
+    /// </summary>
+    [Fact]
+    public void Context_Create_OversizedUnknownArgument_MessageIsBounded()
+    {
+        // Arrange: an option of 400 characters
+        var argument = "--" + new string('x', 398);
+
+        // Act
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create([argument]));
+
+        // Assert: the first 200 characters and the ellipsis
+        Assert.Equal($"Unsupported argument '{argument[..MessageText.MaxTextLength]}...'", exception.Message);
     }
 
     /// <summary>
@@ -485,6 +516,154 @@ public class ContextTests
                 File.Delete(logFile);
             }
         }
+    }
+
+    /// <summary>
+    ///     Test WriteErrorNote writes the message to the error console when not silent.
+    /// </summary>
+    [Fact]
+    public void Context_WriteErrorNote_NotSilent_WritesToErrorConsole()
+    {
+        // Arrange
+        var originalError = Console.Error;
+        try
+        {
+            using var errWriter = new StringWriter();
+            Console.SetError(errWriter);
+            using var context = Context.Create([]);
+
+            // Act
+            context.WriteErrorNote("Test 'A' failed");
+
+            // Assert
+            Assert.Contains("Test 'A' failed", errWriter.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    /// <summary>
+    ///     Test WriteErrorNote does not write to the console when silent.
+    /// </summary>
+    [Fact]
+    public void Context_WriteErrorNote_Silent_DoesNotWriteToConsole()
+    {
+        // Arrange
+        var originalError = Console.Error;
+        var originalOut = Console.Out;
+        try
+        {
+            using var errWriter = new StringWriter();
+            using var outWriter = new StringWriter();
+            Console.SetError(errWriter);
+            Console.SetOut(outWriter);
+            using var context = Context.Create(["--silent"]);
+
+            // Act
+            context.WriteErrorNote("Test 'A' failed");
+
+            // Assert
+            Assert.DoesNotContain("Test 'A' failed", errWriter.ToString());
+            Assert.DoesNotContain("Test 'A' failed", outWriter.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
+    ///     Test WriteErrorNote writes the message to the log file, even when silent.
+    /// </summary>
+    [Fact]
+    public void Context_WriteErrorNote_WritesToLogFile()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+
+        // Act
+        using (var context = Context.Create(["--silent", "--log", logFile]))
+        {
+            context.WriteErrorNote("Test 'A' failed");
+        }
+
+        // Assert
+        Assert.Contains("Test 'A' failed", File.ReadAllText(logFile));
+    }
+
+    /// <summary>
+    ///     Test WriteErrorNote does not change the exit code or the error count.
+    /// </summary>
+    [Fact]
+    public void Context_WriteErrorNote_DoesNotChangeExitCodeOrErrorCount()
+    {
+        // Arrange
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        context.WriteErrorNote("Test 'A' failed");
+
+        // Assert
+        Assert.Equal(0, context.ExitCode);
+        Assert.Equal(0, context.ErrorCount);
+    }
+
+    /// <summary>
+    ///     Test WriteErrorNote is recorded with the error messages, in order, and not as output.
+    /// </summary>
+    [Fact]
+    public void Context_WriteErrorNote_IsRecordedInErrorMessagesAndNotOutputLines()
+    {
+        // Arrange
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        context.WriteErrorNote("Test 'A' failed");
+        context.WriteError("File 'x' is missing");
+
+        // Assert - the note comes first, only the error is counted, and nothing is output
+        Assert.Equal(["Test 'A' failed", "File 'x' is missing"], context.ErrorMessages);
+        Assert.Equal(1, context.ErrorCount);
+        Assert.Empty(context.OutputLines);
+    }
+
+    /// <summary>
+    ///     Test IContext.WriteErrorNote defaults to writing an ordinary line for a context that does not implement it.
+    /// </summary>
+    [Fact]
+    public void IContext_WriteErrorNote_DefaultImplementation_WritesLine()
+    {
+        // Arrange - a context that implements only the required members
+        var stub = new LineRecordingContext();
+        IContext context = stub;
+
+        // Act
+        context.WriteErrorNote("Test 'A' failed");
+
+        // Assert
+        Assert.Equal(["Test 'A' failed"], stub.Lines);
+    }
+
+    /// <summary>
+    ///     A context that implements only the required members of <see cref="IContext"/> and records its lines.
+    /// </summary>
+    private sealed class LineRecordingContext : IContext
+    {
+        /// <summary>Gets the lines of informational output written.</summary>
+        public List<string> Lines { get; } = [];
+
+        /// <inheritdoc/>
+        public void WriteLine(string message) => Lines.Add(message);
+
+        /// <inheritdoc/>
+        public void WriteError(string message) { }
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message) { }
     }
 
     /// <summary>

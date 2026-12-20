@@ -39,7 +39,10 @@ internal static class ConfigTarget
     ///     Runs the target.
     /// </summary>
     /// <param name="data">The bytes of the configuration file, read as UTF-8.</param>
-    /// <exception cref="FuzzCrashException">Thrown when a configuration that parsed has no test or a test has no file.</exception>
+    /// <exception cref="FuzzCrashException">
+    ///     Thrown when a configuration that parsed has no test or a test has no file, or when a schema finding holds a
+    ///     control character.
+    /// </exception>
     internal static void Run(ReadOnlySpan<byte> data)
     {
         FileAssertConfig config;
@@ -49,7 +52,13 @@ internal static class ConfigTarget
         }
         catch (Exception ex) when (FileAssertProgram.IsExpectedError(ex))
         {
-            // A configuration error is the documented outcome for a bad configuration
+            // A configuration error is the documented outcome for a bad configuration, but a schema finding must
+            // stay one printable line, whatever the file echoed in it (a key with a line break or an escape sequence)
+            if (ex is ConfigurationFindingsException findings && findings.Lines.Any(line => line.Any(char.IsControl)))
+            {
+                throw new FuzzCrashException("A schema finding holds a control character, so it can forge a line");
+            }
+
             return;
         }
 

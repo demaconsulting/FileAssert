@@ -71,7 +71,9 @@ The following sequence describes the normal execution path:
    then deserializes it into a hierarchy of
    `FileAssertTest`, `FileAssertFile`, `FileAssertTextAssert`, and `FileAssertRule` instances.
    An unknown key, a text rule with more than one key, a configuration with no test, and a test
-   with no `files` entry are rejected here. An unknown key is reported before a missing `tests` key.
+   with no `files` entry are rejected here; the schema check reports every unknown key and empty section of the file
+   at once (up to 20, then `... and N more`), each with a suggestion or advice. An unknown key is reported before a
+   missing `tests` key.
 5. `FileAssertConfig.Run` filters the test list against `context.Filters` (the positional
    name-or-tag arguments) and executes each matching test. An empty filter list runs all tests.
    Each filter that selects no test is reported as an error.
@@ -104,20 +106,32 @@ The following sequence describes the normal execution path:
        `System.IO.Compression.ZipFile`; reports an immediate error if the archive cannot be
        opened, otherwise matches entry names against each configured glob pattern and enforces
        the declared count constraints.
-8. Rule violations and parse failures are recorded via `context.WriteError`. A condition that does
+8. Rule violations and parse failures are recorded via `context.WriteError`. The first error of a failed test is
+   preceded by one failure header, written by `FileAssertTest.Run` through `context.WriteErrorNote`: `Test '<name>'
+   failed`, followed by ` - description: <description>` (collapsed to one line) when the test has a description. The
+   name and the folded one-line description are each escaped and bounded to 200 characters (with `...` when cut) by
+   `MessageText.Sanitize`, so the header is one bounded line that holds no control or bidirectional character. The
+   header is not an error, so it does not count and does not change the exit code; it is written once per failed test
+   and never for a passing test. A condition that does
    not fail the file, such as a PDF page with too much text to analyze fully, is reported via
    `context.WriteWarning`, which does not change the exit code.
 9. After all tests complete, if `context.ResultsFile` is set, `FileAssertConfig.Run` writes
-   TRX or JUnit XML results (format determined by the file extension) to the specified path.
+   TRX or JUnit XML results (format determined by the file extension) to the specified path. A configuration that
+   cannot be loaded never reaches this step: no results file is written, the error is printed, and the exit code is 1,
+   with no pseudo test result.
    `context.ExitCode` reflects whether any errors occurred.
 10. When `--validate` is used with `--results`, `Validation.Run` writes TRX or JUnit XML
     results to the file specified by `context.ResultsFile`.
 11. `Program.Main` (through `Program.Execute`) returns `context.ExitCode`. An expected failure that escapes to
     `Program.Execute` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception; see
-    `Program.IsExpectedError`) is written to stderr as `Error: {message}` and causes exit code 1; any other
-    exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit code 1. Neither is
-    re-thrown, so the process never ends with a runtime stack trace. A failure while one file is being checked does
-    not escape at all (see *Failure Containment*).
+    `Program.IsExpectedError`) is written to stderr as `Error: {message}`, with `Error: ` in front of every line of a
+    multi-line message, and with exactly one `Error: ` line for each finding of the configuration schema errors, which
+    travel as separate items of a `ConfigurationFindingsException` (`Program.FormatError`); the text of the
+    configuration file or the command line that a message echoes (a key, a tag, a name, a pattern, a filter, an
+    argument) is escaped by `MessageText` first, so it can never start a line of its own. An expected failure causes
+    exit code 1; any other exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit
+    code 1. Neither is re-thrown, so the process never ends with a runtime stack trace. A failure while one file is
+    being checked does not escape at all (see *Failure Containment*).
 
 ## Failure Containment
 
@@ -198,7 +212,9 @@ a log file that cannot be opened, are found while the `Context` is being created
 `--silent` and `--log` take effect, so they are always printed to stderr and never logged. Every
 error found after that (a rule violation, a parse failure, a results file that cannot be written)
 is reported through `Context.WriteError`: `--silent` hides it from the console, `--log` records
-it, and the exit code is 1 either way. An expected failure that escapes to `Program.Main` instead
+it, and the exit code is 1 either way. The failure header that introduces a failed test is reported through
+`Context.WriteErrorNote`, which follows `--silent` and `--log` in the same way but is not an error and does not
+change the exit code. An expected failure that escapes to `Program.Main` instead
 of being reported through the context (such as a configuration file that is not valid YAML) is
 printed to stderr as `Error: {message}` like an argument error: it is always printed, never
 logged, and gives exit code 1.
@@ -405,11 +421,17 @@ Outputs:
 - **YAML configuration**: YAML is human-readable, widely supported, and handled by SharpYaml as YAML 1.2 (Core
   schema): `yes` and `no` are text, a tag that the schema does not know is refused, and a configuration is exactly one
   document. Unknown keys are errors, not ignored: a misspelled key would otherwise drop the check
-  that it names (see *FileAssertConfigSchema Design*).
+  that it names, and every such problem of a file is reported in one run (see *FileAssertConfigSchema Design*).
 - **Internal visibility**: All classes except test-facing members are `internal`, limiting the
   public API surface to what is strictly necessary.
 - **Error accumulation**: Failures are accumulated via `Context.WriteError` rather than
   exceptions, so all assertions in a run are reported in a single pass.
+- **One header per failed test**: A failed test is introduced by a single header line that names it and carries its
+  optional description (see *FileAssertTest Design*), so the failure output explains itself. The header is an error
+  note, not an error, so it cannot change the exit code or the outcome of a test.
+- **No results file without a loadable configuration**: When the configuration cannot be loaded no test has run, so
+  the tool prints the error and exits 1 and writes neither a results file nor a pseudo test result. The exit code and
+  the console error are the failure signal; a pipeline that continues after a failed step handles the missing file.
 - **Lazy file-type parsing**: A file is only parsed as a structured document (PDF, XML, HTML,
   YAML, JSON, or zip archive) if the corresponding assertion block is declared in the YAML configuration.
   This avoids unnecessary I/O and third-party library invocations for files that are only

@@ -66,9 +66,9 @@ internal sealed class FileAssertConfig
     ///     The checks run in a fixed order, which is the documented precedence: first the YAML is parsed and
     ///     checked for unknown keys and for empty sections, keys, and list items
     ///     (<see cref="FileAssertConfigSchema.Validate"/>), then it is deserialized, then the structure is
-    ///     checked (at least one test, each test with a file entry). An unknown key or empty section is
-    ///     therefore always reported before a missing or empty <c>tests</c> or <c>files</c> list, which keep
-    ///     their own messages; of two problems the one that comes first in the document is reported.
+    ///     checked (at least one test, each test with a file entry). Every schema problem is therefore reported,
+    ///     in document order, before a missing or empty <c>tests</c> or <c>files</c> list, which keep their own
+    ///     messages.
     /// </remarks>
     /// <param name="path">Path to the YAML configuration file to load.</param>
     /// <returns>A new <see cref="FileAssertConfig"/> instance with all tests created.</returns>
@@ -76,7 +76,8 @@ internal sealed class FileAssertConfig
     /// <exception cref="FileNotFoundException">Thrown when the specified configuration file does not exist.</exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the file contains an unknown key or an empty section, key, or list item (the message
-    ///     gives its path, line, and column), defines no test (no <c>tests</c> key, an empty list, or an
+    ///     lists every such problem, up to <see cref="FileAssertConfigSchema.MaxReportedErrors"/>, one per line with
+    ///     its path, line, and column), defines no test (no <c>tests</c> key, an empty list, or an
     ///     empty file), or a test is invalid, for example because it declares no entry under <c>files:</c>.
     /// </exception>
     /// <exception cref="SharpYaml.YamlException">
@@ -91,7 +92,7 @@ internal sealed class FileAssertConfig
         // Ensure the configuration file exists before attempting to read it
         if (!File.Exists(path))
         {
-            throw new FileNotFoundException($"Configuration file not found: {path}", path);
+            throw new FileNotFoundException($"Configuration file not found: {MessageText.Sanitize(path, MessageText.MaxPathLength)}", path);
         }
 
         // Read the full YAML text from the configuration file and parse it
@@ -156,7 +157,7 @@ internal sealed class FileAssertConfig
     /// <remarks>
     ///     The text is first loaded by <see cref="FileAssertConfigSchema.Validate"/>, which applies every rule of
     ///     <see cref="YamlLoader"/> (the whole stream is parsed, a second document, a repeated key, and excessive
-    ///     nesting or alias expansion are refused) and reports an unknown key or an empty section with its location.
+    ///     nesting or alias expansion are refused) and reports every unknown key and empty section with its location.
     ///     Only then is it deserialized with the options of <see cref="YamlLoader.CreateOptions"/> (YAML 1.2 Core
     ///     schema, the fixed limits) and an unmapped key is an error, never ignored. The deserializer is private to
     ///     this method, so no caller can reach it without the checks that run first. The structure checks (at least
@@ -166,7 +167,8 @@ internal sealed class FileAssertConfig
     /// <returns>The data; an empty document gives an empty <see cref="FileAssertConfigData"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the text contains an unknown key or an empty section, key, or list item.
+    ///     Thrown when the text contains an unknown key or an empty section, key, or list item (the message lists
+    ///     every problem, see <see cref="ReadFromFile"/>).
     /// </exception>
     /// <exception cref="SharpYaml.YamlException">
     ///     Thrown when the text is not valid YAML (in any document), is more than one document, repeats a key, is
@@ -199,7 +201,8 @@ internal sealed class FileAssertConfig
     /// </summary>
     /// <remarks>
     ///     Every filter that selects no test (by name or tag) is reported as
-    ///     <c>Error: no test matches '{filter}'</c>, so a misspelled filter is not silently ignored even
+    ///     <c>Error: no test matches '{filter}'</c> (the filter comes from the command line, so it is escaped and bounded by
+    ///     <see cref="MessageText.Sanitize"/>; matching uses the full value), so a misspelled filter is not silently ignored even
     ///     when other filters select tests. The tests that the other filters select still run, and the
     ///     results file is still written.
     /// </remarks>
@@ -227,7 +230,7 @@ internal sealed class FileAssertConfig
         // instead of a run that checks nothing
         foreach (var filter in filterList.Where(f => !Tests.Any(t => t.MatchesFilter([f]))))
         {
-            context.WriteError($"Error: no test matches '{filter}'");
+            context.WriteError($"Error: no test matches '{MessageText.Sanitize(filter)}'");
         }
 
         // Create a results collection when results serialization is requested
@@ -273,7 +276,10 @@ internal sealed class FileAssertConfig
     /// <param name="outputLinesBefore">The number of <see cref="Context.OutputLines"/> before the test ran.</param>
     /// <returns>
     ///     A result that is failed when an error was recorded, with the error messages joined as its message and the
-    ///     output lines joined as its standard output; each is empty when the test recorded none.
+    ///     output lines joined as its standard output; each is empty when the test recorded none. The message of a
+    ///     failed test begins with the failure header (<c>Test '{name}' failed</c>, followed by
+    ///     <c> - description: {description}</c> when the test has a description), because the header is recorded with
+    ///     the error messages; a passing test has no header, so its message stays empty.
     /// </returns>
     internal static DemaConsulting.TestResults.TestResult CreateResult(
         Context context,

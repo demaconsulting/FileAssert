@@ -139,6 +139,90 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that a pattern and a test name that hold control or bidirectional characters are echoed escaped in
+    ///     the message of a pattern that matches nothing, so the message is one line without them.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_PatternAndTestNameWithControlCharacters_MessageEscapesThem()
+    {
+        // Arrange - a pattern with an escape character and a test name with a right-to-left override
+        var data = new FileAssertFileData { Pattern = "a\u001B-*.txt" };
+
+        // Act
+        var (exitCode, log) = RunAgainstEmptyDirectory(data, "Do\u202Ecs");
+
+        // Assert - the escape sequences are written as text and no raw character reaches the log
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'a\\u001B-*.txt' in test 'Do\\u202Ecs' matched no files", log, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001B', log);
+        Assert.DoesNotContain('\u202E', log);
+    }
+
+    /// <summary>
+    ///     Verifies that a rejected pattern is echoed escaped in the message that names it and its test.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Create_RejectedPatternWithControlCharacter_MessageEscapesIt()
+    {
+        // Arrange - a drive-qualified pattern, which is refused, with an escape character, and a test name with an override
+        var data = new FileAssertFileData { Pattern = "C:/x\u001B" };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "Do\u202Ecs"));
+
+        // Assert
+        Assert.StartsWith("Invalid pattern 'C:/x\\u001B' in test 'Do\\u202Ecs': ", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(exception.Message, character => char.IsControl(character));
+    }
+
+    /// <summary>
+    ///     Verifies that an oversized pattern and test name are cut with the ellipsis in the message of a pattern that
+    ///     matches nothing, and in the message that rejects a pattern.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_OversizedPatternAndTestName_MessagesAreBounded()
+    {
+        // Arrange - a pattern and a test name of 300 characters; the pattern matches nothing
+        var shownPattern = new string('?', MessageText.MaxTextLength) + "...";
+        var shownName = new string('n', MessageText.MaxTextLength) + "...";
+        var data = new FileAssertFileData { Pattern = new string('?', 296) + ".none" };
+
+        // Act
+        var (exitCode, log) = RunAgainstEmptyDirectory(data, new string('n', 300));
+        var rejected = Assert.Throws<InvalidOperationException>(
+            () => FileAssertFile.Create(new FileAssertFileData { Pattern = "C:/" + new string('x', 300) }, new string('n', 300)));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"Error: pattern '{shownPattern}' in test '{shownName}' matched no files", log, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"Invalid pattern 'C:/{new string('x', MessageText.MaxTextLength - 3)}...' in test '{shownName}': ",
+            rejected.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a pattern longer than the display bound still selects the file it names, because only the
+    ///     displayed text is bounded.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_OversizedPattern_StillMatchesByFullValue()
+    {
+        // Arrange - a file whose name has 250 characters and a pattern of 250 '?' wildcards that matches it
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath(new string('a', 246) + ".txt"), "x");
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = new string('?', 246) + ".txt", Count = 1 });
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the entry is matched by its full pattern: exactly one file, no error
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
     ///     Verifies that Run omits the test name from the message when the file was created without one.
     /// </summary>
     [Fact]

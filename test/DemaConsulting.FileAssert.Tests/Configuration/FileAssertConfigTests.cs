@@ -86,6 +86,51 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that ReadFromFile keeps the description of a test, folding a multi-line quoted one into one line.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText()
+    {
+        // Arrange - one test with a folded double-quoted multi-line description and one with a block scalar
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Folded"
+                description: "First part
+                  and second part"
+                files:
+                  - pattern: "*.txt"
+              - name: "Block"
+                description: |
+                  Line one
+                  Line two
+                files:
+                  - pattern: "*.txt"
+            """);
+
+        // Act
+        var config = FileAssertConfig.ReadFromFile(configPath);
+
+        // Assert
+        Assert.Equal("First part and second part", config.Tests[0].Description);
+        Assert.Equal("Line one\nLine two", config.Tests[1].Description?.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
+    ///     Verifies that a test without a description has a null description.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull()
+    {
+        // Act
+        var config = FileAssertConfig.Parse(SimpleYaml, "config.yaml");
+
+        // Assert
+        Assert.All(config.Tests, test => Assert.Null(test.Description));
+    }
+
+    /// <summary>
     ///     Verifies that ReadFromFile throws <see cref="FileNotFoundException"/> for a missing file.
     /// </summary>
     [Fact]
@@ -148,8 +193,8 @@ public class FileAssertConfigTests
         // Act
         var fromFile = FileAssertConfig.ReadFromFile(validPath);
         var fromText = FileAssertConfig.Parse(SimpleYaml, validPath);
-        var fileError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(invalidPath));
-        var textError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(unknownKeyYaml, invalidPath));
+        var fileError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(invalidPath));
+        var textError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(unknownKeyYaml, invalidPath));
 
         // Assert
         Assert.Equal(fromFile.Tests.Select(test => test.Name), fromText.Tests.Select(test => test.Name));
@@ -321,6 +366,106 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that the path of a configuration file that does not exist is echoed escaped in the error.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath()
+    {
+        // Arrange - a path with an escape character, which names no file
+        using var tempDir = new TemporaryDirectory();
+        var path = Path.Combine(tempDir.DirectoryPath, "missing\u001B.yaml");
+
+        // Act
+        var exception = Assert.Throws<FileNotFoundException>(() => FileAssertConfig.ReadFromFile(path));
+
+        // Assert
+        Assert.EndsWith("missing\\u001B.yaml", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001B', exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a filter (which comes from the command line) with a line break, a control character, or a
+    ///     bidirectional control is echoed escaped in the error that reports it, so the error stays one line and cannot
+    ///     forge another.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FilterWithControlCharacters_ErrorEscapesIt()
+    {
+        // Arrange - a valid configuration and a filter that selects nothing
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Test Alpha"
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+            """);
+
+        // Act
+        var (exitCode, log) = RunWithFilters(configPath, ["bad\n\u001B[0m\u202E"]);
+
+        // Assert - one error line, with the filter written as escape sequences and no control character in the log
+        Assert.Equal(1, exitCode);
+        var errorLines = log.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.Contains("no test matches", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal("Error: no test matches 'bad\\n\\u001B[0m\\u202E'", Assert.Single(errorLines));
+        Assert.DoesNotContain('\u001B', log);
+        Assert.DoesNotContain('\u202E', log);
+    }
+
+    /// <summary>
+    ///     Verifies that an oversized filter is cut with the ellipsis in the error that reports it, while a filter
+    ///     of the same length still selects the test it names in full.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue()
+    {
+        // Arrange - a test whose name has 300 characters, and a filter that is the name with one letter changed
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var name = new string('n', 300);
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, $"""
+            tests:
+              - name: "{name}"
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+            """);
+
+        // Act
+        var (missExit, missLog) = RunWithFilters(configPath, [new string('n', 299) + "x"]);
+        var (hitExit, hitLog) = RunWithFilters(configPath, [name]);
+
+        // Assert - the miss shows the first 200 characters and the ellipsis; the exact full name selects the test
+        Assert.Equal(1, missExit);
+        Assert.Contains($"Error: no test matches '{new string('n', MessageText.MaxTextLength)}...'", missLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('n', MessageText.MaxTextLength + 1), missLog, StringComparison.Ordinal);
+        Assert.Equal(0, hitExit);
+        Assert.DoesNotContain("no test matches", hitLog, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the path of a missing configuration file is cut with the ellipsis when it is very long.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded()
+    {
+        // Arrange - a path of more than the path bound, which names no file
+        using var tempDir = new TemporaryDirectory();
+        var path = Path.Combine(tempDir.DirectoryPath, string.Join('/', Enumerable.Repeat(new string('d', 100), 7)), "missing.yaml");
+
+        // Act
+        var exception = Assert.Throws<FileNotFoundException>(() => FileAssertConfig.ReadFromFile(path));
+
+        // Assert
+        Assert.Equal($"Configuration file not found: {path[..MessageText.MaxPathLength]}...", exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that Run still writes the results file when a filter selects no test.
     /// </summary>
     [Fact]
@@ -377,7 +522,7 @@ public class FileAssertConfigTests
             """);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?",
             exception.Message);
@@ -399,7 +544,7 @@ public class FileAssertConfigTests
             """);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?",
             exception.Message);
@@ -466,7 +611,7 @@ public class FileAssertConfigTests
             """);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Empty section 'text' in tests[0].files[0] (line 5, column 9)" +
             " - it would check nothing; add a check or remove it",
@@ -474,11 +619,10 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that ReadFromFile reports the first problem in document order when an empty section
-    ///     comes before an unknown key, and the unknown key when it comes first.
+    ///     Verifies that ReadFromFile reports an empty section and an unknown key together, in document order.
     /// </summary>
     [Fact]
-    public void FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument()
+    public void FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsBothInDocumentOrder()
     {
         // Arrange - one file with the empty section first, one with the unknown key first
         using var tempDir = new TemporaryDirectory();
@@ -487,11 +631,44 @@ public class FileAssertConfigTests
         File.WriteAllText(emptyFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf: {}\n        szie: 1\n");
         File.WriteAllText(unknownFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        szie: 1\n        pdf: {}\n");
 
-        // Act & Assert
-        var first = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(emptyFirst));
-        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 5", first.Message, StringComparison.Ordinal);
-        var second = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(unknownFirst));
-        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5", second.Message, StringComparison.Ordinal);
+        // Act
+        var first = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(emptyFirst));
+        var second = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(unknownFirst));
+
+        // Assert - both problems of each file, in the order of the file
+        var firstLines = first.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(2, firstLines.Length);
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 5", firstLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 6", firstLines[1], StringComparison.Ordinal);
+        var secondLines = second.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(2, secondLines.Length);
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5", secondLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 6", secondLines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Parse throws one message that holds every schema error of the text, one per line, and that the
+    ///     structure checks that come after the schema check are not reached.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_SeveralSchemaErrors_ThrowsOneMessageWithEveryError()
+    {
+        // Arrange - a misspelled top-level key and two unknown keys with no close match; the file also has no
+        // tests, which is a structure problem that must not hide the schema errors
+        const string Text = "teests: 1\nbogus: 2\nfiles:\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(Text, "fuzz.yaml"));
+
+        // Assert
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(3, lines.Length);
+        Assert.Equal(
+            "Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?", lines[0]);
+        Assert.Equal(
+            "Unknown key 'bogus' at the top level (line 2, column 1) - remove it or turn it into a comment", lines[1]);
+        Assert.Equal(
+            "Unknown key 'files' at the top level (line 3, column 1) - remove it or turn it into a comment", lines[2]);
     }
 
     /// <summary>
@@ -507,7 +684,7 @@ public class FileAssertConfigTests
         File.WriteAllText(configPath, "tests:\n  - name: Tagged\n    tags: [null]\n    files:\n      - pattern: a.txt\n");
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.StartsWith("Empty item in tests[0].tags[0] (line 3, column ", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(" - give it a value or remove it", exception.Message, StringComparison.Ordinal);
     }
@@ -552,7 +729,7 @@ public class FileAssertConfigTests
         File.WriteAllText(configPath, yaml);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.StartsWith(expectedStart, exception.Message, StringComparison.Ordinal);
     }
 
@@ -589,7 +766,7 @@ public class FileAssertConfigTests
         File.WriteAllText(configPath, yaml);
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(expectedMessage, exception.Message);
     }
 
@@ -631,7 +808,7 @@ public class FileAssertConfigTests
             $"tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - {key}: \"\"\n");
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             $"Empty value for '{key}' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
             exception.Message);
@@ -811,13 +988,63 @@ public class FileAssertConfigTests
         // Act
         config.Run(context, []);
 
-        // Assert - the failure message is in the TRX output and the exit code is unchanged
+        // Assert - the failure message (header first, then the error) is in the TRX output and the exit code is unchanged
         Assert.Equal(1, context.ExitCode);
-        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal("Test 'LicenseCheck' failed", context.ErrorMessages[0]);
+        var message = context.ErrorMessages[1];
         Assert.Contains("Copyright", message);
         var trx = XDocument.Load(trxFile);
         var output = trx.Descendants().First(e => e.Name.LocalName == "Output");
-        Assert.Contains(message, output.Descendants().First(e => e.Name.LocalName == "Message").Value);
+        var trxMessage = output.Descendants().First(e => e.Name.LocalName == "Message").Value;
+        Assert.StartsWith("Test 'LicenseCheck' failed\n", trxMessage.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains(message, trxMessage);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test with a description carries the description in the header that starts its
+    ///     failure message in the TRX results file, and that a passing described test carries no message.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FailingDescribedTest_TrxMessageStartsWithDescriptionHeader()
+    {
+        // Arrange - a described failing test and a described passing test
+        using var tempDir = new TemporaryDirectory();
+        var trxFile = tempDir.GetFilePath("results.trx");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Failing"
+                description: The license header is present
+                files:
+                  - pattern: "sample.txt"
+                    text:
+                      - contains: "Copyright"
+              - name: "Passing"
+                description: The sample exists
+                files:
+                  - pattern: "sample.txt"
+            """);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", trxFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failing result begins with the header and the passing result has no message
+        Assert.Equal(1, context.ExitCode);
+        Assert.Equal(1, context.ErrorCount);
+        var results = XDocument.Load(trxFile).Descendants().Where(e => e.Name.LocalName == "UnitTestResult").ToList();
+        Assert.Equal(2, results.Count);
+        var failingMessage = results[0].Descendants().First(e => e.Name.LocalName == "Message").Value;
+        Assert.StartsWith(
+            "Test 'Failing' failed - description: The license header is present\n",
+            failingMessage.ReplaceLineEndings("\n"),
+            StringComparison.Ordinal);
+        Assert.Contains("Copyright", failingMessage);
+        Assert.DoesNotContain(results[1].Descendants(), e => e.Name.LocalName == "Message");
     }
 
     /// <summary>
@@ -839,12 +1066,51 @@ public class FileAssertConfigTests
         // Act
         config.Run(context, []);
 
-        // Assert - the failure element carries a non-empty message
+        // Assert - the failure element carries a non-empty message that starts with the header
         Assert.Equal(1, context.ExitCode);
-        var message = Assert.Single(context.ErrorMessages);
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal("Test 'LicenseCheck' failed", context.ErrorMessages[0]);
+        var message = context.ErrorMessages[1];
         var failure = XDocument.Load(xmlFile).Descendants("failure").Single();
+        var failureText = (string?)failure.Attribute("message") + failure.Value;
         Assert.False(string.IsNullOrWhiteSpace((string?)failure.Attribute("message")));
-        Assert.Contains(message, (string?)failure.Attribute("message") + failure.Value);
+        Assert.Contains("Test 'LicenseCheck' failed", failureText);
+        Assert.Contains(message, failureText);
+    }
+
+    /// <summary>
+    ///     Verifies that a failing test with a description carries the description header in the JUnit results file.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_FailingDescribedTest_JUnitMessageCarriesDescriptionHeader()
+    {
+        // Arrange - a described failing test
+        using var tempDir = new TemporaryDirectory();
+        var xmlFile = tempDir.GetFilePath("results.xml");
+        File.WriteAllText(tempDir.GetFilePath("sample.txt"), "no license here");
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Failing"
+                description: The license header is present
+                files:
+                  - pattern: "sample.txt"
+                    text:
+                      - contains: "Copyright"
+            """);
+
+        var config = FileAssertConfig.ReadFromFile(configPath);
+        using var context = Context.Create(["--silent", "--results", xmlFile]);
+
+        // Act
+        config.Run(context, []);
+
+        // Assert - the failure message carries the header with the description, and the exit code is unchanged
+        Assert.Equal(1, context.ExitCode);
+        var failure = XDocument.Load(xmlFile).Descendants("failure").Single();
+        Assert.Contains(
+            "Test 'Failing' failed - description: The license header is present",
+            (string?)failure.Attribute("message") + failure.Value);
     }
 
     /// <summary>
@@ -1308,7 +1574,7 @@ public class FileAssertConfigTests
             """);
 
         // Act
-        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var ex = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
 
         // Assert - the schema walk reports the empty section before the modeling check can run
         Assert.StartsWith("Empty section 'signatures' in tests[0].files[0].pdf (line 6", ex.Message, StringComparison.Ordinal);
@@ -1449,7 +1715,7 @@ public class FileAssertConfigTests
     public void FileAssertConfig_LoadData_UnknownKey_ThrowsInvalidOperationExceptionWithLocation()
     {
         // Act
-        var ex = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.LoadData("teests: []\n"));
+        var ex = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.LoadData("teests: []\n"));
 
         // Assert
         Assert.Contains("Unknown key 'teests'", ex.Message, StringComparison.Ordinal);
@@ -1514,7 +1780,7 @@ public class FileAssertConfigTests
     public void FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError()
     {
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<ConfigurationFindingsException>(
             () => FileAssertConfig.Parse("tests:\n  - name: !custom a\n    files:\n      - pattern: a\n", "config.yaml"));
 
         // Assert

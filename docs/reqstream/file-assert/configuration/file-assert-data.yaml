@@ -74,3 +74,15 @@ sections:
                 tests:
                   - FileAssertConfig_ReadFromFile_PdfPassword_OpensProtectedPdf_NoError
                   - FileAssertConfig_ReadFromFile_PdfPasswordMalformedReference_ThrowsInvalidOperationException
+
+              - id: FileAssert-FileAssertData-TestDescription
+                title: |
+                  The FileAssertData classes shall map the `description` key of a test to a nullable text
+                  property that is absent when the key is not written.
+                justification: |
+                  The description is optional, so an absent key must stay distinct from a blank one. The
+                  value is kept as the YAML parser reads it, so a folded or block scalar that spans lines
+                  arrives as one text, and the test, not the data class, decides how to show it.
+                tests:
+                  - FileAssertConfig_ReadFromFile_TestDescription_ParsesFoldedMultiLineText
+                  - FileAssertConfig_ReadFromFile_NoDescription_DescriptionIsNull

@@ -6,7 +6,7 @@ aliases:
   - yaml
 tags:
   - reference
-order: 6
+order: 7
 see-also:
   - configuration
 examples:

@@ -120,6 +120,52 @@ sections:
           - IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
           - IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults
 
+      - id: FileAssert-System-TestDescription
+        title: |
+          The FileAssert tool shall accept an optional description on each test of the configuration
+          file, including a multi-line one, and shall report a blank description, or a description
+          anywhere but on a test, as a configuration error that names its location.
+        justification: |
+          A test is easier to maintain and its failure easier to read when it says why it exists. The
+          description belongs to the test, so a file entry or another block that carries one would
+          never show it, and a blank one adds nothing; both are mistakes that the strict configuration
+          reports like every other.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-TestDescription
+        tests:
+          - IntegrationTest_PassingTest_ShowsNoHeader
+          - IntegrationTest_MultiLineDescription_HeaderIsOneLine
+          - IntegrationTest_BlankDescription_ReportsLocation
+          - IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
+
+      - id: FileAssert-System-FailureHeader
+        title: |
+          The FileAssert tool shall introduce each failed test, once and before its first error line,
+          with a header line on the console and in the log file, `Test '<name>' failed` when the test
+          has no description and `Test '<name>' failed - description: <description>` on one line when
+          it has one; it shall not write a header for a passing test, and the header shall not change
+          the exit code, the number of errors, the error messages, or the format of the results
+          files, in which it is the first line of the failure message of the test.
+        justification: |
+          Many failure lines do not say which test they belong to, and none says why the test exists.
+          A header per failed test gives the reader the name and the purpose before the details. It is
+          written for every failed test, with no placeholder, so the output is uniform; it is not an
+          error, so a pipeline sees the same exit code; it follows the silent flag and the log file
+          like the failure it introduces; and the results files carry it as the start of the failure
+          message, so a CI test report shows it too.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-FailureHeader
+          - FileAssert-Cli-ErrorNotes
+          - FileAssert-Configuration-ResultsFailureMessages
+        tests:
+          - IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
+          - IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader
+          - IntegrationTest_PassingTest_ShowsNoHeader
+          - IntegrationTest_FailingDescribedTest_Silent_LogOnly
+          - IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader
+
       - id: FileAssert-System-TestFiltering
         title: |
           The FileAssert tool shall run only the tests whose name or tags match any of the
@@ -199,21 +245,76 @@ sections:
 
       - id: FileAssert-System-UnknownKeys
         title: |
-          The FileAssert tool shall report a key that is not part of the configuration schema, at any
+          The FileAssert tool shall report each key that is not part of the configuration schema, at any
           depth of the file including the top level, as 'Unknown key <key> in <path> (line N, column N)'
           with a 'did you mean' suggestion when a known key is close, and return exit code 1; an unknown
           key shall be reported before a missing tests key.
         justification: |
           A misspelled optional key would otherwise be ignored and the check it names would never run, so
-          a CI/CD pipeline stays green while a requirement goes unchecked. Reporting the key with its
-          location and the key that was probably meant makes the mistake quick to fix, and reporting it
-          before a missing tests key keeps a misspelled top-level key from looking like an empty suite.
+          a CI/CD pipeline stays green while a requirement goes unchecked. Reporting every such key with
+          its location and the key that was probably meant makes the mistake quick to fix, and reporting
+          it before a missing tests key keeps a misspelled top-level key from looking like an empty suite.
         tags: [system]
         children:
           - FileAssert-Configuration-UnknownKeys
         tests:
           - IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
           - IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey
+          - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+
+      - id: FileAssert-System-UnknownKeyHint
+        title: |
+          The FileAssert tool shall end the report of an unknown key for which no known key is close
+          with the advice 'remove it or turn it into a comment', and shall give the 'did you mean'
+          suggestion and no advice when a known key is close.
+        justification: |
+          A key written for another tool, or one that matches nothing, has no suggestion to offer, and
+          an error with no way out leaves the reader guessing. Naming the two ways out, removing the
+          key or keeping it as a comment, makes the message actionable, while a key with a close match
+          keeps the shorter and more useful suggestion.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-UnknownKeyHint
+        tests:
+          - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+          - IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
+
+      - id: FileAssert-System-AllConfigurationErrors
+        title: |
+          The FileAssert tool shall report every error that the schema check finds in the configuration
+          file, in the order of the file, as one error line each, up to 20 lines followed by the line
+          '... and N more' that counts the rest, and return exit code 1; a YAML syntax error, which the
+          parser cannot continue past, shall be reported alone.
+        justification: |
+          A report of only the first error makes the user fix and run again once for every mistake. One
+          run that lists them all, in the order of the file, saves the round trips, and a cap with a count
+          keeps the report readable for a file that is wrong throughout, such as one written for another
+          tool. A syntax error stops the parser, so nothing after it can be checked.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-AllErrors
+          - FileAssert-Program-MultiLineErrors
+        tests:
+          - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+          - IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder
+          - IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError
+          - IntegrationTest_UnknownKeyWithTag_ReportsKeyAndTagInDocumentOrder
+
+      - id: FileAssert-System-TestName
+        title: |
+          The FileAssert tool shall report a test name that holds a line break or another control
+          character as a configuration error that names the test and the line and column of the name,
+          and return exit code 1.
+        justification: |
+          The name of a test appears on one line in the failure header, the error lines, and the results
+          files, so a name written over several lines, such as a block scalar, would break the output
+          that the pipeline reads. Reporting it with its position like every other configuration
+          mistake lets the author fix it before the tests run.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-TestName
+        tests:
+          - IntegrationTest_MultiLineTestName_ReportsLocation
 
       - id: FileAssert-System-MultiKeyRule
         title: |
@@ -251,7 +352,7 @@ sections:
       - id: FileAssert-System-EmptySection
         title: |
           The FileAssert tool shall report an error that names the section or key, its path, and its
-          line and column, and return exit code 1, for a section, list item, or key of the configuration
+          line and column, and return exit code 1, for each section, list item, or key of the configuration
           file that is written with no value, as an empty list, or as an empty mapping; an empty tests
           or files list shall keep its own message, and no results file shall be written for the
           rejected configuration.
@@ -876,6 +977,33 @@ sections:
         tests:
           - IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues
           - IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
+
+      - id: FileAssert-System-EscapedMessages
+        title: |
+          The FileAssert tool shall echo text taken from the configuration file or the command line (a key,
+          a tag, the name, the description, and the pattern of a test, a filter, an argument) in its
+          messages with control characters and bidirectional controls escaped and long text bounded, so
+          that every error line and every failure header is one line, and a key that holds a line break
+          is reported as exactly one error line.
+        justification: |
+          A message line is the unit of the log and of the CI annotation. Configuration is written by
+          people and arguments come from scripts, and a quoted YAML scalar can hold a line break or an
+          escape sequence. Echoed as it is, such text could forge an error line, hide a finding, or move
+          the cursor of a terminal. Escaping it with one shared rule, and printing each finding from its own
+          item, keeps every message trustworthy.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-EscapedMessageText
+          - FileAssert-Modeling-EscapedMessageText
+          - FileAssert-Cli-EscapedArgument
+          - FileAssert-Program-FindingsErrorLines
+          - FileAssert-Utilities-MessageSafety
+        tests:
+          - IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine
+          - IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped
+          - IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped
+          - IntegrationTest_FailingTestWithOversizedNameDescriptionAndPattern_MessagesAreBounded
+          - IntegrationTest_MissingConfigFileWithVeryLongPath_ErrorIsBounded
 
       - id: FileAssert-System-HostileInputSafety
         title: |

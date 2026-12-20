@@ -102,6 +102,59 @@ list has a null second item.
 a value or remove it`; the second throws a message that starts with `Empty item in tests[0].files[0].text[1] (line
 7, column `.
 
+#### Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
+
+**Scenario** (negative): A configuration file with an unknown key with a close match (`szie`), an empty section
+(`text:`), a key with no value (`min-size:`), all in one file entry, and an unknown key in the second test is loaded.
+
+**Expected**: One `InvalidOperationException` whose four lines name the four problems with their own paths and
+positions, in the order of the file, across file entries and tests and across kinds of error.
+
+**Requirement coverage**: `FileAssert-Configuration-AllErrors`.
+
+#### Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding
+
+**Scenario** (negative): A configuration file whose only problem is the key `"bad\nkey\u001B[0m\u202E"` (a quoted key
+with escapes for a line feed, an escape character, and a right-to-left override); then a path with an escape character
+that names no file is read.
+
+**Expected**: A `ConfigurationFindingsException` with exactly one finding,
+`Unknown key 'bad\nkey\u001B[0m\u202E' at the top level (line 1, column 1) - remove it or turn it into a comment`, whose
+message is one line; the `FileNotFoundException` names the missing file with the escape as text and holds no raw escape
+character.
+
+**Requirement coverage**: `FileAssert-Configuration-EscapedMessageText`.
+
+#### Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
+
+**Scenario** (negative): A configuration file with an unknown key whose value carries an unsupported tag, and a file
+entry whose `pdf:` value is `!other {}`, is loaded.
+
+**Expected**: One `InvalidOperationException` of four lines in the order of the file: the unknown key, the tag below
+it, the empty section `pdf` (the key comes first), and the tag of its value.
+
+**Requirement coverage**: `FileAssert-Configuration-AllErrors`.
+
+#### Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation
+
+**Scenario** (negative): A configuration file whose first test has a two-line block scalar as its name, followed by an
+unknown key, is loaded.
+
+**Expected**: One `InvalidOperationException` of two lines: `Test name in tests[0] (line 2, column 5) must be a single
+line without control characters`, then the unknown key, in the order of the file.
+
+**Requirement coverage**: `FileAssert-Configuration-TestName`.
+
+#### Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
+
+**Scenario** (negative): A configuration file whose file entry has a `description` key, which no file entry key is
+close to, is loaded.
+
+**Expected**: `Unknown key 'description' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a
+comment`.
+
+**Requirement coverage**: `FileAssert-Configuration-UnknownKeyHint`.
+
 #### Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
 
 **Scenario** (negative): A configuration file whose text rule has `contains: ""` is loaded, then one whose test has
@@ -150,6 +203,22 @@ context, once with a `.trx` results path and once with an `.xml` results path.
 
 **Expected**: The `<Message>` of the TRX file and the `message` attribute of the JUnit `<failure>`
 element both contain the text that the failed assertion names.
+
+#### Configuration_Run_FailingTests_ResultsFilesCarryHeaders
+
+**Scenario**: A configuration file with a failing test that has a description and a failing test without one is run
+twice with a silent context, once with a `.trx` results path and once with an `.xml` results path.
+
+**Expected**: The exit code is 1 and two errors are counted. In both files the message of the first test starts with
+`Test 'Described' failed - description: Why this test exists`, and the message of the second starts with `Test 'Plain'
+failed` and does not mention a description, so each test carries only its own header.
+
+#### Configuration_LoadYaml_TestDescription_BuildsTestWithDescription
+
+**Scenario**: A configuration file with one test that has a `description` and one that has none is loaded with
+`FileAssertConfig.ReadFromFile`.
+
+**Expected**: The first test has the description, and the second has none (`null`).
 
 #### Configuration_LoadYaml_PdfPassword_OpensProtectedPdf_NoError
 

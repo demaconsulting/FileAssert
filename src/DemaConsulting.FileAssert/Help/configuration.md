@@ -130,7 +130,8 @@ a `pattern` and the checks that the matching files must pass (full file:
 
 ## Keys
 
-- name: Required. The name of the test, which a filter can select.
+- name: Required. The name of the test, which a filter can select. One line, with no control characters.
+- description: Optional. Why the test exists; shown when it fails ([[descriptions]]). Tests only.
 - tags: A list of tags, which a filter can also select.
 - files: The list of file entries of the test.
 - pattern: Required in a file entry. A glob, such as `docs/**/*.md`.
@@ -191,22 +192,21 @@ A run that checks nothing is an error and exits 1:
 
 An unknown key is an error at any depth of the file, including the top
 level, so a misspelled key such as `szie` cannot silently skip a check.
-The run exits 1 and prints the first unknown key, its path, its position,
-and the closest known key, if any:
+Every problem in the file is reported, in file order, up to 20, then
+`Error: ... and N more` counts the rest (example: [[#unknown-key-run]]).
+The run exits 1. A line gives the key, its path, its position, and the
+closest known key, or says what to do when none is close:
 
 ```text
 Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?
+Error: Unknown key 'note' in tests[0] (line 4, column 5) - remove it or turn it into a comment
 ```
 
-A top-level key is reported as `Unknown key 'teests' at the top level
-(line 1, column 1) - did you mean 'tests'?`. The check covers every
-block of the file, including `pdf`, `xml`, `html`, `json`, `yaml`, and
-nested `zip` blocks, and it runs before the checks for nothing to run
-(above), so a misspelled `tests` is reported as an unknown key. Only the
-first unknown key is reported; fix it and run again for the next
-(example: [[#unknown-key-run]]). A text rule with more than one key is an error as well ([[text]]).
-When a suite fails after an upgrade because of an unused key, such as
-`description`, remove the key or write it as a YAML comment.
+A control character in a key is shown escaped (`\n`).
+
+The check runs before the checks for nothing to run (above), so a misspelled
+`tests` is an unknown key. Invalid YAML shows only its own error. A text rule
+with more than one key is an error as well ([[text]]).
 
 ## Empty sections
 

@@ -82,6 +82,70 @@ sections:
               - Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError
 
+          - id: FileAssert-Configuration-UnknownKeyHint
+            title: |
+              The Configuration subsystem shall end the message of an unknown key for which no known key
+              is close with the advice to remove it or turn it into a comment, and shall give the
+              suggestion and no advice when a known key is close.
+            justification: |
+              An unknown key that matches nothing, such as one written for another tool, has no suggestion
+              to offer. Telling the user the two ways out makes the load error actionable, and a close match
+              keeps the suggestion, which is the more specific help.
+            children:
+              - FileAssert-FileAssertConfigSchema-UnknownKeyHint
+            tests:
+              - Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
+
+          - id: FileAssert-Configuration-AllErrors
+            title: |
+              The Configuration subsystem shall report every schema error of the configuration file, in
+              document order and at most 20 of them followed by a count of the rest, in one error when the
+              file is loaded, and shall report a YAML syntax error alone.
+            justification: |
+              Reporting only the first problem makes the user fix and load again once for each mistake.
+              Collecting all of them in one pass, in the order of the file, shows the whole job at once,
+              and the cap keeps the message short for a file that is wrong throughout. A syntax error stops
+              the parser, so nothing after it can be checked.
+            children:
+              - FileAssert-FileAssertConfigSchema-AllErrors
+              - FileAssert-FileAssertConfigSchema-ErrorCap
+              - FileAssert-FileAssertConfig-StrictRead
+            tests:
+              - Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
+              - Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
+
+          - id: FileAssert-Configuration-EscapedMessageText
+            title: |
+              The Configuration subsystem shall echo text of the configuration file and of the command line
+              that its errors name (an unknown key, a tag, a path, a filter, the path of the file) with
+              control characters and bidirectional controls escaped and long text bounded, and shall carry
+              the schema findings as separate items, so that every finding is one line and none can start
+              another.
+            justification: |
+              A key written as a quoted string can hold a line break, and a filter or a path from the command
+              line can hold any character. An error that echoed such text as it is would let a file or an
+              argument forge a line of the log or disguise a message. Verifying it at the subsystem level proves
+              that a key with a line break is one finding that shows the break as an escape sequence.
+            children:
+              - FileAssert-FileAssertConfigSchema-EscapedFindings
+              - FileAssert-FileAssertConfig-EscapedCommandLineText
+            tests:
+              - Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding
+          - id: FileAssert-Configuration-TestName
+            title: |
+              The Configuration subsystem shall reject, when the file is loaded, a test name that holds a
+              line break or another control character, naming the test and the line and column of the
+              name, together with the other errors of the file.
+            justification: |
+              The test name is echoed on one line in the failure header, the error lines, and the results
+              files, and is matched by the test filters, so a name that spans lines (a block scalar, for
+              example) would break all of them. Rejecting it while the file is loaded, with its position,
+              tells the author what to change before any test runs.
+            children:
+              - FileAssert-FileAssertConfigSchema-TestName
+              - FileAssert-FileAssertTest-NameSingleLine
+            tests:
+              - Configuration_LoadYaml_TestNameWithLineBreak_ThrowsWithLocation
           - id: FileAssert-Configuration-EmptySection
             title: |
               The Configuration subsystem shall reject, when the file is loaded, a section, key, or list
@@ -151,6 +215,24 @@ sections:
               - FileAssert-FileAssertConfig-ResultsFailureMessages
             tests:
               - Configuration_Run_FailingTest_ResultsFilesCarryFailureMessage
+              - Configuration_Run_FailingTests_ResultsFilesCarryHeaders
+
+          - id: FileAssert-Configuration-TestDescription
+            title: |
+              The Configuration subsystem shall accept an optional description on each test of the
+              configuration file, build the test with it, and reject a blank description, or a
+              description anywhere but on a test, when the file is loaded.
+            justification: |
+              A description says why a test exists and is shown when the test fails, so it must be
+              part of the test suite configuration. Rejecting a blank description, or one on an entry
+              that would never show it, while the file is loaded keeps the key strict like the rest of
+              the file.
+            children:
+              - FileAssert-FileAssertData-TestDescription
+              - FileAssert-FileAssertConfigSchema-TestDescription
+              - FileAssert-FileAssertTest-Description
+            tests:
+              - Configuration_LoadYaml_TestDescription_BuildsTestWithDescription
 
           - id: FileAssert-Configuration-PdfDocumentChecksOptions
             title: |

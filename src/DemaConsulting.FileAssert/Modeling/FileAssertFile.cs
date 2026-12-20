@@ -334,13 +334,14 @@ internal sealed class FileAssertFile
     private static GlobPattern CompilePattern(string pattern, string? testName)
     {
         // Name the pattern and the test so the author can find the entry in a large configuration
-        var inTest = testName != null ? $" in test '{testName}'" : string.Empty;
+        var inTest = InTest(testName);
+        var shownPattern = MessageText.Sanitize(pattern);
 
         // Fail loudly: a pattern that names an absolute location can never be relative to the base folder
         if (IsAbsoluteOrUnc(pattern))
         {
             throw new InvalidOperationException(
-                $"Invalid pattern '{pattern}'{inTest}: absolute and UNC paths are not supported; " +
+                $"Invalid pattern '{shownPattern}'{inTest}: absolute and UNC paths are not supported; " +
                 "patterns are relative to the configuration folder");
         }
 
@@ -350,9 +351,21 @@ internal sealed class FileAssertFile
         }
         catch (PathException ex)
         {
-            throw new InvalidOperationException($"Invalid pattern '{pattern}'{inTest}: {ex.Message}", ex);
+            throw new InvalidOperationException(
+                $"Invalid pattern '{shownPattern}'{inTest}: {MessageText.Sanitize(ex.Message)}", ex);
         }
     }
+
+    /// <summary>
+    ///     Builds the phrase that names the owning test in a message.
+    /// </summary>
+    /// <param name="testName">The name of the owning test as written in the configuration, or null when unknown.</param>
+    /// <returns>
+    ///     <c> in test '{name}'</c> with the name escaped and bounded by <see cref="MessageText.Sanitize"/>, or an
+    ///     empty string when the test is unknown.
+    /// </returns>
+    private static string InTest(string? testName) =>
+        testName != null ? $" in test '{MessageText.Sanitize(testName)}'" : string.Empty;
 
     /// <summary>
     ///     Executes the file assertion against the provided container, reporting any violations.
@@ -405,14 +418,14 @@ internal sealed class FileAssertFile
 
         var count = files.Count;
         var inArchive = archive != null ? $" in '{archive}'" : string.Empty;
+        var shownPattern = MessageText.Sanitize(Pattern);
 
         // An entry without any count constraint must match at least one file; a pattern that
         // matches nothing would otherwise run its per-file checks over zero files and pass vacuously
         var hasCountConstraint = Min.HasValue || Max.HasValue || Count.HasValue;
         if (!hasCountConstraint && count == 0)
         {
-            var inTest = TestName != null ? $" in test '{TestName}'" : string.Empty;
-            context.WriteError($"Error: pattern '{Pattern}'{inTest} matched no files{inArchive}");
+            context.WriteError($"Error: pattern '{shownPattern}'{InTest(TestName)} matched no files{inArchive}");
             return;
         }
 
@@ -420,7 +433,7 @@ internal sealed class FileAssertFile
         if (Min.HasValue && count < Min.Value)
         {
             context.WriteError(
-                $"Pattern '{Pattern}' matched {count} file(s), but expected at least {Min.Value}{inArchive}");
+                $"Pattern '{shownPattern}' matched {count} file(s), but expected at least {Min.Value}{inArchive}");
             return;
         }
 
@@ -428,7 +441,7 @@ internal sealed class FileAssertFile
         if (Max.HasValue && count > Max.Value)
         {
             context.WriteError(
-                $"Pattern '{Pattern}' matched {count} file(s), but expected at most {Max.Value}{inArchive}");
+                $"Pattern '{shownPattern}' matched {count} file(s), but expected at most {Max.Value}{inArchive}");
             return;
         }
 
@@ -436,7 +449,7 @@ internal sealed class FileAssertFile
         if (Count.HasValue && count != Count.Value)
         {
             context.WriteError(
-                $"Pattern '{Pattern}' matched {count} file(s), but expected exactly {Count.Value}{inArchive}");
+                $"Pattern '{shownPattern}' matched {count} file(s), but expected exactly {Count.Value}{inArchive}");
             return;
         }
 
@@ -471,7 +484,8 @@ internal sealed class FileAssertFile
     /// <returns>The matching (name, key) pairs, or null when the container could not be listed.</returns>
     private List<(string Name, string Key)>? ListMatches(IContext context, IFileContainer container)
     {
-        var inTest = TestName != null ? $" in test '{TestName}'" : string.Empty;
+        var inTest = InTest(TestName);
+        var shownPattern = MessageText.Sanitize(Pattern);
         try
         {
             return container.GetFileEntries()
@@ -481,7 +495,7 @@ internal sealed class FileAssertFile
         }
         catch (Exception ex) when (IsExpectedReadFailure(ex))
         {
-            context.WriteError($"Pattern '{Pattern}'{inTest} could not list files: {MessageText.Sanitize(ex.Message)}");
+            context.WriteError($"Pattern '{shownPattern}'{inTest} could not list files: {MessageText.Sanitize(ex.Message)}");
         }
         // Generic catch is justified here: this is the safety net that keeps an unforeseen failure of one
         // pattern from ending the run. The failure is reported through WriteUnexpectedError (the same output as an
@@ -489,7 +503,7 @@ internal sealed class FileAssertFile
         // swallowed silently.
         catch (Exception ex)
         {
-            context.WriteUnexpectedError($"Pattern '{Pattern}'{inTest} {UnexpectedFailureMarker}: {Describe(ex)}");
+            context.WriteUnexpectedError($"Pattern '{shownPattern}'{inTest} {UnexpectedFailureMarker}: {Describe(ex)}");
         }
 
         return null;

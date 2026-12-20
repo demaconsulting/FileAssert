@@ -481,6 +481,18 @@ public class ValidationTests
     }
 
     /// <summary>
+    ///     Test that Run logs a passing FileAssert_TestDescription result.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithSilentContext_LogContainsFileAssertTestDescription()
+    {
+        // Act & Assert
+        // Proves that a failed test reports its failure header, with the description when it has one, and a
+        // passing test reports none.
+        AssertLogContains("✓ FileAssert_TestDescription - Passed");
+    }
+
+    /// <summary>
     ///     Test that Run logs a passing FileAssert_NoMatchingQuery result.
     /// </summary>
     [Fact]

@@ -317,6 +317,57 @@ and declares none of `min`, `max`, and `count`.
 
 **Expected**: Exit code 1; the output contains `Error: no test matches '<filter>'`.
 
+### IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped
+
+**Scenario**: A valid, passing configuration is run with `--log` and a positional filter that holds an escape character
+(`\u001B[31m`) and a right-to-left override.
+
+**Expected**: Exit code 1; the console and the log hold `Error: no test matches 'bad\u001B[0m\u202E'` with the
+escapes written as text, and the log holds neither raw character.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine
+
+**Scenario**: A configuration whose only problem is the quoted key `"bad\nError: forged"` (a line feed, then text that
+looks like an error line) is run with `--config`.
+
+**Expected**: Exit code 1; exactly one output line starts with `Error: `, `Error: Unknown key 'bad\nError: forged' at
+the top level (line 1, column 1) - remove it or turn it into a comment`, and only that line holds the text `forged`, so
+the key cannot forge an `Error:` line.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped
+
+**Scenario**: A failing test has a description with an ANSI escape sequence and a line feed; the tool is run with
+`--log`.
+
+**Expected**: Exit code 1; the console and the log hold the header `Test 'Docs' failed - description: Red
+\u001B[31mtext\u001B[0m second line` on one line, and the log holds no raw escape character.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_FailingTestWithOversizedNameDescriptionAndPattern_MessagesAreBounded
+
+**Scenario**: A failing test has a 250-character name, a description that folds to 499 characters, and a 256-character
+pattern that matches nothing; the tool is run with `--log`, and then again with the full name as the filter.
+
+**Expected**: Exit code 1; the console and the log hold the header `Test '<first 200 characters>...' failed -
+description: <first 200 characters>...` and the error `Error: pattern '<first 200 characters>...' in test
+'<first 200 characters>...' matched no files` on one line each. The run with the full name as the filter selects the
+test (it runs and fails with the same header) and reports no `no test matches` error.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_MissingConfigFileWithVeryLongPath_ErrorIsBounded
+
+**Scenario**: `--config` names a file by a path of 700 characters that does not exist.
+
+**Expected**: Exit code 1; the error is `Configuration file not found: '<first 512 characters>...'`.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
 ### IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
 
 **Scenario**: The tool is invoked with no arguments from a working directory that has no
@@ -340,6 +391,38 @@ column 9) - did you mean 'min-size'?`.
 **Expected**: Exit code 1; the output contains `Error: Unknown key 'teests' at the top level (line 1, column
 
 1) - did you mean 'tests'?` and does not contain the missing tests list message.
+
+### IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+
+**Scenario**: A configuration with the misspelled test key `tag`, the misspelled file entry key `szie`, and the key
+`description` on a file entry (which matches no key) is run with `--config`.
+
+**Expected**: Exit code 1; the output has exactly three `Error:` lines, in the order of the file: `Unknown key 'tag' in
+tests[0] (line 3, column 5) - did you mean 'tags'?`, `Unknown key 'szie' in tests[0].files[0] (line 6, column 9) -
+did you mean 'min-size'?`, and `Unknown key 'description' in tests[0].files[0] (line 7, column 9) - remove it or turn
+it into a comment`.
+
+### IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder
+
+**Scenario**: A configuration with 25 unknown keys in one file entry is run with `--config`.
+
+**Expected**: Exit code 1; the output has 21 `Error:` lines: 20 unknown keys in document order (`bogus1` to `bogus20`)
+and `Error: ... and 5 more`; `bogus21` is not named.
+
+### IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError
+
+**Scenario**: A configuration with an unknown key followed by a flow sequence that is never closed is run with
+`--config`.
+
+**Expected**: Exit code 1; the output has a single `Error:` line, from the YAML parser, and no `Unknown key`.
+
+### IntegrationTest_UnknownKeyWithTag_ReportsKeyAndTagInDocumentOrder
+
+**Scenario**: A configuration with a top-level unknown key whose value carries an unsupported tag, and a file entry
+whose `pdf:` value is `!other {}`, is run with `--config`.
+
+**Expected**: Exit code 1; four `Error:` lines in the order of the file: the unknown key, the tag below it, the empty
+section `pdf` (the key), and the tag of its value.
 
 ### IntegrationTest_MultiKeyRule_ReportsKeys
 
@@ -430,6 +513,71 @@ tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it`.
 contain the text that the failed assertion names. The password scenario
 `IntegrationTest_PdfPassword_Secret_NeverInOutputLogOrResults` shows that the messages in the
 results hold no secret.
+
+### IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
+
+**Scenario**: A test with a description and two failing file entries is run with `--config` and `--log`.
+
+**Expected**: Exit code 1; the console and the log both contain `Test 'Docs' failed - description: The documentation
+files are generated`; the log holds it exactly once, directly before the first error line, and the second error line
+follows the first.
+
+### IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader
+
+**Scenario**: A test without a description and one failing file entry is run with `--config` and `--log`.
+
+**Expected**: Exit code 1; the log has the line `Test 'Docs' failed` exactly, the error line follows it directly, no
+line from the header to the end is empty, and neither the output nor the header mentions a description or a placeholder
+such as `(none)`.
+
+### IntegrationTest_PassingTest_ShowsNoHeader
+
+**Scenario**: A test with a description and a test without one, both passing, are run with `--config`.
+
+**Expected**: Exit code 0; the output contains neither `failed` nor the description.
+
+### IntegrationTest_FailingDescribedTest_Silent_LogOnly
+
+**Scenario**: A failing described test is run with `--silent`, `--config`, and `--log`.
+
+**Expected**: Exit code 1; the console output is empty; the log contains the header.
+
+### IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader
+
+**Scenario**: A failing described test, a failing test without a description, and a passing described test are run twice
+with `--silent`, once with `--results <path>.trx` and once with `--results <path>.xml`.
+
+**Expected**: Exit code 1 both times; each file holds two failure messages, which start with
+`Test 'Described' failed - description: The documentation files are generated` and `Test 'Plain' failed`; the passing
+test has no message.
+
+### IntegrationTest_MultiLineDescription_HeaderIsOneLine
+
+**Scenario**: A test whose description is a double-quoted string folded over two lines fails, with `--silent` and
+`--log`.
+
+**Expected**: The log holds the header on one line with the two lines of the description joined by a single space.
+
+### IntegrationTest_BlankDescription_ReportsLocation
+
+**Scenario**: A test with `description: ""` is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Empty value for 'description' in tests[0] (line 3, column 5) -
+give it a value or remove it`.
+
+### IntegrationTest_MultiLineTestName_ReportsLocation
+
+**Scenario**: A test whose `name` is a two-line block scalar is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Test name in tests[0] (line 2, column 5) must be a single line
+without control characters`.
+
+### IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
+
+**Scenario**: A file entry with a `description` key is run with `--config`.
+
+**Expected**: Exit code 1; the output contains `Error: Unknown key 'description' in tests[0].files[0] (line 5, column
+9) - remove it or turn it into a comment`.
 
 ### IntegrationTest_MinCountConstraint_TooFewFiles_ReturnsNonZero
 

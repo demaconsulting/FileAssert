@@ -111,6 +111,20 @@ public class CliTests
     }
 
     /// <summary>
+    ///     Verifies that the Cli subsystem echoes an unsupported argument escaped, so the error is one line without a
+    ///     raw control or bidirectional character.
+    /// </summary>
+    [Fact]
+    public void Cli_UnsupportedArgumentWithControlCharacters_MessageIsEscaped()
+    {
+        // Act
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--bad\n\u001B-opt\u202E"]));
+
+        // Assert
+        Assert.Equal("Unsupported argument '--bad\\n\\u001B-opt\\u202E'", exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that WriteError changes the context exit code from 0 to 1 after a successful Create.
     /// </summary>
     [Fact]
@@ -125,6 +139,30 @@ public class CliTests
 
         // Assert
         Assert.Equal(1, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Verifies that the Cli subsystem routes an error note through the same pipeline as an error (the log file
+    ///     even when silent) without failing the run.
+    /// </summary>
+    [Fact]
+    public void Cli_ErrorNote_FollowsSilentAndLog_AndDoesNotFailRun()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("out.log");
+
+        // Act - a silent context with logging writes an error note
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            context.WriteErrorNote("Test 'A' failed - description: Why");
+            exitCode = context.ExitCode;
+        }
+
+        // Assert - the note is in the log and the exit code is unchanged
+        Assert.Contains("Test 'A' failed - description: Why", File.ReadAllText(logPath));
+        Assert.Equal(0, exitCode);
     }
 
     /// <summary>

@@ -190,6 +190,8 @@ file-system and compression APIs.
   so the bounded options, the alias and duplicate-key checks, and the position conversion live in one unit that all of
   them call. The limits are constants and no configuration can raise them.
 - **`MessageText` in Utilities, applied at the source**: A message line is the unit of the log, and the text of an
-  archive entry or of a third-party parser message is not under the control of the tool. Escaping it once, where the
+  archive entry or of a third-party parser message is not under the control of the tool; the same holds for the text of
+  the configuration file (a quoted key can hold a line break) and of the command line (a filter, an argument), which the
+  Configuration, Modeling, and Cli subsystems echo through the same unit. Escaping it once, where the
   message is built, covers every sink (console, log file, results) without changing the sinks, and one unit gives every
   subsystem the same rule and the same length bounds.

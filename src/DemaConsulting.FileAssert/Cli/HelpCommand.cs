@@ -44,7 +44,7 @@ internal sealed class HelpCommand
     /// </summary>
     internal static readonly string[] RootCardIds =
     [
-        "getting-started", "command-line", "configuration", "text", "xml-html", "json-yaml", "pdf", "zip",
+        "getting-started", "command-line", "configuration", "descriptions", "text", "xml-html", "json-yaml", "pdf", "zip",
         "self-validation", "troubleshooting"
     ];
 

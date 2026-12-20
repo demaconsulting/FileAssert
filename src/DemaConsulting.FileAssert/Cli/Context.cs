@@ -193,7 +193,8 @@ internal sealed class Context : IContext, IDisposable
         // NotSupportedException, and other file system-related exceptions. Resource exhaustion is not wrapped.
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            throw new InvalidOperationException($"Failed to open log file '{logFile}': {ex.Message}", ex);
+            throw new InvalidOperationException(
+                $"Failed to open log file '{MessageText.Sanitize(logFile, MessageText.MaxPathLength)}': {MessageText.Sanitize(ex.Message)}", ex);
         }
     }
 
@@ -349,7 +350,7 @@ internal sealed class Context : IContext, IDisposable
                     if (arg.StartsWith('-'))
                     {
                         // No parameter name: Program prints the message, which must not end in "(Parameter 'args')"
-                        throw new ArgumentException($"Unsupported argument '{arg}'");
+                        throw new ArgumentException($"Unsupported argument '{MessageText.Sanitize(arg)}'");
                     }
 
                     Filters.Add(arg);
@@ -412,6 +413,36 @@ internal sealed class Context : IContext, IDisposable
         // Record the message so a results file can carry the reason of a failure, even in silent mode
         _errorMessages.Add(message);
 
+        // Emit the message like any other failure output
+        EmitFailureLine(message);
+    }
+
+    /// <summary>
+    ///     Writes a line of failure output that is not an error to the error console and log file (if logging is
+    ///     enabled).
+    /// </summary>
+    /// <param name="message">The line to write.</param>
+    /// <remarks>
+    ///     The line is recorded in <see cref="ErrorMessages"/> (so a results file carries it with the errors it
+    ///     introduces) and follows <see cref="Silent"/> and the log file exactly like an error, but it does not
+    ///     mark the context as having errors, is not counted by <see cref="ErrorCount"/>, and is not part of
+    ///     <see cref="OutputLines"/>, so it cannot change the exit code or the outcome of a run.
+    /// </remarks>
+    public void WriteErrorNote(string message)
+    {
+        // Record the line without marking an error, so the exit code and the error count are unchanged
+        _errorMessages.Add(message);
+
+        // Emit the line like any other failure output
+        EmitFailureLine(message);
+    }
+
+    /// <summary>
+    ///     Writes a line of failure output in red to the error console (unless silent) and to the log file.
+    /// </summary>
+    /// <param name="message">The line to write.</param>
+    private void EmitFailureLine(string message)
+    {
         // Write to error console unless silent mode is enabled
         if (!Silent)
         {
