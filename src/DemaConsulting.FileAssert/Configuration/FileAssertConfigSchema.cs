@@ -44,19 +44,19 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         Two independent passes feed one collector. The schema walk goes through the YAML node graph rather than a
 ///         deserialized object because only the node graph keeps the line and column of each key and the path to it,
 ///         which the error message reports. The tag scan (<c>TagScan</c>) goes through the parser events and looks at
-///         every node of the document, whatever the schema says about it. Every problem is collected and reported in document order (by line, then column), so one run shows all of
-///         them; the report lists the
+///         every node of the document, whatever the schema says about it. Every problem is collected and reported in
+///         document order (by line, then column), so one run shows all of them; the report lists the
 ///         first <see cref="MaxReportedErrors"/> and counts the rest (<c>... and N more</c>), and the message of
 ///         a finding is built only when it is among those listed, so a file with a huge number of problems
 ///         costs one counter increment for each of the rest. The findings travel as separate items of a
 ///         <see cref="ConfigurationFindingsException"/>, so a reporter prints one line for each. Text that the file
 ///         controls and a finding echoes (a key, a tag, a segment of a path) is escaped and bounded by
 ///         <see cref="MessageText"/>: a key written as <c>"a\nb"</c> is shown as <c>a\nb</c> and can neither start
-///         a line of its own nor reorder the text with a bidirectional control. The value of an unknown key is not checked against
-///         the schema, but the tag scan still covers it. The text is loaded by <see cref="YamlLoader"/>,
-///         so both passes are bounded by its fixed nesting limit; a YAML syntax error is thrown by the loader before
-///         the walk and is reported alone, because the parser cannot continue past it. The class holds no
-///         state and is safe for concurrent use.
+///         a line of its own nor reorder the text with a bidirectional control. The value of an unknown key is not
+///         checked against the schema, but the tag scan still covers it. The text is loaded by
+///         <see cref="YamlLoader"/>, so both passes are bounded by its fixed nesting limit; a YAML syntax error is
+///         thrown by the loader before the walk and is reported alone, because the parser cannot continue past it.
+///         The class holds no state and is safe for concurrent use.
 ///     </para>
 ///     <para>
 ///         A node may carry a YAML tag only when it is one of the seven tags of the YAML 1.2 Core schema
@@ -873,12 +873,13 @@ internal static class FileAssertConfigSchema
             }
 
             // Place the node under its parent; the path is only needed for a collection or a reported tag
-            var unsupported = IsUnsupportedTag(tag);
+            var unsupportedTag = IsUnsupportedTag(tag) ? tag : null;
             _frames.TryPeek(out var parent);
-            var (named, children) = Place(parent, text, isCollection, isCollection || unsupported);
-            if (unsupported)
+            var (named, children) = Place(parent, text, isCollection, isCollection || unsupportedTag != null);
+            if (unsupportedTag != null)
             {
-                var shownTag = tag ?? string.Empty;
+                // Copy into a non-nullable local so that the report below captures a tag that cannot be null
+                string shownTag = unsupportedTag;
                 var (line, column) = (node.Start.Line + 1, node.Start.Column + 1);
                 findings.Report(line, column, () => Describe(line, column, shownTag, named));
             }
