@@ -176,6 +176,24 @@ Found by the first smoke runs of the harness (the hardening of FileAssert has co
   error, turns any `ArgumentException` of the parser into the same error, and matches an entry name that holds such a
   character with U+FFFD in its place. Not a denial of service; the issue for FileScope is not filed yet.
   Repro: `glob/regression-noncharacter-pattern.seed` (12 bytes).
+- FileAssert `ZipFileContainer`: found by the scheduled workflow (run 50660716012, `zip` target, after 5.9 million
+  executions): the file `fuzz.zip > inner.zip` failed as unexpected with an `ArgumentOutOfRangeException` ("Stream
+  length must be non-negative and less than the maximum array length ... - origin", parameter `value`: the message of
+  a memory stream that refuses a position or a length). The input is an archive of 662 bytes that holds, as a stored
+  entry whose headers claim 0xFF000112 bytes (more than 4 GiB), an archive of its own. The sizes in an entry header are
+  not true, and the length that the entry stream of a runtime reports (and whether it can seek at all; a stored entry is
+  seekable on .NET 11 and not on .NET 10) can come from them, so the archive reader and the preflight must never be
+  given a stream whose position or length come from the archive. The artifact does not reproduce by replay on .NET
+  10.0.8, 10.0.15, or 10.0.16 (Windows and Linux), nor in 15 minutes of fuzzing of the code before the fix (5.2 million
+  executions), so the exact frame was not seen: the exception reached the safety net of the file loop, and the harness
+  did not record where it was thrown (it does now: a crash message lists the exceptions thrown while the input was
+  processed, with their stack traces). Fixed by making every entry stream forward-only (it never seeks and reports no
+  length or position), so that a nested archive is always read into memory by the bytes that it holds and bounded by
+  `MaxNestedArchiveBytes`, never by a claim, and by reporting every argument, not-supported, or arithmetic exception
+  that the archive reader raises for an archive as an invalid archive. The archive fails as
+  `could not be read as a zip archive: ...`. Not a denial of service. Repro:
+  `zip/regression-stored-entry-claimed-length.seed` (662 bytes).
+
 Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`; history):
 
 - `ArgumentException` ("The current event is of an unsupported type", parameter `parser`) from

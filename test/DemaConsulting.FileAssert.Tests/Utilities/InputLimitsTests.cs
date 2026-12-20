@@ -282,6 +282,104 @@ public sealed class InputLimitsTests
     }
 
     /// <summary>
+    ///     Verifies that a forward-only bounded wrapper hides the seeking, the length, and the position of a seekable
+    ///     source, still reads and counts the bytes, and that <see cref="Stream.CopyTo(Stream)"/> never asks the source for
+    ///     its length.
+    /// </summary>
+    [Fact]
+    public void InputLimits_BoundedReadStream_ForwardOnly_HidesSeekingLengthAndPosition()
+    {
+        // Arrange - a seekable source that claims a length of 4 GiB and holds four bytes
+        using var source = new ClaimedLengthStream(new byte[4], 4L * 1024 * 1024 * 1024);
+        var budget = new InputLimits.ReadBudget(10, "The data");
+        using var wrapped = new InputLimits.BoundedReadStream(source, budget, leaveOpen: true, forwardOnly: true);
+
+        // Act
+        using var copy = new MemoryStream();
+        wrapped.CopyTo(copy);
+
+        // Assert - nothing about the source's seeking could be asked or used, and the actual bytes were read and counted
+        Assert.False(wrapped.CanSeek);
+        Assert.Throws<NotSupportedException>(() => wrapped.Length);
+        Assert.Throws<NotSupportedException>(() => wrapped.Position);
+        Assert.Throws<NotSupportedException>(() => wrapped.Position = 1);
+        Assert.Throws<NotSupportedException>(() => wrapped.Seek(0, SeekOrigin.Begin));
+        Assert.Equal(4, copy.Length);
+        Assert.Equal(6, budget.Remaining);
+        Assert.Equal(0, source.LengthReads);
+    }
+
+    /// <summary>
+    ///     A seekable stream that claims a length that its bytes do not have, and counts how often the length is read.
+    /// </summary>
+    /// <param name="bytes">The bytes the stream holds.</param>
+    /// <param name="claimed">The length that the stream reports.</param>
+    private sealed class ClaimedLengthStream(byte[] bytes, long claimed) : Stream
+    {
+        private readonly MemoryStream _inner = new(bytes);
+
+        /// <summary>
+        ///     Gets how many times <see cref="Length"/> was read.
+        /// </summary>
+        public int LengthReads { get; private set; }
+
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => true;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length
+        {
+            get
+            {
+                LengthReads++;
+                return claimed;
+            }
+        }
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => _inner.Position;
+            set => _inner.Position = value;
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that streams that share a budget are charged together, so the limit holds for their total.
     /// </summary>
     [Fact]

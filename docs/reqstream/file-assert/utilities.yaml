@@ -125,6 +125,7 @@ sections:
               - FileAssert-ZipFileContainer-EntryCountLimit
               - FileAssert-ZipFileContainer-ExpandedSizeLimit
               - FileAssert-ZipFileContainer-NestedArchiveLimit
+              - FileAssert-ZipFileContainer-ReaderRefusal
             tests:
               - Utilities_ResourceLimits_ZipBombAndOversizeContent_FailCleanly
 

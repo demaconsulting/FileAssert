@@ -64,6 +64,7 @@ sections:
                   - InputLimits_OpenReader_AtLimitWithByteOrderMark_ReturnsText
                   - InputLimits_OpenReader_Disposed_LeavesSourceStreamOpen
                   - InputLimits_OpenBounded_ForwardsSeeking
+                  - InputLimits_BoundedReadStream_ForwardOnly_HidesSeekingLengthAndPosition
                   - InputLimits_BoundedReadStream_Dispose_FollowsLeaveOpen
                   - InputLimits_ReadBudget_SharedBetweenStreams_CountsTotal
                   - InputLimits_ReadBudget_LargeLimit_MessageUsesInvariantSeparators

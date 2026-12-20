@@ -825,6 +825,44 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Rewrites the uncompressed size that the local and central headers of one entry claim, to simulate an entry
+    ///     whose header lies about its size.
+    /// </summary>
+    /// <param name="archive">The archive bytes, changed in place.</param>
+    /// <param name="entryName">The name of the entry whose two headers are changed.</param>
+    /// <param name="claimed">The uncompressed size to claim.</param>
+    internal static void PatchEntryClaimedSize(byte[] archive, string entryName, uint claimed)
+    {
+        var name = System.Text.Encoding.ASCII.GetBytes(entryName);
+        var patched = 0;
+        for (var i = 0; i + 46 <= archive.Length; i++)
+        {
+            // A local header keeps the uncompressed size at 22, the name length at 26, and the name at 30; a central
+            // directory header keeps them at 24, 28, and 46
+            var signature = BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(i));
+            var local = signature == 0x04034b50;
+            if (!local && signature != 0x02014b50)
+            {
+                continue;
+            }
+
+            var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(i + (local ? 26 : 28)));
+            var nameStart = i + (local ? 30 : 46);
+            if (nameLength != name.Length || nameStart + nameLength > archive.Length
+                || !archive.AsSpan(nameStart, nameLength).SequenceEqual(name))
+            {
+                continue;
+            }
+
+            BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(i + (local ? 22 : 24)), claimed);
+            patched++;
+        }
+
+        // Both headers of the entry must have been found, or the test would pass without the lie
+        Assert.Equal(2, patched);
+    }
+
+    /// <summary>
     ///     Reads an entry of a container as text.
     /// </summary>
     /// <param name="container">The container that holds the entry.</param>
@@ -1687,6 +1725,221 @@ public sealed class IFileContainerTests
 
         // Assert
         Assert.Single(container.GetEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that the stream of an entry never seeks and never reports a length or position, whatever the entry
+    ///     and the runtime: a length that comes from the archive must never size or position anything.
+    /// </summary>
+    /// <param name="level">The compression of the entry: stored or deflated.</param>
+    [Theory]
+    [InlineData(CompressionLevel.NoCompression)]
+    [InlineData(CompressionLevel.Optimal)]
+    public void ZipFileContainer_OpenEntry_EntryStream_IsForwardOnly(CompressionLevel level)
+    {
+        // Arrange
+        using var outerStream = new MemoryStream();
+        using (var outer = new ZipArchive(outerStream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var writer = new StreamWriter(outer.CreateEntry("a.txt", level).Open());
+            writer.Write("inner text");
+        }
+
+        outerStream.Position = 0;
+        using var container = new ZipFileContainer(outerStream, "outer.zip", InputLimits.Small);
+
+        // Act
+        using var entry = container.OpenEntry("a.txt");
+
+        // Assert - nothing about the length or the position of the entry can be asked, and the bytes are still read
+        Assert.False(entry.CanSeek);
+        Assert.Throws<NotSupportedException>(() => entry.Length);
+        Assert.Throws<NotSupportedException>(() => entry.Position);
+        Assert.Throws<NotSupportedException>(() => entry.Position = 0);
+        Assert.Throws<NotSupportedException>(() => entry.Seek(0, SeekOrigin.Begin));
+        using var reader = new StreamReader(entry);
+        Assert.Equal("inner text", reader.ReadToEnd());
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive that is stored in an entry whose header claims a length far beyond the
+    ///     entry (a claim that is not even a valid array length) is read by the bytes it holds: it opens, or it fails
+    ///     as an invalid archive on a runtime that checks the claim, and it never fails with anything else.
+    /// </summary>
+    /// <remarks>
+    ///     Regression of the fuzz finding in which such an entry ended in an unexpected argument exception.
+    /// </remarks>
+    [Fact]
+    public void ZipFileContainer_Constructor_NestedStoredArchiveClaimingHugeLength_ReadByBytesNotClaim()
+    {
+        // Arrange - a valid inner archive, stored in the outer archive, whose headers claim 0xFF000112 bytes
+        var outerBytes = StoreInOuterArchive(CreateZipBytes([("x.txt", "inner")]), 0xFF000112);
+        using var outer = new ZipFileContainer(new MemoryStream(outerBytes), "outer.zip", InputLimits.Small);
+
+        // Act
+        try
+        {
+            using var nested = new ZipFileContainer(outer.OpenEntry("inner.zip"), "outer.zip > inner.zip", InputLimits.Small);
+
+            // Assert - the entries of the nested archive are read, though the claim was huge
+            Assert.Equal(["x.txt"], nested.GetEntries());
+            Assert.Equal("inner", ReadEntry(nested, "x.txt"));
+        }
+        catch (InvalidDataException)
+        {
+            // A runtime that checks the claimed size against the data fails the read of the entry as an invalid
+            // archive: also acceptable. Any other exception fails the test
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that bytes which are not an archive, stored in an entry whose header claims a huge length, fail as
+    ///     an invalid archive and nothing else (the shape of the fuzz finding).
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NestedNonArchiveClaimingHugeLength_ThrowsInvalidDataException()
+    {
+        // Arrange - 167 bytes that are not an archive, stored with a claimed length of 0xFF000112 bytes
+        var outerBytes = StoreInOuterArchive(RandomBytes(167), 0xFF000112);
+        using var outer = new ZipFileContainer(new MemoryStream(outerBytes), "outer.zip", InputLimits.Small);
+
+        // Act and assert - an invalid archive: exactly the exception that the callers report as a failed archive
+        Assert.Throws<InvalidDataException>(() =>
+            new ZipFileContainer(outer.OpenEntry("inner.zip"), "outer.zip > inner.zip", InputLimits.Small));
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive that is larger than the nested-archive limit is refused by the bytes that
+    ///     are read, whatever length its entry claims.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_NestedArchiveOverLimitClaimingSmallLength_ThrowsInputLimitOrInvalidData()
+    {
+        // Arrange - 8 KiB of incompressible bytes stored in an entry that claims only 100 bytes
+        var outerBytes = StoreInOuterArchive(RandomBytes(8 * 1024), 100);
+        using var outer = new ZipFileContainer(new MemoryStream(outerBytes), "outer.zip", InputLimits.Small);
+
+        // Act - the nested limit of 4 KiB is enforced on the bytes read: a runtime that clamps the entry to its claim
+        // hands out 100 bytes (not an archive); a runtime that does not hands out 8 KiB (over the limit)
+        var ex = Record.Exception(() =>
+            new ZipFileContainer(outer.OpenEntry("inner.zip"), "outer.zip > inner.zip", InputLimits.Small));
+
+        // Assert
+        Assert.True(ex is InputLimitException or InvalidDataException, $"Unexpected: {ex}");
+    }
+
+    /// <summary>
+    ///     Verifies that an argument exception that the archive reader raises from the stream it was given is an
+    ///     invalid archive, with the original exception kept.
+    /// </summary>
+    [Fact]
+    public void ZipFileContainer_Constructor_ReaderRaisesArgumentException_ThrowsInvalidDataException()
+    {
+        // Arrange - a valid archive on a stream that refuses every seek the way a memory stream refuses a huge offset
+        using var stream = new SeekRefusingStream(CreateZipBytes([("a.txt", "inner")]));
+
+        // Act
+        var ex = Assert.Throws<InvalidDataException>(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        Assert.IsType<ArgumentOutOfRangeException>(ex.InnerException);
+        Assert.StartsWith(
+            "The zip archive could not be read (ArgumentOutOfRangeException): ", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Creates an archive with one stored entry, <c>inner.zip</c>, whose local and central headers claim a length.
+    /// </summary>
+    /// <param name="content">The bytes of the entry.</param>
+    /// <param name="claimed">The uncompressed size to claim in both headers.</param>
+    /// <returns>The bytes of the archive.</returns>
+    private static byte[] StoreInOuterArchive(byte[] content, uint claimed)
+    {
+        using var stream = new MemoryStream();
+        using (var outer = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var entry = outer.CreateEntry("inner.zip", CompressionLevel.NoCompression).Open();
+            entry.Write(content);
+        }
+
+        // The one local header is at the start; the one central directory header is the last signature of its kind
+        // (the entry content can hold signatures of its own, which are not touched)
+        var bytes = stream.ToArray();
+        var central = bytes.AsSpan().LastIndexOf(new byte[] { 0x50, 0x4B, 0x01, 0x02 });
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(22), claimed);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(central + 24), claimed);
+        return bytes;
+    }
+
+    /// <summary>
+    ///     Creates bytes that are not an archive, from a fixed seed.
+    /// </summary>
+    /// <param name="length">The number of bytes.</param>
+    /// <returns>The bytes.</returns>
+    private static byte[] RandomBytes(int length)
+    {
+        var bytes = new byte[length];
+        new Random(4711).NextBytes(bytes);
+        return bytes;
+    }
+
+    /// <summary>
+    ///     A seekable stream whose <see cref="Seek"/> refuses with an <see cref="ArgumentOutOfRangeException"/>, as a
+    ///     memory stream does for an offset beyond 2 GiB, while reading and positioning by <see cref="Position"/> work.
+    /// </summary>
+    /// <param name="bytes">The bytes the stream holds.</param>
+    private sealed class SeekRefusingStream(byte[] bytes) : Stream
+    {
+        private readonly MemoryStream _inner = new(bytes);
+
+        /// <inheritdoc/>
+        public override bool CanRead => true;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => true;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => _inner.Length;
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => _inner.Position;
+            set => _inner.Position = value;
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is buffered
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new ArgumentOutOfRangeException(nameof(offset), "Stream length must be non-negative and less than the maximum array length");
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     /// <summary>

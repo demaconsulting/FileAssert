@@ -80,9 +80,12 @@ is not safe for concurrent use, because the entries of an archive are read one a
 
 ##### BoundedReadStream State
 
-`BoundedReadStream(inner, budget, leaveOpen)` is a read-only `Stream` over another stream. It holds the wrapped
-`inner` stream, the shared `budget`, and the `leaveOpen` flag that decides whether disposing it disposes `inner`. It
-has no state of its own: its length and position are those of `inner`.
+`BoundedReadStream(inner, budget, leaveOpen, forwardOnly)` is a read-only `Stream` over another stream. It holds the
+wrapped `inner` stream, the shared `budget`, the `leaveOpen` flag that decides whether disposing it disposes `inner`,
+and the `forwardOnly` flag. It has no state of its own: its length and position are those of `inner`, unless it is
+forward-only, in which case it has none (`CanSeek` is false and `Length`, `Position`, and `Seek` throw
+`NotSupportedException`). The entry streams of a zip archive are forward-only, because the length and the position that
+such a stream reports can come from the archive.
 
 ##### InputLimitException Class
 
@@ -167,7 +170,8 @@ Asks the source for at most **one byte beyond** the remaining budget, then charg
 therefore never hands a caller more than the limit allows, and it detects an over-long source with a single extra byte
 instead of reading it all. Seeking (`Seek`, `Position`) is forwarded when the source can seek (a re-read is charged
 again, which keeps the budget a bound on the work done); a source that cannot seek stays non-seekable, so a consumer
-that must buffer it (the zip reader) buffers through this wrapper and is bounded. The wrapper is never writable.
+that must buffer it (the zip reader) buffers through this wrapper and is bounded. A forward-only wrapper never seeks
+and never reports a length or position, whatever its source does. The wrapper is never writable.
 
 #### Design Decisions
 
@@ -181,7 +185,9 @@ that must buffer it (the zip reader) buffers through this wrapper and is bounded
   configuration written by someone who did not write the files under test. The values live in this one place.
 - **A nested archive on a seekable stream is not buffered.** Wrapping a seekable stream would force the zip reader
   to copy it into memory; the wrapper keeps `CanSeek` of its source, and `ZipFileContainer` bounds only a stream
-  that cannot seek.
+  that cannot seek. The entry streams of an archive are the exception: they are forward-only (they never seek and
+  report no length), so a nested archive is always buffered and counted on the bytes read, never sized from a length
+  that the archive claims.
 - **Values.** 64 MiB of text and 16 MiB of a parsed document are far above any configuration, log, or report that
   is asserted in practice; 1,000 levels of nesting is far deeper than any real document and costs 40 to 80 ms to
   parse (the cost is quadratic, 100,000 levels takes half a minute); 8 GiB and 500,000 entries bound a zip bomb. The

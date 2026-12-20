@@ -22,10 +22,13 @@ Opens a `ZipArchive` from `stream` with `ZipArchiveMode.Read` and `leaveOpen: fa
 `displayName` is stored for use in `GetDisplayPath`. Both parameters are validated non-null. `limits` are the fixed
 limits to apply (null means `InputLimits.Default`; see *InputLimits Design*). Three of them apply here:
 
-1. **Nested archive buffer.** A stream that cannot seek (the entry stream of a compressed entry of an outer
-   archive) is read into memory through `ReadAllBytes` bounded by `MaxNestedArchiveBytes`, so its directory can be
-   checked before the archive reader runs; a larger archive throws `InputLimitException` while it is read. A stream
-   that can seek is read in place, is not copied, and so is not subject to the buffer limit.
+1. **Nested archive buffer.** A stream that cannot seek is read into memory through `ReadAllBytes` bounded by
+   `MaxNestedArchiveBytes`, so its directory can be checked before the archive reader runs; a larger archive throws
+   `InputLimitException` while it is read. The bytes are counted as they are read and the buffer is never sized from
+   a length that the stream or an entry header reports. Every entry stream that `OpenEntry` returns is forward-only
+   (see `OpenEntry`), so every archive nested in an archive is buffered this way, on every runtime. A stream that can
+   seek (a file, a memory stream) is read in place, is not copied, and so is not subject to the buffer limit; it must
+   report its true length.
 2. **Directory preflight and entry count.** The archive reader materializes every entry of the central directory when
    it opens, so before it runs the constructor reads at most the last 65,557 bytes of the stream and looks at every
    position that holds the end-of-central-directory signature, from the end backwards, because the signature can also
@@ -115,7 +118,12 @@ closes the underlying `stream` automatically.
 - `ArgumentNullException`: `stream` or `displayName` is null.
 - `InvalidDataException`: the stream is not a valid zip archive (reported by `ZipArchive`), or the unit refuses it
   itself: the end record is ambiguous or inconsistent, the directory it describes does not fit in the archive, an
-  offset is unresolved or lies after the record, or a ZIP64 locator leads nowhere.
+  offset is unresolved or lies after the record, or a ZIP64 locator leads nowhere. A hostile structure can also make
+  `ZipArchive` raise an `ArgumentException` (such as `ArgumentOutOfRangeException` from a stream that refuses a
+  position), a `NotSupportedException`, or an `OverflowException` that it does not document; the unit reports each as
+  `InvalidDataException` (`The zip archive could not be read ({Type}): {reason}`) with the original exception as the
+  inner exception, so that it is a failed archive and never an unexpected failure. No other exception, and no
+  resource-exhaustion exception, is converted.
 - `InputLimitException`: a fixed limit is exceeded (announced or actual entries, central directory size, or nested
   archive size).
 
@@ -183,13 +191,23 @@ supported`, or `... uses a compression method that is not supported`) and keeps 
 exception. The asserters already treat `InvalidDataException` as a failure of that one entry, so the entry fails with
 its reason and the remaining entries are still checked, whether the entry is a text file or itself an archive.
 
-The stream that `entry.Open()` returns is wrapped in a `BoundedReadStream` charged to the container's expanded-bytes
-budget (`MaxArchiveExpandedBytes`). The budget counts the bytes **actually read**, across every entry stream of the
-archive, and the read that passes the limit throws `InputLimitException`; the size that an entry header claims is never
-used. This is deliberate: a crafted archive can make a header claim any size. On .NET 10 the runtime clamps a read to
-the size in the header (so a header that under-reports cannot be used to expand more than it claims), but another
-runtime version might not, so the budget does not depend on that behavior and a test pins the property on every
-supported runtime (`ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted`).
+The stream that `entry.Open()` returns is wrapped in a forward-only `BoundedReadStream` charged to the container's
+expanded-bytes budget (`MaxArchiveExpandedBytes`). The budget counts the bytes **actually read**, across every entry
+stream of the archive, and the read that passes the limit throws `InputLimitException`; the size that an entry header
+claims is never used. This is deliberate: a crafted archive can make a header claim any size (a stored entry can claim
+more than 4 GiB). On .NET 10 the runtime clamps a read to the size in the header (so a header that under-reports cannot
+be used to expand more than it claims), but another runtime version might not, so the budget does not depend on that
+behavior and a test pins the property on every supported runtime
+(`ZipFileContainer_HeaderSizeLies_ReadsClampedAndCounted`).
+
+The wrapper is **forward-only**: `CanSeek` is false, and `Length`, `Position`, and `Seek` throw
+`NotSupportedException`, whatever the runtime's entry stream offers. The runtimes differ (the stream of a stored entry
+is not seekable on .NET 10 and is seekable on .NET 11) and the length that such a stream reports can come from the
+entry header. A consumer that is handed a seekable stream and sizes, positions, or checks anything from it behaves
+differently on different runtimes, and a stream that reports a claimed length turns the claim into an allocation or a
+position. Hiding all three makes the consumers read the bytes through the budget and count what they get. In particular
+a nested archive is always buffered by `ZipFileContainer` through `MaxNestedArchiveBytes` (see the constructor), never
+read in place.
 
 **Why `IOException` rather than `FileNotFoundException`:** `FileNotFoundException` implies a
 file-system file. Inside a zip archive the abstraction is a "stream entry", so the more general

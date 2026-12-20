@@ -322,30 +322,47 @@ internal sealed record InputLimits
     ///     more than the limit allows and detects an over-long source with a single extra byte instead of reading it
     ///     all. Seeking is forwarded when the source can seek (a re-read is charged again, which keeps the budget a
     ///     bound on the work done); a stream that does not seek stays non-seekable, so a consumer that must buffer
-    ///     it (a nested archive) buffers through this wrapper and is bounded.
+    ///     it (a nested archive) buffers through this wrapper and is bounded. A <em>forward-only</em> wrapper never
+    ///     seeks, whatever the source does: the entry streams of an archive use it, because the length and the
+    ///     position that the stream of an archive entry reports can come from the archive (a crafted header can
+    ///     claim any size, and a reader may report it as the length), so a consumer must never size, seek, or check
+    ///     anything from them and instead reads the bytes (through the budget) and counts what it gets.
     /// </remarks>
     /// <param name="inner">The wrapped stream.</param>
     /// <param name="budget">The budget the bytes read are charged to.</param>
     /// <param name="leaveOpen">Whether disposing this stream leaves <paramref name="inner"/> open.</param>
-    internal sealed class BoundedReadStream(Stream inner, ReadBudget budget, bool leaveOpen = false) : Stream
+    /// <param name="forwardOnly">
+    ///     True to hide the seeking, the length, and the position of <paramref name="inner"/>: <see cref="CanSeek"/>
+    ///     is false and the members that need a seekable stream throw <see cref="NotSupportedException"/>.
+    /// </param>
+    internal sealed class BoundedReadStream(
+        Stream inner, ReadBudget budget, bool leaveOpen = false, bool forwardOnly = false) : Stream
     {
         /// <inheritdoc/>
         public override bool CanRead => inner.CanRead;
 
         /// <inheritdoc/>
-        public override bool CanSeek => inner.CanSeek;
+        public override bool CanSeek => !forwardOnly && inner.CanSeek;
 
         /// <inheritdoc/>
         public override bool CanWrite => false;
 
         /// <inheritdoc/>
-        public override long Length => inner.Length;
+        public override long Length => forwardOnly ? throw new NotSupportedException() : inner.Length;
 
         /// <inheritdoc/>
         public override long Position
         {
-            get => inner.Position;
-            set => inner.Position = value;
+            get => forwardOnly ? throw new NotSupportedException() : inner.Position;
+            set
+            {
+                if (forwardOnly)
+                {
+                    throw new NotSupportedException();
+                }
+
+                inner.Position = value;
+            }
         }
 
         /// <inheritdoc/>
@@ -371,7 +388,8 @@ internal sealed record InputLimits
         }
 
         /// <inheritdoc/>
-        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override long Seek(long offset, SeekOrigin origin) =>
+            forwardOnly ? throw new NotSupportedException() : inner.Seek(offset, origin);
 
         /// <inheritdoc/>
         public override void SetLength(long value) => throw new NotSupportedException();

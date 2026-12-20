@@ -1925,6 +1925,26 @@ public sealed class FileAssertZipAssertTests
     }
 
     /// <summary>
+    ///     Builds an archive in memory from entries of raw bytes, storing every entry without compression.
+    /// </summary>
+    /// <param name="entries">The entry names and contents, in order.</param>
+    /// <returns>The archive bytes.</returns>
+    private static byte[] BuildStoredArchive(params (string Name, byte[] Content)[] entries)
+    {
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in entries)
+            {
+                using var stream = archive.CreateEntry(name, CompressionLevel.NoCompression).Open();
+                stream.Write(content, 0, content.Length);
+            }
+        }
+
+        return memory.ToArray();
+    }
+
+    /// <summary>
     ///     Runs a zip assertion with the given file entries against archive bytes, as the only file of a directory.
     /// </summary>
     /// <param name="archive">The bytes of the archive.</param>
@@ -2105,6 +2125,85 @@ public sealed class FileAssertZipAssertTests
         Assert.All(
             context.Errors,
             error => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, error, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that the input that the fuzzer found to crash (a stored entry whose header claims a length of about
+    ///     4 GiB, that is itself an archive), replayed from the committed seed through the file loop, fails the entry
+    ///     as an invalid archive and never reaches the unexpected-failure safety net.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_FuzzRegressionStoredEntryClaimedLength_FailsCleanly()
+    {
+        // Arrange - the committed seed, presented as fuzz.zip with the entries of the fuzz target's configuration
+        var seed = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus", "zip", "regression-stored-entry-claimed-length.seed");
+        using var tempDir = new TemporaryDirectory();
+        File.Copy(seed, tempDir.GetFilePath("fuzz.zip"));
+        var file = FileAssertFile.Create(
+            new FileAssertFileData
+            {
+                Pattern = "fuzz.zip",
+                Zip = new FileAssertZipData
+                {
+                    Files =
+                    [
+                        new FileAssertFileData { Pattern = "**/*", Min = 0, MinSize = 0, MaxSize = 1024 * 1024 },
+                        RequireGood("**/*.txt"),
+                        new FileAssertFileData
+                        {
+                            Pattern = "**/*.zip",
+                            Min = 0,
+                            Zip = new FileAssertZipData { Files = [RequireGood("**/*.txt")] }
+                        }
+                    ]
+                }
+            },
+            "fuzz-zip",
+            InputLimits.Fuzz);
+        var context = new CapturingContext();
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the entry that claims the length failed as an invalid archive, and nothing was unexpected
+        Assert.Contains(
+            context.Errors,
+            error => error.Contains("fuzz.zip > inner.zip' could not be read as a zip archive: ", StringComparison.Ordinal));
+        Assert.Empty(context.Unexpected);
+        Assert.All(
+            context.Errors,
+            error => Assert.DoesNotContain(FileAssertFile.UnexpectedFailureMarker, error, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that a nested archive stored in an entry whose header claims a length of about 4 GiB is read by
+    ///     the bytes it holds when it is a real archive, and fails as an invalid archive (naming the entry) when it is
+    ///     not.
+    /// </summary>
+    [Fact]
+    public void FileAssertZipAssert_Run_NestedStoredArchiveClaimingHugeLength_IsReadByBytes()
+    {
+        // Arrange - a good nested archive stored in an entry that claims 0xFF000112 bytes, next to one that is not an archive
+        var good = BuildArchive(("a.txt", "good"u8.ToArray()));
+        var archive = BuildStoredArchive(("good.zip", good), ("bad.zip", new byte[167]));
+        IFileContainerTests.PatchEntryClaimedSize(archive, "good.zip", 0xFF000112);
+        IFileContainerTests.PatchEntryClaimedSize(archive, "bad.zip", 0xFF000112);
+        var nested = new Func<string, FileAssertFileData>(pattern => new FileAssertFileData
+        {
+            Pattern = pattern,
+            Zip = new FileAssertZipData { Files = [RequireGood("*.txt")] }
+        });
+
+        // Act
+        var (context, path) = RunArchive(archive, nested("good.zip"), nested("bad.zip"));
+
+        // Assert - the bad archive fails as an invalid archive; the good one is checked or, on a runtime that checks the
+        // claim, fails as an invalid archive too; nothing is unexpected
+        Assert.Contains(
+            context.Errors,
+            error => error.StartsWith($"File '{path} > bad.zip' could not be read as a zip archive: ", StringComparison.Ordinal));
+        Assert.Empty(context.Unexpected);
     }
 
     /// <summary>
