@@ -32,7 +32,8 @@ content.
 
 **Scenario**: The default limits are read.
 
-**Expected**: 64 MiB of content, 16 MiB of document, 256 MiB nested archive, 8 GiB expanded, 500,000 entries,
+**Expected**: 64 MiB of content, 16 MiB of document, 256 MiB PDF file, 256 MiB nested archive, 8 GiB expanded,
+500,000 entries,
 128 MiB of central directory, and 1,000 levels of nesting: the values of the user guide.
 
 **Requirement coverage**: `FileAssert-InputLimits-FixedLimits`.
@@ -50,7 +51,7 @@ and access-violation exceptions, and about an invalid-operation, an I/O, and a p
 
 **Scenario**: The `Small` and `Fuzz` profiles are read.
 
-**Expected**: All seven values of the `Small` profile and all six explicit values of the `Fuzz` profile equal the
+**Expected**: All eight values of the `Small` profile and all seven explicit values of the `Fuzz` profile equal the
 documented ones, the `Fuzz` nesting depth equals the default, and every size and count limit of both profiles is below
 the default, so tests and the harness never need a large input.
 

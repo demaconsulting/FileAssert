@@ -288,6 +288,7 @@ exhausting the machine. No configuration key or option changes them.
 | :---- | :---- | :--------- |
 | Text and JSON content | 64 MiB | Bytes read for a `text:` or `json:` check. |
 | XML, HTML, YAML content | 16 MiB | Bytes read for an `xml:`, `html:`, or `yaml:` check. |
+| PDF file | 256 MiB | Bytes buffered for a `pdf:` check, on disk or an archive entry, each time the file is read. |
 | Nested archive | 256 MiB | Bytes buffered for a zip inside a zip (no seeking). |
 | Expanded bytes per archive | 8 GiB | Bytes read from all entries of one archive. |
 | Entries per archive | 500,000 | Checked on the announced count before the directory is read, and again after. |
@@ -385,10 +386,11 @@ Outputs:
 - **Performance**: selecting files costs a directory listing plus one in-memory comparison per name, measured at
   the cost of the previous engine for a 5,000-file tree (see the *FileAssertFile* design, *Performance*).
 - **Memory**: the content read for each file is bounded by the fixed limits (see *Fixed Resource Limits*): 64 MiB
-  of text or JSON and 16 MiB of XML, HTML, or YAML, with the nesting of XML and HTML bounded at 1,000 levels and
+  of text or JSON, 16 MiB of XML, HTML, or YAML, and 256 MiB of a PDF file, with the nesting of XML and HTML bounded
+  at 1,000 levels and
   every archive bounded in entries and expanded bytes. The limits are fixed and not configurable. The memory
-  that a parser uses for a document near its limit is not separately capped, and PDF files are read in full by
-  PdfKit within its own input limits; both are accepted limitations, to be measured in the fuzz campaign.
+  that a parser uses for a document near its limit is not separately capped, and the PDF library also applies its
+  own input limits to a file within the limit; both are accepted limitations, to be measured in the fuzz campaign.
 - **Exit code contract**: `0` when all assertions pass or `--help`/`--version` is used; `1` when at
   least one assertion violation or self-validation failure is recorded, or when a run checked
   nothing (see Nothing-checked policy below). The `help` command has its

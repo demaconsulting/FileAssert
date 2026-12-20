@@ -562,5 +562,7 @@ sections:
               - FileAssert-FileAssertXmlAssert-DocumentLimits
               - FileAssert-FileAssertHtmlAssert-DocumentLimits
               - FileAssert-FileAssertZipAssert-ArchiveLimits
+              - FileAssert-FileAssertPdfAssert-SizeLimit
             tests:
               - Modeling_ContentLimits_OversizeAndOverNested_FailThatFileOnly
+              - Modeling_PdfSizeLimit_OversizeOnDiskAndInZip_FailThatFileOnly

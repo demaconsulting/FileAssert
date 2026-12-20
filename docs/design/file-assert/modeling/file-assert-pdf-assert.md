@@ -122,6 +122,7 @@ file.
 | `_environmentLookup` | `Func<string, string?>` | Reads an environment variable; null result = not defined. |
 | `_documentChecks` | `FileAssertPdfDocumentChecks` | The document-level checks; validated at creation. |
 | `_signatureChecks` | `FileAssertPdfSignatureChecks?` | Signature checks; null if not declared. |
+| `_limits` | `InputLimits` | The fixed limits; `MaxPdfBytes` bounds every read of the file. |
 
 ###### FileAssertPdfAssert Factory
 
@@ -130,7 +131,8 @@ internal static FileAssertPdfAssert Create(
     FileAssertPdfData data,
     Func<string, string?>? environmentLookup = null,
     TimeSpan? regexTimeout = null,
-    Func<X509ChainPolicy>? chainPolicyFactory = null)
+    Func<X509ChainPolicy>? chainPolicyFactory = null,
+    InputLimits? limits = null)
 ```
 
 Creates metadata rules, page constraints, text rules, the document-level checks, and, when a
@@ -141,7 +143,9 @@ invalid document or signature check is rejected here with an `InvalidOperationEx
 parameter is the evaluation timeout of the metadata `matches` regular expressions and of the body text rules (null
 selects `RegexTimeout.Default`); it exists so tests can provoke a timeout quickly. The `chainPolicyFactory`
 parameter is passed to the signature checks, so tests can trust a certificate without installing it
-(null selects the offline operating system policy). When a password is declared
+(null selects the offline operating system policy). The `limits` parameter supplies the fixed limits
+(null selects `InputLimits.Default`); production code never passes it, and it exists so tests and the fuzz harness
+can use the small profiles. When a password is declared
 it is parsed with `EnvironmentTemplate.Parse`, so a malformed reference is rejected here, when the
 configuration is loaded; a `FormatException` is rethrown as an `InvalidOperationException` whose
 message is `PDF 'password' contains a malformed environment variable reference: <reason>`, where
@@ -170,13 +174,17 @@ Execution proceeds in the following steps:
    defined, writes
    `"File '<displayPath>' PDF password could not be resolved because environment variable '<NAME>' is not defined"`
    and returns. An empty resolved password is treated as no password (`null`).
-2. Opens the entry stream and reads it with `PdfDocument.Open(Stream, password)`. PdfKit copies the
-   stream into memory itself and does not need it to be seekable, so entries of any container
-   (including archive entries) are read directly.
+2. Reads the entry into memory through `InputLimits.ReadAllBytes` bounded by `MaxPdfBytes` (256 MiB by default, the
+   private `ReadBounded` helper), counting the bytes actually read and never a size that the file or the archive
+   entry reports, and opens the bytes with `PdfDocument.Open(Stream, password)` over a read-only `MemoryStream`. A
+   file beyond the limit throws `InputLimitException` before PdfKit allocates anything for it.
 3. If an exception is thrown during open/read, the appropriate error is written and `Run`
    returns immediately. Four layered catch clauses are used:
    - `catch (IOException ex)` — writes `"File '<displayPath>' could not be read: {ex.Message}"`, with the exception
      text passed through `MessageText.Sanitize` so that control characters are escaped and the length is bounded.
+     An `InputLimitException` (an `IOException`) is reported here, so an oversize file gives
+     `"File '<displayPath>' could not be read: The PDF file exceeds the fixed limit of 268,435,456 bytes"`, the
+     signature checks are not attempted, and the run continues with the next file.
    - `catch (UnauthorizedAccessException ex)` — writes the same `"could not be read"` message.
    - `catch (PdfPasswordException ex)` — the document needs a user password that was not given or
      is wrong. The failure code (`PdfException.Code`), never the exception text, selects the
@@ -211,13 +219,19 @@ internal void RunSignatureChecks(IContext context, string displayPath, Func<Stre
 
 The signature verification needs the raw bytes of the file, which PdfKit.Core does not keep once the
 document is open, so `Run` hands the checks a function that opens the entry again, and only when a
-`signatures` block is declared. A second open keeps the input limit of the verification, leaves a
+`signatures` block is declared. The re-read goes through the same bounded `ReadBounded` helper as the first read
+(`MaxPdfBytes`, counted on the bytes actually read), and the verifier is given a read-only `MemoryStream` over the
+bytes, so the second read can neither exceed the limit nor allocate more than it before failing. A second open keeps
+the input limit of the verification, leaves a
 configuration without the block unchanged, and does not hold the file bytes while the layout is
 analyzed. A file that is not a PDF, or that needs a password that was not given, returns earlier, so
 the signatures are never attempted for it. The resolved password is handed to the verification as an
 option value and is never stored or written.
 
-`RunSignatureChecks` isolates failures like `RunDocumentAssertions`: a
+`RunSignatureChecks` isolates failures like `RunDocumentAssertions`: an `InputLimitException` (the file exceeds
+`MaxPdfBytes` on the re-read) writes
+`File '<displayPath>' PDF signatures could not be checked: The PDF file exceeds the fixed limit of 268,435,456 bytes`,
+and a
 `catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))`
 writes `File '<displayPath>' PDF signatures could not be checked: <ExceptionTypeName>: <message>`, so
 the test of this file fails and the run continues. A `PdfPasswordException` is described by its failure
@@ -462,10 +476,11 @@ The `metadata` field names are `Title`, `Author`, `Subject`, `Keywords`, `Creato
 - **Reading order instead of content order**: A PDF stores positioned glyphs in the order the
   producer drew them, which for a multi-column page interleaves the columns. Rules are written
   in the order a person reads the page, so the text is extracted in reading order.
-- **No FileAssert byte limit for a PDF**: The size of a PDF is bounded by PdfKit's own open limits (parsed values,
-  object streams, and cross-reference entries) and, for an entry of an archive, by the expanded-bytes budget of the
-  archive. A PDF on disk gets no further FileAssert limit, because a new fixed limit needs a value that is decided
-  for the whole tool and listed among the fixed resource limits.
+- **A fixed byte limit for a PDF**: A PDF file is read into memory under the fixed `MaxPdfBytes` limit (256 MiB),
+  counted on the bytes actually read through `InputLimits.ReadAllBytes`, before PdfKit sees it, for the first read and
+  for the signature checks' re-read alike, on disk and as an archive entry. A file beyond it fails only that file
+  with a message that names the limit and its value. PdfKit's own open limits (parsed values, object streams, and
+  cross-reference entries) still apply to a file within the limit.
 - **Decorations are included**: Headers, footers, and page numbers are reported by the layout
   analysis apart from the body blocks. They are text a reader sees, so they are appended per page
   rather than silently dropped.
@@ -507,7 +522,8 @@ The `metadata` field names are `Title`, `Author`, `Subject`, `Keywords`, `Creato
   their own, so they live in `FileAssertPdfDocumentChecks` and this class keeps the open, password,
   metadata, page, text, and isolation flow.
 - **Signature checks read the entry again**: The verification needs the raw file and a different OTS
-  library, so it is its own unit and the entry is opened a second time, only when it is configured.
+  library, so it is its own unit and the entry is opened a second time, only when it is configured, under the same
+  size limit.
   Buffering the bytes of every file for the sake of an option that most configurations do not use would
   cost memory for nothing.
 - **Shared text rule hierarchy**: Body text assertions delegate to the same `FileAssertRule`
@@ -531,6 +547,7 @@ document-level checks — using PdfKit as the PDF library, and contains any fail
 | `_environmentLookup` | `Func<string, string?>` | Environment variable lookup used to resolve the password. |
 | `_documentChecks` | `FileAssertPdfDocumentChecks` | Document-level checks. |
 | `_signatureChecks` | `FileAssertPdfSignatureChecks?` | Signature checks; `null` if not declared. |
+| `_limits` | `InputLimits` | Fixed limits; `MaxPdfBytes` bounds each read of the file. |
 
 Inner class `PdfMetadataRule` holds:
 
@@ -551,10 +568,11 @@ Inner class `PdfPages` holds:
 
 | Method | Purpose |
 | :--- | :--- |
-| `Create(data, lookup, regexTimeout, chainPolicyFactory)` | Builds the rules, checks, and password template. |
-| `Run(IContext, IFileContainer, string)` | Opens the PDF with the password; runs all checks. |
+| `Create(data, lookup, regexTimeout, chainPolicyFactory, limits)` | Builds the rules, checks, and password template. |
+| `Run(IContext, IFileContainer, string)` | Reads the PDF under the size limit, opens it; runs all checks. |
 | `RunDocumentAssertions(IContext, string, PdfDocument)` | Applies all assertions; reports an exception as a failure. |
 | `RunSignatureChecks(IContext, string, Func<Stream>, string?)` | Verifies the signatures when configured. |
+| `ReadBounded(Func<Stream>)` *(private)* | Reads the file into memory, failing beyond `MaxPdfBytes`. |
 | `DescribeFailure(Exception)` | Builds the exception type and message text. |
 | `ApplyAssertions(...)` *(private)* | Metadata, pages, text rules, then the document checks. |
 | `ApplyTextRules(...)` *(private)* | Truncation warning, then each text rule on the page text. |
@@ -576,6 +594,7 @@ The inner classes have these factory and apply methods:
 | Scenario | Handling |
 | :------------------------------------------ | :------------------------------------------------------------------- |
 | PdfKit throws on `PdfDocument.Open` | Error written via `context.WriteError`; `Run` returns immediately. |
+| The file holds more than `MaxPdfBytes` | "could not be read: The PDF file exceeds the fixed limit"; `Run` returns. |
 | Document is encrypted (`PdfPasswordException`) | Error says the password is missing or incorrect; `Run` returns. |
 | Password has a malformed reference | `Create` throws `InvalidOperationException` without the password text. |
 | Password refers to an undefined variable | Error names the variable only; `Run` returns immediately. |
@@ -603,7 +622,8 @@ The inner classes have these factory and apply methods:
 - **Delegates to**: `FileAssertRule.Apply` for body text validation, `FileAssertPdfDocumentChecks` for the
   document-level checks, and `FileAssertPdfSignatureChecks` for the digital signature checks.
 - **Utilities dependency**: `EnvironmentTemplate` to parse and resolve the password, `IFileContainer`
-  to open the entry again for the signatures, `InputLimits.IsResourceFatal` for the catch filters, and
+  to open the entry again for the signatures, `InputLimits` (`ReadAllBytes`, `MaxPdfBytes`, `IsResourceFatal`) to
+  bound the reads and for the catch filters, and
   `MessageText` to escape and bound exception text before it is quoted.
 - **OTS dependency**: PdfKit.Core (`PdfDocument`) for opening PDFs (with the password) and reading the
   page count, metadata, and language, and PdfKit.Layout (`PdfLayoutAnalyzer`) for reading-order text

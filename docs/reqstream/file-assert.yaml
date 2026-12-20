@@ -1028,7 +1028,8 @@ sections:
       - id: FileAssert-System-ResourceLimits
         title: |
           The FileAssert tool shall enforce fixed, non-configurable limits on the size of the content it
-          reads, the nesting depth of XML, HTML, and YAML, the number of nodes that YAML aliases expand to,
+          reads (including a PDF file), the nesting depth of XML, HTML, and YAML, the number of nodes that
+          YAML aliases expand to,
           and the entries, expanded bytes, and nested size of zip archives, reporting a file beyond a limit
           as a failure of its test that names the limit and its value, without crashing, hanging, or
           exhausting memory.

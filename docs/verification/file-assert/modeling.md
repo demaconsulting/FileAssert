@@ -263,6 +263,19 @@ content, the XML document size, the XML nesting, the entry count, the second and
 expanded-bytes budget is spent after the first), and the rule failure of the healthy file, proving the file after the
 limits was still checked; none carries the unexpected-failure marker.
 
+#### Modeling_PdfSizeLimit_OversizeOnDiskAndInZip_FailThatFileOnly
+
+**Scenario**: A `FileAssertTest` is created with the small limits (8 KiB of PDF file) and holds three file assertions:
+a PDF file of 8,193 zero bytes, an archive whose `inner.pdf` entry has the same size, and a healthy text file that
+does not satisfy its rule.
+
+**Expected**: `Run` does not throw and the exit code is 1; the failure header is written first, then three errors in
+order: the file on disk and the archive entry, each `could not be read: The PDF file exceeds the fixed limit of 8,192
+bytes`, and the rule failure of the healthy file, proving the file after the oversize ones was still checked; none
+carries the unexpected-failure marker.
+
+**Requirement coverage**: `FileAssert-FileAssertPdfAssert-SizeLimit` (through `FileAssert-Modeling-ContentLimits`).
+
 #### Modeling_FailingTest_ReportsHeaderOnce_WithOrWithoutDescription
 
 **Scenario**: A described test with two failing entries, a test without a description with one failing entry, and a

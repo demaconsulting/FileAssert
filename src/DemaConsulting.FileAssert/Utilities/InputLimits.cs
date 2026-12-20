@@ -86,6 +86,17 @@ internal sealed record InputLimits
     public long MaxNestedArchiveBytes { get; init; } = 256 * MiB;
 
     /// <summary>
+    ///     Gets the largest number of bytes buffered in memory for a PDF file under test, whether it is a file on disk
+    ///     or an entry of a zip archive (256 MiB by default).
+    /// </summary>
+    /// <remarks>
+    ///     The PDF reader needs the whole file in memory, and the signature checks read the file a second time, so
+    ///     the file is read into memory through <see cref="OpenBounded"/> before PdfKit sees it. Real documents,
+    ///     including scanned ones, stay well below the limit.
+    /// </remarks>
+    public long MaxPdfBytes { get; init; } = 256 * MiB;
+
+    /// <summary>
     ///     Gets the largest total number of bytes that may be read from the entries of one zip archive (8 GiB by
     ///     default).
     /// </summary>
@@ -134,13 +145,14 @@ internal sealed record InputLimits
     ///     Gets small limits for tests that must exceed a limit without a large input.
     /// </summary>
     /// <remarks>
-    ///     1 KiB of text, JSON, XML, HTML, or YAML content; 4 KiB for a nested archive; 16 KiB expanded, 8 entries,
-    ///     and 2 KiB of central directory for an archive; a nesting depth of 5.
+    ///     1 KiB of text, JSON, XML, HTML, or YAML content; 8 KiB for a PDF file; 4 KiB for a nested archive; 16 KiB
+    ///     expanded, 8 entries, and 2 KiB of central directory for an archive; a nesting depth of 5.
     /// </remarks>
     public static InputLimits Small { get; } = new()
     {
         MaxContentBytes = 1024,
         MaxDocumentBytes = 1024,
+        MaxPdfBytes = 8 * 1024,
         MaxNestedArchiveBytes = 4 * 1024,
         MaxArchiveExpandedBytes = 16 * 1024,
         MaxArchiveEntries = 8,
@@ -152,13 +164,14 @@ internal sealed record InputLimits
     ///     Gets the limits the fuzz harness uses, small enough that a fuzzing run stays fast and its memory stays low.
     /// </summary>
     /// <remarks>
-    ///     1 MiB of content, document, or nested archive; 16 MiB expanded, 10,000 entries, and 4 MiB of central
-    ///     directory for an archive; the default nesting depth, which is already cheap.
+    ///     1 MiB of content, document, or nested archive; 4 MiB for a PDF file; 16 MiB expanded, 10,000 entries, and
+    ///     4 MiB of central directory for an archive; the default nesting depth, which is already cheap.
     /// </remarks>
     public static InputLimits Fuzz { get; } = new()
     {
         MaxContentBytes = MiB,
         MaxDocumentBytes = MiB,
+        MaxPdfBytes = 4 * MiB,
         MaxNestedArchiveBytes = MiB,
         MaxArchiveExpandedBytes = 16 * MiB,
         MaxArchiveEntries = 10_000,

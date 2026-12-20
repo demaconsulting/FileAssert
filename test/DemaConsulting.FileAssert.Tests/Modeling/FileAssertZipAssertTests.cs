@@ -1884,7 +1884,8 @@ public sealed class FileAssertZipAssertTests
     [Fact]
     public void FileAssertZipAssert_Run_PdfEntryOverBudget_FailsNamingLimit()
     {
-        // Arrange - a 20 KiB entry (not a PDF) against a 16 KiB budget: the read fails before any parse
+        // Arrange - a 20 KiB entry (not a PDF) against a 16 KiB archive budget, with the PDF limit raised above the
+        // entry so that the budget is the limit that is reached: the read fails before any parse
         var entry = new FileAssertFileData
         {
             Pattern = "doc.pdf",
@@ -1893,7 +1894,9 @@ public sealed class FileAssertZipAssertTests
 
         // Act
         var (context, path) = RunLimited(
-            file => CreateZipFileWithBinaryEntry(file, "doc.pdf", new byte[20 * 1024]), entry, InputLimits.Small);
+            file => CreateZipFileWithBinaryEntry(file, "doc.pdf", new byte[20 * 1024]),
+            entry,
+            InputLimits.Small with { MaxPdfBytes = 64 * 1024 });
 
         // Assert
         var error = Assert.Single(context.Errors);

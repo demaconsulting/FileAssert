@@ -238,7 +238,7 @@ internal sealed class FileAssertFile
         // Build file-type assert units from the YAML data when declared, giving each the fixed limits
         var effective = limits ?? InputLimits.Default;
         var textAssert = data.Text != null ? FileAssertTextAssert.Create(data.Text, limits: effective) : null;
-        var pdfAssert = data.Pdf != null ? FileAssertPdfAssert.Create(data.Pdf) : null;
+        var pdfAssert = data.Pdf != null ? FileAssertPdfAssert.Create(data.Pdf, limits: effective) : null;
         var xmlAssert = data.Xml != null ? FileAssertXmlAssert.Create(data.Xml, effective) : null;
         var htmlAssert = data.Html != null ? FileAssertHtmlAssert.Create(data.Html, effective) : null;
         var yamlAssert = data.Yaml != null ? FileAssertYamlAssert.Create(data.Yaml, effective) : null;

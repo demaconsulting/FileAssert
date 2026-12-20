@@ -337,6 +337,7 @@ protection off, and they are counted on the bytes actually read, never on a size
 | ------------------------------- | ---------------------- | ------------------------------------------------------- |
 | Text and JSON content | 64 MiB (67,108,864 bytes) | The bytes read for a `text:` or `json:` check |
 | XML, HTML, and YAML content | 16 MiB (16,777,216 bytes) | The bytes read for an `xml:`, `html:`, or `yaml:` check |
+| PDF file | 256 MiB (268,435,456 bytes) | The bytes read for a `pdf:` check, on disk or as a zip entry |
 | XML and HTML nesting | 1,000 levels | Elements nested inside one another |
 | Entries of a zip archive | 500,000 | The count the archive announces, checked before its directory is read |
 | Central directory of a zip archive | 128 MiB (134,217,728 bytes) | The directory size the archive announces |
@@ -349,6 +350,7 @@ protection off, and they are counted on the bytes actually read, never on a size
 
 A file or archive over a limit fails only its own test, the run goes on, and the message names the limit and its
 value, for example `could not be read as text: The text content exceeds the fixed limit of 67,108,864 bytes`,
+`could not be read: The PDF file exceeds the fixed limit of 268,435,456 bytes`,
 `could not be parsed as an XML document: The XML document is nested deeper than the fixed limit of 1,000 levels`, or
 `could not be read as a zip archive: The zip archive holds 500,001 entries, more than the fixed limit of 500,000
 entries`. A file is never cut short: no rule or query is evaluated on part of a file. For an archive, the 8 GiB
@@ -363,11 +365,11 @@ a 20th is refused. The aliases of a YAML file expand only within the bound: an *
 that refer to aliases and expand to billions of nodes, fails its file in milliseconds instead of using all the memory.
 
 The limits are far above any configuration, log, report, or package that is asserted in practice. The memory that a
-parser needs for a document near its limit (a tree is many times larger than the file) is not separately capped,
-and a PDF file is read in full by the PDF library within its own limits. Before an archive is opened, the entry count
+parser needs for a document near its limit (a tree is many times larger than the file) is not separately capped, and the
+PDF library applies its own limits to a PDF file within the 256 MiB limit. Before an archive is opened, the entry count
 and central directory size that it announces are checked against the limits above (ZIP64 archives included), so an
-archive that announces more is refused without its list of entries being read; a nested archive is bounded by the
-256 MiB limit.
+archive that announces more is refused without its list of entries being read; a nested archive is bounded by the 256
+MiB limit.
 
 # FileAssert YAML Format
 

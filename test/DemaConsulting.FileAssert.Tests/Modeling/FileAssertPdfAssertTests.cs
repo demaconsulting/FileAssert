@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using DemaConsulting.FileAssert.Cli;
@@ -2402,6 +2403,250 @@ public sealed class FileAssertPdfAssertTests
         Assert.Contains("could not be parsed as a PDF document", log, StringComparison.Ordinal);
         Assert.DoesNotContain("signatures could not be checked", log, StringComparison.Ordinal);
         Assert.Equal(1, openCount);
+    }
+
+    // ----- fixed size limit -----
+
+    /// <summary>
+    ///     Runs the PDF assertions on one entry of a container under the given limits.
+    /// </summary>
+    /// <param name="container">The container that holds the entry.</param>
+    /// <param name="entryPath">The entry to check.</param>
+    /// <param name="data">The PDF assertion configuration.</param>
+    /// <param name="limits">The limits to apply.</param>
+    /// <returns>The exit code and the error log.</returns>
+    private static (int ExitCode, string Log) RunWithLimits(
+        IFileContainer container,
+        string entryPath,
+        FileAssertPdfData data,
+        InputLimits limits)
+    {
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+        var pdfAssert = FileAssertPdfAssert.Create(data, limits: limits);
+
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.Run(context, container, entryPath);
+            exitCode = context.ExitCode;
+        }
+
+        return (exitCode, File.Exists(logPath) ? File.ReadAllText(logPath) : string.Empty);
+    }
+
+    /// <summary>
+    ///     Creates a container over an in-memory zip archive with one entry.
+    /// </summary>
+    /// <param name="entryName">The name of the entry.</param>
+    /// <param name="content">The bytes of the entry.</param>
+    /// <returns>The container; the caller disposes it.</returns>
+    private static ZipFileContainer CreateZipContainer(string entryName, byte[] content)
+    {
+        return new ZipFileContainer(new MemoryStream(CreateZipBytes(entryName, content)), "package.zip", InputLimits.Small);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF file on disk over the fixed size limit fails that file with a message that names the
+    ///     limit, reads the file only once (the signature checks are not attempted), and sets the exit code.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_FileOverSizeLimit_WritesLimitErrorOnce()
+    {
+        // Arrange - a tiny synthetic file one byte over the small limit, with every kind of check configured
+        var limit = InputLimits.Small.MaxPdfBytes;
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), new byte[limit + 1]);
+        using var directory = new DirectoryFileContainer(tempDir.DirectoryPath);
+        var container = new CountingContainer(directory);
+        var data = new FileAssertPdfData
+        {
+            Pages = new FileAssertPdfPagesData { Min = 1 },
+            Signatures = new FileAssertPdfSignaturesData { Valid = true }
+        };
+
+        // Act
+        var (exitCode, log) = RunWithLimits(container, "input.pdf", data, InputLimits.Small);
+
+        // Assert - one failure naming the limit and its value, one read, nothing else reported
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "input.pdf' could not be read: The PDF file exceeds the fixed limit of 8,192 bytes",
+            log,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be parsed", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("signatures", log, StringComparison.Ordinal);
+        Assert.Equal(1, container.OpenCount);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF entry of a zip archive over the fixed size limit fails that entry with a message that
+    ///     names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_ZipEntryOverSizeLimit_WritesLimitError()
+    {
+        // Arrange - an entry of zero bytes that is one byte over the limit and compresses to almost nothing
+        using var container = CreateZipContainer("inner.pdf", new byte[InputLimits.Small.MaxPdfBytes + 1]);
+        var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
+
+        // Act
+        var (exitCode, log) = RunWithLimits(container, "inner.pdf", data, InputLimits.Small);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("inner.pdf' could not be read: The PDF file exceeds the fixed limit of 8,192 bytes", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be parsed", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF of exactly the limit is accepted (a file on disk and an entry of a zip archive) and that
+    ///     one byte less of limit rejects the same file.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_FileAtSizeLimit_IsAcceptedAndOneByteLessIsRejected()
+    {
+        // Arrange - a real PDF, and limits that equal its size and are one byte below it
+        var bytes = BuildPdf(["Body text"]);
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), bytes);
+        using var directory = new DirectoryFileContainer(tempDir.DirectoryPath);
+        var data = new FileAssertPdfData { Pages = new FileAssertPdfPagesData { Min = 1 } };
+        var atLimit = InputLimits.Default with { MaxPdfBytes = bytes.Length };
+        var belowLimit = InputLimits.Default with { MaxPdfBytes = bytes.Length - 1 };
+
+        // Act
+        var onDisk = RunWithLimits(directory, "input.pdf", data, atLimit);
+        using var zipContainer = new ZipFileContainer(
+            new MemoryStream(CreateZipBytes("inner.pdf", bytes)), "package.zip", InputLimits.Default);
+        var inZip = RunWithLimits(zipContainer, "inner.pdf", data, atLimit);
+        var rejected = RunWithLimits(directory, "input.pdf", data, belowLimit);
+
+        // Assert
+        Assert.Equal(0, onDisk.ExitCode);
+        Assert.Equal(0, inZip.ExitCode);
+        Assert.Equal(1, rejected.ExitCode);
+        Assert.Contains("The PDF file exceeds the fixed limit of", rejected.Log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the signature checks, which read the entry again, are bounded by the same limit: a file that
+    ///     passes the first read but is over the limit on the second read, and a stream that never ends, fail with a
+    ///     message that names the limit.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_RunSignatureChecks_OverSizeLimit_WritesLimitError()
+    {
+        // Arrange
+        var pdfAssert = FileAssertPdfAssert.Create(
+            SignatureData(new FileAssertPdfSignaturesData { Valid = true }),
+            limits: InputLimits.Small);
+        using var tempDir = new TemporaryDirectory();
+        var logPath = tempDir.GetFilePath("errors.log");
+
+        // Act - one stream one byte over the limit, one that is endless (its length is never known)
+        int exitCode;
+        using (var context = Context.Create(["--silent", "--log", logPath]))
+        {
+            pdfAssert.RunSignatureChecks(
+                context, "over.pdf", () => new MemoryStream(new byte[InputLimits.Small.MaxPdfBytes + 1]), null);
+            pdfAssert.RunSignatureChecks(context, "endless.pdf", () => new EndlessStream(), null);
+            exitCode = context.ExitCode;
+        }
+
+        // Assert
+        var log = File.ReadAllText(logPath);
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "File 'over.pdf' PDF signatures could not be checked: The PDF file exceeds the fixed limit of 8,192 bytes",
+            log,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "File 'endless.pdf' PDF signatures could not be checked: The PDF file exceeds the fixed limit of 8,192 bytes",
+            log,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a PDF at the limit is accepted by the signature checks as well.
+    /// </summary>
+    [Fact]
+    public void FileAssertPdfAssert_Run_SignatureChecks_FileAtSizeLimit_NoError()
+    {
+        // Arrange
+        var bytes = BuildPdf(["Body text"]);
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(tempDir.GetFilePath("input.pdf"), bytes);
+        using var directory = new DirectoryFileContainer(tempDir.DirectoryPath);
+        var data = SignatureData(new FileAssertPdfSignaturesData { Count = new FileAssertPdfCountData { Max = 0 } });
+
+        // Act
+        var (exitCode, log) = RunWithLimits(
+            directory, "input.pdf", data, InputLimits.Default with { MaxPdfBytes = bytes.Length });
+
+        // Assert
+        Assert.True(exitCode == 0, log);
+    }
+
+    /// <summary>
+    ///     Creates the bytes of a zip archive with one entry.
+    /// </summary>
+    /// <param name="entryName">The name of the entry.</param>
+    /// <param name="content">The bytes of the entry.</param>
+    /// <returns>The bytes of the archive.</returns>
+    private static byte[] CreateZipBytes(string entryName, byte[] content)
+    {
+        using var archive = new MemoryStream();
+        using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var entry = zip.CreateEntry(entryName).Open();
+            entry.Write(content);
+        }
+
+        return archive.ToArray();
+    }
+
+    /// <summary>
+    ///     A readable stream that never ends and reports no length, so only counting the bytes read can bound it.
+    /// </summary>
+    private sealed class EndlessStream : Stream
+    {
+        /// <inheritdoc />
+        public override bool CanRead => true;
+
+        /// <inheritdoc />
+        public override bool CanSeek => false;
+
+        /// <inheritdoc />
+        public override bool CanWrite => false;
+
+        /// <inheritdoc />
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc />
+        public override void Flush()
+        {
+            // Read-only
+        }
+
+        /// <inheritdoc />
+        public override int Read(byte[] buffer, int offset, int count) => count;
+
+        /// <inheritdoc />
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     // ----- pinned text extraction options -----

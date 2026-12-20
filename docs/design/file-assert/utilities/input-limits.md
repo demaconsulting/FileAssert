@@ -32,13 +32,15 @@ callers pass the constants below or a fixed test profile.
 | :------- | :------ | :--------- |
 | `MaxContentBytes` | 64 MiB | Bytes read for `text:` and `json:` content. |
 | `MaxDocumentBytes` | 16 MiB | Bytes read for `xml:`, `html:`, and `yaml:` content. |
+| `MaxPdfBytes` | 256 MiB | Bytes buffered for a PDF file, on disk or an archive entry, each time it is read. |
 | `MaxNestedArchiveBytes` | 256 MiB | Bytes buffered for a zip read from a stream that cannot seek. |
 | `MaxArchiveExpandedBytes` | 8 GiB | Bytes read from all the entries of one archive. |
 | `MaxArchiveEntries` | 500,000 | Entries an archive announces, checked before its directory is parsed. |
 | `MaxArchiveDirectoryBytes` | 128 MiB | Central directory size an archive announces. |
 | `MaxNestingDepth` | 1,000 | Element nesting of an XML or HTML document. |
 
-The exact values are 67,108,864; 16,777,216; 268,435,456; and 8,589,934,592 bytes, and 134,217,728 bytes for the
+The exact values are 67,108,864; 16,777,216; 268,435,456 (PDF file); 268,435,456 (nested archive); and 8,589,934,592
+bytes, and 134,217,728 bytes for the
 central directory. The document limit is lower
 than the content limit because XML, HTML, and YAML parsers build trees 10 to 100 times the size of the input. The
 budget of an archive is the zip-bomb budget, and a zip read from a stream that cannot seek is a zip inside a zip.
@@ -49,9 +51,11 @@ budget of an archive is the zip-bomb budget, and a zip read from a stream that c
 | `Small` | Profile for tests that exceed a limit without a large input. |
 | `Fuzz` | Profile for the fuzz harness, which keeps a fuzzing run fast and its memory low. |
 
-The `Small` profile is 1 KiB of text, JSON, XML, HTML, and YAML content, 4 KiB for a nested archive, 16 KiB expanded,
+The `Small` profile is 1 KiB of text, JSON, XML, HTML, and YAML content, 8 KiB for a PDF file, 4 KiB for a nested
+archive, 16 KiB expanded,
 8 entries, 2 KiB of central directory, and a nesting depth of 5. The `Fuzz` profile is 1 MiB of content, document, and
-nested archive, 16 MiB expanded, 10,000 entries, 4 MiB of central directory, and the default nesting depth. The two
+nested archive, 4 MiB of PDF file, 16 MiB expanded, 10,000 entries, 4 MiB of central directory, and the default
+nesting depth. The two
 profiles exist only for tests and the fuzz harness; they are an implementation convenience, not a behavior of the
 tool, and every size and count limit of both is below the default.
 

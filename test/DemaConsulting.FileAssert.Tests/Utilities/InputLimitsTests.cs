@@ -41,6 +41,8 @@ public sealed class InputLimitsTests
         Assert.Equal(64L * 1024 * 1024, limits.MaxContentBytes);
         Assert.Equal(16L * 1024 * 1024, limits.MaxDocumentBytes);
         Assert.Equal(256L * 1024 * 1024, limits.MaxNestedArchiveBytes);
+        Assert.Equal(256L * 1024 * 1024, limits.MaxPdfBytes);
+        Assert.Equal(268_435_456L, limits.MaxPdfBytes);
         Assert.Equal(8L * 1024 * 1024 * 1024, limits.MaxArchiveExpandedBytes);
         Assert.Equal(500_000, limits.MaxArchiveEntries);
         Assert.Equal(128L * 1024 * 1024, limits.MaxArchiveDirectoryBytes);
@@ -62,6 +64,7 @@ public sealed class InputLimitsTests
         // Assert - every value of the small profile
         Assert.Equal(1024, small.MaxContentBytes);
         Assert.Equal(1024, small.MaxDocumentBytes);
+        Assert.Equal(8 * 1024, small.MaxPdfBytes);
         Assert.Equal(4 * 1024, small.MaxNestedArchiveBytes);
         Assert.Equal(16 * 1024, small.MaxArchiveExpandedBytes);
         Assert.Equal(8, small.MaxArchiveEntries);
@@ -71,6 +74,7 @@ public sealed class InputLimitsTests
         // Assert - every value of the fuzz profile, whose nesting depth is the default
         Assert.Equal(1024 * 1024, fuzz.MaxContentBytes);
         Assert.Equal(1024 * 1024, fuzz.MaxDocumentBytes);
+        Assert.Equal(4L * 1024 * 1024, fuzz.MaxPdfBytes);
         Assert.Equal(1024 * 1024, fuzz.MaxNestedArchiveBytes);
         Assert.Equal(16L * 1024 * 1024, fuzz.MaxArchiveExpandedBytes);
         Assert.Equal(10_000, fuzz.MaxArchiveEntries);
@@ -84,6 +88,7 @@ public sealed class InputLimitsTests
             {
                 Assert.True(limits.MaxContentBytes < InputLimits.Default.MaxContentBytes);
                 Assert.True(limits.MaxDocumentBytes < InputLimits.Default.MaxDocumentBytes);
+                Assert.True(limits.MaxPdfBytes < InputLimits.Default.MaxPdfBytes);
                 Assert.True(limits.MaxNestedArchiveBytes < InputLimits.Default.MaxNestedArchiveBytes);
                 Assert.True(limits.MaxArchiveExpandedBytes < InputLimits.Default.MaxArchiveExpandedBytes);
                 Assert.True(limits.MaxArchiveEntries < InputLimits.Default.MaxArchiveEntries);
