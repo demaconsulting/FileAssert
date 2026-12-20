@@ -56,7 +56,7 @@ internal sealed class FileAssertPdfAssert
 {
     /// <summary>
     ///     The Unicode replacement character (code point U+FFFD) that stands in for a glyph PdfKit cannot map
-    ///     to text. It is the value PdfKit 0.1.0-beta.11 uses by default, pinned here so a change of the
+    ///     to text. It is the value PdfKit 0.1.0 uses by default, pinned here so a change of the
     ///     PdfKit default cannot change the extracted text. It is built from its code point rather than
     ///     written as an escape sequence so the spell checker has no token to flag. It is declared before the
     ///     option fields because their initializers use it.
@@ -68,7 +68,7 @@ internal sealed class FileAssertPdfAssert
     /// </summary>
     /// <remarks>
     ///     Every option that affects the extracted text is stated explicitly, even where a value equals the
-    ///     default of PdfKit 0.1.0-beta.11, so a PdfKit update cannot silently change what text the assertions
+    ///     default of PdfKit 0.1.0, so a PdfKit update cannot silently change what text the assertions
     ///     see. The one deliberate exception is the dehyphenation compound-prefix list of
     ///     <see cref="ParagraphTextOptions"/>, which follows PdfKit. The deliberate non-defaults are
     ///     <c>IncludeImages</c> (false: images are not text), <c>InferHeadings</c> (false: the assertions read
