@@ -129,7 +129,9 @@ sections:
           A test is easier to maintain and its failure easier to read when it says why it exists. The
           description belongs to the test, so a file entry or another block that carries one would
           never show it, and a blank one adds nothing; both are mistakes that the strict configuration
-          reports like every other.
+          reports like every other. The requirement has one criterion, that a description is valid on a
+          test and nowhere else; the accepted multi-line form and the two refused forms are the cases
+          of that criterion, so they are not split.
         tags: [system]
         children:
           - FileAssert-Configuration-TestDescription
@@ -141,29 +143,54 @@ sections:
 
       - id: FileAssert-System-FailureHeader
         title: |
-          The FileAssert tool shall introduce each failed test, once and before its first error line,
-          with a header line on the console and in the log file, `Test '<name>' failed` when the test
-          has no description and `Test '<name>' failed - description: <description>` on one line when
-          it has one; it shall not write a header for a passing test, and the header shall not change
-          the exit code, the number of errors, the error messages, or the format of the results
-          files, in which it is the first line of the failure message of the test.
+          The FileAssert tool shall introduce each failed test with a header line on the console and in
+          the log file: `Test '<name>' failed` when the test has no description and
+          `Test '<name>' failed - description: <description>` on one line when it has one.
         justification: |
           Many failure lines do not say which test they belong to, and none says why the test exists.
           A header per failed test gives the reader the name and the purpose before the details. It is
-          written for every failed test, with no placeholder, so the output is uniform; it is not an
-          error, so a pipeline sees the same exit code; it follows the silent flag and the log file
-          like the failure it introduces; and the results files carry it as the start of the failure
-          message, so a CI test report shows it too.
+          written with no placeholder when there is no description, so the output is uniform, and it
+          follows the silent flag and the log file like the failure it introduces.
         tags: [system]
         children:
           - FileAssert-Modeling-FailureHeader
           - FileAssert-Cli-ErrorNotes
-          - FileAssert-Configuration-ResultsFailureMessages
         tests:
           - IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
           - IntegrationTest_FailingTestWithoutDescription_ShowsNameOnlyHeader
-          - IntegrationTest_PassingTest_ShowsNoHeader
           - IntegrationTest_FailingDescribedTest_Silent_LogOnly
+
+      - id: FileAssert-System-FailureHeaderPlacement
+        title: |
+          The FileAssert tool shall write the header of a failed test once, before the first error line
+          of that test, and shall not write a header for a passing test.
+        justification: |
+          A reader who finds the header knows that every error line after it, up to the next header,
+          belongs to that test. Written once per failed test, the header does not repeat for each of
+          several errors; never written for a passing test, it does not bury the failures among tests
+          that need no attention.
+        tags: [system]
+        children:
+          - FileAssert-Modeling-FailureHeader
+        tests:
+          - IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
+          - IntegrationTest_PassingTest_ShowsNoHeader
+
+      - id: FileAssert-System-FailureHeaderResults
+        title: |
+          The FileAssert tool shall not let the failure header change the exit code or the error
+          messages, and shall record it as the first line of the failure message of the test in the TRX
+          and JUnit XML results files.
+        justification: |
+          The header explains a failure; it is not a failure. A pipeline must see the same exit code and
+          the same error messages with or without it, and the results files carry it as the start of the
+          failure message, so a CI test report shows the name and the purpose of the failed test too.
+        tags: [system]
+        children:
+          - FileAssert-Cli-ErrorNotes
+          - FileAssert-Configuration-ResultsFailureMessages
+        tests:
+          - IntegrationTest_FailingDescribedTest_ShowsDescriptionOnConsoleAndLog
           - IntegrationTest_FailingDescribedTest_ResultsFilesCarryHeader
 
       - id: FileAssert-System-TestFiltering
@@ -361,7 +388,9 @@ sections:
           A section with nothing in it is read as an absent key, so the check it names never runs and
           a CI/CD pipeline stays green. Naming the place makes the mistake quick to fix. The tests and
           files lists already have messages that describe them, and a configuration that is rejected
-          before any test runs has no per-test result to record.
+          before any test runs has no per-test result to record. The requirement has one criterion, that
+          an entry which says nothing is an error; a section, a list item, and a key are the places where
+          that happens, so they are cases of the criterion and are not split.
         tags: [system]
         children:
           - FileAssert-Configuration-EmptySection
@@ -677,35 +706,54 @@ sections:
       - id: FileAssert-System-GlobPatterns
         title: >-
           The FileAssert tool shall select files with glob patterns that are relative to the folder of the
-          configuration file (or to a zip archive), mean the same on every platform (a single-segment
+          configuration file (or to a zip archive) and mean the same on every platform: a single-segment
           wildcard, a recursive wildcard, a one-character wildcard, bracket character classes, case ignored,
-          dot-prefixed names matched, a single leading slash anchored at that folder), not be able to name a
-          path outside that folder by their text (a parent-relative pattern selects nothing, an absolute, UNC,
-          or drive-qualified pattern is an error, and the folder is listed, so a symbolic link or junction
-          inside it is followed like any other entry), and report a malformed pattern as an error that names
-          the pattern and the test.
+          dot-prefixed names matched, and a single leading slash anchored at that folder.
         justification: |
           A configuration committed to a repository must select the same files on every developer machine
-          and CI runner, or a check passes on one machine and fails on another. A pattern whose text could
-          name a path outside the configuration folder would make a check depend on files by their location
-          rather than on the folder the configuration describes, so an absolute or UNC pattern is rejected
-          on every operating system instead of silently selecting something else. A single leading slash
-          stays accepted because earlier releases read it as the configuration folder. This is a property
-          of the pattern text, not a
-          security boundary: FileAssert is a trusted tool whose configuration is written by the user, so a
-          link inside the folder is followed and can make a file outside it visible, by design. A malformed
-          pattern must be found when the configuration is loaded, not silently ignored.
+          and CI runner, or a check passes on one machine and fails on another. A single leading slash
+          stays accepted because earlier releases read it as the configuration folder. The requirement has
+          one criterion, that a pattern means the same everywhere; the wildcard forms, the case rule, the
+          dot-name rule, and the anchor are the cases of that criterion, so they are not split.
         tags: [system]
         children:
           - FileAssert-FileAssertFile-GlobSemantics
-          - FileAssert-FileAssertFile-LinksFollowed
-          - FileAssert-FileAssertFile-InvalidPattern
           - FileAssert-FileAssertFile-OrdinalOrder
           - FileAssert-ZipFileContainer-ReportedNameLookup
           - FileAssert-ZipFileContainer-DuplicateNames
         tests:
           - IntegrationTest_GlobPatterns_CaseInsensitiveAndDotFiles_MatchOnEveryPlatform
+          - IntegrationTest_GlobPatterns_AbsoluteAndUncPatterns_AreConfigurationErrors
+
+      - id: FileAssert-System-GlobPatternContainment
+        title: >-
+          The FileAssert tool shall not let the text of a glob pattern name a path outside the folder of the
+          configuration file: a parent-relative pattern selects nothing, and the folder is listed, so a
+          symbolic link or junction inside it is followed like any other entry.
+        justification: |
+          A pattern whose text could name a path outside the configuration folder would make a check
+          depend on files by their location rather than on the folder the configuration describes. This is
+          a property of the pattern text, not a security boundary: FileAssert is a trusted tool whose
+          configuration is written by the user, so a link inside the folder is followed and can make a
+          file outside it visible, by design.
+        tags: [system]
+        children:
+          - FileAssert-FileAssertFile-LinksFollowed
+        tests:
           - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
+
+      - id: FileAssert-System-GlobPatternErrors
+        title: >-
+          The FileAssert tool shall report a malformed glob pattern, and an absolute, UNC, or drive-qualified
+          one, as an error that names the pattern and the test, on every operating system.
+        justification: |
+          A malformed pattern must be found when the configuration is loaded, not silently ignored, and an
+          absolute or UNC pattern is rejected on every operating system instead of silently selecting
+          something else on one of them. Naming the pattern and the test makes the mistake quick to fix.
+        tags: [system]
+        children:
+          - FileAssert-FileAssertFile-InvalidPattern
+        tests:
           - IntegrationTest_InvalidPattern_ReportsErrorNamingPatternAndTest
           - IntegrationTest_GlobPatterns_AbsoluteAndUncPatterns_AreConfigurationErrors
 
@@ -836,7 +884,9 @@ sections:
           password must come from a secret of the build system rather than from the configuration
           file, so it can be given as an environment variable reference. A password that appears in
           the console output, the log, or the result files would be published with them and would
-          defeat that purpose.
+          defeat that purpose. The requirement has one criterion, that the password reaches the document
+          and nothing else; the direct and the referenced form are the two ways to give it, so they are
+          cases of that criterion and are not split.
         tags: [system]
         children:
           - FileAssert-Configuration-PdfPasswordOption
@@ -876,13 +926,14 @@ sections:
         title: |
           The FileAssert tool shall evaluate HTML document assertions declared in an `html:` block
           using XPath expressions and return a non-zero exit code when any assertion fails or
-          when an IO error occurs reading the file.
+          when the file cannot be read or parsed as an HTML document.
         justification: |
           HTML documents are common outputs of documentation generators, static site builders,
           and report tools. XPath-based node count assertions allow users to verify page
-          structure such as title presence and link counts. Because the parser is lenient and
-          tolerates syntactically imperfect markup, only IO failures (not parse failures) are
-          treated as errors.
+          structure such as title presence and link counts. The parser is lenient and tolerates
+          syntactically imperfect markup, but it still refuses a document that cannot be read or that
+          is nested beyond the fixed limit; such a file fails its test with a message instead of
+          giving misleading partial results.
         tags: [system]
         children:
           - FileAssert-Modeling-FileTypeParsing
@@ -891,6 +942,7 @@ sections:
         tests:
           - IntegrationTest_HtmlAssert_PassingQuery_ReturnsZero
           - IntegrationTest_HtmlAssert_ZeroMatchingElements_ReturnsNonZero
+          - IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
 
       - id: FileAssert-System-YamlAssertions
         title: |
@@ -1010,8 +1062,8 @@ sections:
         title: |
           The FileAssert tool shall check hostile or malformed files and configuration (a corrupt archive,
           an entity-expansion document, a YAML alias bomb, content nested far too deeply, or an expression
-          that selects no elements) without crashing, hanging, or expanding resources, reporting each as a
-          clear failure.
+          that selects no elements) without crashing, hanging, or exhausting memory or time, reporting each
+          as a clear failure.
         justification: |
           The tool is run over build outputs and downloaded packages that may be damaged or deliberately
           constructed. It must treat every such file as data to report on, never as a way to end the run,
@@ -1027,30 +1079,81 @@ sections:
           - IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
           - IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash
 
-      - id: FileAssert-System-ResourceLimits
+      - id: FileAssert-System-ContentSizeLimit
         title: |
-          The FileAssert tool shall enforce fixed, non-configurable limits on the size of the content it
-          reads (including a PDF file), the nesting depth of XML, HTML, and YAML, the number of nodes that
-          YAML aliases expand to,
-          and the entries, expanded bytes, and nested size of zip archives, reporting a file beyond a limit
-          as a failure of its test that names the limit and its value, without crashing, hanging, or
-          exhausting memory.
+          The FileAssert tool shall enforce a fixed, non-configurable limit on the size of the content it
+          reads from a file or from a zip archive entry, reporting a file beyond the limit as a failure
+          of its test that names the limit and its value, without crashing, hanging, or exhausting
+          memory.
         justification: |
-          The tool is run over build outputs and downloaded packages that can hold files far larger, deeper,
-          or more expanded than any real file (a zip bomb, an endless file, a document nested a hundred
-          thousand levels, a YAML alias bomb). Without fixed limits such a file exhausts memory or runs for
-          minutes. Fixed limits, which no configuration can raise or remove, keep the protection predictable
-          and the exit code a reliable signal for CI.
+          The tool is run over build outputs and downloaded packages that can hold files far larger than
+          any real file (an endless file, a zip bomb in miniature). Without a fixed limit such a file
+          exhausts memory or runs for minutes. A limit that no configuration can raise or remove keeps
+          the protection predictable and the exit code a reliable signal for CI. The system test reads
+          text content, on disk and in an archive entry; the limits for each kind of document, including
+          a PDF file, are verified by the requirements of the subsystems.
         tags: [system]
         children:
           - FileAssert-Utilities-ResourceLimits
-          - FileAssert-Utilities-YamlLoading
           - FileAssert-Modeling-ContentLimits
         tests:
           - IntegrationTest_OversizeContent_FailsWithLimitMessage
+
+      - id: FileAssert-System-NestingLimits
+        title: |
+          The FileAssert tool shall enforce fixed, non-configurable limits on the nesting depth of the
+          XML, HTML, and YAML documents it reads, including the configuration file, reporting a document
+          beyond a limit as a failure that names the limit and its value, without crashing, hanging, or
+          exhausting memory.
+        justification: |
+          A document nested a hundred thousand levels deep takes a parser from half a minute to minutes,
+          or ends the process with a stack overflow that cannot be caught. A fixed limit, which no
+          configuration can raise or remove, turns such a document into an ordinary failure of its test
+          (or, for the configuration, a configuration error with a position) in bounded time.
+        tags: [system]
+        children:
+          - FileAssert-Utilities-YamlLoading
+          - FileAssert-Modeling-ContentLimits
+          - FileAssert-Configuration-HostileConfiguration
+        tests:
           - IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
           - IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
+
+      - id: FileAssert-System-AliasExpansionLimit
+        title: |
+          The FileAssert tool shall enforce a fixed, non-configurable limit on the number of nodes that
+          the aliases of a YAML document expand to, reporting a document beyond the limit as an error
+          that names the limit and gives a position, without crashing, hanging, or exhausting memory.
+        justification: |
+          A few lines of YAML aliases can expand to billions of nodes (an alias bomb). Without a fixed
+          limit a hostile or damaged configuration or YAML file exhausts memory and takes down the run
+          and every other test with it. The system test uses the configuration file; the files under
+          test use the same loader, which the requirements of the Utilities subsystem verify.
+        tags: [system]
+        children:
+          - FileAssert-Utilities-YamlLoading
+          - FileAssert-Configuration-HostileConfiguration
+        tests:
           - IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash
+
+      - id: FileAssert-System-ArchiveLimits
+        title: |
+          The FileAssert tool shall enforce fixed, non-configurable limits on the number of entries of a
+          zip archive and on the size of a zip archive nested in another, reporting an archive beyond a
+          limit as a failure of its test that names the limit and its value, without crashing, hanging,
+          or exhausting memory.
+        justification: |
+          A zip bomb announces more entries than any real archive holds, or hides a huge archive inside
+          a small one. Without fixed limits such an archive exhausts memory or runs for minutes. The
+          limit on the total expanded bytes of an archive (8 GiB) is not part of this requirement,
+          because a system test would have to decode more than 8 GiB in every run, which is not
+          feasible in the time and disk of a build; it is verified at unit level with reduced limits by
+          the requirements of the Utilities subsystem.
+        tags: [system]
+        children:
+          - FileAssert-Utilities-ResourceLimits
+          - FileAssert-Modeling-ContentLimits
+        tests:
           - IntegrationTest_ZipAnnouncingTooManyEntries_FailsWithLimitMessage
           - IntegrationTest_NestedArchiveOverLimit_FailsWithLimitMessage
 
@@ -1082,7 +1185,6 @@ sections:
           - FileAssert-Cli-ArgumentExposure
         tests:
           - IntegrationTest_DepthFlag_ProducesHeadingsAtSpecifiedDepth
-          - Validation_Run_WithDepth_UsesSpecifiedHeadingDepth
 
       - id: FileAssert-System-MultiPlatform
         title: |

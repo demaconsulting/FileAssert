@@ -128,6 +128,12 @@ FileAssert integrates the third-party library; their artifacts sit parallel to s
   the pipeline tests cannot show (for example `FileScopeTests.cs` and `SharpYamlTests.cs`)
 - OTS tools use the same paths under an `ots/tools/` subfolder
 
+**Decision (deviation from the software-items standard)**: the standard places the pin tests of a runtime OTS item
+in a project of their own, `test/OtsSoftwareTests/`. FileAssert keeps them in the `Ots/` folder of its own test
+project instead. The pin tests then build and run with every other test (one test project and one set of TRX
+results for the trace matrix) and need no second project to build and maintain. The cost is that the OTS tests are
+not separable by project; they are separated by folder.
+
 The fuzz harness is not a software item of its own. Its targets and corpora (`fuzz/`) are the test evidence of
 the SharpFuzz and LibFuzzer OTS tools and of the robustness of the parsers; its source files are reviewed in the
 `FileAssert-FuzzHarness` review-set, and the committed seeds are replayed by `test/{SystemName}.Tests/Fuzz/`.
@@ -136,5 +142,6 @@ Review-sets: defined in `.reviewmark.yaml`
 
 ## References
 
-- FileAssert User Guide — the `README.md` document at the root of the FileAssert repository.
+- FileAssert User Guide — the `docs/user_guide/introduction.md` document of the FileAssert repository (the
+  `README.md` at the root is the overview that links to it).
 - FileAssert Repository — the `demaconsulting/FileAssert` source repository hosted on GitHub.
