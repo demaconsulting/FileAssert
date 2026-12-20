@@ -63,6 +63,9 @@ internal static class GlobTarget
         "..",
         "a//b",
         "~tilde",
+        "a\uFFFEb.exe",
+        "\uD800lone.txt",
+        "c\U0001FFFFd.txt",
         "long/" + new string('n', 200) + ".txt"
     ];
 

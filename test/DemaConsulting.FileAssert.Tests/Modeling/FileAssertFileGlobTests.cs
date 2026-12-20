@@ -278,6 +278,148 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
+    ///     Verifies that a pattern with a Unicode noncharacter is rejected when the entry is created, with the same
+    ///     configuration error as any other invalid pattern, on every runtime.
+    /// </summary>
+    /// <remarks>
+    ///     FileScope normalizes a pattern with the runtime's Unicode normalization, which throws a plain
+    ///     <see cref="ArgumentException"/> ("String contains invalid Unicode code points") for a lone surrogate and for
+    ///     the last character of the basic plane but accepts the other noncharacters; FileAssert rejects the whole class
+    ///     itself. The code points are given as decimal numbers: 65534 and 65535 end the basic plane, 64976 and 65007 are
+    ///     the first and last of the block of noncharacters, 131070 ends the second plane, and 1114111 ends the last.
+    /// </remarks>
+    /// <param name="codePoint">The noncharacter.</param>
+    /// <param name="place">Where to put the character: 0 at the start, 1 inside, 2 at the end.</param>
+    [Theory]
+    [InlineData(65534, 1)]
+    [InlineData(65535, 1)]
+    [InlineData(65534, 2)]
+    [InlineData(64976, 0)]
+    [InlineData(65007, 2)]
+    [InlineData(131070, 1)]
+    [InlineData(1114111, 1)]
+    public void FileAssertFile_Create_GlobPatternWithInvalidCodePoint_ThrowsInvalidOperationExceptionNamingPatternAndTest(
+        int codePoint, int place) =>
+        AssertInvalidCodePointRejected(char.ConvertFromUtf32(codePoint), codePoint, place);
+
+    /// <summary>
+    ///     Verifies that a pattern with a lone surrogate is rejected, with the same configuration error as a
+    ///     noncharacter.
+    /// </summary>
+    /// <remarks>
+    ///     The surrogate is given as a number and built in the test: a lone surrogate in the data of a theory is
+    ///     replaced by the replacement character when the test case is serialized.
+    /// </remarks>
+    /// <param name="unit">The UTF-16 value of the lone surrogate.</param>
+    /// <param name="place">Where to put the surrogate: 0 at the start, 1 inside, 2 at the end.</param>
+    [Theory]
+    [InlineData(55296, 0)]
+    [InlineData(56319, 1)]
+    [InlineData(56320, 1)]
+    [InlineData(57343, 2)]
+    [InlineData(55357, 2)]
+    public void FileAssertFile_Create_GlobPatternWithLoneSurrogate_ThrowsInvalidOperationExceptionNamingPatternAndTest(
+        int unit, int place) =>
+        AssertInvalidCodePointRejected(((char)unit).ToString(), unit, place);
+
+    /// <summary>
+    ///     Asserts that creating a file entry with a pattern that holds the given character is refused with the
+    ///     configuration error that names the pattern, the test, and the invalid character.
+    /// </summary>
+    /// <param name="character">The invalid character, as text.</param>
+    /// <param name="value">The code point or UTF-16 value of the character.</param>
+    /// <param name="place">Where the character is put: 0 at the start, 1 inside, 2 at the end of an otherwise valid pattern.</param>
+    private static void AssertInvalidCodePointRejected(string character, int value, int place)
+    {
+        // Arrange - the character at the start, in the middle, or at the end of an otherwise valid pattern
+        var pattern = place switch
+        {
+            0 => $"{character}.txt",
+            1 => $"a{character}b",
+            _ => $"a/*{character}"
+        };
+        var position = place switch { 0 => 0, 1 => 1, _ => 3 };
+        var data = new FileAssertFileData { Pattern = pattern, Min = 0 };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "My Test"));
+
+        // Assert - the same message form as every invalid pattern, with the character and its place named
+        Assert.Equal(
+            $"Invalid pattern '{MessageText.Sanitize(pattern)}' in test 'My Test': a pattern must not contain a lone " +
+            $"surrogate or a noncharacter (U+{value:X4} at position {position})",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies the regression of the fuzz finding: the 12-byte pattern that made FileScope throw a plain
+    ///     <see cref="ArgumentException"/> out of <see cref="FileAssertFile.Create"/> is a configuration error.
+    /// </summary>
+    /// <remarks>
+    ///     The bytes are <c>01 2A EF BF BE BF 2F 07 2A EF BF BF</c>: read as UTF-8 they hold U+FFFE and U+FFFF.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Create_GlobFuzzFindingNoncharacterPattern_ThrowsInvalidOperationException()
+    {
+        // Arrange - the pattern that the fuzz harness found, decoded as the harness decodes it
+        byte[] bytes = [0x01, 0x2A, 0xEF, 0xBF, 0xBE, 0xBF, 0x2F, 0x07, 0x2A, 0xEF, 0xBF, 0xBF];
+        var data = new FileAssertFileData { Pattern = System.Text.Encoding.UTF8.GetString(bytes), Min = 0 };
+
+        // Act - exactly InvalidOperationException, never the ArgumentException of the normalization
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "Fuzz"));
+
+        // Assert
+        Assert.StartsWith("Invalid pattern '", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(" in test 'Fuzz': a pattern must not contain a lone surrogate or a noncharacter (U+FFFE at position 2)",
+            exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a pattern with a valid supplementary character (outside the basic plane) is accepted and
+    ///     matches by that character: the rejection covers lone surrogates, not surrogate pairs.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_GlobPatternWithSurrogatePair_MatchesName()
+    {
+        // Arrange
+        var container = new ListContainer(["a\U0001F600b.txt", "ab.txt"]);
+
+        // Act
+        var matched = Match("a\U0001F600*", container);
+
+        // Assert
+        Assert.Equal(["a\U0001F600b.txt"], matched);
+    }
+
+    /// <summary>
+    ///     Verifies that an entry whose name holds a lone surrogate or a noncharacter is still matched, by a
+    ///     wildcard, under its own name, and is never skipped or reported as an unexpected failure.
+    /// </summary>
+    /// <remarks>
+    ///     A Windows file name can hold a lone surrogate and an archive can store U+FFFE; the matcher refuses to
+    ///     compare such a name, so it is matched with U+FFFD in place of each such character.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Run_GlobEntryNameWithInvalidCodePoint_IsMatchedUnderItsOwnName()
+    {
+        // Arrange
+        string[] names = ["a\uFFFEb.exe", "\uD800.exe", "c\U0001FFFFd.exe", "plain.txt"];
+        var container = new ListContainer(names);
+        var context = new UnexpectedFailureContext();
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = "*.exe", Count = 3 });
+
+        // Act
+        file.Run(context, container);
+        var matched = Match("a?b.exe", container);
+
+        // Assert - all three are selected (the count is met), none fails, and a single-character wildcard stands for
+        // the replaced character
+        Assert.Empty(context.Errors);
+        Assert.Empty(context.Unexpected);
+        Assert.Equal(["a\uFFFEb.exe"], matched);
+    }
+
+    /// <summary>
     ///     Verifies that a trailing slash, a final <c>**</c> segment, and <c>**</c> alone select the files
     ///     beneath a folder, never an entry that has the folder's own name, and that a trailing slash after a
     ///     file name selects nothing.
@@ -1225,6 +1367,45 @@ public class FileAssertFileGlobTests
 
         /// <inheritdoc/>
         public string GetDisplayPath(string entryPath) => entryPath;
+    }
+
+    /// <summary>
+    ///     A context that records error messages, and apart from them the failures that FileAssert reports as
+    ///     unexpected.
+    /// </summary>
+    private sealed class UnexpectedFailureContext : IContext
+    {
+        /// <summary>
+        ///     Gets every error message written, including the unexpected failures.
+        /// </summary>
+        public List<string> Errors { get; } = [];
+
+        /// <summary>
+        ///     Gets the messages written through <see cref="IContext.WriteUnexpectedError"/>.
+        /// </summary>
+        public List<string> Unexpected { get; } = [];
+
+        /// <inheritdoc/>
+        public void WriteLine(string message)
+        {
+            // Informational output is not part of the check
+        }
+
+        /// <inheritdoc/>
+        public void WriteError(string message) => Errors.Add(message);
+
+        /// <inheritdoc/>
+        public void WriteUnexpectedError(string message)
+        {
+            Unexpected.Add(message);
+            Errors.Add(message);
+        }
+
+        /// <inheritdoc/>
+        public void WriteWarning(string message)
+        {
+            // Warnings are not part of the check
+        }
     }
 
     /// <summary>

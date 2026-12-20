@@ -167,7 +167,15 @@ Found by the first smoke runs of the harness (the hardening of FileAssert has co
   document after the first was not refused, because only the first document was checked for repeated keys. The key
   is now refused in every document, as an ordinary YAML error with a position.
   Repro: `yaml/regression-duplicate-key-later-document.seed` (62 bytes).
-
+- FileScope 0.2.0: a pattern (or an entry name) with a lone surrogate or with U+FFFE makes `GlobPattern.Parse` (and
+  `GlobPattern.IsMatch`) throw a plain `ArgumentException` ("String contains invalid Unicode code points") from the
+  runtime's Unicode normalization (`PathKey.Prepare`), where FileScope documents `PathException`; the other
+  noncharacters are accepted, and the behavior is the same with the ICU of Windows and of Linux. Found by the scheduled
+  workflow (run 50660716012, `glob` target): the exception escaped `FileAssertFile.Create`. Contained: FileAssert
+  refuses a lone surrogate and every noncharacter in a pattern itself, as an ordinary `Invalid pattern` configuration
+  error, turns any `ArgumentException` of the parser into the same error, and matches an entry name that holds such a
+  character with U+FFFD in its place. Not a denial of service; the issue for FileScope is not filed yet.
+  Repro: `glob/regression-noncharacter-pattern.seed` (12 bytes).
 Found by the campaign (YamlDotNet 18.1.1, all in `YamlStream.Load`; history):
 
 - `ArgumentException` ("The current event is of an unsupported type", parameter `parser`) from

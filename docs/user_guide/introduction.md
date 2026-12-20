@@ -621,6 +621,11 @@ compared with the names of the files, so it needs no file to exist to be valid.
   `Error: Invalid pattern '**.txt' in test 'Docs': Pattern '**.txt' is not a valid glob pattern; write '**' only as a whole segment.`
   It is reported for every test, even one that a name or tag filter would not run, and the tool exits with
   code 1 before any test runs.
+- A pattern that holds a **lone surrogate or a Unicode noncharacter** (U+FFFE, U+FFFF, U+FDD0 to U+FDEF, and the
+  last two code points of every plane) is an error of the same kind, on every operating system:
+  `Error: Invalid pattern 'P' in test 'T': a pattern must not contain a lone surrogate or a noncharacter (U+FFFE at position 2)`.
+  A file or archive entry whose *name* holds such a character is still matched by a wildcard: for the comparison it
+  is read with U+FFFD in place of that character.
 
 Matching is done in memory on the list of files below the configuration folder, which is listed with the
 operating system as before. **Links are followed like any other entry**: a symbolic link or a junction inside

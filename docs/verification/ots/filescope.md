@@ -70,6 +70,18 @@ at the end), a parent segment after a wildcard (directly and after a segment), a
 
 **Requirement coverage**: `FileAssert-OTS-FileScope-MalformedPattern`.
 
+#### FileScope_GlobPattern_LoneSurrogatePatternOrName_ThrowsArgumentException
+
+**Scenario**: Parsing a pattern, and matching a name with a compiled pattern, where the text holds a lone high
+surrogate, a lone low surrogate, or the last character of the basic plane (U+FFFE).
+
+**Expected**: Each raises an argument exception (the one that the Unicode normalization of the runtime throws, not the
+documented `PathException`, which is also accepted). This is the behavior that FileAssert guards against: it refuses
+such a pattern itself and matches such a name with a replacement character. The test fails when a FileScope version
+accepts these texts, which tells that the guard can be reviewed.
+
+**Requirement coverage**: `FileAssert-OTS-FileScope-MalformedPattern`.
+
 #### FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
 
 **Scenario**: FileAssert creates a file assertion whose pattern has `**` inside a segment.

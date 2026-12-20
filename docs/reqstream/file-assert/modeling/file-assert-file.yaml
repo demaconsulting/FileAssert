@@ -124,10 +124,12 @@ sections:
 
               - id: FileAssert-FileAssertFile-InvalidPattern
                 title: >-
-                  The FileAssertFile class shall reject a pattern that is not a valid glob pattern, and a
-                  pattern that is an absolute, UNC, or drive-qualified path (two or more leading separators,
-                  or a letter followed by a colon, also behind one leading separator), when it is created and
-                  on every operating system, with an error that names the pattern, the test, and the reason.
+                  The FileAssertFile class shall reject a pattern that is not a valid glob pattern, a pattern that
+                  holds a lone surrogate or a Unicode noncharacter, and a pattern that is an absolute, UNC, or
+                  drive-qualified path (two or more leading separators, or a letter followed by a colon, also
+                  behind one leading separator), when it is created and on every operating system, with an error
+                  that names the pattern, the test, and the reason, whatever exception type the matcher raises
+                  for the rejection.
                 justification: |
                   A malformed pattern is a mistake in the configuration. Reporting it when the configuration is
                   loaded, with the pattern and the test named, lets the author fix it at once instead of
@@ -136,15 +138,40 @@ sections:
                   failing loudly, identically on every operating system, is better than silently selecting a
                   different file or nothing. A drive behind the one leading separator that is otherwise
                   accepted is refused too, because that separator is dropped and would leave a rooted drive
-                  pattern. The two clauses are one criterion: a pattern is accepted when it is a valid
-                  relative pattern.
+                  pattern. A pattern with a lone surrogate or a noncharacter is not text: the normalization of
+                  the runtime that the matcher applies rejects some of those characters with an argument
+                  exception that the matcher does not document, so FileAssert refuses the whole class itself,
+                  the same way on every runtime, and converts any argument exception of the matcher into the
+                  same error, so that no pattern can end the load as an unexpected failure. The clauses are one
+                  criterion: a pattern is accepted when it is a valid relative pattern.
                 tests:
                   - FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
                   - FileAssertFile_Create_GlobInvalidPattern_ThrowsInvalidOperationExceptionNamingPatternAndTest
                   - FileAssertFile_Create_GlobInvalidPattern_NoTestName_OmitsTestClause
+                  - FileAssertFile_Create_GlobPatternWithInvalidCodePoint_ThrowsInvalidOperationExceptionNamingPatternAndTest
+                  - FileAssertFile_Create_GlobPatternWithLoneSurrogate_ThrowsInvalidOperationExceptionNamingPatternAndTest
+                  - FileAssertFile_Create_GlobFuzzFindingNoncharacterPattern_ThrowsInvalidOperationException
+                  - FileAssertFile_Run_GlobPatternWithSurrogatePair_MatchesName
                   - FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException
                   - FileAssertFile_Create_SingleLeadingSlashBeforeName_IsAccepted
                   - FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause
+                children:
+                  - FileAssert-OTS-FileScope-MalformedPattern
+                  - FileAssert-FileAssertFile-InvalidCharacterNames
+
+              - id: FileAssert-FileAssertFile-InvalidCharacterNames
+                title: >-
+                  The FileAssertFile class shall match an entry whose name holds a lone surrogate or a Unicode
+                  noncharacter by a wildcard pattern, comparing the name with U+FFFD in place of each such
+                  character, and shall keep the name of the entry unchanged for every other use.
+                justification: |
+                  A Windows file name can hold a lone surrogate and an archive can store U+FFFE, and the matcher
+                  refuses to compare such a name. Skipping the entry would let a rule such as "no file may match
+                  *.exe" pass for a file that carries one, and failing the whole pattern as an unexpected
+                  failure would hide every other file; matching the name with a replacement character selects
+                  the entry as a person would expect.
+                tests:
+                  - FileAssertFile_Run_GlobEntryNameWithInvalidCodePoint_IsMatchedUnderItsOwnName
                 children:
                   - FileAssert-OTS-FileScope-MalformedPattern
 
