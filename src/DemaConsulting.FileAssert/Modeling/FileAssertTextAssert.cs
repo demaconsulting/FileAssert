@@ -116,7 +116,7 @@ internal sealed class FileAssertTextAssert
         catch (InputLimitException ex)
         {
             // A fixed limit is a failure of this file, and the message names the limit and its value
-            context.WriteError($"File '{displayPath}' could not be read as text: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be read as text: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -127,7 +127,7 @@ internal sealed class FileAssertTextAssert
         catch (InvalidDataException ex)
         {
             // Corrupt archive data is a failure of this file, with the reason
-            context.WriteError($"File '{displayPath}' could not be read as text: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be read as text: {MessageText.Sanitize(ex.Message)}");
             return;
         }
 

@@ -18,7 +18,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using System.Globalization;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
@@ -56,46 +55,145 @@ namespace DemaConsulting.FileAssert.Modeling;
 internal sealed class FileAssertPdfAssert
 {
     /// <summary>
-    ///     The layout options used to extract body text.
-    /// </summary>
-    /// <remarks>
-    ///     Every option is stated explicitly, even where a value equals PdfKit's default, so a PdfKit update
-    ///     cannot silently change what text the assertions see. The one deliberate exception is the
-    ///     dehyphenation compound-prefix list of <see cref="ParagraphTextOptions"/>, which follows PdfKit.
-    ///     Hidden text (such as the invisible OCR layer of a scanned
-    ///     document) is included, annotation appearance text is not body text, and images are not text.
-    ///     Content marked as an artifact is kept out of the body and reported as a decoration
-    ///     (<c>HonorArtifacts</c> is true), because the page text appends the decorations itself.
-    ///     Heading levels are not inferred from font statistics (<c>InferHeadings</c> is false) because the
-    ///     assertions read text, not heading levels, and the low-contrast hidden-text check is switched off
-    ///     (<c>MinimumContrast</c> is 1) so the analysis stays what it was before those options existed.
-    ///     <see cref="PdfLayoutMode.Automatic"/> lays a page out from its tagged structure when that
-    ///     structure is usable and by page geometry otherwise. <c>RegionDetection</c> does not choose between
-    ///     the two; it only selects how tables and lists are reported as regions, and is pinned to the tagged
-    ///     structure so no geometric table or list detection is run.
-    /// </remarks>
-    private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
-    {
-        Mode = PdfLayoutMode.Automatic,
-        RegionDetection = PdfLayoutRegionDetection.Tagged,
-        IncludeImages = false,
-        HonorArtifacts = true,
-        InferHeadings = false,
-        Text = new PdfTextExtractionOptions
-        {
-            HiddenText = PdfHiddenTextHandling.Include,
-            MinimumContrast = 1,
-            AnnotationAppearances = PdfAnnotationAppearanceKinds.None
-        }
-    };
-
-    /// <summary>
     ///     The Unicode replacement character (code point U+FFFD) that stands in for a glyph PdfKit cannot map
     ///     to text. It is the value PdfKit 0.1.0-beta.11 uses by default, pinned here so a change of the
     ///     PdfKit default cannot change the extracted text. It is built from its code point rather than
-    ///     written as an escape sequence so the spell checker has no token to flag.
+    ///     written as an escape sequence so the spell checker has no token to flag. It is declared before the
+    ///     option fields because their initializers use it.
     /// </summary>
     private static readonly string UnmappedCharacterReplacement = char.ConvertFromUtf32(0xFFFD);
+
+    /// <summary>
+    ///     The layout options used to extract body text.
+    /// </summary>
+    /// <remarks>
+    ///     Every option that affects the extracted text is stated explicitly, even where a value equals the
+    ///     default of PdfKit 0.1.0-beta.11, so a PdfKit update cannot silently change what text the assertions
+    ///     see. The one deliberate exception is the dehyphenation compound-prefix list of
+    ///     <see cref="ParagraphTextOptions"/>, which follows PdfKit. The deliberate non-defaults are
+    ///     <c>IncludeImages</c> (false: images are not text), <c>InferHeadings</c> (false: the assertions read
+    ///     text, not heading levels) and <c>Text.MinimumContrast</c> (1: no low-contrast hidden-text flagging,
+    ///     where PdfKit uses 1.1); every other value equals the PdfKit default. Hidden text (such as the
+    ///     invisible OCR layer of a scanned document) is included, annotation appearance text is not body text,
+    ///     and content marked as an artifact is kept out of the body and reported as a decoration
+    ///     (<c>HonorArtifacts</c> is true), because the page text appends the decorations itself.
+    ///     <see cref="PdfLayoutMode.Automatic"/> lays a page out from its tagged structure when that
+    ///     structure is usable (it covers at least 90 percent of the non-artifact text of the page) and by
+    ///     page geometry otherwise. <c>RegionDetection</c> does not choose between the two; it only selects
+    ///     how tables and lists are reported as regions, and is pinned to the tagged structure so no geometric
+    ///     table or list detection is run; the geometric region options are stated only so that no option
+    ///     is left to the PdfKit defaults. The structure content options of <c>Reading</c> are null, which
+    ///     makes PdfKit read the structure with the <c>Text</c> options below. The tests compare every value
+    ///     with an explicit expectation and fail when PdfKit gains an option that is not decided here.
+    /// </remarks>
+    internal static readonly PdfLayoutOptions LayoutOptions = new()
+    {
+        Mode = PdfLayoutMode.Automatic,
+        PageIndexes = null,
+        Text = new PdfTextExtractionOptions
+        {
+            IncludeInvisibleText = true,
+            UnmappedCharacter = UnmappedCharacterReplacement,
+            ApplyActualText = true,
+            MaxTextLength = 16_000_000,
+            MaxIssues = 1_000,
+            HiddenText = PdfHiddenTextHandling.Include,
+            MinimumVisibleFontSize = 1.0,
+            MinimumContrast = 1.0,
+            OptionalContent = null,
+            AnnotationAppearances = PdfAnnotationAppearanceKinds.None,
+            ExpandLigatures = false,
+            UnicodeNormalization = PdfUnicodeNormalization.None
+        },
+        Reading = new PdfLogicalReadingOptions
+        {
+            Structure = new PdfStructureReadOptions { MaxDepth = 256, MaxNodes = 1_048_576 },
+            Content = null,
+            MaxTextLength = 16_000_000,
+            MinimumCoverage = 0.9,
+            IncludeArtifacts = false
+        },
+        IncludeImages = false,
+        HonorArtifacts = true,
+        MaxLettersPerPage = 250_000,
+        Words = new PdfWordOptions
+        {
+            DirectionTolerance = 1.0,
+            BaselineTolerance = 0.3,
+            WordGapRatio = 0.2,
+            AdaptiveMinGaps = 4,
+            MinWordGapRatio = 0.1,
+            MaxWordGapRatio = 0.6,
+            RemoveDuplicates = true,
+            DuplicateTolerance = 0.1
+        },
+        Lines = new PdfLineOptions
+        {
+            VerticalOverlap = 0.5,
+            MaxWordGap = 1.0,
+            DetectBaselineShift = true,
+            ScriptMaxSizeRatio = 0.85,
+            ScriptMinShiftRatio = 0.15
+        },
+        Blocks = new PdfBlockOptions
+        {
+            MaxLineGap = 1.0,
+            MinHorizontalOverlap = 0.3,
+            FontSizeTolerance = 0.2,
+            ParagraphSpacing = 0.5,
+            SplitAtIndent = true,
+            IndentRatio = 1.0,
+            MinColumnGap = 1.0,
+            MaxColumnBlocks = 400
+        },
+        Figures = new PdfFigureOptions
+        {
+            MinSizeRatio = 2.0,
+            MaxPageAreaRatio = 0.8,
+            MaxTextCoverage = 0.5
+        },
+        ReadingOrder = new PdfReadingOrderOptions
+        {
+            Tolerance = 0.5,
+            MaxGraphItems = 400
+        },
+        HeadersFooters = new PdfHeaderFooterOptions
+        {
+            CandidatesPerEdge = 5,
+            Threshold = 0.5,
+            UseParity = true,
+            MaxCompareLength = 64
+        },
+        StructuredRegions = true,
+        InferHeadings = false,
+        RegionDetection = PdfLayoutRegionDetection.Tagged,
+        GeometricRegions = new PdfGeometricRegionOptions
+        {
+            DetectRuledTables = true,
+            DetectWhitespaceTables = true,
+            DetectLists = true,
+            JoinTablesAcrossPages = true,
+            RulingToleranceRatio = 0.2,
+            MaxRulingThicknessRatio = 0.3,
+            MinRulingLengthRatio = 1.0,
+            MaxRulings = 5_000,
+            MaxGridCells = 20_000,
+            MinRuledRows = 2,
+            MinRuledColumns = 2,
+            MinRuledFraction = 0.5,
+            WhitespaceMinRows = 3,
+            WhitespaceMinColumns = 3,
+            MaxCellWords = 6,
+            MaxMeanCellWords = 3.0,
+            MaxRowSpacingRatio = 2.5,
+            MaxRowSpacingVariation = 1.75,
+            AlignmentToleranceRatio = 0.5,
+            MinAlignedFraction = 0.75,
+            MinListItems = 2,
+            MaxListLineSpacingRatio = 2.0,
+            MaxListItemSpacingRatio = 3.0
+        }
+    };
 
     /// <summary>
     ///     The block text options: a wrapped paragraph reads as continuous text with its lines joined by a
@@ -116,7 +214,7 @@ internal sealed class FileAssertPdfAssert
     ///         change which compound words keep their hyphen; that is the intended behavior.
     ///     </para>
     /// </remarks>
-    private static readonly PdfBlockTextOptions ParagraphTextOptions = new()
+    internal static readonly PdfBlockTextOptions ParagraphTextOptions = new()
     {
         LineBreaks = false,
         Dehyphenate = true,
@@ -374,6 +472,11 @@ internal sealed class FileAssertPdfAssert
     /// </param>
     /// <returns>A new <see cref="FileAssertPdfAssert"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    ///     Thrown (as the <see cref="RegexParseException"/> of the regular expression engine, which is not wrapped)
+    ///     when a metadata <c>matches</c> pattern is not a valid regular expression; the configuration loader
+    ///     treats it as an expected configuration error.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when a metadata rule does not specify a field name or constraint, when a <c>metadata</c> or
     ///     <c>text</c> list is empty, when <c>pages</c> specifies no bound, when a document-level or
@@ -487,12 +590,12 @@ internal sealed class FileAssertPdfAssert
         }
         catch (IOException ex)
         {
-            context.WriteError($"File '{displayPath}' could not be read: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be read: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (UnauthorizedAccessException ex)
         {
-            context.WriteError($"File '{displayPath}' could not be read: {ex.Message}");
+            context.WriteError($"File '{displayPath}' could not be read: {MessageText.Sanitize(ex.Message)}");
             return;
         }
         catch (PdfPasswordException ex)
@@ -626,11 +729,13 @@ internal sealed class FileAssertPdfAssert
     ///     Describes an exception for a failure message.
     /// </summary>
     /// <param name="exception">The exception.</param>
-    /// <returns>The exception type name and message.</returns>
+    /// <returns>The exception type name and the message, escaped and bounded by <see cref="MessageText.Sanitize"/>.</returns>
     internal static string DescribeFailure(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        return $"{exception.GetType().Name}: {exception.Message}";
+
+        // The text can embed names taken from the document (PdfKit quotes font names), so it is escaped and bounded
+        return $"{exception.GetType().Name}: {MessageText.Sanitize(exception.Message)}";
     }
 
     /// <summary>

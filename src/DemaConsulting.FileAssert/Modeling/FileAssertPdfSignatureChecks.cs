@@ -18,10 +18,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using System.Globalization;
 using System.Security.Cryptography.X509Certificates;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Signing;
 
@@ -34,21 +34,21 @@ namespace DemaConsulting.FileAssert.Modeling;
 /// <remarks>
 ///     The verification needs the raw bytes of the file, so the file is read once more from its container
 ///     and only when a signature check is configured. It is offline and deterministic: the trust of a
-///     signer certificate is evaluated under an explicit chain policy that uses the operating system trust
+///     certificate chain is evaluated under an explicit chain policy that uses the operating system trust
 ///     store, does not check revocation, and downloads nothing. Signature problems are reported as issues
 ///     by PdfKit and never thrown; only a file that cannot be opened at all throws, and the caller reports
 ///     that for the one file. The verification is never partly compared: when PdfKit could not read all
 ///     signature fields, or could not finish the analysis of the changes after a signature, the check
 ///     fails with "could not be fully determined" instead of a verdict. Names and messages derive from the
-///     document, so they are sanitized, and field names are shortened.
+///     document, so <see cref="MessageText"/> escapes and bounds them and every list is bounded.
 /// </remarks>
 internal sealed class FileAssertPdfSignatureChecks
 {
-    /// <summary>The maximum number of signature messages quoted in one failure message.</summary>
-    private const int MaxNamedSignatures = 5;
-
-    /// <summary>The maximum length of a field name or issue message quoted in a failure message.</summary>
-    private const int MaxNameLength = 80;
+    /// <summary>
+    ///     The length bound of one entry of a signature list: a signature name and the five issue messages of one
+    ///     signature, which are each bounded already.
+    /// </summary>
+    private const int MaxEntryLength = 1500;
 
     /// <summary>The signature count constraints, or null when the count is not checked.</summary>
     private readonly FileAssertPdfDocumentChecks.CountConstraint? _count;
@@ -154,11 +154,19 @@ internal sealed class FileAssertPdfSignatureChecks
     /// <remarks>
     ///     The options that decide the result are stated explicitly, so a PdfKit update cannot silently
     ///     change them: the analysis of later changes is on (a signature followed by a disallowed change is
-    ///     not intact), a new signature field is not allowed under form-fill certification, and the chain
-    ///     policy is the one of this unit. The chain policy is created only when trust is checked. The
-    ///     limits keep the PdfKit defaults, and a limit that is reached is visible as an incomplete
-    ///     verification. No timestamp chain policy is given, so the trust of a timestamp authority is not
-    ///     evaluated.
+    ///     not intact), a new signature field is not allowed under form-fill certification, the password is
+    ///     set whether or not trust is checked, and the chain policy is the one of this unit. The chain
+    ///     policy is created only when trust is checked. The limits keep the PdfKit defaults, and a limit
+    ///     that is reached is visible as an incomplete verification.
+    ///     <para>
+    ///         No timestamp chain policy is given (<c>TimestampChainPolicy</c> is null on purpose). PdfKit then
+    ///         judges the chain of every timestamp authority with the signer chain policy, with its
+    ///         verification time set to the time the token certifies and for the purpose of time stamping.
+    ///         A signature timestamp whose authority chain does not validate adds a warning-severity issue,
+    ///         which changes neither <c>IsIntact</c> nor <c>IsTrusted</c>, so it does not change the verdict.
+    ///         A document timestamp is a separate entry that is trusted only when it is intact and the chain
+    ///         of its time-stamping authority validates.
+    ///     </para>
     /// </remarks>
     /// <param name="password">The password to open the document with, or null.</param>
     /// <returns>The verification options.</returns>
@@ -168,6 +176,9 @@ internal sealed class FileAssertPdfSignatureChecks
         {
             Password = password,
             ChainPolicy = _trusted ? (_chainPolicyFactory ?? CreateOfflineChainPolicy)() : null,
+
+            // Null on purpose: PdfKit judges the timestamp authority chain with the signer policy at the time the
+            // token certifies (see the remarks); it does not mean the authority trust is not evaluated
             TimestampChainPolicy = null,
             AnalyzeChanges = true,
             AllowNewSignatureFieldsUnderFormFillCertification = false
@@ -219,11 +230,11 @@ internal sealed class FileAssertPdfSignatureChecks
         // An incomplete verification cannot be compared with any bound or requirement
         if (!verification.IsComplete)
         {
+            // The wording names no single cause: the result does not tell which of the reasons applied
             var reason = verification.Issues.Count > 0
-                ? $": {Shorten(verification.Issues[0].Message)}"
+                ? $": {MessageText.Sanitize(verification.Issues[0].Message)}"
                 : string.Empty;
-            context.WriteError(
-                $"File '{displayPath}' PDF signatures could not be fully determined because PdfKit could not read all signature fields{reason}");
+            context.WriteError($"File '{displayPath}' PDF signatures could not be fully determined{reason}");
             return;
         }
 
@@ -253,41 +264,34 @@ internal sealed class FileAssertPdfSignatureChecks
     /// <summary>
     ///     Formats signature messages as a bounded list.
     /// </summary>
+    /// <remarks>
+    ///     An entry can already hold the bounded issue list of one signature (see <c>DescribeIntegrity</c>), so the
+    ///     bound of one entry is larger than the bound of a single issue message: it is the length of a signature
+    ///     name and five issue messages, so only an entry that exceeds even that is cut.
+    /// </remarks>
     /// <param name="items">The messages, one per signature.</param>
     /// <returns>
     ///     The first five messages separated by semicolons, followed by the number of further messages. Each
-    ///     message is sanitized because it derives from the document.
+    ///     message is escaped and bounded by <see cref="MessageText.DescribeList"/> because it derives from
+    ///     the document.
     /// </returns>
     internal static string DescribeSignatureProblems(IReadOnlyList<string> items)
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        var quoted = string.Join("; ", items.Take(MaxNamedSignatures).Select(FileAssertPdfDocumentChecks.Sanitize));
-        var more = items.Count > MaxNamedSignatures
-            ? string.Create(CultureInfo.InvariantCulture, $"; and {items.Count - MaxNamedSignatures} more")
-            : string.Empty;
-        return quoted + more;
+        return MessageText.DescribeList(items, MessageText.MaxListedItems, MaxEntryLength);
     }
 
     /// <summary>
     ///     Names a signature by its field name for a message.
     /// </summary>
     /// <param name="fieldName">The field name from the document, which can be empty.</param>
-    /// <returns>The sanitized name in single quotes, shortened when it is long.</returns>
+    /// <returns>The escaped name in single quotes, shortened when it is long.</returns>
     internal static string FormatFieldName(string? fieldName)
     {
-        return string.IsNullOrEmpty(fieldName) ? "signature '(unnamed)'" : $"signature '{Shorten(fieldName)}'";
-    }
-
-    /// <summary>
-    ///     Sanitizes text from the document and shortens it to the maximum length.
-    /// </summary>
-    /// <param name="text">The text.</param>
-    /// <returns>The text without control characters, ending in three dots when it was cut.</returns>
-    private static string Shorten(string text)
-    {
-        var clean = FileAssertPdfDocumentChecks.Sanitize(text);
-        return clean.Length > MaxNameLength ? clean[..MaxNameLength] + "..." : clean;
+        return string.IsNullOrEmpty(fieldName)
+            ? "signature '(unnamed)'"
+            : $"signature '{MessageText.Sanitize(fieldName, MessageText.MaxNameLength)}'";
     }
 
     /// <summary>
@@ -320,8 +324,8 @@ internal sealed class FileAssertPdfSignatureChecks
     }
 
     /// <summary>
-    ///     Applies the trust check: at least one signature and every signature intact with a trusted signer
-    ///     certificate chain.
+    ///     Applies the trust check: at least one signature and every signature intact with a trusted
+    ///     certificate chain (the signer chain, or the time-stamping authority chain of a document timestamp).
     /// </summary>
     /// <param name="context">The context used for reporting errors.</param>
     /// <param name="displayPath">The file being validated.</param>
@@ -340,9 +344,7 @@ internal sealed class FileAssertPdfSignatureChecks
             .ToList();
         var untrusted = signatures
             .Where(signature => !IsChangeAnalysisIncomplete(signature) && !signature.IsTrusted)
-            .Select(signature => signature.IsIntact
-                ? $"{FormatFieldName(signature.FieldName)} has a signer certificate that is not trusted: {DescribeChain(signature)}"
-                : $"{FormatFieldName(signature.FieldName)} is not intact: {DescribeIntegrity(signature)}")
+            .Select(DescribeUntrusted)
             .ToList();
         ReportUndetermined(context, displayPath, "trust", undetermined);
         if (untrusted.Count > 0)
@@ -429,21 +431,50 @@ internal sealed class FileAssertPdfSignatureChecks
     }
 
     /// <summary>
+    ///     Describes why a signature is not trusted.
+    /// </summary>
+    /// <remarks>
+    ///     A signature that is not intact is reported as not intact. For an intact signature the chain is the
+    ///     chain of the signer certificate; for a document timestamp it is the chain of the time-stamping
+    ///     authority, which the message names so that it never blames a signer that does not exist.
+    /// </remarks>
+    /// <param name="signature">The signature that is not trusted.</param>
+    /// <returns>The description of the signature and the reason.</returns>
+    private static string DescribeUntrusted(PdfSignatureInfo signature)
+    {
+        var name = FormatFieldName(signature.FieldName);
+        if (!signature.IsIntact)
+        {
+            return $"{name} is not intact: {DescribeIntegrity(signature)}";
+        }
+
+        var certificate = signature.Kind == PdfSignatureKind.DocumentTimestamp
+            ? "time-stamping authority certificate"
+            : "signer certificate";
+        return $"{name} has a {certificate} that is not trusted: {DescribeChain(signature)}";
+    }
+
+    /// <summary>
     ///     Describes why a signature is not intact, from its error-severity issues.
     /// </summary>
     /// <param name="signature">The signature.</param>
-    /// <returns>The issue messages, or a generic text when PdfKit gave none.</returns>
+    /// <returns>
+    ///     The issue messages, escaped and bounded by <see cref="MessageText.DescribeList"/>, or a generic text
+    ///     when PdfKit gave none.
+    /// </returns>
     private static string DescribeIntegrity(PdfSignatureInfo signature)
     {
         var messages = signature.Issues
             .Where(issue => issue.Severity == PdfIssueSeverity.Error)
-            .Select(issue => Shorten(issue.Message))
+            .Select(issue => issue.Message)
             .ToList();
-        return messages.Count > 0 ? string.Join(", ", messages) : "its digest, signature, or changes are not valid";
+        return messages.Count > 0
+            ? MessageText.DescribeList(messages)
+            : "its digest, signature, or changes are not valid";
     }
 
     /// <summary>
-    ///     Describes why the signer certificate chain was not trusted, from its status flags.
+    ///     Describes why a certificate chain was not trusted, from its status flags.
     /// </summary>
     /// <param name="signature">The signature.</param>
     /// <returns>The names of the chain status flags, or a generic text when there are none.</returns>

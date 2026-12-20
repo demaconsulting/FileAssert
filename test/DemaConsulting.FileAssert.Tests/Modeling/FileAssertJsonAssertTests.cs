@@ -556,6 +556,28 @@ public sealed class FileAssertJsonAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a reason that carries a line feed (a hostile entry or parser message) is escaped, so the
+    ///     failure stays one line and cannot forge a further message.
+    /// </summary>
+    [Fact]
+    public void FileAssertJsonAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped()
+    {
+        // Arrange - an entry whose stream fails with a message that tries to forge a second line
+        var assertion = FileAssertJsonAssert.Create([new FileAssertQueryData { Query = "name" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("bad\r\nFile 'x' forged"));
+
+        // Act
+        assertion.Run(context, container, "data");
+
+        // Assert - one failure on one line, with the escaped text
+        var error = Assert.Single(context.Errors);
+        Assert.DoesNotContain('\n', error);
+        Assert.DoesNotContain('\r', error);
+        Assert.Equal("File 'data' could not be read as JSON: bad\\r\\nFile 'x' forged", error);
+    }
+
+    /// <summary>
     ///     Verifies that a property name holding an escaped lone surrogate, which System.Text.Json refuses to
     ///     compare with an <see cref="InvalidOperationException"/>, fails that query only (regression found by
     ///     fuzzing).

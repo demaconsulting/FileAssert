@@ -736,6 +736,29 @@ public sealed class FileAssertXmlAssertTests
     }
 
     /// <summary>
+    ///     Verifies that a reason that carries a line feed (a hostile entry or parser message) is escaped, so the
+    ///     failure stays one line and cannot forge a further message.
+    /// </summary>
+    [Fact]
+    public void FileAssertXmlAssert_Run_InvalidDataExceptionMessageWithLineFeed_IsEscaped()
+    {
+        // Arrange - an entry whose stream fails with a message that tries to forge a second line
+        var assertion = FileAssertXmlAssert.Create([new FileAssertQueryData { Query = "//item" }]);
+        var context = new CapturingContext();
+        var container = new FaultingFileContainer(new InvalidDataException("bad\r\nFile 'x' forged"));
+
+        // Act
+        assertion.Run(context, container, "data");
+
+        // Assert - one failure on one line, with the escaped text
+        var error = Assert.Single(context.Errors);
+        Assert.DoesNotContain('\n', error);
+        Assert.DoesNotContain('\r', error);
+        Assert.Equal(
+            "File 'data' could not be parsed as an XML document: bad\\r\\nFile 'x' forged", error);
+    }
+
+    /// <summary>
     ///     Captures error messages written via <see cref="WriteError"/> for assertion in tests.
     /// </summary>
     private sealed class CapturingContext : IContext

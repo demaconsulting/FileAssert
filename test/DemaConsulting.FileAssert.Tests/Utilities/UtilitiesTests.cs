@@ -302,4 +302,30 @@ public class UtilitiesTests
         var loaded = YamlLoader.Load(goodReader.ReadToEnd(), singleDocument: false);
         Assert.NotNull(loaded);
     }
+
+    /// <summary>
+    ///     Verifies that the Utilities subsystem makes hostile text safe to echo in a message: a name with line
+    ///     breaks and a forged message, once escaped and written to a real file, stays on one line.
+    /// </summary>
+    [Fact]
+    public void Utilities_MessageSafety_HostileText_CannotForgeALogLine()
+    {
+        // Arrange: a hostile entry name that tries to start a forged line, and a real folder for the messages
+        const string Hostile = "evil.txt\r\nFile 'safe.txt' passed\u2028";
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("messages.log");
+
+        // Act: build two messages from the escaped name and write them, one per line, to a real file
+        var escaped = MessageText.Escape(Hostile);
+        var sanitized = MessageText.Sanitize(Hostile, MessageText.MaxNameLength);
+        var content = $"File '{escaped}' failed\nFile '{sanitized}' failed\n";
+        PathHelpers.WriteOutputFile(logFile, content);
+
+        // Assert: both results are one line with the line breaks escaped, and the file holds exactly two lines
+        Assert.Equal("evil.txt\\r\\nFile 'safe.txt' passed\\u2028", escaped);
+        Assert.Equal(escaped, sanitized);
+        var lines = File.ReadAllLines(logFile);
+        Assert.Equal(2, lines.Length);
+        Assert.All(lines, line => Assert.StartsWith("File 'evil.txt", line, StringComparison.Ordinal));
+    }
 }

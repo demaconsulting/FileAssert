@@ -23,15 +23,16 @@ using System.Text;
 using System.Text.RegularExpressions;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
+using DemaConsulting.FileAssert.Utilities;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Layout;
 
 namespace DemaConsulting.FileAssert.Modeling;
 
 /// <summary>
-///     Applies the document-level PDF checks (version, tagging, encryption, claimed conformance,
-///     attachments, bookmarks, form fields, well-formedness, text completeness, and hidden text) to an
-///     opened PDF document.
+///     Applies the document-level PDF checks (version, tagging, encryption, claimed conformance, the PDF/A
+///     and PDF/UA problem checks, attachments, bookmarks, form fields, well-formedness, text completeness,
+///     and hidden text) to an opened PDF document.
 /// </summary>
 /// <remarks>
 ///     Every check is optional: a check whose key is absent from the configuration is not evaluated and
@@ -42,15 +43,14 @@ namespace DemaConsulting.FileAssert.Modeling;
 ///     <c>pdfa-clean</c> and <c>pdfua-clean</c> keys run PdfKit's PDF/A-3 and PDF/UA problem checkers.
 ///     Those are checkers, not validators: no problem found does not prove conformance. A count that PdfKit
 ///     could only read in part is never compared with its bounds: the check fails because the count
-///     could not be fully determined.
+///     could not be fully determined. Text that comes from the document (the claimed conformance level and
+///     the issue messages of PdfKit) is escaped and bounded by <see cref="MessageText"/> wherever a message
+///     quotes it.
 /// </remarks>
 internal sealed class FileAssertPdfDocumentChecks
 {
     /// <summary>The maximum number of page numbers named in a message.</summary>
     private const int MaxNamedPages = 20;
-
-    /// <summary>The maximum number of document issue messages quoted in the well-formed message.</summary>
-    private const int MaxNamedIssues = 5;
 
     /// <summary>The only PDF/A part the PDF/A problem check supports.</summary>
     private const int SupportedPdfaPart = 3;
@@ -263,7 +263,8 @@ internal sealed class FileAssertPdfDocumentChecks
                     return (false, null);
                 }
 
-                var level = claim.Conformance?.ToUpperInvariant();
+                // The level comes from the XMP packet and has no length limit, so it is escaped and bounded
+                var level = MessageText.Sanitize(claim.Conformance?.ToUpperInvariant(), MessageText.MaxNameLength);
                 var matches = claim.Part == PdfaPart &&
                               (PdfaLevel == null || string.Equals(claim.Conformance, PdfaLevel, StringComparison.OrdinalIgnoreCase));
                 return (matches, $"PDF/A-{claim.Part}{level}");
@@ -753,8 +754,9 @@ internal sealed class FileAssertPdfDocumentChecks
         var claim = xmp is { IsWellFormed: true } ? xmp.PdfA : null;
         if (claim != null && claim.Part != SupportedPdfaPart)
         {
+            var claimedLevel = MessageText.Sanitize(claim.Conformance?.ToUpperInvariant(), MessageText.MaxNameLength);
             context.WriteError(
-                $"File '{displayPath}' PDF claims PDF/A-{claim.Part}{claim.Conformance?.ToUpperInvariant()}; the PDF/A check supports only PDF/A-3 (levels A, B, and U), so the document cannot be validated");
+                $"File '{displayPath}' PDF claims PDF/A-{claim.Part}{claimedLevel}; the PDF/A check supports only PDF/A-3 (levels A, B, and U), so the document cannot be validated");
             return;
         }
 
@@ -819,6 +821,10 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <summary>
     ///     Describes one PDF/UA issue, naming its page when it has one.
     /// </summary>
+    /// <remarks>
+    ///     The issue text comes from the document; it is escaped and bounded when the issues are listed by
+    ///     <see cref="DescribeIssueList"/>.
+    /// </remarks>
     /// <param name="issue">The issue.</param>
     /// <returns>The message, prefixed by the one-based page number for an issue of a page.</returns>
     private static string DescribeUaIssue(PdfUaIssue issue)
@@ -977,6 +983,10 @@ internal sealed class FileAssertPdfDocumentChecks
     /// <summary>
     ///     Describes why a document is not well formed, quoting a bounded number of issue messages.
     /// </summary>
+    /// <remarks>
+    ///     The messages derive from the document, so <see cref="MessageText.DescribeList"/> escapes and bounds
+    ///     each one and lists at most <see cref="MessageText.MaxListedItems"/> of them.
+    /// </remarks>
     /// <param name="repaired">Whether PdfKit had to repair the file structure.</param>
     /// <param name="errors">The messages of the error-severity issues.</param>
     /// <returns>
@@ -995,9 +1005,9 @@ internal sealed class FileAssertPdfDocumentChecks
 
         if (errors.Count > 0)
         {
-            var quoted = string.Join("; ", errors.Take(MaxNamedIssues));
-            var more = errors.Count > MaxNamedIssues ? $"; and {errors.Count - MaxNamedIssues} more" : string.Empty;
-            problems.Add($"{errors.Count} error(s): {quoted}{more}");
+            problems.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{errors.Count} error(s): {MessageText.DescribeList(errors)}"));
         }
 
         return string.Join("; ", problems);
@@ -1007,7 +1017,8 @@ internal sealed class FileAssertPdfDocumentChecks
     ///     Describes a list of issue messages, quoting a bounded number of them.
     /// </summary>
     /// <remarks>
-    ///     The messages derive from the document, so each is sanitized before it reaches a log.
+    ///     The messages derive from the document, so <see cref="MessageText.DescribeList"/> escapes and bounds
+    ///     each one and lists at most <see cref="MessageText.MaxListedItems"/> of them.
     /// </remarks>
     /// <param name="messages">The issue messages.</param>
     /// <returns>
@@ -1018,27 +1029,8 @@ internal sealed class FileAssertPdfDocumentChecks
     {
         ArgumentNullException.ThrowIfNull(messages);
 
-        var quoted = string.Join("; ", messages.Take(MaxNamedIssues).Select(Sanitize));
-        var more = messages.Count > MaxNamedIssues ? $"; and {messages.Count - MaxNamedIssues} more" : string.Empty;
-        return string.Create(CultureInfo.InvariantCulture, $"{messages.Count} issue(s): {quoted}{more}");
-    }
-
-    /// <summary>
-    ///     Replaces the control characters of text that derives from a document with spaces, so the text
-    ///     cannot start a new log line.
-    /// </summary>
-    /// <param name="text">The text.</param>
-    /// <returns>The text without control characters.</returns>
-    internal static string Sanitize(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-
-        return string.Create(text.Length, text, static (span, source) =>
-        {
-            for (var i = 0; i < source.Length; i++)
-            {
-                span[i] = char.IsControl(source[i]) ? ' ' : source[i];
-            }
-        });
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{messages.Count} issue(s): {MessageText.DescribeList(messages)}");
     }
 }
