@@ -517,11 +517,11 @@ public sealed class IFileContainerTests
     public void ZipFileContainer_Dispose_ClosesStream()
     {
         // Arrange
-        var stream = new MemoryStream(CreateZipBytes([("a.txt", "x")]));
-        var container = new ZipFileContainer(stream, "archive.zip");
+        using var stream = new MemoryStream(CreateZipBytes([("a.txt", "x")]));
+        using var container = new ZipFileContainer(stream, "archive.zip");
         Assert.True(stream.CanRead);
 
-        // Act
+        // Act - the explicit disposal is the subject of the test; the using declarations repeat it harmlessly
         container.Dispose();
         var second = Record.Exception(container.Dispose);
 

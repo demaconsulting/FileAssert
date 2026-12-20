@@ -17,7 +17,9 @@ seed through its target, on every build and on every supported platform and runt
 target that was renamed or removed, a corpus folder that no target reads, or a target without a seed fails the build.
 Each seed runs on a background task with a deadline of 30 seconds, through the same `SeedReplay` mechanism that the
 `replay` command of the harness uses, so a target that hangs fails the test and names the seed instead of hanging the
-run, and a saved `timeout-*` artifact does not block the command line replay. Memory exhaustion is not isolated in the
+run, and a saved `timeout-*` artifact does not block the command line replay. The first hang ends a replay (the stuck
+work cannot be cancelled in the process): the command exits non-zero and the test fails, both naming the target and the
+input. Memory exhaustion is not isolated in the
 normal test run: the scheduled libFuzzer runs catch it. The mechanism is the .NET heap limit that `run-fuzz.ps1` sets
 for the target process (`DOTNET_GCHeapHardLimit`, 4 GiB), because libFuzzer runs the .NET target as a child process and
 its `-rss_limit_mb=4096` option measures only the native driver and is a backstop. `-timeout=30` ends a hang.
@@ -175,6 +177,24 @@ target that never returns, with a 200 ms deadline, then a target that returns at
 
 **Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
 
+#### FuzzCorpus_SeedReplay_RunAll_HangEndsReplay
+
+**Scenario**: The replay mechanism replays three seeds through a fake target that throws for the first input and blocks
+for the second, with a 200 ms deadline.
+
+**Expected**: The throw and the hang are both reported with their seed paths, the third input is never started, the
+replay report says that it stopped on a hang, and only two inputs were replayed.
+
+**Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_SeedReplay_RunAll_NoHang_ReplaysEveryInput
+
+**Scenario**: The replay mechanism replays three seeds through a target that throws for every input.
+
+**Expected**: All three inputs are replayed and all three failures are reported; the replay did not stop on a hang.
+
+**Requirement coverage**: `FileAssert-OTS-SharpFuzz-Instrumentation`.
+
 #### FuzzCorpus_SeedReplay_DefaultDeadline_IsThirtySeconds
 
 **Scenario**: The default deadline of the replay mechanism is read.
@@ -203,7 +223,7 @@ continuing under memory pressure would hide it.
 
 ### Acceptance Criteria
 
-- The nineteen scenarios above pass on every supported platform and runtime, and the requirement
+- The twenty-one scenarios above pass on every supported platform and runtime, and the requirement
   `FileAssert-OTS-SharpFuzz-Instrumentation` is linked to them in the ReqStream trace matrix.
 - `pwsh ./fuzz/run-fuzz.ps1 -Mode Build` publishes and instruments the harness without error, and a campaign run of
   every target shows coverage features that grow (the supplementary evidence above).

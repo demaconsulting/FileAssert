@@ -2623,16 +2623,16 @@ public sealed class FileAssertPdfAssertTests
         // Act & Assert - the table has exactly the public properties of the record, except the allowed exception
         foreach (var type in optionTypes)
         {
-            Assert.True(pinned.ContainsKey(type), $"{type.Name} has no expected values");
+            Assert.True(pinned.TryGetValue(type, out var pinnedNames), $"{type.Name} has no expected values");
             var properties = type
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Select(property => property.Name)
                 .Where(name => !(type == typeof(PdfBlockTextOptions) && name == "CompoundPrefixes"))
                 .ToHashSet(StringComparer.Ordinal);
             Assert.True(
-                properties.SetEquals(pinned[type]),
-                $"{type.Name}: not decided: [{string.Join(", ", properties.Except(pinned[type]))}], " +
-                $"no longer in PdfKit: [{string.Join(", ", pinned[type].Except(properties))}]");
+                properties.SetEquals(pinnedNames),
+                $"{type.Name}: not decided: [{string.Join(", ", properties.Except(pinnedNames))}], " +
+                $"no longer in PdfKit: [{string.Join(", ", pinnedNames.Except(properties))}]");
         }
     }
 

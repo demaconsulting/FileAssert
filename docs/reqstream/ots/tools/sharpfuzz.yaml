@@ -41,6 +41,8 @@ sections:
               - FuzzCorpus_Context_OrdinaryErrorsOnly_IsNotACrash
               - FuzzCorpus_Replay_ZipEntryNamedLikeMarker_IsNotACrash
               - FuzzCorpus_SeedReplay_HangingTarget_ReportsFailureNamingSeed
+              - FuzzCorpus_SeedReplay_RunAll_HangEndsReplay
+              - FuzzCorpus_SeedReplay_RunAll_NoHang_ReplaysEveryInput
               - FuzzCorpus_SeedReplay_DefaultDeadline_IsThirtySeconds
               - FuzzCorpus_SeedReplay_IncludeStackTrace_DescribesExceptionWithStack
               - FuzzCorpus_SeedReplay_ResourceFatalException_IsRethrown

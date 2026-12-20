@@ -31,7 +31,7 @@ namespace DemaConsulting.FileAssert.Fuzz;
 ///     <para>
 ///         Modes: <c>list</c> prints the target names; <c>replay {target} {file-or-folder}...</c> runs every input
 ///         once, with no fuzzer and with a deadline of 30 seconds per input (an input that does not finish is
-///         reported as a hang), and exits 1 when any input exposes a defect; <c>fuzz {target}</c> (or no command
+///         reported as a hang, and the first hang ends the replay), and exits 1 when any input exposes a defect; <c>fuzz {target}</c> (or no command
 ///         with the <c>FILEASSERT_FUZZ_TARGET</c> environment variable set) runs the libFuzzer loop, in which the
 ///         instrumented code reports its coverage to the fuzzer; <c>seed {folder}</c> regenerates the seed corpora.
 ///     </para>
@@ -132,11 +132,24 @@ internal static class Program
             return 1;
         }
 
-        // Every input is replayed (the list is materialized) so that all defects are reported, not only the first
-        var outcomes = inputs.Select(input => TryReplay(target, input)).ToList();
-        var failures = outcomes.Count(handled => !handled);
-        Console.WriteLine($"Replayed {inputs.Count} input(s) of target '{args[1]}': {failures} failure(s).");
-        return failures == 0 ? 0 : 1;
+        // Every input is replayed so that all defects are reported, not only the first; a hang is the exception,
+        // because its stuck work cannot be cancelled in this process, so the replay ends there
+        var report = SeedReplay.RunAll(target, inputs, SeedReplay.DefaultDeadline, includeStackTrace: true);
+        foreach (var (path, failure) in report.Failures)
+        {
+            Console.Error.WriteLine($"FAIL {path}{Environment.NewLine}{failure}");
+        }
+
+        Console.WriteLine(
+            $"Replayed {report.Replayed} of {inputs.Count} input(s) of target '{args[1]}': {report.Failures.Count} failure(s).");
+        if (report.StoppedOnHang)
+        {
+            Console.Error.WriteLine(
+                "The replay stopped at the first hang: the stuck input cannot be cancelled in this process. " +
+                "Replay the remaining inputs in a new process (one file per run).");
+        }
+
+        return report.Failures.Count == 0 ? 0 : 1;
     }
 
     /// <summary>
@@ -152,29 +165,6 @@ internal static class Program
         }
 
         return File.Exists(path) ? [path] : [];
-    }
-
-    /// <summary>
-    ///     Runs one input through a target, with the replay deadline, and reports a defect.
-    /// </summary>
-    /// <remarks>
-    ///     An input that does not finish within <see cref="SeedReplay.DefaultDeadline"/> is reported as a hang, so a
-    ///     saved <c>timeout-*</c> artifact does not block the replay. An exception that signals resource exhaustion
-    ///     ends the replay instead of being reported for the input: continuing under memory pressure would hide it.
-    /// </remarks>
-    /// <param name="target">The target.</param>
-    /// <param name="path">The path of the input file.</param>
-    /// <returns>True when the input was handled; false when it exposed a defect.</returns>
-    private static bool TryReplay(FuzzTargetAction target, string path)
-    {
-        var failure = SeedReplay.Run(target, path, SeedReplay.DefaultDeadline, includeStackTrace: true);
-        if (failure == null)
-        {
-            return true;
-        }
-
-        Console.Error.WriteLine($"FAIL {path}{Environment.NewLine}{failure}");
-        return false;
     }
 
     /// <summary>

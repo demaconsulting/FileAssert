@@ -263,6 +263,71 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
+    ///     Verifies that replaying several inputs reports every defect, but ends at the first hang, so that the stuck
+    ///     work of a hung input (which cannot be cancelled) is never joined by the work of later inputs.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_SeedReplay_RunAll_HangEndsReplay()
+    {
+        // Arrange - three seeds; the target throws for the first, blocks for the second, and would be run for the third
+        using var release = new ManualResetEventSlim(false);
+        var seeds = Seeds("text");
+        Assert.True(seeds.Count >= 3);
+        var inputs = seeds.Take(3).ToList();
+        var calls = 0;
+        FuzzTargetAction target = _ =>
+        {
+            var call = Interlocked.Increment(ref calls);
+            if (call == 1)
+            {
+                throw new InvalidOperationException("boom");
+            }
+
+            release.Wait();
+        };
+
+        try
+        {
+            // Act
+            var report = SeedReplay.RunAll(target, inputs, TimeSpan.FromMilliseconds(200));
+
+            // Assert - the throw and the hang are reported, the third input was never started
+            Assert.True(report.StoppedOnHang);
+            Assert.Equal(2, report.Replayed);
+            Assert.Equal(2, calls);
+            Assert.Equal(2, report.Failures.Count);
+            Assert.Equal(inputs[0], report.Failures[0].Path);
+            Assert.Contains("InvalidOperationException: boom", report.Failures[0].Failure, StringComparison.Ordinal);
+            Assert.Equal(inputs[1], report.Failures[1].Path);
+            Assert.Contains("(a hang)", report.Failures[1].Failure, StringComparison.Ordinal);
+        }
+        finally
+        {
+            // Let the blocked thread finish
+            release.Set();
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that replaying several inputs that all return or throw replays every one of them.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_SeedReplay_RunAll_NoHang_ReplaysEveryInput()
+    {
+        // Arrange - every input throws
+        var inputs = Seeds("text").Take(3).ToList();
+        FuzzTargetAction target = _ => throw new InvalidOperationException("boom");
+
+        // Act
+        var report = SeedReplay.RunAll(target, inputs, SeedReplay.DefaultDeadline);
+
+        // Assert - all inputs were replayed and all failures reported
+        Assert.False(report.StoppedOnHang);
+        Assert.Equal(inputs.Count, report.Replayed);
+        Assert.Equal(inputs.Count, report.Failures.Count);
+    }
+
+    /// <summary>
     ///     Verifies that the replay uses a deadline of 30 seconds by default, the one the fuzzer applies.
     /// </summary>
     [Fact]
@@ -319,14 +384,16 @@ public class FuzzCorpusReplayTests
         Assert.NotEmpty(seeds);
         var action = FuzzTargets.Get(target);
 
-        // Act - every seed is replayed so that all defects are reported at once
-        var failures = seeds
-            .Select(seed => SeedReplay.Run(action, seed, SeedReplay.DefaultDeadline))
-            .Where(failure => failure != null)
-            .ToList();
+        // Act - every seed is replayed so that all defects are reported at once; the first hang ends the replay,
+        // because its stuck work cannot be cancelled in this process
+        var report = SeedReplay.RunAll(action, seeds, SeedReplay.DefaultDeadline);
 
         // Assert
-        Assert.True(failures.Count == 0, $"Seeds of target '{target}' that exposed a defect:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+        var stopped = report.StoppedOnHang ? $"{Environment.NewLine}The replay stopped at the first hang." : string.Empty;
+        Assert.True(
+            report.Failures.Count == 0,
+            $"Seeds of target '{target}' that exposed a defect:{Environment.NewLine}" +
+            $"{string.Join(Environment.NewLine, report.Failures.Select(entry => entry.Failure))}{stopped}");
     }
 
     /// <summary>

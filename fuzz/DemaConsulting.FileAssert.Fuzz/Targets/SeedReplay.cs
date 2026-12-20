@@ -66,14 +66,74 @@ internal static class SeedReplay
     /// <returns>A description of the defect the input exposed, or null when the target handled it.</returns>
     internal static string? Run(FuzzTargetAction action, string path, TimeSpan deadline, bool includeStackTrace = false)
     {
+        return RunCore(action, path, deadline, includeStackTrace).Failure;
+    }
+
+    /// <summary>
+    ///     Replays a sequence of inputs through a target, and stops at the first input that hangs.
+    /// </summary>
+    /// <remarks>
+    ///     Every input that exposes a defect is reported, so that all defects of a corpus are seen at once. A hang is
+    ///     the exception: the work of the input that timed out cannot be cancelled in this process and keeps running,
+    ///     so replaying more inputs would pile up blocked threads (and could hide the next hang behind the load). The
+    ///     replay therefore ends at the first hang, and the report says so. Full isolation of a hanging input needs a
+    ///     process of its own: replay it alone (<c>replay {target} {file}</c>, a new process per input), or let
+    ///     libFuzzer's <c>-timeout</c> end it in the fuzzing loop.
+    /// </remarks>
+    /// <param name="action">The target.</param>
+    /// <param name="paths">The paths of the input files, in the order to replay them.</param>
+    /// <param name="deadline">How long the target may take for one input.</param>
+    /// <param name="includeStackTrace">True to describe an exception with its stack trace.</param>
+    /// <returns>The number of inputs replayed, the defects found, and whether a hang ended the replay.</returns>
+    internal static SeedReplayReport RunAll(
+        FuzzTargetAction action,
+        IEnumerable<string> paths,
+        TimeSpan deadline,
+        bool includeStackTrace = false)
+    {
+        var replayed = 0;
+        var failures = new List<(string Path, string Failure)>();
+        foreach (var path in paths)
+        {
+            replayed++;
+            var outcome = RunCore(action, path, deadline, includeStackTrace);
+            if (outcome.Failure == null)
+            {
+                continue;
+            }
+
+            failures.Add((path, outcome.Failure));
+            if (outcome.Hung)
+            {
+                return new SeedReplayReport(replayed, failures, StoppedOnHang: true);
+            }
+        }
+
+        return new SeedReplayReport(replayed, failures, StoppedOnHang: false);
+    }
+
+    /// <summary>
+    ///     Runs one input and says whether the failure, if any, was a hang.
+    /// </summary>
+    /// <param name="action">The target.</param>
+    /// <param name="path">The path of the input file.</param>
+    /// <param name="deadline">How long the target may take.</param>
+    /// <param name="includeStackTrace">True to describe an exception with its stack trace.</param>
+    /// <returns>The failure description (null when the target handled the input) and the hang flag.</returns>
+    private static (string? Failure, bool Hung) RunCore(
+        FuzzTargetAction action,
+        string path,
+        TimeSpan deadline,
+        bool includeStackTrace)
+    {
         var name = Path.GetFileName(path);
         var data = File.ReadAllBytes(path);
         var task = Task.Run(() => action(data));
         try
         {
             return task.Wait(deadline)
-                ? null
-                : $"{name}: did not finish within {deadline.TotalSeconds:0.###} seconds (a hang)";
+                ? (null, false)
+                : ($"{name}: did not finish within {deadline.TotalSeconds:0.###} seconds (a hang)", true);
         }
         // Every exception that escapes a target is a finding, and the task wraps it in an AggregateException, whose
         // base exception is the one the target threw
@@ -87,9 +147,20 @@ internal static class SeedReplay
                 ExceptionDispatchInfo.Capture(inner).Throw();
             }
 
-            return includeStackTrace
+            return (includeStackTrace
                 ? $"{name}: {inner}"
-                : $"{name}: {inner.GetType().Name}: {inner.Message}";
+                : $"{name}: {inner.GetType().Name}: {inner.Message}", false);
         }
     }
 }
+
+/// <summary>
+///     The outcome of replaying a sequence of inputs.
+/// </summary>
+/// <param name="Replayed">How many inputs were replayed, including a final input that hung.</param>
+/// <param name="Failures">The path and description of every input that exposed a defect.</param>
+/// <param name="StoppedOnHang">True when an input hung and the remaining inputs were not replayed.</param>
+internal sealed record SeedReplayReport(
+    int Replayed,
+    IReadOnlyList<(string Path, string Failure)> Failures,
+    bool StoppedOnHang);

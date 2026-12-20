@@ -22,7 +22,9 @@ FileAssert reads files that it does not control. A *target* is one real code pat
   child process, so `-rss_limit_mb` measures the native driver and is only a backstop, and native memory of the
   target is not capped. The replay (the `replay` command, and the replay tests in the normal build) enforces a time
   deadline of 30 seconds per input through one shared mechanism (`Targets/SeedReplay.cs`): a hang fails the replay and
-  names the input, so a saved `timeout-*` artifact does not block it. Neither isolates memory exhaustion: that is
+  names the input, so a saved `timeout-*` artifact does not block it. The first hang ends the replay (the stuck work
+  cannot be cancelled in the process, and later inputs would pile up blocked threads); replay a hanging input alone, in
+  its own process, or use libFuzzer's `-timeout` for full isolation. Neither isolates memory exhaustion: that is
   caught by the scheduled libFuzzer runs, not by the normal test run.
 
 **SharpFuzz** instruments the assemblies under test (FileAssert, SharpYaml, HtmlAgilityPack, PdfKit, FileScope,
