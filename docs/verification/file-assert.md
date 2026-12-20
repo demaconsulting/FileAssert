@@ -251,10 +251,19 @@ on every operating system.
 
 ### IntegrationTest_TestFiltering_OnlyRunsMatchingTests
 
-**Scenario**: A configuration file with two tests is supplied; only one test name is passed as
-a positional filter argument.
+**Scenario**: A configuration file with a passing test tagged `smoke` and a failing test tagged `regression` is
+supplied; the tag `smoke` is passed as a positional filter argument.
 
-**Expected**: Exit code 0; only the named test is executed.
+**Expected**: Exit code 0; only the test with the tag is executed (the failing test is skipped).
+
+### IntegrationTest_TestFiltering_ByName_OnlyRunsNamedTest
+
+**Scenario**: A configuration file with a passing test `Passing Check` and a failing test `Failing Check` (no tags) is
+supplied; the name `passing check` (a different case) is passed as a positional filter argument, with `--results` and
+a `.trx` path.
+
+**Expected**: Exit code 0; the results file holds only `Passing Check`, as `Passed`; the failing test is not
+executed.
 
 ### IntegrationTest_ValidConfig_PassingAssertions_ReturnsZero
 
@@ -910,6 +919,35 @@ fails with `The XML document is nested deeper than the fixed limit of 1,000 leve
 parser's message naming the limit of 1000 nested tags; the results file records the two tests as `Failed` and the
 healthy test as `Passed`. The test asserts no time budget: the nesting limit makes it fast, and a regression would make
 it very slow.
+
+### IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash
+
+**Scenario**: The configuration file is a document whose aliases expand to far more than 100,000 nodes (an
+alias-expansion limit probe, built by code in the test: six levels of nine aliases of the level below).
+
+**Expected**: Exit code 1; the output holds
+`Error: The aliases of the document expand to more than 100,000 nodes (line ` with a position; the output contains
+neither `Unhandled exception` nor `failed unexpectedly`.
+
+### IntegrationTest_ZipAnnouncingTooManyEntries_FailsWithLimitMessage
+
+**Scenario**: A configuration holds two tests: a `zip:` check of a small valid archive whose ZIP64 end record
+announces 500,001 entries, and a healthy text file. The archive stays a few hundred bytes on disk.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; the archive
+is named with `could not be read as a zip archive: The zip archive holds 500,001 entries, more than the fixed limit of
+500,000 entries`; the results file records the first test as `Failed` and the healthy test as `Passed`.
+
+### IntegrationTest_NestedArchiveOverLimit_FailsWithLimitMessage
+
+**Scenario**: A configuration holds two tests: a `zip:` check of an archive whose entry `inner.zip`, itself checked as
+a zip archive, holds 257 MiB of zero bytes (about 260 KiB on disk), and a healthy text file.
+
+**Expected**: Exit code 1; the run completes with none of `Unhandled exception` or `failed unexpectedly`; the inner
+archive is named (`outer.zip > inner.zip`) with `A nested zip archive exceeds the fixed limit of 268,435,456 bytes`; the
+results file records the first test as `Failed` and the healthy test as `Passed`. The fixed limit on expanded bytes (8
+GiB) is not exercised at system level, because a run would have to decode more than 8 GiB; the unit tests cover it with
+reduced limits.
 
 ### IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
 

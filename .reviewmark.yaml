@@ -67,6 +67,7 @@ reviews:
       - "test/**/IntegrationTests.cs"                                # integration tests
       - "test/**/AssemblyInfo.cs"                                    # test infrastructure
       - "test/**/Runner.cs"                                          # test infrastructure
+      - "test/**/ZipTestData.cs"                                     # test infrastructure
 
   # FileAssert-Design Review (one per system)
   - id: FileAssert-Design

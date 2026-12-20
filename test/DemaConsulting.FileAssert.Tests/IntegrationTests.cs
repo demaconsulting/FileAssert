@@ -815,6 +815,47 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a positional filter argument that equals a test name (in a different case) runs only that test.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_TestFiltering_ByName_OnlyRunsNamedTest()
+    {
+        // Arrange - a passing test and a failing test with different names and no tags
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present content");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Passing Check"
+                files:
+                  - pattern: "present.txt"
+                    min: 1
+              - name: "Failing Check"
+                files:
+                  - pattern: "missing.txt"
+                    min: 1
+            """);
+
+        // Act - filter by the exact name of the passing test, in a different case
+        var exitCode = Runner.Run(
+            out var _,
+            "dotnet",
+            _dllPath,
+            "--config",
+            configPath,
+            "--results",
+            resultsFile,
+            "passing check");
+
+        // Assert - exit code 0 because the failing test was skipped, and only the named test is in the results
+        Assert.Equal(0, exitCode);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal(["Passing Check"], outcomes.Keys);
+        Assert.Equal("Passed", outcomes["Passing Check"]);
+    }
+
+    /// <summary>
     ///     Test that a valid configuration file causes the tool to run assertions and succeed.
     /// </summary>
     [Fact]
@@ -873,23 +914,15 @@ public partial class IntegrationTests
                       - contains: "Copyright"
             """);
 
-        var originalDirectory = Directory.GetCurrentDirectory();
-        try
-        {
-            // Act: run with no arguments from the temporary working directory
-            Directory.SetCurrentDirectory(tempDir.DirectoryPath);
-            var exitCode = Runner.Run(
-                out var _,
-                "dotnet",
-                _dllPath);
+        // Act: run with no arguments from the temporary working directory (child process only)
+        var exitCode = Runner.RunInDirectory(
+            out var _,
+            tempDir.DirectoryPath,
+            "dotnet",
+            _dllPath);
 
-            // Assert
-            Assert.Equal(0, exitCode);
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(originalDirectory);
-        }
+        // Assert
+        Assert.Equal(0, exitCode);
     }
 
     /// <summary>
@@ -1650,22 +1683,13 @@ public partial class IntegrationTests
     {
         // Arrange: an empty working directory, so the default configuration file does not exist
         using var tempDir = new TemporaryDirectory();
-        var originalDirectory = Directory.GetCurrentDirectory();
-        try
-        {
-            // Act: run with no arguments from the empty directory
-            Directory.SetCurrentDirectory(tempDir.DirectoryPath);
-            var exitCode = Runner.Run(out var output, "dotnet", _dllPath);
+        // Act: run with no arguments from the empty directory (child process only)
+        var exitCode = Runner.RunInDirectory(out var output, tempDir.DirectoryPath, "dotnet", _dllPath);
 
-            // Assert: exit code 1 and an error that keeps the guidance
-            Assert.Equal(1, exitCode);
-            Assert.Contains("No configuration file found at '.fileassert.yaml'", output);
-            Assert.Contains("specify one with '--config <file>'", output);
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(originalDirectory);
-        }
+        // Assert: exit code 1 and an error that keeps the guidance
+        Assert.Equal(1, exitCode);
+        Assert.Contains("No configuration file found at '.fileassert.yaml'", output);
+        Assert.Contains("specify one with '--config <file>'", output);
     }
 
     /// <summary>
@@ -1693,16 +1717,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code indicates assertion failure
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the missing text
+        Assert.Equal(1, exitCode);
+        Assert.Contains("does not contain expected text 'Copyright'", output);
     }
 
     /// <summary>
@@ -2169,16 +2192,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the min count constraint was not met
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the unmet minimum
+        Assert.Equal(1, exitCode);
+        Assert.Contains("matched 0 file(s), but expected at least 1", output);
     }
 
     /// <summary>
@@ -2204,16 +2226,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the max count constraint was exceeded
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the exceeded maximum
+        Assert.Equal(1, exitCode);
+        Assert.Contains("matched 2 file(s), but expected at most 1", output);
     }
 
     /// <summary>
@@ -2273,16 +2294,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero because the file does not match the version pattern
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the pattern that did not match
+        Assert.Equal(1, exitCode);
+        Assert.Contains("does not match pattern", output);
     }
 
     /// <summary>
@@ -2308,16 +2328,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the exact count constraint was not met
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the expected exact count
+        Assert.Equal(1, exitCode);
+        Assert.Contains("matched 2 file(s), but expected exactly 1", output);
     }
 
     /// <summary>
@@ -2342,16 +2361,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the file is smaller than the minimum size
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the minimum size
+        Assert.Equal(1, exitCode);
+        Assert.Contains("is 0 byte(s), which is less than the minimum 10 bytes", output);
     }
 
     /// <summary>
@@ -2376,16 +2394,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the file exceeds the maximum size
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the maximum size
+        Assert.Equal(1, exitCode);
+        Assert.Contains("which exceeds the maximum 5 bytes", output);
     }
 
     /// <summary>
@@ -2411,16 +2428,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the forbidden text is present
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the forbidden text
+        Assert.Equal(1, exitCode);
+        Assert.Contains("contains forbidden text 'password123'", output);
     }
 
     /// <summary>
@@ -2446,16 +2462,15 @@ public partial class IntegrationTests
 
         // Act
         var exitCode = Runner.Run(
-            out var _,
+            out var output,
             "dotnet",
             _dllPath,
-            "--silent",
             "--config",
             configPath);
 
-        // Assert - non-zero exit code because the forbidden pattern matched
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the forbidden pattern
+        Assert.Equal(1, exitCode);
+        Assert.Contains("matches forbidden pattern 'FATAL|ERROR'", output);
     }
 
     /// <summary>
@@ -2513,11 +2528,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message says the file is not an XML document
+        Assert.Equal(1, exitCode);
+        Assert.Contains("config.xml' could not be parsed as an XML document", output);
     }
 
     /// <summary>
@@ -2680,11 +2695,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message says the file is not a readable zip archive
+        Assert.Equal(1, exitCode);
+        Assert.Contains("invalid.zip' could not be read as a zip archive", output);
     }
 
     /// <summary>
@@ -2716,11 +2731,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the query that matched nothing
+        Assert.Equal(1, exitCode);
+        Assert.Contains("query '//nonexistentElement' returned 0 result(s) which is below the minimum of 1", output);
     }
 
     /// <summary>
@@ -2731,7 +2746,7 @@ public partial class IntegrationTests
     {
         // Arrange
         using var tempDir = new TemporaryDirectory();
-        File.WriteAllText(tempDir.GetFilePath("invalid.yaml"), ": invalid yaml\n  - bad");
+        File.WriteAllText(tempDir.GetFilePath("invalid.yaml"), "server: [host, port\nother: value\n");
 
         var configPath = tempDir.GetFilePath(".fileassert.yaml");
         File.WriteAllText(configPath, """
@@ -2745,11 +2760,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message says the file is not a YAML document
+        Assert.Equal(1, exitCode);
+        Assert.Contains("invalid.yaml' could not be parsed as a YAML document", output);
     }
 
     /// <summary>
@@ -2774,11 +2789,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message says the file is not a JSON document
+        Assert.Equal(1, exitCode);
+        Assert.Contains("invalid.json' could not be parsed as a JSON document", output);
     }
 
     /// <summary>
@@ -2806,11 +2821,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the page count and the minimum
+        Assert.Equal(1, exitCode);
+        Assert.Contains("PDF has 1 page(s) which is below the minimum of 2", output);
     }
 
     /// <summary>
@@ -2835,11 +2850,11 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message says the file could not be read as a PDF
+        Assert.Equal(1, exitCode);
+        Assert.Contains("report.pdf' could not be parsed as a PDF document", output);
     }
 
     /// <summary>
@@ -3650,11 +3665,12 @@ public partial class IntegrationTests
             """);
 
         // Act
-        var exitCode = Runner.Run(out var _, "dotnet", _dllPath, "--silent", "--config", configPath);
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
 
-        // Assert
-        Assert.NotEqual(0, exitCode);
-
+        // Assert - exit code 1 and the message names the entry inside the archive and the missing text
+        Assert.Equal(1, exitCode);
+        Assert.Contains("archive.zip > readme.txt", output);
+        Assert.Contains("does not contain expected text 'not-present'", output);
     }
 
     /// <summary>
@@ -4075,6 +4091,147 @@ public partial class IntegrationTests
         var outcomes = ReadTrxOutcomes(resultsFile);
         Assert.Equal("Failed", outcomes["DeepXml"]);
         Assert.Equal("Failed", outcomes["DeepHtml"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
+    ///     Test that a configuration whose aliases expand beyond the fixed limit is reported as an error that names
+    ///     the limit and the location, promptly, without a crash.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash()
+    {
+        // Arrange - an alias-expansion limit probe, built by code
+        var text = new System.Text.StringBuilder("l0: &l0 [x]\n");
+        for (var level = 1; level <= 6; level++)
+        {
+            var items = string.Join(", ", Enumerable.Repeat($"*l{level - 1}", 9));
+            text.Append($"l{level}: &l{level} [{items}]\n");
+        }
+
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, text.ToString());
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert - exit code 1, the limit is named with a location, and the run did not crash
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "Error: The aliases of the document expand to more than 100,000 nodes (line ",
+            output,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Test that a zip archive that announces more entries than the fixed limit fails its own test with a
+    ///     message that names the limit, and leaves the healthy test passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_ZipAnnouncingTooManyEntries_FailsWithLimitMessage()
+    {
+        // Arrange - a small archive whose end record announces 500,001 entries, and a healthy file
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllBytes(
+            tempDir.GetFilePath("many.zip"),
+            ZipTestData.ToZip64(ZipTestData.CreateZipBytes([("a.txt", "hello")]), 500_001, null));
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: ManyEntries
+                files:
+                  - pattern: "many.zip"
+                    zip:
+                      files:
+                        - pattern: "a.txt"
+                          min: 1
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and the limit is named
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "many.zip' could not be read as a zip archive: The zip archive holds 500,001 entries, " +
+            "more than the fixed limit of 500,000 entries",
+            output,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["ManyEntries"]);
+        Assert.Equal("Passed", outcomes["Healthy"]);
+    }
+
+    /// <summary>
+    ///     Test that a zip archive inside another archive that is larger than the fixed nested archive limit (257
+    ///     MiB held in a compressed entry) fails its own test with a message that names the limit, and leaves the
+    ///     healthy test passing.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NestedArchiveOverLimit_FailsWithLimitMessage()
+    {
+        // Arrange - an outer archive whose one entry holds 257 MiB of zero bytes (compressed to a small file), and a
+        // healthy file
+        const long size = 257L * 1024 * 1024;
+        using var tempDir = new TemporaryDirectory();
+        using (var outer = ZipFile.Open(tempDir.GetFilePath("outer.zip"), ZipArchiveMode.Create))
+        {
+            using var entry = outer.CreateEntry("inner.zip", CompressionLevel.Fastest).Open();
+            var chunk = new byte[1024 * 1024];
+            for (var written = 0L; written < size; written += chunk.Length)
+            {
+                entry.Write(chunk);
+            }
+        }
+
+        File.WriteAllText(tempDir.GetFilePath("good.txt"), "hello");
+        var resultsFile = tempDir.GetFilePath("results.trx");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: NestedArchive
+                files:
+                  - pattern: "outer.zip"
+                    zip:
+                      files:
+                        - pattern: "inner.zip"
+                          zip:
+                            files:
+                              - pattern: "*.txt"
+                                min: 1
+              - name: Healthy
+                files:
+                  - pattern: "good.txt"
+                    text:
+                      - contains: "hello"
+            """);
+
+        // Act - not silent, so that the messages reach the captured output
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--results", resultsFile);
+
+        // Assert - the run completes with the failing exit code and no crash, and the limit is named
+        Assert.Equal(1, exitCode);
+        Assert.Contains(
+            "outer.zip > inner.zip' could not be read as a zip archive: " +
+            "A nested zip archive exceeds the fixed limit of 268,435,456 bytes",
+            output,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed unexpectedly", output, StringComparison.Ordinal);
+        var outcomes = ReadTrxOutcomes(resultsFile);
+        Assert.Equal("Failed", outcomes["NestedArchive"]);
         Assert.Equal("Passed", outcomes["Healthy"]);
     }
 

@@ -181,6 +181,7 @@ sections:
           - FileAssert-Cli-ArgumentExposure
         tests:
           - IntegrationTest_TestFiltering_OnlyRunsMatchingTests
+          - IntegrationTest_TestFiltering_ByName_OnlyRunsNamedTest
 
       - id: FileAssert-System-NoMatchingFiles
         title: |
@@ -1024,6 +1025,7 @@ sections:
         tests:
           - IntegrationTest_HostileFiles_ReportFailuresAndNeverCrash
           - IntegrationTest_ForwardAliasKeyYaml_FailsFileWithoutCrash
+          - IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash
 
       - id: FileAssert-System-ResourceLimits
         title: |
@@ -1048,6 +1050,9 @@ sections:
           - IntegrationTest_OversizeContent_FailsWithLimitMessage
           - IntegrationTest_DeeplyNestedMarkup_FailsWithLimitMessage
           - IntegrationTest_ConfigNestingBeyondLimit_ReportsErrorWithLocation
+          - IntegrationTest_AliasExpansionBeyondLimit_FailsConfigWithoutCrash
+          - IntegrationTest_ZipAnnouncingTooManyEntries_FailsWithLimitMessage
+          - IntegrationTest_NestedArchiveOverLimit_FailsWithLimitMessage
 
       - id: FileAssert-System-DefaultBehavior
         title: |
