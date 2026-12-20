@@ -35,8 +35,9 @@ namespace DemaConsulting.FileAssert.Tests.Modeling;
 ///     These tests began as the characterization of the Microsoft.Extensions.FileSystemGlobbing engine
 ///     that FileAssert used before FileScope. Every expectation that differs from that engine is marked
 ///     <c>Changed by the FileScope switch</c> in the member that holds it, so the diff of this file is the
-///     record of the user-visible glob changes (see the User Guide, Glob patterns). They are regression
-///     guards, not requirement evidence. The matched set is observed by running
+///     record of the user-visible glob changes (see the User Guide, Glob patterns). They pin the glob
+///     semantics, so they are both regression guards and the evidence for the glob requirements that link
+///     them. The matched set is observed by running
 ///     <see cref="FileAssertFile.Run(IContext, IFileContainer)"/> with a size limit of zero, which asks
 ///     the container for the size of every matched entry and nothing else. Pattern-only semantics
 ///     run against an in-test entry list so that characters that are illegal in Windows file names
@@ -354,7 +355,9 @@ public class FileAssertFileGlobTests
     /// <summary>
     ///     Verifies that two or more leading separators (a UNC path), a drive-absolute path, and a
     ///     drive-relative path are configuration errors on every operating system, with the message that
-    ///     says absolute and UNC paths are not supported.
+    ///     says absolute and UNC paths are not supported. A drive behind one leading separator
+    ///     (<c>/C:/a.txt</c>, <c>\C:\a.txt</c>, <c>/C:a.txt</c>) is rejected too, so the single leading separator
+    ///     that is dropped from a pattern can never leave a drive-relative pattern behind.
     /// </summary>
     /// <remarks>
     ///     Changed by the absolute-pattern fix: these forms used to have every leading separator dropped
@@ -373,6 +376,10 @@ public class FileAssertFileGlobTests
     [InlineData("C:/a.txt")]
     [InlineData("C:a.txt")]
     [InlineData("c:a.txt")]
+    [InlineData("/C:/a.txt")]
+    [InlineData(@"\C:\a.txt")]
+    [InlineData("/C:a.txt")]
+    [InlineData("/c:a.txt")]
     public void FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException(string pattern)
     {
         // Arrange
@@ -386,6 +393,29 @@ public class FileAssertFileGlobTests
             $"Invalid pattern '{pattern}' in test 'My Test': absolute and UNC paths are not supported; " +
             "patterns are relative to the configuration folder",
             exception.Message);
+    }
+
+    /// <summary>
+    ///     Verifies that a single leading separator before an ordinary name, including a name whose second
+    ///     character is not a colon, is accepted and not mistaken for a drive.
+    /// </summary>
+    /// <param name="pattern">The glob pattern.</param>
+    [Theory]
+    [InlineData("/a.txt")]
+    [InlineData(@"\a.txt")]
+    [InlineData("/sub/a.txt")]
+    [InlineData("/ab:c.txt")]
+    [InlineData("/1:a.txt")]
+    public void FileAssertFile_Create_SingleLeadingSlashBeforeName_IsAccepted(string pattern)
+    {
+        // Arrange
+        var data = new FileAssertFileData { Pattern = pattern, Min = 0 };
+
+        // Act
+        var file = FileAssertFile.Create(data, "My Test");
+
+        // Assert
+        Assert.NotNull(file);
     }
 
     /// <summary>

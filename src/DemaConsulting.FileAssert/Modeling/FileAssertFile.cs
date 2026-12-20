@@ -297,8 +297,11 @@ internal sealed class FileAssertFile
     ///     Two or more leading separators (<c>//server/share/x</c>, <c>\\server\share\x</c>, <c>///x</c>)
     ///     and a drive prefix (a letter followed by a colon, so <c>C:\x</c>, <c>C:/x</c>, and the
     ///     drive-relative <c>C:x</c>) are rejected on every operating system, so a configuration is accepted
-    ///     or rejected the same way everywhere. A single leading separator is the supported base-anchored
-    ///     form and is not rejected. Pure function; no I/O.
+    ///     or rejected the same way everywhere. The drive prefix is looked for after the one leading separator
+    ///     that <see cref="NormalizePattern"/> drops, so <c>/C:/x</c>, <c>\C:\x</c>, and <c>/C:x</c> are
+    ///     rejected as well and are never turned into a drive-relative pattern by that rewrite. A single leading
+    ///     separator before an ordinary name is the supported base-anchored form and is not rejected.
+    ///     Pure function; no I/O.
     /// </remarks>
     /// <param name="pattern">The pattern as written. Must not be null.</param>
     /// <returns>True when the pattern is an absolute, UNC, or drive-qualified path.</returns>
@@ -311,8 +314,11 @@ internal sealed class FileAssertFile
             return true;
         }
 
+        // Look past the single leading separator that normalization drops, so a drive behind it is found too
+        var rest = normalized.StartsWith('/') ? normalized[1..] : normalized;
+
         // A drive prefix: a letter followed by a colon, absolute (C:/x) or drive-relative (C:x)
-        return normalized.Length >= 2 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':';
+        return rest.Length >= 2 && char.IsAsciiLetter(rest[0]) && rest[1] == ':';
     }
 
     /// <summary>
@@ -320,9 +326,9 @@ internal sealed class FileAssertFile
     ///     configuration error.
     /// </summary>
     /// <remarks>
-    ///     The default matching options are stated explicitly: case is ignored on every operating system
-    ///     (so one committed configuration selects the same files everywhere), names that start with a dot
-    ///     are matched by every wildcard, and braces are ordinary characters. An absolute, UNC, or
+    ///     The pattern is parsed with <see cref="GlobOptions.Default"/>: case is ignored on every operating
+    ///     system (so one committed configuration selects the same files everywhere), names that start with a
+    ///     dot are matched by every wildcard, and braces are ordinary characters. An absolute, UNC, or
     ///     drive-qualified pattern is rejected here, before the matcher sees it.
     /// </remarks>
     /// <param name="pattern">The pattern as written in the configuration. Must not be null.</param>
@@ -397,7 +403,8 @@ internal sealed class FileAssertFile
     /// <param name="container">The container in which to evaluate the glob pattern.</param>
     /// <param name="archive">
     ///     The display path of the zip archive that holds <paramref name="container"/>, or null when the
-    ///     container is a directory.
+    ///     container is a directory. It is echoed in messages as it is, so it must be a display path produced
+    ///     by <c>ZipFileContainer.GetDisplayPath</c>, which is already escaped and bounded.
     /// </param>
     internal void Run(IContext context, IFileContainer container, string? archive)
     {
