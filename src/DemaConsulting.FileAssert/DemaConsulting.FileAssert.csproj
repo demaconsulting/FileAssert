@@ -55,23 +55,23 @@
 
   <!-- Runtime Dependencies -->
   <ItemGroup>
-    <!-- FileScope is pre-1.0: its API may change in any minor release, so the reference is an exact pin and is
+    <!-- FileScope is pre-1.0: its API may change in any minor release, so the reference is an exact pin (a [x.y.z] range, not a minimum) and is
          bumped deliberately, in the same change as its OTS requirements, design, and verification evidence.
          Its FileScopeBannedApis analyzer option is intentionally not enabled. -->
-    <PackageReference Include="DemaConsulting.FileScope" Version="0.2.0" />
+    <PackageReference Include="DemaConsulting.FileScope" Version="[0.2.0]" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <!-- PdfKit is pre-1.0: its API may change in any minor release, so all three packages are pinned to the same
-         exact stable version (a floating reference could substitute an incompatible API) and are bumped together.
+         exact stable version ([x.y.z] ranges, not minimums; a floating reference could substitute an incompatible API) and are bumped together.
          A shipped dependency is always a stable version: the stable-deps lint check fails on a pre-release. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0" />
-    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0" />
-    <PackageReference Include="DemaConsulting.PdfKit.Signing" Version="0.1.0" />
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="[0.1.0]" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0]" />
+    <PackageReference Include="DemaConsulting.PdfKit.Signing" Version="[0.1.0]" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <!-- SharpYaml 3.x changes behavior between minor releases (nesting limit, merge keys, flow indentation): the
          reference is an exact pin and is bumped deliberately, in the same change as its OTS requirements, design,
          and verification evidence, with the yaml and config fuzz targets re-run. -->
-    <PackageReference Include="SharpYaml" Version="3.19.1" />
+    <PackageReference Include="SharpYaml" Version="[3.19.1]" />
   </ItemGroup>
 
   <ItemGroup Label="Reviewed license conclusions (license register 2026-12-18)">

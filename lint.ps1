@@ -254,11 +254,12 @@ if ($run.lintmark) {
 
 # --- STABLE DEPENDENCIES SECTION ---
 # A shipped project (every project under src) must not link a pre-release package into the released tool: a
-# PackageReference that is not PrivateAssets="all" (attribute or child element) is a runtime dependency, and its
-# version, from the project, a Directory.Build.props, or Directory.Packages.props, must not contain '-'. Build-only
-# packages (PrivateAssets="all") and the test and fuzz projects are not checked: they may use pre-releases.
-# The check reads the project files as XML, ignores Condition attributes (so it can only over-report), and expands
-# $(Property) values from the project and its Directory.Build.props files.
+# PackageReference that is not PrivateAssets="all" is a runtime dependency, and its version must not contain '-'.
+# Build-only packages (PrivateAssets="all") and the test and fuzz projects are not checked: they may use pre-releases.
+# The items are not read from the XML: MSBuild evaluates each project (once per target framework, because items can
+# be conditional) and reports the PackageReference items with their final metadata, so Include and Update items,
+# properties, Directory.Build.props, and central package management (PackageVersion items, VersionOverride) are all
+# honored. An evaluation that fails is reported as an error, never skipped.
 function Get-PrereleaseRuntimePackage {
     param([string]$Root)
 
@@ -269,70 +270,41 @@ function Get-PrereleaseRuntimePackage {
     $projects = Get-ChildItem -Path $srcDir -Recurse -Filter '*.csproj' -File |
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
     foreach ($project in $projects) {
-        # The implicitly imported files, outermost folder first, then the project, then the .targets files
-        $dirs = [System.Collections.Generic.List[string]]::new()
-        $dir = $project.Directory.FullName.TrimEnd('\', '/')
-        while ($true) {
-            $dirs.Insert(0, $dir)
-            $parent = Split-Path $dir -Parent
-            if ($dir -eq $rootFull -or -not $parent -or $parent -eq $dir) { break }
-            $dir = $parent
-        }
-        $files = @()
-        foreach ($d in $dirs) {
-            foreach ($name in 'Directory.Build.props', 'Directory.Packages.props') {
-                if (Test-Path (Join-Path $d $name)) { $files += (Join-Path $d $name) }
-            }
-        }
-        $files += $project.FullName
-        foreach ($d in $dirs) {
-            if (Test-Path (Join-Path $d 'Directory.Build.targets')) { $files += (Join-Path $d 'Directory.Build.targets') }
-        }
+        $display = $project.FullName.Substring($rootFull.Length + 1).Replace('\', '/')
 
-        # Read the properties, the central versions, and the package references of every file
-        $properties = @{}
-        $central = @{}
-        $references = @()
-        foreach ($file in $files) {
-            $xml = [xml](Get-Content -Raw -LiteralPath $file)
-            foreach ($node in $xml.SelectNodes('//PropertyGroup/*')) { $properties[$node.LocalName] = $node.InnerText.Trim() }
-            foreach ($node in $xml.SelectNodes('//PackageVersion')) {
-                $id = $node.GetAttribute('Include')
-                if (-not $id) { $id = $node.GetAttribute('Update') }
-                $version = $node.GetAttribute('Version')
-                if (-not $version -and $node.SelectSingleNode('Version')) { $version = $node.SelectSingleNode('Version').InnerText.Trim() }
-                if ($id -and $version) { $central[$id] = $version }
-            }
-            foreach ($node in $xml.SelectNodes('//PackageReference[@Include]')) { $references += $node }
+        # The target frameworks to evaluate (a project without TargetFrameworks is evaluated once)
+        $json = & dotnet msbuild $project.FullName -getProperty:TargetFrameworks -getProperty:TargetFramework 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            [pscustomobject]@{ Project = $display; Package = '(project)'; Version = ''; Problem = "MSBuild could not evaluate it: $($json -join ' ')" }
+            continue
         }
-        $expand = {
-            param([string]$Text)
-            for ($i = 0; $i -lt 8 -and $Text -match '\$\((\w+)\)'; $i++) {
-                $Text = [regex]::Replace($Text, '\$\((\w+)\)', { param($m) if ($properties.ContainsKey($m.Groups[1].Value)) { $properties[$m.Groups[1].Value] } else { $m.Value } })
-            }
-            $Text
-        }
-        $metadata = {
-            param($Node, [string]$Name)
-            $value = $Node.GetAttribute($Name)
-            if (-not $value -and $Node.SelectSingleNode($Name)) { $value = $Node.SelectSingleNode($Name).InnerText.Trim() }
-            $value
-        }
+        $properties = ($json -join "`n" | ConvertFrom-Json).Properties
+        $frameworks = @(([string]$properties.TargetFrameworks -split ';') | Where-Object { $_ })
+        if ($frameworks.Count -eq 0) { $frameworks = @([string]$properties.TargetFramework) }
 
-        foreach ($reference in $references) {
-            $id = $reference.GetAttribute('Include')
-            $private = & $expand (& $metadata $reference 'PrivateAssets')
-            if (@($private -split ';' | ForEach-Object { $_.Trim() }) -contains 'all') { continue }
-            $version = & $metadata $reference 'VersionOverride'
-            if (-not $version) { $version = & $metadata $reference 'Version' }
-            if (-not $version -and $central.ContainsKey($id)) { $version = $central[$id] }
-            if (-not $version) { continue }
-            $version = & $expand $version
-            $display = $project.FullName.Substring($rootFull.Length + 1).Replace('\', '/')
-            if ($version -match '\$\(') {
-                [pscustomobject]@{ Project = $display; Package = $id; Version = $version; Problem = 'its version cannot be resolved' }
-            } elseif ($version -match '-') {
-                [pscustomobject]@{ Project = $display; Package = $id; Version = $version; Problem = 'it is a pre-release' }
+        $seen = @{}
+        foreach ($framework in $frameworks) {
+            $arguments = @($project.FullName, '-getItem:PackageReference', '-getItem:PackageVersion')
+            if ($framework) { $arguments += "-p:TargetFramework=$framework" }
+            $json = & dotnet msbuild @arguments 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                [pscustomobject]@{ Project = $display; Package = '(project)'; Version = ''; Problem = "MSBuild could not evaluate it for '$framework': $($json -join ' ')" }
+                continue
+            }
+            $items = ($json -join "`n" | ConvertFrom-Json).Items
+            $central = @{}
+            foreach ($item in @($items.PackageVersion)) { if ($item.Identity -and $item.Version) { $central[$item.Identity] = $item.Version } }
+
+            foreach ($reference in @($items.PackageReference)) {
+                if (-not $reference.Identity) { continue }
+                $private = [string]$reference.PrivateAssets
+                if (@($private -split ';' | ForEach-Object { $_.Trim() }) -contains 'all') { continue }
+                $version = [string]$reference.VersionOverride
+                if (-not $version) { $version = [string]$reference.Version }
+                if (-not $version -and $central.ContainsKey($reference.Identity)) { $version = $central[$reference.Identity] }
+                if (-not $version -or $version -notmatch '-' -or $seen.ContainsKey("$($reference.Identity)|$version")) { continue }
+                $seen["$($reference.Identity)|$version"] = $true
+                [pscustomobject]@{ Project = $display; Package = $reference.Identity; Version = $version; Problem = 'it is a pre-release' }
             }
         }
     }
@@ -341,8 +313,12 @@ function Get-PrereleaseRuntimePackage {
 if ($run['stable-deps']) {
     Write-Host "Linting: stable dependencies..."
     foreach ($finding in @(Get-PrereleaseRuntimePackage -Root $PSScriptRoot)) {
-        Write-Host ("Error: project '{0}' links package '{1}' version '{2}' as a runtime dependency, but {3}; " -f $finding.Project, $finding.Package, $finding.Version, $finding.Problem) -NoNewline
-        Write-Host 'a shipped dependency must be a stable version (mark a build-only package PrivateAssets="all").'
+        if ($finding.Package -eq '(project)') {
+            Write-Host ("Error: project '{0}': {1}" -f $finding.Project, $finding.Problem)
+        } else {
+            Write-Host ("Error: project '{0}' links package '{1}' version '{2}' as a runtime dependency, but {3}; " -f $finding.Project, $finding.Package, $finding.Version, $finding.Problem) -NoNewline
+            Write-Host 'a shipped dependency must be a stable version (mark a build-only package PrivateAssets="all").'
+        }
         $lintError = $true
     }
 } else {

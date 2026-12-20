@@ -349,6 +349,14 @@ and the reason (`invisible render mode: 6`), and missing hidden text where it is
 
 **Expected**: The message says hidden text could not be fully determined.
 
+##### FileAssertPdfDocumentChecks_Apply_UndeterminedText_IsNotCountedAsHidden
+
+**Scenario**: A document whose text is drawn under a soft mask, and one under a blend mode the PDF library cannot
+evaluate, is checked for `hidden-text` false and true.
+
+**Expected**: The layout statistics show undetermined glyphs and no hidden glyph; `false` passes, and `true`
+reports that the document contains no hidden text but is required to.
+
 ##### FileAssertPdfDocumentChecks_Apply_PdfaCleanDocument_NoError
 
 **Scenario**: A blank page document that PdfKit wrote as PDF/A-3B is checked for `pdfa-clean: true`.

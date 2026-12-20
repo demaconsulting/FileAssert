@@ -76,7 +76,7 @@ and is an error, as is an empty `pages`, `metadata`, or `text`
 
 Every matching file must be a PDF document, or it fails with
 `could not be parsed as a PDF document`. A PDF document that needs a password
-that is not given fails the same way, and the message says so. A PDF document
+that is not given fails the same way. A PDF document
 with only an owner password is read normally.
 
 ## Password
@@ -131,6 +131,7 @@ error.
   or with characters that cannot be mapped to text.
 - `hidden-text`: `false` fails when the PDF library finds hidden text (for
   example invisible or too small), and names the pages. `true` requires some.
+  Text of undetermined visibility (such as under a soft mask) is not counted.
 - `signatures`: `count` (`min` and `max`) and `valid`, `trusted`, and
   `covers-whole-file` (each `true`) check the digital signatures. A document
   without a signature fails the three. The check is offline: the operating
@@ -154,5 +155,5 @@ Only text that the PDF stores as text is found: a scanned page has none, unless
 the scan has an invisible text layer.
 
 A page with more text than the tool can analyze fully gives a warning that names
-the page. The text rules still run, on the text that was read, so their results
-may be partial. The warning does not change the exit code.
+the page; the text rules run on the text that was read, so their results may be
+partial. The exit code does not change.
