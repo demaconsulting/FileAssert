@@ -71,12 +71,13 @@ sections:
           - id: FileAssert-Program-MissingDefaultConfig
             title: |
               The Program class shall, when invoked with no `--config` and no `.fileassert.yaml`
-              in the current directory, write an error that keeps the guidance on creating a
-              configuration file and set a non-zero exit code.
+              in the current directory, write an error message that keeps the guidance on creating a
+              configuration file and does not repeat the `Error:` label, and set a non-zero exit code.
             justification: |
               A run that cannot find its configuration checked nothing, so a CI step that runs from
               the wrong folder must not stay green. The message keeps the guidance so first-time users
-              still learn how to create a configuration file or name one with `--config`.
+              still learn how to create a configuration file or name one with `--config`. Every sink adds
+              its own label to an error, so a label inside the message would read `Error: Error:`.
             tests:
               - Program_Run_NoArguments_MissingDefaultConfig_ReportsErrorWithGuidance
               - Program_Run_MissingDefaultConfig_MessageHasNoErrorPrefix
@@ -101,19 +102,19 @@ sections:
               the problem without a stack trace.
             tests:
               - Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn
+              - Program_DescribeError_YamlException_UsesReasonAndOneBasedPosition
+
           - id: FileAssert-Program-MultiLineErrors
             title: >-
-              The Program class shall write a failure whose message has several lines (such as the list of
-              configuration schema errors) with `Error: ` in front of every line, so that each line is a
-              complete error message, and return exit code 1.
+              The Program class shall write a failure whose message has several lines (such as the message
+              of an exception that lists several problems) with `Error: ` in front of every line, so that
+              each line is a complete error message, and return exit code 1.
             justification: |
-              The configuration schema check reports every problem of a file, one per line, up to a cap and
-              a count of the rest. A prefix on the first line only would leave the other lines looking like
-              unrelated output, and a log scraper or a reader that searches for `Error:` would miss them.
-              Prefixing each line, the count line included, keeps the output uniform. A one-line message is
-              unchanged.
+              A failure can report several problems in one message, one per line. A prefix on the first line
+              only would leave the other lines looking like unrelated output, and a log scraper or a reader
+              that searches for `Error:` would miss them. Prefixing each line keeps the output uniform. A
+              one-line message is unchanged.
             tests:
-              - Program_Main_SeveralConfigurationErrors_PrefixesEveryLine
               - Program_Execute_ExpectedErrorMultiLineMessage_PrefixesEveryLine
               - Program_FormatError_SingleLine_IsErrorPrefixed
               - Program_FormatError_CrLfMessage_PrefixesEachLine
@@ -129,6 +130,7 @@ sections:
               reader or a log scraper would take for a real finding. Printing from the items makes the number
               of `Error:` lines equal to the number of findings whatever the file holds.
             tests:
+              - Program_Main_SeveralConfigurationErrors_PrefixesEveryLine
               - Program_FormatError_ConfigurationFindings_OneErrorLineForEachItem
               - Program_FormatError_ConfigurationFindingWithLineBreak_StaysOneErrorLine
               - Program_Main_KeyWithEscapedNewline_ReportsOneErrorLine
@@ -153,17 +155,20 @@ sections:
               - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
               - Program_IsExpectedError_UnexpectedFailure_ReturnsFalse
               - Program_Execute_ExpectedFailure_ReportsErrorAndReturnsOne
+              - Program_DescribeError_OtherFailure_UsesMessage
 
           - id: FileAssert-Program-UnexpectedErrors
             title: >-
               The Program class shall report any other failure as a single `Error: Unexpected error:` line
-              that names the failure type and message on standard error and return exit code 1, without
-              terminating the process with a stack trace.
+              that names the failure type and its message, with control characters escaped and long text
+              bounded, on standard error and return exit code 1, without terminating the process with a
+              stack trace.
             justification: |
               A failure of a kind that no handler expects is a defect of the tool, but a CI step still needs
               a result it can test for: a runtime crash code and a stack trace are neither stable nor
               readable. Reporting the type and message and returning the ordinary failing exit code keeps
-              the outcome usable and keeps the defect visible, so it can be reported.
+              the outcome usable and keeps the defect visible, so it can be reported. The message can quote
+              a file under test, so it is kept to one short line that the file cannot extend or forge.
             tests:
               - Program_Execute_UnexpectedFailure_ReportsErrorAndReturnsOneWithoutRethrow
               - Program_Execute_UnexpectedErrorMultiLineMessage_PrintsOneEscapedLine

@@ -28,12 +28,14 @@ sections:
                 title: |
                   The FileAssertTest class shall reject a test name that holds a line break or another
                   control character when it is created, with a message that does not echo the name, and shall
-                  keep a name on one line as it is written.
+                  keep a name that holds none unchanged on one line.
                 justification: |
                   The name is echoed in the single-line failure header and in the error lines and results of
                   the test, so a name with a line break or a control character would break them. The
                   configuration schema check already rejects such a name with its position; the same rule at
                   construction keeps the header safe for objects that are built without a configuration file.
+                  The two clauses are one criterion: whether a name is a single line without a control
+                  character, and so is used as written.
                 tests:
                   - FileAssertTest_Create_NameWithLineBreakOrControl_ThrowsInvalidOperationException
                   - FileAssertTest_Create_SingleLineName_IsKept
@@ -64,7 +66,9 @@ sections:
                   - FileAssertTest_Create_NullFileEntry_ThrowsInvalidOperationException
 
               - id: FileAssert-FileAssertTest-Filtering
-                title: The FileAssertTest class shall match test filters by name or tag using case-insensitive comparison.
+                title: |
+                  The FileAssertTest class shall match test filters by name or tag using case-insensitive
+                  comparison, and shall match every test when the filter list is empty.
                 justification: |
                   Filter matching by name or tag lets users run targeted subsets of tests from the
                   command line. Case-insensitive comparison improves usability by not requiring the
@@ -79,13 +83,19 @@ sections:
                   - FileAssertTest_MatchesFilter_CaseInsensitiveTag_ReturnsTrue
                   - FileAssertTest_MatchesFilter_NullFilterEntry_ReturnsFalse
 
+              - id: FileAssert-FileAssertTest-FilterValidation
+                title: The FileAssertTest class shall throw ArgumentNullException when a null filter list is matched.
+                justification: |
+                  A null filter list is a defect of the caller, which is reported at the call with an
+                  actionable exception rather than as a failure deep inside the comparison.
+                tests:
+                  - FileAssertTest_MatchesFilter_NullFilters_ThrowsArgumentNullException
+
               - id: FileAssert-FileAssertTest-Execution
                 title: The FileAssertTest class shall execute all of its file assertions when run.
                 justification: |
                   Running all file assertions in the test ensures complete coverage; skipping any
                   file assertion entry would leave gaps in validation that may go undetected.
-                children:
-                  - FileAssert-Utilities-FileContainerAbstraction
                 tests:
                   - FileAssertTest_Run_RunsAllFiles
 
@@ -148,29 +158,34 @@ sections:
                   - FileAssertTest_Run_DescribedTestFails_WritesHeaderOnceBeforeFirstError
                   - FileAssertTest_Run_TestWithoutDescriptionFails_WritesNameOnlyHeader
                   - FileAssertTest_Run_PassingTest_WritesNoHeader
+                  - FileAssertTest_Run_SeveralFailures_WriteOneHeader
                   - FileAssertTest_Run_MultiLineDescription_HeaderIsOneLine
                   - FileAssertTest_Run_FailingTest_HeaderIsNotAnError
                   - FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError
 
               - id: FileAssert-FileAssertTest-EscapedText
                 title: |
-                  The FileAssertTest class shall escape and bound, with the shared MessageText class, the name and the
-                  description of a test wherever a message echoes them (the failure header, the unexpected-failure
-                  message, and the messages that reject the test), after the whitespace of the description has
-                  collapsed to single spaces (the bound applies to the folded one-line text), so that each such
-                  message is one line of bounded length without a control character or a bidirectional control,
-                  while the full name and description stay available for filtering and the results.
+                  The FileAssertTest class shall escape and bound the name and the description of a test
+                  wherever a message echoes them (the failure header, the unexpected-failure message, which
+                  also names the pattern, and the messages that reject the test), after the whitespace of the
+                  description has collapsed to single spaces (the bound applies to the folded one-line text),
+                  so that each such message is one line of bounded length without a control character or a
+                  bidirectional control, while the full name and description stay available for filtering and
+                  the results.
                 justification: |
                   The name and the description are written in the configuration, where a quoted scalar can hold
                   an escape sequence (which a terminal obeys) or a bidirectional control (which reorders what the
                   reader sees); the name check only refuses line breaks and the control characters of the C0 and
                   C1 ranges, and neither is limited in length. The failure header is the first line a reader sees
                   for a failed test, so it must be safe and short enough to print in a terminal and a log, and
-                  escaping and bounding with the shared class applies the rule of the rest of the tool.
+                  the unexpected-failure message, written when a defect escapes, echoes the same texts. The
+                  clauses are one criterion: every echo of these texts is one safe, bounded line.
                 tests:
                   - FileAssertTest_Run_DescriptionWithControlCharacters_HeaderEscapesThem
                   - FileAssertTest_Run_NameWithBidirectionalControl_HeaderEscapesIt
                   - FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt
                   - FileAssertTest_Run_OversizedDescription_HeaderIsBoundedOnFoldedText
+                  - FileAssertTest_Run_LongMultiLineDescription_HeaderIsBoundedFoldedLine
                   - FileAssertTest_Run_OversizedName_MessagesAreBoundedAndFilterUsesFullName
                   - FileAssertTest_Create_OversizedName_MessageIsBounded
+                  - FileAssertTest_Run_UnexpectedFailureWithUnsafeAndOversizedNameAndPattern_MessageIsEscapedAndBounded

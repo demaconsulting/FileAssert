@@ -16,68 +16,95 @@ sections:
                 title: |
                   The MessageText class shall escape the characters of a text that could forge or disguise a
                   message line (the carriage return, line feed, and tab, every other control character, the line
-                  and paragraph separators, the bidirectional controls, the byte order mark, and a lone
-                  surrogate), keeping every other character, including a valid surrogate pair, as it is.
+                  and paragraph separators, every invisible formatting character such as the bidirectional
+                  controls, the zero-width characters, the soft hyphen, the byte order mark, and the tag
+                  characters, the noncharacters U+FFFE and U+FFFF, and a lone surrogate), keeping every other
+                  character, including an emoji, as it is.
                 justification: |
                   The text of an archive entry name or of a third-party parser message is not under the control
-                  of the tool. A line feed in it would start a message of its own, and a bidirectional control
-                  would reorder what the reader sees, so a hostile file could forge a result. Escaping only
-                  those characters keeps every ordinary name readable.
+                  of the tool. A line feed in it would start a message of its own, a bidirectional control would
+                  reorder what the reader sees, and a zero-width or tag character would make two names look the
+                  same or hide text, so a hostile file could forge or disguise a result. Escaping only those
+                  characters keeps every ordinary name readable. A legitimate zero-width joiner is shown as its
+                  code and is never stripped. The characters listed are one class: those that change or hide how
+                  a line reads.
                 tests:
                   - MessageText_Escape_PlainTextAndSurrogatePair_IsUnchanged
                   - MessageText_Escape_CarriageReturnLineFeedTab_UsesShortEscapes
                   - MessageText_Escape_OtherControlCharacters_UsesUnicodeEscapes
                   - MessageText_Escape_SeparatorsAndBidiControls_UsesUnicodeEscapes
                   - MessageText_Escape_CharactersAdjacentToEscapedRanges_AreKept
+                  - MessageText_Escape_InvisibleFormatCharacters_UsesUnicodeEscapes
+                  - MessageText_Escape_TagCharacters_UsesSupplementaryEscape
+                  - MessageText_Escape_EmojiWithoutFormatCharacters_IsUnchanged
                   - MessageText_Escape_LoneSurrogates_UsesUnicodeEscapes
                   - MessageText_Escape_LongText_IsNotShortened
                   - MessageText_Sanitize_LineFeedInjection_StaysOneLine
 
               - id: FileAssert-MessageText-BoundLength
                 title: |
-                  The MessageText class shall bound the length of an escaped text to a given limit, marking a
-                  shortened text with an ellipsis, shall escape before it shortens, and shall never cut inside an
-                  escape sequence or a surrogate pair.
+                  The MessageText class shall bound the length of an escaped text to a given limit, giving a
+                  text that fits unchanged and marking a shortened text with an ellipsis, so that the result is
+                  never longer than the limit plus the ellipsis whatever the input.
                 justification: |
                   A name or a message from a file can be of any length, and a message that echoes it must stay
                   readable and of bounded size. Bounding the escaped text, not the original, bounds the output
-                  whatever the input holds, and a cut inside an escape sequence or a pair would itself produce
-                  text that misleads or is not valid.
+                  whatever the input holds, and the work stops at the limit instead of walking a huge text.
+                  The fixed limits that callers use for names, texts, and paths are part of the contract.
                 tests:
                   - MessageText_Sanitize_BoundaryAtMaxLength_CutsOnlyWhenOver
+                  - MessageText_Constants_HaveDocumentedValues
                   - MessageText_Sanitize_DefaultLength_IsMaxTextLength
-                  - MessageText_Sanitize_EscapeAtBoundary_IsNotSplit
-                  - MessageText_Sanitize_SurrogatePairAtBoundary_IsNotSplit
                   - MessageText_Sanitize_ZeroLength_ReturnsEllipsisOnly
                   - MessageText_Sanitize_HugeHostileText_OutputIsBounded
-                  - MessageText_Sanitize_NegativeLength_ThrowsArgumentOutOfRangeException
+
+              - id: FileAssert-MessageText-CutOnUnitBoundary
+                title: |
+                  The MessageText class shall escape a text before it shortens it and shall cut it only between
+                  whole units, never inside an escape sequence or a surrogate pair.
+                justification: |
+                  A cut inside an escape sequence or a pair would itself produce text that misleads or is not
+                  valid, and a cut before the escape would let a limit count the characters of the original
+                  instead of those that are written. Dropping a unit that does not fit keeps every result
+                  well formed.
+                tests:
+                  - MessageText_Sanitize_EscapeAtBoundary_IsNotSplit
+                  - MessageText_Sanitize_SurrogatePairAtBoundary_IsNotSplit
+                  - MessageText_Sanitize_SupplementaryEscapeAtBoundary_IsNotSplit
 
               - id: FileAssert-MessageText-BoundedList
                 title: |
                   The MessageText class shall describe a list of texts in one line by listing the first few,
-                  each escaped and bounded, separated by a semicolon, followed by the count of the rest, with
-                  the count written in the invariant culture.
+                  each escaped and bounded, separated by a semicolon, followed by the count of the rest written
+                  as plain decimal digits without grouping, and shall give the count alone when no item may be
+                  listed.
                 justification: |
                   A check can find hundreds of problems, and a message that lists them all is unreadable and
                   unbounded. Listing a fixed number and counting the rest keeps the message short and still
-                  tells the reader how much was left out, and a count written in the invariant culture reads the
-                  same on every machine.
+                  tells the reader how much was left out, and a count written as plain digits reads the same
+                  on every machine.
                 tests:
                   - MessageText_DescribeList_EmptyAndSingleItem_ListsWithoutSeparator
                   - MessageText_DescribeList_ExactlyMaxItems_ListsAllWithoutCount
                   - MessageText_DescribeList_OneMoreThanMax_CountsTheRest
+                  - MessageText_DescribeList_ZeroMaxItems_ReturnsOnlyCount
                   - MessageText_DescribeList_ManyItems_CountIsPlainDigitsInEveryCulture
                   - MessageText_DescribeList_HostileItemsAndCustomLimits_AreSanitizedAndBounded
 
               - id: FileAssert-MessageText-NullSafe
-                title: |
-                  The MessageText class shall treat a missing text as an empty text and shall reject a missing
-                  list and a negative limit with an exception.
+                title: The MessageText class shall treat a missing text as an empty text.
                 justification: |
                   Text that comes from a file or a parser is often absent (a document without the field), and
-                  the message that echoes it must not fail for that reason. A missing list or a negative limit is
-                  a defect of the caller, which a clear exception reports at once.
+                  the message that echoes it must not fail for that reason.
                 tests:
                   - MessageText_Escape_NullOrEmpty_ReturnsEmpty
                   - MessageText_Sanitize_Null_ReturnsEmpty
+
+              - id: FileAssert-MessageText-ArgumentValidation
+                title: The MessageText class shall reject a missing list and a negative limit with an exception.
+                justification: |
+                  A missing list or a negative limit is a defect of the caller, which a clear exception reports at
+                  once instead of a result that is silently wrong.
+                tests:
+                  - MessageText_Sanitize_NegativeLength_ThrowsArgumentOutOfRangeException
                   - MessageText_DescribeList_InvalidArguments_Throw

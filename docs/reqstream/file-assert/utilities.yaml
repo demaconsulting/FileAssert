@@ -140,10 +140,17 @@ sections:
               Loading all YAML (the configuration and the files under test) through one unit keeps the
               protection in one place, with limits that no configuration can raise.
             children:
-              - FileAssert-YamlLoader-BoundedLoad
-              - FileAssert-YamlLoader-AliasReferences
+              - FileAssert-YamlLoader-OrdinaryDocument
+              - FileAssert-YamlLoader-NestingLimit
+              - FileAssert-YamlLoader-AliasExpansionLimit
+              - FileAssert-YamlLoader-InvalidYaml
+              - FileAssert-YamlLoader-UnresolvedAlias
+              - FileAssert-YamlLoader-SelfReferencingAlias
+              - FileAssert-YamlLoader-ValidAliases
               - FileAssert-YamlLoader-DuplicateKeys
-              - FileAssert-YamlLoader-DocumentHandling
+              - FileAssert-YamlLoader-FirstDocument
+              - FileAssert-YamlLoader-LaterDocumentErrors
+              - FileAssert-YamlLoader-SingleDocument
               - FileAssert-YamlLoader-Positions
               - FileAssert-YamlLoader-NullArguments
             tests:
@@ -162,7 +169,9 @@ sections:
             children:
               - FileAssert-MessageText-EscapeControls
               - FileAssert-MessageText-BoundLength
+              - FileAssert-MessageText-CutOnUnitBoundary
               - FileAssert-MessageText-BoundedList
               - FileAssert-MessageText-NullSafe
+              - FileAssert-MessageText-ArgumentValidation
             tests:
               - Utilities_MessageSafety_HostileText_CannotForgeALogLine

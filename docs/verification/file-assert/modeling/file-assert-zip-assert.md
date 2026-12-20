@@ -109,7 +109,7 @@ entry whose pattern is `C:\a.txt`, and (as the accepted control) an entry whose 
 accepted, because a single leading slash is the base-anchored form. A zip entry pattern shares the normalization
 and the rules of a file pattern.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-Creation`.
 
 ##### FileAssertZipAssert_Run_MatchingEntriesMeetConstraints_NoError
 

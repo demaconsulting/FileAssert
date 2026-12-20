@@ -4,9 +4,10 @@
 
 #### Overview
 
-The `FileAssertFile` class locates files on disk using a glob pattern, enforces
-optional minimum and maximum count constraints, and delegates per-file assertions to
-file-type-specific assert units.
+The `FileAssertFile` class locates files in a directory or in a zip archive (through the container abstraction) using a
+glob pattern, enforces optional minimum, maximum, and exact count constraints (an entry that declares none of them
+must match at least one file) and per-file size constraints, and delegates per-file assertions to file-type-specific
+assert units.
 
 #### Class Structure
 
@@ -57,12 +58,14 @@ internal void Run(IContext context, IFileContainer container, string? archive)
 
 The two-argument overload delegates to the three-argument overload with `archive` set to `null`.
 `FileAssertZipAssert.Run` calls the three-argument overload with the display path of the archive
-so that a message can name it.
+so that a message can name it. The `archive` text is echoed as it is, because the only caller passes a display path
+produced by `ZipFileContainer.GetDisplayPath`, which is already escaped and bounded to 512 characters; a caller that
+passes any other text must sanitize it first.
 
 Execution proceeds in six phases:
 
 1. **File discovery** — the compiled `GlobPattern` (FileScope) is evaluated, in memory, against
-   each entry name returned by `container.GetEntries()`; the matched entry paths are sorted with an
+   each entry name returned by `container.GetFileEntries()`; the matched entry paths are sorted with an
    ordinal comparison so the order of later per-file messages is deterministic.
 
 2. **Default minimum** — If none of `Min`, `Max`, and `Count` is set and no file matched,
@@ -164,7 +167,7 @@ A configured pattern is rewritten by `NormalizePattern` and then compiled with t
 | `?` is one character; `[abc]`, `[a-z]`, `[!abc]` are classes | `[?]` and `[[]` are a literal `?` and `[`. |
 | `.` and `..` collapse; repeated `/` is one | `sub/../a.txt` is `a.txt`; `sub//a.txt` is `sub/a.txt`. |
 | A leading `..` | Matches nothing: the pattern text cannot name a path elsewhere. |
-| Two or more leading separators, or a drive | `Create` throws: `//h/x`, `\\h\x`, `///x`, `C:\x`, `C:x`. |
+| Two or more leading separators, or a drive | `Create` throws: `//h/x`, `\\h\x`, `C:\x`, `C:x`, `/C:/x`. |
 | Malformed pattern | `InvalidOperationException` from `Create`; see below. |
 
 A single leading `/` or `\` is the compatibility form that anchors a pattern at the base folder (`/a.txt` is
@@ -173,8 +176,14 @@ A single leading `/` or `\` is the compatibility form that anchors a pattern at 
 message `Invalid pattern 'P' in test 'T': absolute and UNC paths are not supported; patterns are relative to the
 configuration folder`.
 
-`IsAbsoluteOrUnc` makes the absolute and UNC decision on the pattern as written, before `NormalizePattern`
-runs, so it does not depend on the operating system. A malformed pattern is `**` inside a segment, an unclosed
+`IsAbsoluteOrUnc` makes the absolute and UNC decision before the pattern is compiled, so it does not depend on the
+operating system. It replaces every backslash with `/`, refuses a pattern that starts with two separators, and then
+looks for a drive prefix (an ASCII letter and a colon) at the start of the pattern **after dropping the one leading
+separator that `NormalizePattern` also drops**. A drive behind that one separator is therefore refused too: `/C:/x`
+and `\C:\x` would otherwise be rewritten to the rooted drive pattern `C:/x`, which selects nothing, and `/C:x` would be
+left to the drive-relative handling of the matcher instead of the documented message. A single leading separator before
+an ordinary name, including one whose second character is not a colon (`/ab:c.txt`, `/1:a.txt`), is the supported
+base-anchored form and is accepted. A malformed pattern is `**` inside a segment, an unclosed
 `[`, or a `..` after a wildcard.
 
 The matcher cleans each candidate name lexically before comparing, so a zip entry stored as `./c.txt`,
@@ -361,9 +370,12 @@ delegates per-file content validation to file-type-specific assert units.
   - `FileAssertJsonAssert.Run` for JSON path rules.
   - `FileAssertZipAssert.Run` for zip archive entry rules.
 - **OTS dependency**: FileScope (`GlobPattern`, `GlobOptions`) for compiling the pattern and matching entry names.
-- **Utilities dependency**: `MessageText` (escapes and bounds echoed exception text).
+- **Utilities dependency**: `MessageText` (escapes and bounds echoed exception text, the pattern, and the test name),
+  `IFileContainer` (the entries to list, size, and open), and `InputLimits` (the fixed limits passed on to the asserts).
+- **Cli interface**: `IContext` (`WriteError`, and `WriteUnexpectedError` for a failure that no assert unit expected).
 
 #### Callers
 
-- **Caller**: `FileAssertTest.Run` iterates the `Files` collection and calls `Run` on each instance.
+- **Caller**: `FileAssertTest.Run` iterates the `Files` collection and calls `Run` on each instance;
+  `FileAssertZipAssert.Run` calls the archive overload for the entries of a `zip:` block.
 - **Created by**: `FileAssertTest.Create` via `FileAssertFile.Create`.

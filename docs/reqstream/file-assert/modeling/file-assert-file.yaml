@@ -25,33 +25,88 @@ sections:
                   - FileAssertFile_Create_NullPattern_ThrowsInvalidOperationException
                   - FileAssertFile_Create_BlankPattern_ThrowsInvalidOperationException
 
-              - id: FileAssert-FileAssertFile-GlobSemantics
+              - id: FileAssert-FileAssertFile-GlobWildcards
                 title: >-
                   The FileAssertFile class shall select the files of a directory or a zip archive with a glob
-                  pattern relative to that directory or archive: a single-segment wildcard, a recursive
-                  wildcard, a one-character wildcard, and bracket character classes with their usual
-                  meaning, case ignored on every platform, dot-prefixed names matched, a single leading slash
-                  (the compatibility form that anchors the pattern at the base folder, not an absolute path),
-                  a trailing slash, and a final recursive wildcard selecting only the files beneath a folder,
-                  and no pattern able to name a path outside the directory or archive by its text (a
-                  parent-relative pattern selects nothing; absolute and UNC patterns are rejected, see
-                  FileAssert-FileAssertFile-InvalidPattern).
+                  pattern relative to that directory or archive, taking a single-segment wildcard and a
+                  recursive wildcard with their usual meaning, ignoring case on every platform, and matching
+                  dot-prefixed names.
                 justification: |
                   A configuration committed to a repository must select the same files on every developer
-                  machine and CI runner, in a directory and inside an archive alike, and a pattern must not
-                  be able to name a location outside the folder the configuration describes. One documented
-                  syntax, applied to both kinds of container, makes the count constraints and the content
-                  checks mean the same thing everywhere. A single leading slash keeps configurations written
-                  for earlier releases working. The requirement covers the pattern text only; it is
-                  not a containment guarantee (see FileAssert-FileAssertFile-LinksFollowed).
+                  machine and CI runner, in a directory and inside an archive alike. One documented syntax,
+                  applied to both kinds of container, makes the count constraints and the content checks mean
+                  the same thing everywhere. The clauses are one criterion: which names a wildcard pattern
+                  selects, independent of platform.
                 children:
                   - FileAssert-OTS-FileScope-GlobSyntax
-                  - FileAssert-OTS-FileScope-InMemoryMatching
                 tests:
                   - FileAssertFile_Run_GlobSemantics_WildcardsCaseAndDotNames_SelectExpectedFiles
+                  - FileAssertFile_Run_GlobWildcards_MatchesExpectedEntries
+                  - FileAssertFile_Run_GlobDotEntries_MatchesExpectedEntries
+                  - FileAssertFile_Run_GlobCase_IgnoresCaseOnEveryOs
+
+              - id: FileAssert-FileAssertFile-GlobClasses
+                title: >-
+                  The FileAssertFile class shall treat a one-character wildcard and a bracket character class
+                  (a set, a range, or a negated set, with a bracketed question mark or opening bracket as a
+                  literal) in a glob pattern with their usual meaning.
+                justification: |
+                  Users write patterns for the file names they have, and the one-character wildcard and the
+                  classes are the usual way to name a group of similar files. Names that contain those
+                  characters must remain selectable, so a bracketed character is a literal.
+                children:
+                  - FileAssert-OTS-FileScope-GlobSyntax
+                tests:
                   - FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
-                  - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
+                  - FileAssertFile_Run_GlobQuestionMarkAndClasses_AreWildcards
+
+              - id: FileAssert-FileAssertFile-GlobAnchoring
+                title: >-
+                  The FileAssertFile class shall read a glob pattern as relative to the directory or archive,
+                  taking a backslash as a separator, a single leading separator as the compatibility form that
+                  anchors the pattern at that directory (not an absolute path), and a trailing slash or a final
+                  recursive wildcard as the files beneath a folder, never the entry that has the folder's own
+                  name.
+                justification: |
+                  A single leading slash keeps configurations written for earlier releases working, a
+                  Windows-style pattern must select the same files as the same pattern with forward slashes,
+                  and a pattern for a folder must select what is in it. The clauses are one criterion: how
+                  the text of a pattern is read before it is matched.
+                tests:
                   - FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder
+                  - FileAssertFile_Run_GlobLeadingAndEmptySegments_MatchesExpectedEntries
+                  - FileAssertFile_Run_GlobTrailingSlashAndFinalDoubleStar_SelectsFilesBeneath
+                  - FileAssertFile_Run_GlobBackslashes_ReplacedByForwardSlashes
+                  - FileAssertFile_Run_BackslashPattern_MatchesForwardSlashEntries_NoError
+
+              - id: FileAssert-FileAssertFile-GlobContainment
+                title: >-
+                  The FileAssertFile class shall not let the text of a glob pattern name a path outside the
+                  directory or archive: a parent-relative pattern selects nothing, and absolute and UNC
+                  patterns are rejected (see FileAssert-FileAssertFile-InvalidPattern).
+                justification: |
+                  A pattern must not be able to name a location outside the folder the configuration
+                  describes. The requirement covers the pattern text only; it is not a containment
+                  guarantee for the files that the operating system lists and opens (see
+                  FileAssert-FileAssertFile-LinksFollowed).
+                tests:
+                  - FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
+                  - FileAssertFile_Run_GlobParentPattern_MatchesNothing
+                  - FileAssertFile_Run_GlobDirectory_ParentPattern_MatchesNothing
+
+              - id: FileAssert-FileAssertFile-GlobZipEntries
+                title: >-
+                  The FileAssertFile class shall match the entries of a zip archive by the glob pattern and
+                  report, size, and open each under the name that the archive stores, keeping entries that
+                  report the same name apart.
+                justification: |
+                  An archive can store a name that is not clean (a backslash, a dot segment) and two entries
+                  that report the same name. Reporting the stored name keeps every message and every lookup
+                  consistent with the archive, and keeping the entries apart means none is dropped from the
+                  count or from the checks.
+                children:
+                  - FileAssert-OTS-FileScope-InMemoryMatching
+                tests:
                   - FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
                   - FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized
 
@@ -71,19 +126,25 @@ sections:
                 title: >-
                   The FileAssertFile class shall reject a pattern that is not a valid glob pattern, and a
                   pattern that is an absolute, UNC, or drive-qualified path (two or more leading separators,
-                  or a letter followed by a colon), when it is created and on every operating system, with an
-                  error that names the pattern, the test, and the reason.
+                  or a letter followed by a colon, also behind one leading separator), when it is created and
+                  on every operating system, with an error that names the pattern, the test, and the reason.
                 justification: |
                   A malformed pattern is a mistake in the configuration. Reporting it when the configuration is
                   loaded, with the pattern and the test named, lets the author fix it at once instead of
                   finding it in the middle of a run or, worse, never seeing it. A pattern is relative to the
                   configuration folder, so an absolute or UNC path can never select what its author meant;
                   failing loudly, identically on every operating system, is better than silently selecting a
-                  different file or nothing.
+                  different file or nothing. A drive behind the one leading separator that is otherwise
+                  accepted is refused too, because that separator is dropped and would leave a rooted drive
+                  pattern. The two clauses are one criterion: a pattern is accepted when it is a valid
+                  relative pattern.
                 tests:
                   - FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
+                  - FileAssertFile_Create_GlobInvalidPattern_ThrowsInvalidOperationExceptionNamingPatternAndTest
+                  - FileAssertFile_Create_GlobInvalidPattern_NoTestName_OmitsTestClause
+                  - FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException
+                  - FileAssertFile_Create_SingleLeadingSlashBeforeName_IsAccepted
                   - FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause
-                  - FileAssertZipAssert_Create_AbsoluteOrUncEntryPattern_ThrowsInvalidOperationException
                 children:
                   - FileAssert-OTS-FileScope-MalformedPattern
 
@@ -124,6 +185,7 @@ sections:
                   - FileAssertFile_Run_NoMatchingFiles_WithTestName_NamesTest
                   - FileAssertFile_Run_NoMatchingFiles_WithoutTestName_OmitsTest
                   - FileAssertFile_Run_NoMatchingFiles_WithArchive_NamesArchive
+                  - FileAssertFile_Run_WithMatchingFiles_NoConstraints_NoError
                 children:
                   - FileAssert-FileAssertFile-CountErrorsNameArchive
 
@@ -145,7 +207,6 @@ sections:
                   The maximum-count constraint catches unexpected duplicate or extra outputs.
                 tests:
                   - FileAssertFile_Run_TooManyFiles_WritesError
-                  - FileAssertFile_Run_WithMatchingFiles_NoConstraints_NoError
 
               - id: FileAssert-FileAssertFile-ContentRules
                 title: The FileAssertFile class shall apply content rules to every matched file when rules are defined.
@@ -192,12 +253,12 @@ sections:
                   Delegating file-type assertions to dedicated units keeps FileAssertFile free of
                   format-specific parsing and assertion logic, making each unit independently testable
                   and the overall design extensible to future formats.
-                children:
-                  - FileAssert-IContext-OutputContract
                 tests:
                   - FileAssertFile_Create_ValidData_CreatesFile
                   - FileAssertFile_Run_WithContentRule_ContentContainsValue_NoError
                   - FileAssertFile_Run_WithContentRule_ContentMissingValue_WritesError
+                  - FileAssertFile_Run_EachFileTypeBlock_IsEvaluatedForTheMatchedFile
+                  - FileAssertFile_Run_OutOfMemoryInBroadParserCatch_IsReportedAsUnexpected
 
               - id: FileAssert-FileAssertFile-FailureContainment
                 title: |

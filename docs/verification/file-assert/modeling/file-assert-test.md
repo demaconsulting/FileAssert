@@ -1,14 +1,15 @@
 ### FileAssertTest Verification
 
 This document describes the unit-level verification design for the `FileAssertTest` unit. It
-defines the test scenarios, dependency usage, and requirement coverage for
-`Modeling/FileAssertTest.cs`.
+defines the test scenarios and dependency usage for `Modeling/FileAssertTest.cs`.
 
 #### Verification Approach
 
 `FileAssertTest` is verified with unit tests defined in `FileAssertTestTests.cs`. Tests supply
 controlled `FileAssertTestData` instances and assert on filter matching behavior, creation
-validation, and execution delegation.
+validation, and execution delegation. The failure header and the failure containment are verified through the
+`IContext` interface that the unit reports to: a recording context (see *Dependencies*) captures the order and kind of
+every write, which a real `Context` cannot show without parsing its output.
 
 #### Test Environment
 
@@ -19,14 +20,25 @@ special hardware, peripherals, or environment configuration is required.
 
 All listed unit test scenarios pass on every supported platform and runtime combination. No
 test failures, unhandled exceptions, or assertion errors occur. Code coverage for `FileAssertTest.cs`
-meets the project minimum threshold.
+meets the project minimum threshold. Every failure header is one line of at most the bounded length, and is written at
+most once per test.
 
 #### Dependencies
 
 | Dependency | Usage in Tests |
 | ------------------- | ---------------------------------------------------------------------- |
-| `Context` | Used directly (not mocked) — created with controlled flags. |
+| `Context` | Used directly (not mocked) — created with controlled flags where its real recording is the subject. |
 | `FileAssertFile` | Used directly (not mocked) — called through `FileAssertTest.Run`. |
+| `MessageText` | Used directly (not mocked); the tests also use it to compute the expected bounded text. |
+| `RecordingContext` | `IContext` stub: records each error, unexpected error, and note in order; can throw once. |
+| `FailingOnceContext` | `IContext` stub whose first error write throws; later writes are recorded. |
+
+`RecordingContext` is needed because the failure header is an error note, which a real `Context` records only as text,
+and because an unexpected failure must be provoked inside a file entry. `FailingOnceContext` provokes the failure that
+the outermost guard contains and shows that the next entry still runs.
+
+The stubs are private test types; they implement only the members that the unit calls, and the production code is not
+changed to accommodate them.
 
 #### Test Scenarios
 
@@ -177,7 +189,8 @@ from a test tag.
 ##### FileAssertTest_Run_FileEntryThrows_FailsAndRunsNextEntry
 
 **Scenario**: A test holds two file entries that each match nothing and so each write a `matched no files` error. The
-context throws on its first error write, so the first entry fails with an exception no inner handler expects.
+context (`FailingOnceContext`) throws on its first error write, so the first entry fails with an exception no inner
+handler expects.
 
 **Expected**: `Run` does not throw. The first entry is reported as `Test 'Docs' pattern 'a-*.none' failed unexpectedly:
 InvalidOperationException: context broke`, and the second entry still runs and reports its own error.
@@ -190,15 +203,11 @@ InvalidOperationException: context broke`, and the second entry still runs and r
 
 **Expected**: `Description` holds the text without the blanks.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-Description`.
-
 ##### FileAssertTest_Create_NoDescription_IsNull
 
 **Scenario**: `FileAssertTest.Create` is called with no description.
 
 **Expected**: `Description` is `null`.
-
-**Requirement coverage**: `FileAssert-FileAssertTest-Description`.
 
 ##### FileAssertTest_Create_BlankDescription_ThrowsInvalidOperationException
 
@@ -220,16 +229,12 @@ does not echo the name.
 
 **Boundary / error path**: The backstop for a name in data not read from a configuration file.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-NameSingleLine`.
-
 ##### FileAssertTest_Create_SingleLineName_IsKept
 
 **Scenario**: `FileAssertTest.Create` is called with a one-line name that holds spaces, punctuation, and non-ASCII
 letters.
 
 **Expected**: `Name` is the name as written.
-
-**Requirement coverage**: `FileAssert-FileAssertTest-NameSingleLine`.
 
 ##### FileAssertTest_Run_DescribedTestFails_WritesHeaderOnceBeforeFirstError
 
@@ -239,8 +244,6 @@ each call in order.
 **Expected**: Three calls: one error note, `Test 'Docs' failed - description: The docs are generated`, then the two
 errors, each with its own `matched no files` text.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
-
 ##### FileAssertTest_Run_TestWithoutDescriptionFails_WritesNameOnlyHeader
 
 **Scenario**: A test without a description holds one entry that matches nothing.
@@ -248,15 +251,22 @@ errors, each with its own `matched no files` text.
 **Expected**: Two calls: the error note `Test 'Docs' failed` exactly, then the error. No call mentions a description or
 is empty.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
-
 ##### FileAssertTest_Run_PassingTest_WritesNoHeader
 
 **Scenario**: A test with a description, and a test without one, each hold an entry that passes when nothing matches.
 
 **Expected**: The context receives no call at all.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+##### FileAssertTest_Run_SeveralFailures_WriteOneHeader
+
+**Scenario**: A test without a description holds four entries: three that fail (one matches nothing and declares no
+constraint, one more of the same kind, and one that declares a minimum of one) and one that passes (a count of zero over
+an empty folder). The test is run against the recording context.
+
+**Expected**: The first recorded call is the error note `Test 'Docs' failed`, there is exactly one error note, and three
+errors follow.
+
+**Boundary / error path**: The header is written once for the test, not once for each failing entry.
 
 ##### FileAssertTest_Run_MultiLineDescription_HeaderIsOneLine
 
@@ -264,16 +274,12 @@ is empty.
 
 **Expected**: The header is `Test 'Docs' failed - description: First line second line third line`, on one line.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
-
 ##### FileAssertTest_Run_FailingTest_HeaderIsNotAnError
 
 **Scenario**: A described test with two failing entries is run on a real silent `Context`.
 
 **Expected**: `ErrorCount` is 2, three messages are recorded with the header first, `OutputLines` is empty, and the
 exit code is 1.
-
-**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
 
 ##### FileAssertTest_Run_DescriptionWithControlCharacters_HeaderEscapesThem
 
@@ -287,16 +293,12 @@ character.
 
 **Boundary / error path**: Whitespace folds, other controls are escaped.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
-
 ##### FileAssertTest_Run_NameWithBidirectionalControl_HeaderEscapesIt
 
 **Scenario**: A failing test is named `Do\u202Ecs` (a right-to-left override, which the name check allows).
 
 **Expected**: The header is `Test 'Do\u202Ecs' failed` and the error line that names the test shows the name the same
 way; the error line holds no raw override.
-
-**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
 
 ##### FileAssertTest_Run_OversizedDescription_HeaderIsBoundedOnFoldedText
 
@@ -307,7 +309,20 @@ and `...`; `Description` still holds the full text.
 
 **Boundary / error path**: The bound is applied to the folded one-line text.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+##### FileAssertTest_Run_LongMultiLineDescription_HeaderIsBoundedFoldedLine
+
+**Scenario**: A theory of 15 descriptions: 400 words separated by mixed whitespace runs; texts of 199, 200, and 201
+characters; a letter or an emoji that follows the bound, with and without a space before it; an emoji that straddles,
+ends at, or follows the bound; bidirectional controls and control characters just before the bound; the line and
+paragraph separators, a no-break space, and an ideographic space between words; 50,000 blanks and 50,000 line breaks
+between words; and a single word. Each description is used by a failing test run against the recording context.
+
+**Expected**: The one error note equals `Test 'Docs' failed - description: ` followed by the text that folding the whole
+description and then sanitizing it gives, holds no line feed, and is at most the prefix plus 200 characters plus the
+ellipsis long.
+
+**Boundary / error path**: The fold reads only a bounded prefix of the description; this proves that the shortcut
+changes nothing that can be seen, at and around the bound and for characters that are cut or escaped there.
 
 ##### FileAssertTest_Run_OversizedName_MessagesAreBoundedAndFilterUsesFullName
 
@@ -318,15 +333,11 @@ and `...`; `Description` still holds the full text.
 
 **Boundary / error path**: A name longer than the display bound; matching uses the full value.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
-
 ##### FileAssertTest_Create_OversizedName_MessageIsBounded
 
 **Scenario**: `FileAssertTest.Create` is called with a 300-character name and a blank description.
 
 **Expected**: The message names the first 200 characters of the name followed by `...`.
-
-**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
 
 ##### FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt
 
@@ -336,8 +347,6 @@ and `...`; `Description` still holds the full text.
 
 **Boundary / error path**: The name is escaped in a rejection message.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
-
 ##### FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError
 
 **Scenario**: A context whose first ordinary error write throws is used with a failing test.
@@ -345,4 +354,15 @@ and `...`; `Description` still holds the full text.
 **Expected**: The header is written first, then the failure arrives through the unexpected-error member with the
 `failed unexpectedly` text.
 
-**Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
+##### FileAssertTest_Run_UnexpectedFailureWithUnsafeAndOversizedNameAndPattern_MessageIsEscapedAndBounded
+
+**Scenario**: A test whose name is a right-to-left override followed by 300 letters (the name check allows it) and whose
+only entry has a pattern of 300 letters is run against the recording context that throws on its first ordinary error
+write, so the outermost guard reports the failure.
+
+**Expected**: Exactly one unexpected error is recorded; it contains `failed unexpectedly`, starts with the name with the
+override written as `\u202E` and the escaped name cut at 200 characters (so fewer than 200 letters follow the escape),
+shows the pattern as its first 200 characters followed by `...'`, and holds no raw override.
+
+**Boundary / error path**: Configuration text that is both unsafe and oversized, in the message of the last tier of the
+failure containment.

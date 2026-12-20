@@ -1,14 +1,15 @@
 ## Program Verification
 
 This document describes the unit-level verification design for the `Program` unit. It defines the
-test scenarios, dependency usage, and requirement coverage for `Program.cs`.
+test scenarios and dependency usage for `Program.cs`.
 
 ### Verification Approach
 
 `Program` is verified with unit tests defined in `ProgramTests.cs`. Because `Program` directly
 instantiates `Context` from real arguments and calls `Validation.Run` when needed, no mocking is
 required. The tests pass controlled argument arrays and assert on captured console output and exit
-codes.
+codes. `Program.Execute` takes the program logic as a delegate, so a test can inject a delegate that throws an
+exception of a chosen type and prove how `Execute` reports it and that nothing reaches the caller.
 
 ### Dependencies
 
@@ -17,8 +18,10 @@ codes.
 | `Context` | Used directly (not mocked) — created from the argument array under test. |
 | `Validation` | Used directly (not mocked) — called when the validate flag is set. |
 | `HelpCommand` | Used directly (not mocked) — answers the `help` command with the embedded cards. |
+| `YamlLoader`, `MessageText` | Used directly (not mocked) — word a YAML failure and escape the unexpected-error text. |
 
-No test doubles are introduced at the `Program` level; all collaborators execute their real logic.
+No test doubles are introduced at the `Program` level, apart from the delegates that `Execute` accepts; all
+collaborators execute their real logic.
 
 ### Test Environment
 
@@ -28,7 +31,7 @@ environment configuration is required beyond the standard build toolchain.
 
 ### Acceptance Criteria
 
-The Program subsystem verification passes when all test scenarios listed in
+The Program unit verification passes when all test scenarios listed in
 this document execute and pass in the CI pipeline without any test failures, unexpected
 exceptions, or assertion errors. Each named scenario must pass on all supported runtime
 and platform combinations. `Program.Main` must answer the `help` command before the options
@@ -36,7 +39,8 @@ are parsed, and the usage information must end with the pointer to the help comm
 `Program.Main` must return exit code 1 and print one `Error:` line on standard error for an
 invalid argument, a log file that cannot be opened, and a configuration file that is not valid
 YAML. Argument, operation, file-system, bad-data, YAML, and PDF parser exceptions must be
-classed as expected errors; other exceptions must not.
+classed as expected errors; other exceptions must not, and `Program.Execute` must report them as one escaped,
+bounded `Error: Unexpected error:` line with exit code 1 and never re-throw them.
 
 ### Test Scenarios
 
@@ -84,6 +88,14 @@ current working directory contains no `.fileassert.yaml`.
 **Expected**: Standard error contains "No configuration file found at '.fileassert.yaml'" and the
 guidance "specify one with '--config <file>'"; exit code is 1.
 
+#### Program_Run_MissingDefaultConfig_MessageHasNoErrorPrefix
+
+**Scenario**: `Program.Run` is called with a context created from an empty argument array while the
+current working directory contains no `.fileassert.yaml`, and the messages that the context recorded are read.
+
+**Expected**: Exactly one message is recorded; it starts with `No configuration file found at '.fileassert.yaml'. ` and
+does not contain `Error:`, like the message for a missing explicit configuration file.
+
 #### Program_Run_ExplicitConfigMissing_WritesError
 
 **Scenario**: `Program.Run` is called with a context created from `["--config", <missing-path>]`
@@ -123,6 +135,20 @@ closed.
 **Expected**: The return value is 1 and the `Error:` line ends with `(line 4, column 1)`, the position where
 the YAML parser found the problem.
 
+#### Program_DescribeError_YamlException_UsesReasonAndOneBasedPosition
+
+**Scenario**: `Program.DescribeError` is called with a `YamlException` whose reason is `Something is wrong` and whose
+zero-based start is line 2, column 4.
+
+**Expected**: `Something is wrong (line 3, column 5)`: the reason and the position counted from one, without the
+position prefix of the SharpYaml message.
+
+#### Program_DescribeError_OtherFailure_UsesMessage
+
+**Scenario**: `Program.DescribeError` is called with an `InvalidOperationException` whose message is `message`.
+
+**Expected**: `message`.
+
 #### Program_Main_SeveralConfigurationErrors_PrefixesEveryLine
 
 **Scenario**: `Program.Main` is invoked with `--config` naming a file whose file entry has 22 unknown keys.
@@ -130,15 +156,11 @@ the YAML parser found the problem.
 **Expected**: The return value is 1 and standard error has 21 lines, each starting with `Error: `: the first 20
 unknown keys (`bogus1` first) and `Error: ... and 2 more`.
 
-**Requirement coverage**: `FileAssert-Program-MultiLineErrors`.
-
 #### Program_FormatError_SingleLine_IsErrorPrefixed
 
 **Scenario**: `Program.FormatError` is called with an `InvalidOperationException` whose message is one line.
 
 **Expected**: The result is `Error: message`, the same as before multi-line messages were prefixed.
-
-**Requirement coverage**: `FileAssert-Program-MultiLineErrors`.
 
 #### Program_FormatError_CrLfMessage_PrefixesEachLine
 
@@ -148,8 +170,6 @@ line feed, and by a line feed only.
 **Expected**: Both give `Error: one` and `Error: two` joined by the platform line break, with no carriage return left
 in a line.
 
-**Requirement coverage**: `FileAssert-Program-MultiLineErrors`.
-
 #### Program_FormatError_ConfigurationFindings_OneErrorLineForEachItem
 
 **Scenario**: `Program.FormatError` is called with a `ConfigurationFindingsException` that carries two findings and a
@@ -157,8 +177,6 @@ count of three.
 
 **Expected**: `Error: first finding`, `Error: second finding`, and `Error: ... and 3 more`, joined by the platform line
 break.
-
-**Requirement coverage**: `FileAssert-Program-FindingsErrorLines`.
 
 #### Program_FormatError_ConfigurationFindingWithLineBreak_StaysOneErrorLine
 
@@ -169,16 +187,12 @@ break.
 
 **Boundary / error path**: Text of a finding cannot start an `Error:` line of its own.
 
-**Requirement coverage**: `FileAssert-Program-FindingsErrorLines`.
-
 #### Program_Main_KeyWithEscapedNewline_ReportsOneErrorLine
 
 **Scenario**: `Program.Main` is invoked with `--config` naming a file whose only problem is the key `"bad\nkey"`.
 
 **Expected**: The return value is 1 and standard error is exactly one line, `Error: Unknown key 'bad\nkey' at the top
 level (line 1, column 1) - remove it or turn it into a comment`.
-
-**Requirement coverage**: `FileAssert-Program-FindingsErrorLines`.
 
 #### Program_IsExpectedError_ExpectedFailure_ReturnsTrue
 
@@ -212,6 +226,33 @@ unexpected-error path.
 
 **Expected**: The call returns 1 without throwing, and standard error is exactly
 `Error: Unexpected error: NotSupportedException: boom`.
+
+#### Program_Execute_UnexpectedErrorMultiLineMessage_PrintsOneEscapedLine
+
+**Scenario**: `Program.Execute` is called with a delegate that throws a `NotSupportedException` whose message holds a
+line feed, the text `Error: forged`, and an escape character.
+
+**Expected**: The call returns 1 and standard error is exactly one line,
+`Error: Unexpected error: NotSupportedException: a\nError: forged\u001B[31m`, with the line feed and the escape
+character written as escapes and none left raw.
+
+**Boundary / error path**: The message of an unexpected failure cannot add a forged `Error:` line.
+
+#### Program_Execute_UnexpectedErrorLongMessage_IsBounded
+
+**Scenario**: `Program.Execute` is called with a delegate that throws a `NotSupportedException` whose message is
+10,000 characters long.
+
+**Expected**: The call returns 1 and the line holds the first 200 characters of the message
+(`MessageText.MaxTextLength`) followed by `...`.
+
+#### Program_Execute_ExpectedErrorMultiLineMessage_PrefixesEveryLine
+
+**Scenario**: `Program.Execute` is called with a delegate that throws an `InvalidDataException` whose message has three
+lines, separated by a line feed and by a carriage return and a line feed.
+
+**Expected**: The call returns 1 and standard error has the three lines `Error: first`, `Error: second`, and
+`Error: third`.
 
 #### Program_Execute_ExpectedFailure_ReportsErrorAndReturnsOne
 

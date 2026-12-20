@@ -63,8 +63,10 @@ throws and prove that no exception reaches the caller.
 *Help Command* in the system design). Otherwise creates a `Context` via `Context.Create(args)`, calls `run(context)`,
 and returns `context.ExitCode`. Catches any exception for which `IsExpectedError` returns `true` to print
 `FormatError(ex)` to standard error (`Error: {message}`, see below) and return exit code `1`. Any other exception is
-printed to standard error as `Error: Unexpected error: {Type}: {Message}` and exit code `1` is returned; the exception
-is never re-thrown, so the process cannot end with a runtime stack trace.
+caught as well and printed to standard error as one line, `Error: Unexpected error: {Type}: {Message}`, where the
+message passes through `MessageText.Sanitize` (control characters escaped, bounded to 200 characters, so a message that
+quotes a file under test cannot add a line or flood the output); exit code `1` is returned and the exception is never
+re-thrown, so the process cannot end with a runtime stack trace.
 
 **Preconditions**: `args` is not null; `run` is not null.
 
@@ -120,7 +122,26 @@ never reach `Main`, and the tool does no network I/O, so those exception types a
 
 **Post-conditions**: None; the method has no side effects and is thread-safe.
 
-#### Run Method
+**Trade-off**: `ArgumentNullException` and `ObjectDisposedException` are subtypes of `ArgumentException` and
+`InvalidOperationException`, so they are classed as expected errors although they usually signal a defect. They are
+still reported as one `Error:` line with exit code 1, so only the label differs from an unexpected error; keeping the
+list to the base types keeps the predicate small.
+
+#### DescribeError Method
+
+```csharp
+internal static string DescribeError(Exception ex)
+```
+
+**Purpose**: Words an expected failure as the text after `Error: `, with the place of a YAML problem.
+
+**Algorithm**: A `YamlException` is described by `YamlLoader.Describe`: its reason (control characters escaped,
+bounded), then `(line L, column C)` counted from one, because the message of SharpYaml starts with its own zero-based
+position. The message of any other exception is used as it is.
+
+**Preconditions**: `ex` must not be null.
+
+**Post-conditions**: Returns a non-null string; no side effects; thread-safe.
 
 ```csharp
 public static void Run(Context context)
@@ -187,8 +208,11 @@ private static void RunToolLogic(Context context)
 `.fileassert.yaml`; overridden by `--config`). When the default configuration file is absent,
 calls `context.WriteError` with `No configuration file found at '<file>'. Create a
 configuration file or specify one with '--config <file>'.`, so the run exits with code 1 (a run that
-cannot find its configuration checked nothing). When an explicitly specified file is absent,
-calls `context.WriteError` with `Configuration file not found: '<file>'`. When the file exists, calls
+cannot find its configuration checked nothing); the message carries no `Error: ` prefix of its own, like the message for
+an explicit file, because the sinks of `Context` add none and `Program.Execute` adds the prefix only to the failures it
+prints itself. When an explicitly specified file is absent,
+calls `context.WriteError` with `Configuration file not found: '<file>'`. The file path in both messages is escaped and
+bounded to 512 characters (`MessageText.Sanitize`). When the file exists, calls
 `FileAssertConfig.ReadFromFile` and then passes `context.Filters` to `config.Run` so that only
 matching tests are executed.
 
@@ -202,7 +226,7 @@ assertions have been executed and their outcomes reflected in `context.ExitCode`
 | Exception | Handling |
 | :--- | :--- |
 | Expected failure (`IsExpectedError`) | `Execute` prints `FormatError` (`Error: ` on every line); exit code `1` |
-| All other exceptions | Caught in `Execute`; `Error: Unexpected error: {Type}: {Message}`; exit code `1` |
+| All other exceptions | Caught in `Execute`; one `Error: Unexpected error:` line, message escaped; exit code `1` |
 
 Detection:
 
@@ -215,7 +239,7 @@ Detection:
   document, or beyond a fixed limit; `DescribeError` words it as the reason followed by the one-based line and column
   of `YamlException.Start` (`YamlLoader.Describe`), so the `Error:` line shows what and where the problem is
 - `PdfException` (and its subtypes): a malformed PDF whose document information or pages cannot be read
-- All other exceptions: unexpected failure (a defect of the tool), reported with its type and message
+- All other exceptions: unexpected failure (a defect of the tool), reported with its type and escaped, bounded message
 
 ### Dependencies
 
@@ -226,17 +250,25 @@ Detection:
 - `Validation` runs the built-in self-validation flow when `context.Validate` is set.
 - `FileAssertConfig` loads the YAML configuration and executes matching assertions during normal
   tool runs.
+- `ConfigurationFindingsException` (Configuration) supplies the findings that `FormatError` prints one by one.
+- `YamlLoader` words a `YamlException` (`Describe`) for `DescribeError`.
+- `MessageText` escapes and bounds the unexpected-error message and the configuration file path.
+- SharpYaml (`YamlException`) and PdfKit (`PdfException`) for the types that `IsExpectedError` recognizes.
 
 ### Callers
 
-- None.
+- The .NET runtime calls `Main`.
+- Unit tests call `Main`, `Execute`, and `Run` directly; the SelfTest unit `Validation` calls `Run` in process, and
+  `Program.Version` is read by `HelpCommand` and `Validation`.
 
 ### Design Decisions
 
 - **Public `Run` method**: `Run` is `public` so that unit tests and the self-validation tests
   can invoke it directly without starting a new process.
-- **Exception hierarchy**: the expected failures listed by `IsExpectedError` are caught as
-  expected error conditions; all other exceptions propagate to generate crash reports. Keeping
-  the list in one predicate lets a new parser or file-system failure be added in one place.
+- **Exception hierarchy**: the expected failures listed by `IsExpectedError` are caught as expected error conditions and
+  reported as `Error:` lines. Every other exception is caught in `Execute` too, reported as one
+  `Error: Unexpected error:` line, and never re-thrown, so a defect cannot end the process with a runtime stack trace
+  and the exit code stays one that a caller can test for. Keeping the list in one predicate lets a new parser or
+  file-system failure be added in one place.
 - **Version from assembly attribute**: Using `AssemblyInformationalVersionAttribute` allows the
   CI pipeline to inject the exact package version (including pre-release labels) at build time.

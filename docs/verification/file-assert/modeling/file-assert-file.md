@@ -1,7 +1,7 @@
 ### FileAssertFile Verification
 
 This document describes the unit-level verification design for the `FileAssertFile` unit. It
-defines the test scenarios, dependency usage, and requirement coverage for
+defines the test scenarios and dependency usage for
 `Modeling/FileAssertFile.cs`.
 
 #### Verification Approach
@@ -96,8 +96,6 @@ no files.
 **Expected**: The message is `Error: pattern 'a\u001B-*.txt' in test 'Do\u202Ecs' matched no files`, written with the
 escapes as text; the log holds neither raw character.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
-
 ##### FileAssertFile_Run_OversizedPatternAndTestName_MessagesAreBounded
 
 **Scenario**: An entry with a 301-character pattern that matches nothing, owned by a test with a 300-character name, is
@@ -110,16 +108,12 @@ starts with `Invalid pattern '<first 200 characters>...' in test '<first 200 cha
 
 **Boundary / error path**: A pattern and a name longer than the display bound.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
-
 ##### FileAssertFile_Run_OversizedPattern_StillMatchesByFullValue
 
 **Scenario**: A file with a 250-character name is checked by an entry whose pattern is 250 characters long (every
 character but the extension a `?` wildcard) with `count: 1`.
 
 **Expected**: No error: the pattern matches by its full value, because only the displayed text is bounded.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
 
 ##### FileAssertFile_Create_RejectedPatternWithControlCharacter_MessageEscapesIt
 
@@ -129,8 +123,6 @@ character but the extension a `?` wildcard) with `count: 1`.
 and holds no control character.
 
 **Boundary / error path**: A pattern that is refused is echoed escaped.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
 
 ##### FileAssertFile_Run_NoMatchingFiles_ExplicitMinZero_NoError
 
@@ -182,8 +174,6 @@ three constraints).
 **Expected**: Each message is the count message for that constraint (`... matched 2 file(s), but expected at least 3`,
 `... at most 1`, `... exactly 1`) followed by ` in 'outer.zip > inner.zip'`; exit code is 1.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-CountErrorsNameArchive`.
-
 ##### FileAssertFile_Run_WithMatchingFiles_NoConstraints_NoError
 
 **Scenario**: `FileAssertFile.Run` is called with a pattern that matches one or more files and no
@@ -219,6 +209,17 @@ not contain the expected text.
 
 **Expected**: An error is written to the context; exit code is non-zero.
 
+##### FileAssertFile_Run_EachFileTypeBlock_IsEvaluatedForTheMatchedFile
+
+**Scenario**: A directory holds `a.xml`, `a.html`, `a.yaml`, `a.json`, and `a.zip` (an archive with one markdown file).
+Five entries each match one of them and declare one file-type block that the file fails: an XML query, an HTML query,
+a YAML query, and a JSON query that match nothing, and a zip block whose pattern `*.txt` matches no entry. Each entry is
+run against its own silent context.
+
+**Expected**: Every entry reports at least one error, which shows that the matched file was handed to the XML, HTML,
+YAML, JSON, and zip assert units. (The text assert is evidenced by the content-rule scenarios above, and the HTML and
+PDF asserts also by the out-of-memory scenario below.)
+
 ##### FileAssertFile_Run_WrongCount_WritesError
 
 **Scenario**: `FileAssertFile.Run` is called with an exact `count` constraint but the actual file
@@ -252,12 +253,20 @@ file is larger than the maximum.
 
 **Expected**: A separate error is written for each violation; exit code is non-zero.
 
+##### FileAssertFile_Run_BackslashPattern_MatchesForwardSlashEntries_NoError
+
+**Scenario**: A file `sub/file.txt` exists in a real directory; the entry's pattern is written with a backslash
+separator, `sub\file.txt`, with `count: 1`.
+
+**Expected**: The pattern matches the forward-slash entry; no error is written and the exit code is 0.
+
 #### Glob Regression Tests
 
 `FileAssertFileGlobTests.cs` pins the glob matching semantics of the FileScope in-memory matcher that
 `FileAssertFile` uses. The file began as the characterization of the Microsoft.Extensions.FileSystemGlobbing
-engine that FileAssert used before FileScope, and the glob scenarios that stayed in step with the requirements are
-linked to them (`FileAssert-FileAssertFile-GlobSemantics`, `-InvalidPattern`, and `-OrdinalOrder`); the other
+engine that FileAssert used before FileScope. The tests are both regression guards and requirement evidence: the
+scenarios that stayed in step with the requirements are linked to them (the glob requirements for wildcards, classes,
+anchoring, containment, and zip entries, `-InvalidPattern`, `-LinksFollowed`, and `-OrdinalOrder`), and the other
 scenarios are regression guards that are not linked to a requirement. Every expectation that differs from the
 previous engine is marked **Changed by the FileScope switch** below and in the test remarks, so the diff of the
 file is the record of the user-visible changes (see the User Guide, *Glob patterns*).
@@ -279,16 +288,12 @@ it asserts no time and is not linked to a requirement.
 
 **Expected**: `*` stays in one segment, `**` spans folders, case is ignored, and dot-prefixed names are matched.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
-
 ##### FileAssertFile_Run_GlobSemantics_QuestionMarkAndClasses_SelectExpectedFiles
 
 **Scenario**: `?.txt`, `[ab].txt`, `[!a].txt`, and `[?].txt` run against an entry list that includes names with
 wildcard characters.
 
 **Expected**: `?` is one character, a class is a set or a negated set, and a bracket class selects a literal `?`.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
 
 ##### FileAssertFile_Run_GlobSemantics_ContainerRelative_PatternsCannotLexicallyEscape
 
@@ -301,8 +306,6 @@ the pattern text only; absolute and UNC forms are load errors (see
 `FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException`), and links are covered by
 `FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead`.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
-
 ##### FileAssertFile_Run_GlobSingleLeadingSlash_AnchorsAtBaseFolder
 
 **Scenario**: A base folder holds `tmp/a.txt` and `other/tmp/a.txt`; a sibling of the base folder holds
@@ -310,8 +313,6 @@ the pattern text only; absolute and UNC forms are load errors (see
 
 **Expected**: Only `tmp/a.txt` below the base folder is selected: the single leading separator is the documented
 base-anchored form, so nothing outside the base folder and nothing deeper is selected.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
 
 ##### FileAssertFile_Run_GlobDirectory_LinkToOutsideTarget_IsFollowedAndRead
 
@@ -323,8 +324,6 @@ at content that lives beside the base folder (outside it). A pattern selects the
 matched and read. This is by design (the configuration is written by the user, so the tool is trusted). Each
 case is skipped where the machine cannot create that kind of link (no administrator rights are ever required).
 
-**Requirement coverage**: `FileAssert-FileAssertFile-LinksFollowed`.
-
 ##### FileAssertFile_Run_GlobZipSlashAndBackslashVariants_BothMatchedAndSized
 
 **Scenario**: A zip archive stores `a/b.txt` (1 byte) and `a\b.txt` (2 bytes); the pattern `a/b.txt` has `count: 2`
@@ -332,8 +331,6 @@ and a size limit of zero.
 
 **Expected**: Both entries match (the count is met) and each is sized as itself: the two messages name
 `test.zip > a/b.txt (occurrence 1 of 2)` with 1 byte and `... (occurrence 2 of 2)` with 2 bytes.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
 
 ##### FileAssertFile_Run_GlobZipEntryWithDotDotAndBackslash_IsMatchedUnderStoredName
 
@@ -346,16 +343,12 @@ limit of zero.
 **Changed by the FileScope switch**: the previous engine reported the cleaned name `y.txt`, which is not an
 entry of the archive, and the lookup then failed.
 
-**Requirement coverage**: `FileAssert-FileAssertFile-GlobSemantics`.
-
 ##### FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
 
 **Scenario**: `FileAssertFile.Create` is called with the pattern `src/**.cs` and the test name `Sources`.
 
 **Expected**: An `InvalidOperationException` is thrown whose message starts with
 `Invalid pattern 'src/**.cs' in test 'Sources': `.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
 
 ##### FileAssertFile_Run_GlobMatches_AreVisitedInOrdinalOrder
 
@@ -365,8 +358,6 @@ runs with a size limit of zero.
 **Expected**: The entries are sized in ordinal order (`A.txt`, `B.txt`, `a.txt`, `b.txt`, `sub/a.txt`).
 
 **Changed by the FileScope switch**: the order used to be the enumeration order of the container.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-OrdinalOrder`.
 
 ##### FileAssertFile_Run_GlobWildcards_MatchesExpectedEntries
 
@@ -433,13 +424,25 @@ literal name. Unchanged.
 ##### FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException
 
 **Scenario**: `//a.txt`, `//server/share/a.txt`, `\\server\share\a.txt`, `///a.txt`, `/\a.txt`, `C:\a.txt`,
-`C:/a.txt`, `C:a.txt`, and `c:a.txt` are passed to `Create` with a test name, on every operating system.
+`C:/a.txt`, `C:a.txt`, `c:a.txt`, and the drive forms behind one leading separator (`/C:/a.txt`, `\C:\a.txt`,
+`/C:a.txt`, `/c:a.txt`) are passed to `Create` with a test name, on every operating system.
 
 **Expected**: Each raises an `InvalidOperationException` whose message is exactly
 `Invalid pattern '<pattern>' in test 'My Test': absolute and UNC paths are not supported; patterns are relative to the configuration folder`.
 
 **Changed by the absolute-pattern fix**: two or more leading separators used to be read as the file below the
-base folder, `C:/a.txt` used to match nothing, and `C:a.txt` was an error on Windows only.
+base folder, `C:/a.txt` used to match nothing, and `C:a.txt` was an error on Windows only; a drive behind one
+leading separator (`/C:/a.txt`) was rewritten to the rooted drive pattern `C:/a.txt` and selected nothing, and
+`/C:a.txt` was not given the documented message.
+
+##### FileAssertFile_Create_SingleLeadingSlashBeforeName_IsAccepted
+
+**Scenario**: `/a.txt`, `\a.txt`, `/sub/a.txt`, `/ab:c.txt`, and `/1:a.txt` are passed to `Create` with a test name.
+
+**Expected**: Each is accepted and a `FileAssertFile` is returned: a single leading separator before an ordinary name
+is the base-anchored form, and a second character that is a colon after a non-letter or a longer name is not a drive.
+
+**Boundary / error path**: The accepted control for the drive forms that are rejected above.
 
 ##### FileAssertFile_Create_GlobAbsoluteOrUncPattern_NoTestName_OmitsTestClause
 
@@ -447,8 +450,6 @@ base folder, `C:/a.txt` used to match nothing, and `C:a.txt` was an error on Win
 
 **Expected**: The message is `Invalid pattern '//server/share/a.txt': absolute and UNC paths are not supported;
 patterns are relative to the configuration folder`, with no test clause.
-
-**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
 
 ##### FileAssertFile_Run_GlobTrailingSlashAndFinalDoubleStar_SelectsFilesBeneath
 

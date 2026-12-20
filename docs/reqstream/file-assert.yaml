@@ -659,7 +659,7 @@ sections:
         tags: [system]
         children:
           - FileAssert-Utilities-OutputFolder
-          - FileAssert-Context-LogFolder
+          - FileAssert-Cli-LogFile
           - FileAssert-FileAssertConfig-ResultsFolder
           - FileAssert-Validation-ResultsFolder
         tests:
@@ -698,7 +698,7 @@ sections:
         tags: [system]
         children:
           - FileAssert-Utilities-AtomicOutput
-          - FileAssert-Context-LogReplaced
+          - FileAssert-Cli-LogFile
         tests:
           - IntegrationTest_LogFile_PreviousLogReplaced
           - IntegrationTest_LogFile_HardLinkAtPath_ReplacesLinkNotTarget
@@ -717,7 +717,10 @@ sections:
           dot-name rule, and the anchor are the cases of that criterion, so they are not split.
         tags: [system]
         children:
-          - FileAssert-FileAssertFile-GlobSemantics
+          - FileAssert-FileAssertFile-GlobWildcards
+          - FileAssert-FileAssertFile-GlobClasses
+          - FileAssert-FileAssertFile-GlobAnchoring
+          - FileAssert-FileAssertFile-GlobZipEntries
           - FileAssert-FileAssertFile-OrdinalOrder
           - FileAssert-ZipFileContainer-ReportedNameLookup
           - FileAssert-ZipFileContainer-DuplicateNames
@@ -738,6 +741,7 @@ sections:
           file outside it visible, by design.
         tags: [system]
         children:
+          - FileAssert-FileAssertFile-GlobContainment
           - FileAssert-FileAssertFile-LinksFollowed
         tests:
           - IntegrationTest_GlobPatterns_OutsideConfigFolder_MatchNothing
@@ -1003,6 +1007,7 @@ sections:
           - FileAssert-FileAssertZipAssert-EntryMatching
           - FileAssert-Modeling-ZipEntryContentAssertions
           - FileAssert-Modeling-ZipEntryBreadcrumbReporting
+          - FileAssert-Utilities-FileContainerAbstraction
         tests:
           - IntegrationTest_ZipAssert_PassingQuery_ReturnsZero
           - IntegrationTest_ZipAssert_InvalidFile_ReturnsNonZero

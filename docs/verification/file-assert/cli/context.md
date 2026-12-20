@@ -1,7 +1,7 @@
 ### Context Verification
 
 This document describes the unit-level verification design for the `Context` unit. It defines the
-test scenarios, dependency usage, and requirement coverage for `Cli/Context.cs`.
+test scenarios and dependency usage for `Cli/Context.cs`.
 
 #### Verification Approach
 
@@ -30,8 +30,11 @@ and an option of the tool given in place of a required value is rejected as a mi
 
 #### Dependencies
 
-`Context` uses `PathHelpers.OpenLogStream` (Utilities) to open the log file; it is used as it is. All
-other dependencies are real .NET BCL types; no mocking is needed at this level.
+`Context` uses `PathHelpers.OpenLogStream` (Utilities) to open the log file, `MessageText` (Utilities) to escape and
+bound the argument, path, and exception text that an error echoes, and `InputLimits.IsResourceFatal` (Utilities) to
+leave resource exhaustion unwrapped; all three are used as they are. All other dependencies are real .NET BCL types; no
+mocking is needed at this level. The unexpected-error scenario calls the default `IContext.WriteUnexpectedError` member
+through the interface type, because `Context` does not override it.
 
 #### Test Scenarios
 
@@ -85,15 +88,15 @@ other dependencies are real .NET BCL types; no mocking is needed at this level.
 
 ##### Context_Create_ResultsFlag_SetsResultsFile
 
-**Scenario**: `Context.Create` is called with `["--results", "output.trx"]`.
+**Scenario**: `Context.Create` is called with `["--results", "test.trx"]`.
 
-**Expected**: `ResultsFile` property equals `"output.trx"`.
+**Expected**: `ResultsFile` property equals `"test.trx"`.
 
 ##### Context_Create_ResultAliasFlag_SetsResultsFile
 
-**Scenario**: `Context.Create` is called with `["--result", "output.trx"]` (legacy alias).
+**Scenario**: `Context.Create` is called with `["--result", "test.trx"]` (legacy alias).
 
-**Expected**: `ResultsFile` property equals `"output.trx"`, identical to the `--results` flag.
+**Expected**: `ResultsFile` property equals `"test.trx"`, identical to the `--results` flag.
 
 ##### Context_Create_LogFlag_OpensLogFile
 
@@ -123,8 +126,6 @@ no `(Parameter 'args')` suffix.
 
 **Boundary / error path**: An argument longer than the display bound.
 
-**Requirement coverage**: `FileAssert-Context-EscapedArgument`.
-
 ##### Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
 
 **Scenario**: `Context.Create` is called with an option that holds a line feed, an escape character, and a right-to-left
@@ -133,7 +134,16 @@ override.
 **Expected**: The `ArgumentException` message is `Unsupported argument '--bad\n\u001B-opt\u202E'`, one line of escape
 sequences.
 
-**Requirement coverage**: `FileAssert-Context-EscapedArgument`.
+##### Context_Create_LogFileCannotBeOpened_EscapesAndBoundsPath
+
+**Scenario**: `Context.Create` is called with a `--log` path below an existing file, so that it cannot be opened, whose
+folder name holds a control character, a right-to-left override, and 600 letters.
+
+**Expected**: An `InvalidOperationException` whose message starts with `Failed to open log file '`, holds neither the
+control character, the override, a line feed, nor the 600 letters, shows the path cut with `...'`, and is no longer than
+the two bounds (path 512, exception text 200) plus their ellipses and the fixed text.
+
+**Boundary / error path**: A path longer than the path bound, with characters that could forge a line.
 
 ##### Context_Create_LogFlag_FollowedByOption_ThrowsArgumentException
 
@@ -266,8 +276,6 @@ called once, and the context is disposed.
 
 **Expected**: The log contains only this run's message.
 
-**Requirement coverage**: `FileAssert-Context-LogReplaced`.
-
 ##### Context_WriteLine_LogFlag_MessageIsInFileBeforeDispose
 
 **Scenario**: `WriteLine` is called on a context with `--log`, and the log is read, with a reader that shares
@@ -275,15 +283,19 @@ read, write, and delete access, before the context is disposed.
 
 **Expected**: The message is already in the file.
 
-**Requirement coverage**: `FileAssert-Context-LogReplaced`.
-
 ##### Context_Create_LogFlag_HardLinkAtPath_ReplacesLinkNotTarget
 
 **Scenario**: The `--log` path is a hard link of an existing file.
 
 **Expected**: The log path holds the log and the other name keeps its content.
 
-**Requirement coverage**: `FileAssert-Context-LogReplaced`.
+##### Context_WriteUnexpectedError_CountsRecordsAndSetsExitCode
+
+**Scenario**: A silent `Context` with a log file is used through the `IContext` interface type, and
+`WriteUnexpectedError("unexpected failure")` is called.
+
+**Expected**: `ErrorCount` is 1, `ErrorMessages` holds exactly that message, `ExitCode` is 1, `OutputLines` is empty,
+and the log file contains the message after the context is disposed.
 
 ##### Context_ErrorCount_IncrementsOnEachWriteError
 
@@ -318,6 +330,14 @@ each in the order written and unchanged, although nothing reached the console.
 **Scenario**: `Context.Create` is called with an empty argument array.
 
 **Expected**: `Depth` property equals 1 (the default).
+
+##### Context_Create_DepthBoundaries_AreAccepted
+
+**Scenario**: A theory calls `Context.Create` with `["--depth", "1"]` and with `["--depth", "6"]`.
+
+**Expected**: `Depth` equals the given value in both cases: the lowest and the highest allowed depth are accepted.
+
+**Boundary / error path**: The two values on the edge of the allowed range, next to the rejected 0 and 7.
 
 ##### Context_Create_DepthFlag_WithoutValue_ThrowsArgumentException
 
@@ -357,9 +377,16 @@ each in the order written and unchanged, although nothing reached the console.
 
 ##### Context_Create_ConfigFlag_SetsConfigFile
 
-**Scenario**: `Context.Create` is called with `["--config", "my.yaml"]`.
+**Scenario**: `Context.Create` is called with `["--config", "my-tests.yaml"]`.
 
-**Expected**: `ConfigFile` property equals `"my.yaml"`.
+**Expected**: `ConfigFile` property equals `"my-tests.yaml"`.
+
+##### Context_Create_IsConfigFileExplicit_ReflectsConfigOption
+
+**Scenario**: One `Context` is created with `["--config", "my-tests.yaml"]` and one with no arguments.
+
+**Expected**: `IsConfigFileExplicit` is true for the first and false for the second, which is how `Program` tells a
+missing explicit configuration file from a missing default.
 
 ##### Context_Create_PositionalArguments_AddedToFilters
 
@@ -418,5 +445,3 @@ context.
 
 **Expected**: `ErrorMessages` holds both lines in that order, `ErrorCount` is 1 (only the error), and `OutputLines`
 is empty.
-
-**Requirement coverage**: `FileAssert-Context-ErrorNote`.
