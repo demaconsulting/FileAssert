@@ -265,7 +265,8 @@ public class YamlLoaderTests
     }
 
     /// <summary>
-    ///     Verifies that the key text in a duplicate key message is cut to the cap, so a huge key cannot flood a message.
+    ///     Verifies that the key text in a duplicate key message is cut to the name bound, so a huge key cannot flood
+    ///     a message.
     /// </summary>
     [Fact]
     public void YamlLoader_Load_LongDuplicateKey_MessageIsTruncated()
@@ -278,7 +279,154 @@ public class YamlLoaderTests
             () => YamlLoader.Load($"? {key}\n: 1\n? {key}\n: 2\n", singleDocument: false));
 
         // Assert
-        Assert.Equal($"Duplicate key {new string('k', YamlLoader.MaxKeyEchoLength)}...", failure.Reason);
+        Assert.Equal($"Duplicate key {new string('k', MessageText.MaxNameLength)}...", failure.Reason);
+    }
+
+    /// <summary>
+    ///     Verifies that a key repeated in a later document fails the load at the second occurrence, although only the
+    ///     first document is returned.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_DuplicateKeyInLaterDocument_ThrowsYamlException()
+    {
+        // Act - the second document starts on line 3 and repeats 'b' on line 5
+        var failure = Assert.ThrowsAny<YamlException>(
+            () => YamlLoader.Load("a: 1\n---\nb: 1\nc: 2\nb: 3\n", singleDocument: false));
+
+        // Assert
+        Assert.Equal("Duplicate key b", failure.Reason);
+        Assert.EndsWith("(line 5, column 1)", YamlLoader.Describe(failure), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a key repeated in a nested mapping (an item of a sequence) of a later document fails the load
+    ///     at the second occurrence.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_DuplicateKeyInNestedMappingOfLaterDocument_ThrowsYamlException()
+    {
+        // Act - the nested mapping starts on line 4 and repeats 'x' on line 5
+        var failure = Assert.ThrowsAny<YamlException>(
+            () => YamlLoader.Load("a: 1\n---\nitems:\n  - x: 1\n    x: 2\n", singleDocument: false));
+
+        // Assert
+        Assert.Equal("Duplicate key x", failure.Reason);
+        Assert.EndsWith("(line 5, column 5)", YamlLoader.Describe(failure), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the same key in two documents is not a repeat, and that the first document is returned.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_SameKeyInDifferentDocuments_Loads()
+    {
+        // Act
+        var root = YamlLoader.Load("a: 1\n---\na: 2\n", singleDocument: false);
+
+        // Assert - the first document, whose only key is 'a' with the value 1
+        var pair = Assert.Single(Assert.IsType<YamlMapping>(root));
+        Assert.Equal("a", Assert.IsType<YamlValue>(pair.Key).Value);
+        Assert.Equal("1", Assert.IsType<YamlValue>(pair.Value).Value);
+    }
+
+    /// <summary>
+    ///     Verifies that the same key in several different mappings (nested, and items of a sequence) is not a repeat.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_SameKeyInDifferentMappings_Loads()
+    {
+        // Arrange - 'a' once in the root, once in a nested mapping, and once in each of two sequence items
+        const string Text = "a: 1\nn:\n  a: 2\nitems:\n  - a: 3\n  - a: 4\n";
+
+        // Act
+        var root = YamlLoader.Load(Text, singleDocument: false);
+
+        // Assert
+        Assert.Equal(3, Assert.IsType<YamlMapping>(root).Count);
+    }
+
+    /// <summary>
+    ///     Verifies that a scalar key written as an alias of an anchored scalar is compared by its text.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_AliasOfScalarAsKey_IsComparedByText()
+    {
+        // Act - the alias on line 2 stands for the scalar 'k', which line 3 repeats
+        var failure = Assert.ThrowsAny<YamlException>(
+            () => YamlLoader.Load("x: &a k\n*a : 1\nk: 2\n", singleDocument: false));
+
+        // Assert
+        Assert.Equal("Duplicate key k", failure.Reason);
+        Assert.EndsWith("(line 3, column 1)", YamlLoader.Describe(failure), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a key written twice in one of the null spellings (<c>~</c>, <c>null</c>, or no text) is a
+    ///     repeat like any other key, and that two different spellings of null are not.
+    /// </summary>
+    /// <param name="text">A document that repeats a null key.</param>
+    [Theory]
+    [InlineData("~: 1\n~: 2\n")]
+    [InlineData("null: 1\nnull: 2\n")]
+    [InlineData(": 1\n: 2\n")]
+    public void YamlLoader_Load_RepeatedNullKey_ThrowsYamlException(string text)
+    {
+        // Act & Assert
+        var failure = Assert.ThrowsAny<YamlException>(() => YamlLoader.Load(text, singleDocument: false));
+        Assert.StartsWith("Duplicate key", failure.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that two different spellings of null (<c>~</c> and <c>null</c>) are different keys.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_DifferentNullSpellingsAsKeys_AreNotDuplicates()
+    {
+        // Act
+        var root = YamlLoader.Load("~: 1\nnull: 2\n", singleDocument: false);
+
+        // Assert
+        Assert.Equal(2, Assert.IsType<YamlMapping>(root).Count);
+    }
+
+    /// <summary>
+    ///     Verifies that a duplicate key whose text holds an escaped line feed is reported on one line, so a key
+    ///     cannot forge a second line of a message.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_DuplicateKeyWithEscapedLineFeed_MessageIsEscaped()
+    {
+        // Arrange - a quoted key whose text is 'k', a line feed, and 'forged: line', written twice
+        const string Text = "\"k\\nforged: line\": 1\n\"k\\nforged: line\": 2\n";
+
+        // Act
+        var failure = Assert.ThrowsAny<YamlException>(() => YamlLoader.Load(Text, singleDocument: false));
+        var description = YamlLoader.Describe(failure);
+
+        // Assert - the line feed is shown as the two characters backslash and n
+        Assert.Multiple(
+            () => Assert.Equal("Duplicate key k\\nforged: line", failure.Reason),
+            () => Assert.DoesNotContain('\n', description),
+            () => Assert.DoesNotContain('\r', description));
+    }
+
+    /// <summary>
+    ///     Verifies that the name of an unknown alias is cut to the name bound in the message.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_UnknownAliasWithLongName_MessageIsBounded()
+    {
+        // Arrange - an alias of an anchor that is not defined, with a name of 100,000 characters
+        var name = new string('n', 100_000);
+
+        // Act
+        var failure = Assert.ThrowsAny<YamlException>(
+            () => YamlLoader.Load($"a: *{name}\n", singleDocument: false));
+
+        // Assert
+        Assert.Equal(
+            $"Alias '*{new string('n', MessageText.MaxNameLength)}...' references an unknown anchor",
+            failure.Reason);
     }
 
     /// <summary>
@@ -423,5 +571,21 @@ public class YamlLoaderTests
         Assert.Equal("Something is wrong (line 3, column 5)", YamlLoader.Describe(positioned));
         Assert.Equal("Only a message (line 1, column 1)", YamlLoader.Describe(bare));
         Assert.Throws<ArgumentNullException>(() => YamlLoader.Describe(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that Describe escapes the control characters of the reason, so the description is one line.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Describe_ReasonWithControlCharacters_IsEscaped()
+    {
+        // Arrange - a reason that holds a line feed and a NUL character, at the zero-based mark (line 0, column 0)
+        var failure = new YamlException(new Mark(0, 0, 0), new Mark(1, 0, 1), "first\nsecond\0third");
+
+        // Act
+        var description = YamlLoader.Describe(failure);
+
+        // Assert
+        Assert.Equal("first\\nsecond\\u0000third (line 1, column 1)", description);
     }
 }

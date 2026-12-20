@@ -48,8 +48,13 @@ namespace DemaConsulting.FileAssert.Utilities;
 ///         The deserializer reads only the first document and ignores the rest, so the whole stream is parsed to
 ///         events first (the same nesting limit applies, and no tree is built): a syntax error anywhere fails the
 ///         load, and a second document is counted so that a caller can refuse it. The node tree accepts a mapping
-///         with a repeated key and throws for every keyed lookup of such a mapping, so a duplicate key is refused
-///         here, without recursion, and callers read mappings by enumeration only.
+///         with a repeated key and throws for every keyed lookup of such a mapping, so a duplicate key in any
+///         document is refused in the same events pass, without recursion, and callers read mappings by enumeration
+///         only.
+///     </para>
+///     <para>
+///         A key or an alias name that a message echoes passes through <see cref="MessageText"/>, so it is escaped
+///         and bounded.
 ///     </para>
 ///     <para>
 ///         A node produced from an alias keeps the position of the anchor it copies, not the position of the alias.
@@ -69,11 +74,6 @@ internal static class YamlLoader
     ///     The fixed limit on the number of nodes that the aliases of a document may expand to.
     /// </summary>
     internal const int MaxAliasExpansion = 100_000;
-
-    /// <summary>
-    ///     The longest key or alias text (in characters) that a message echoes.
-    /// </summary>
-    internal const int MaxKeyEchoLength = 64;
 
     /// <summary>
     ///     Creates the serializer options that every load uses: the YAML 1.2 Core schema and the fixed limits.
@@ -106,7 +106,7 @@ internal static class YamlLoader
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
     /// <exception cref="YamlException">
     ///     Thrown when the text is not valid YAML, is nested beyond <see cref="MaxNestingDepth"/> levels, expands
-    ///     aliases beyond <see cref="MaxAliasExpansion"/> nodes, repeats a key within one mapping, or (when
+    ///     aliases beyond <see cref="MaxAliasExpansion"/> nodes, repeats a key within one mapping (in any document), or (when
     ///     <paramref name="singleDocument"/> is true) holds more than one document; the exception carries the
     ///     position of the problem.
     /// </exception>
@@ -115,19 +115,12 @@ internal static class YamlLoader
         // Validate input before parsing
         ArgumentNullException.ThrowIfNull(text);
 
-        // Parse the whole stream to events: a syntax error in any document fails the load
+        // Parse the whole stream to events: a syntax error, an unknown alias, or a repeated key in any document
+        // fails the load
         CheckEvents(text, singleDocument);
 
         // Build the tree of the first document with the bounded deserializer
-        var root = YamlSerializer.Deserialize<YamlElement>(text, CreateOptions());
-
-        // The tree accepts a repeated key and cannot be searched when one exists, so refuse it here
-        if (root != null)
-        {
-            CheckDuplicateKeys(root);
-        }
-
-        return root;
+        return YamlSerializer.Deserialize<YamlElement>(text, CreateOptions());
     }
 
     /// <summary>
@@ -139,14 +132,19 @@ internal static class YamlLoader
     ///     <see cref="YamlException.Start"/>. An exception that has no reason is described by its message alone.
     /// </remarks>
     /// <param name="exception">The failure.</param>
-    /// <returns>The reason followed by <c>(line L, column C)</c>, or the message when there is no reason.</returns>
+    /// <returns>
+    ///     The reason, escaped and bounded by <see cref="MessageText.Sanitize"/>, followed by
+    ///     <c>(line L, column C)</c>; the sanitized message alone when there is no reason.
+    /// </returns>
     internal static string Describe(YamlException exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
 
+        // The reason can quote text of the input, so it is escaped and bounded before it is echoed
         return string.IsNullOrEmpty(exception.Reason)
-            ? exception.Message
-            : $"{exception.Reason} (line {exception.Start.Line + 1}, column {exception.Start.Column + 1})";
+            ? MessageText.Sanitize(exception.Message)
+            : $"{MessageText.Sanitize(exception.Reason)} " +
+              $"(line {exception.Start.Line + 1}, column {exception.Start.Column + 1})";
     }
 
     /// <summary>
@@ -183,12 +181,22 @@ internal static class YamlLoader
     }
 
     /// <summary>
-    ///     Parses the whole text to events, counting the documents and checking that every alias names an anchor that
-    ///     its document defined earlier.
+    ///     Parses the whole text to events, counting the documents, checking that every alias names an anchor that its
+    ///     document defined earlier, and refusing a mapping that repeats a scalar key.
     /// </summary>
     /// <remarks>
-    ///     The deserializer checks the aliases of the first document only, so this pass checks the aliases of every
-    ///     document (anchors belong to one document), which keeps a defect in a later document a failure of the load.
+    ///     <para>
+    ///         The deserializer checks the aliases of the first document only, so this pass checks the aliases of
+    ///         every document (anchors belong to one document), which keeps a defect in a later document a failure
+    ///         of the load.
+    ///     </para>
+    ///     <para>
+    ///         Keys are compared by their text with an ordinal comparison, whether they are plain or quoted, so
+    ///         <c>a</c> and <c>'a'</c> repeat each other and <c>1</c> and <c>01</c> do not. The alias of an
+    ///         anchored scalar is compared as that scalar. A key that is a collection is never compared. A new
+    ///         mapping starts a new set of keys, so a key that another mapping or document holds is not a repeat.
+    ///         The stack of open collections is bounded by <see cref="MaxNestingDepth"/>.
+    ///     </para>
     /// </remarks>
     /// <param name="text">The YAML text.</param>
     /// <param name="singleDocument">True to refuse a second document.</param>
@@ -196,14 +204,19 @@ internal static class YamlLoader
     {
         using var reader = new StringReader(text);
         var parser = Parser.CreateParser(reader, MaxNestingDepth);
-        var anchors = new HashSet<string>(StringComparer.Ordinal);
+
+        // The scalar text of every anchor of the document so far (null for an anchored collection)
+        var anchors = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var frames = new Stack<KeyFrame>();
         var documents = 0;
         while (parser.MoveNext())
         {
-            switch (parser.Current)
+            var current = parser.Current;
+            switch (current)
             {
                 case DocumentStart start:
                     anchors.Clear();
+                    frames.Clear();
                     if (++documents > 1 && singleDocument)
                     {
                         throw new YamlException(
@@ -213,77 +226,97 @@ internal static class YamlLoader
                     break;
 
                 case NodeEvent { Anchor: { Length: > 0 } anchor }:
-                    anchors.Add(anchor);
+                    anchors[anchor] = (current as Scalar)?.Value;
                     break;
 
-                case AnchorAlias alias when !anchors.Contains(alias.Value):
+                case AnchorAlias alias when !anchors.ContainsKey(alias.Value):
                     throw new YamlException(
-                        alias.Start, alias.End, $"Alias '*{Shorten(alias.Value)}' references an unknown anchor");
+                        alias.Start,
+                        alias.End,
+                        $"Alias '*{MessageText.Sanitize(alias.Value, MessageText.MaxNameLength)}' " +
+                        "references an unknown anchor");
             }
+
+            TrackKeys(frames, anchors, current);
         }
     }
 
     /// <summary>
-    ///     Cuts a text that a message echoes to <see cref="MaxKeyEchoLength"/> characters.
+    ///     Follows the open collections of the event stream and checks the key of every mapping node against the keys
+    ///     of its mapping.
     /// </summary>
-    /// <param name="text">The text.</param>
-    /// <returns>The text, or its first characters followed by <c>...</c> when it is longer than the cap.</returns>
-    private static string Shorten(string text) =>
-        text.Length > MaxKeyEchoLength ? text[..MaxKeyEchoLength] + "..." : text;
-
-    /// <summary>
-    ///     Refuses a mapping that has the same scalar key twice, without recursion.
-    /// </summary>
-    /// <remarks>
-    ///     Keys are compared by their text with an ordinal comparison, whether they are plain or quoted, so <c>a</c> and <c>'a'</c>
-    ///     repeat each other and <c>1</c> and <c>01</c> do not. A key that is not a scalar is never compared. The
-    ///     walk is bounded by the alias expansion limit.
-    /// </remarks>
-    /// <param name="root">The root of the tree.</param>
-    private static void CheckDuplicateKeys(YamlElement root)
+    /// <param name="frames">The open collections, innermost on top.</param>
+    /// <param name="anchors">The scalar text of the anchors of the document so far.</param>
+    /// <param name="current">The event just read, if any.</param>
+    private static void TrackKeys(
+        Stack<KeyFrame> frames, Dictionary<string, string?> anchors, ParsingEvent? current)
     {
-        var pending = new Stack<YamlElement>();
-        pending.Push(root);
-        while (pending.Count > 0)
+        switch (current)
         {
-            switch (pending.Pop())
-            {
-                case YamlMapping mapping:
-                    CheckMapping(mapping, pending);
-                    break;
+            case Scalar scalar:
+                ReadNode(frames, scalar, scalar.Value);
+                break;
 
-                case YamlSequence sequence:
-                    foreach (var item in sequence)
-                    {
-                        pending.Push(item);
-                    }
+            case AnchorAlias alias:
+                ReadNode(frames, alias, anchors.GetValueOrDefault(alias.Value));
+                break;
 
-                    break;
-            }
+            case MappingStart mapping:
+                ReadNode(frames, mapping, null);
+                frames.Push(new KeyFrame(isMapping: true));
+                break;
+
+            case SequenceStart sequence:
+                ReadNode(frames, sequence, null);
+                frames.Push(new KeyFrame(isMapping: false));
+                break;
+
+            case MappingEnd or SequenceEnd:
+                frames.TryPop(out _);
+                break;
         }
     }
 
     /// <summary>
-    ///     Checks the keys of one mapping and queues its keys and values for the walk.
+    ///     Reads one node of the event stream as an item of the innermost open collection; in key position of a
+    ///     mapping, a scalar key is checked against the keys seen so far.
     /// </summary>
-    /// <param name="mapping">The mapping to check.</param>
-    /// <param name="pending">The nodes still to visit.</param>
-    private static void CheckMapping(YamlMapping mapping, Stack<YamlElement> pending)
+    /// <param name="frames">The open collections, innermost on top.</param>
+    /// <param name="node">The event of the node (a scalar, an alias, or the start of a collection).</param>
+    /// <param name="scalarText">The text of the node when it is a scalar or an alias of one; otherwise null.</param>
+    /// <exception cref="YamlException">The node is a scalar key that its mapping already holds.</exception>
+    private static void ReadNode(Stack<KeyFrame> frames, ParsingEvent node, string? scalarText)
     {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (key, value) in mapping)
+        if (!frames.TryPeek(out var frame) || !frame.IsMapping)
         {
-            if (key is YamlValue { Value: { } text } && !keys.Add(text))
-            {
-                var at = StartOf(key);
-                throw new YamlException(at, at, $"Duplicate key {Shorten(text)}");
-            }
-
-            pending.Push(key);
-            if (value != null)
-            {
-                pending.Push(value);
-            }
+            return;
         }
+
+        // The nodes of a mapping alternate between key and value
+        var isKey = frame.NextIsKey;
+        frame.NextIsKey = !isKey;
+        if (isKey && scalarText != null && !frame.Keys.Add(scalarText))
+        {
+            throw new YamlException(
+                node.Start,
+                node.End,
+                $"Duplicate key {MessageText.Sanitize(scalarText, MessageText.MaxNameLength)}");
+        }
+    }
+
+    /// <summary>
+    ///     The state of one open collection of the event stream.
+    /// </summary>
+    /// <param name="isMapping">True for a mapping; false for a sequence, whose items are never keys.</param>
+    private sealed class KeyFrame(bool isMapping)
+    {
+        /// <summary>Gets a value indicating whether the collection is a mapping.</summary>
+        public bool IsMapping { get; } = isMapping;
+
+        /// <summary>Gets or sets a value indicating whether the next node of a mapping is a key.</summary>
+        public bool NextIsKey { get; set; } = true;
+
+        /// <summary>Gets the ordinal texts of the scalar keys of a mapping seen so far.</summary>
+        public HashSet<string> Keys { get; } = new(StringComparer.Ordinal);
     }
 }
