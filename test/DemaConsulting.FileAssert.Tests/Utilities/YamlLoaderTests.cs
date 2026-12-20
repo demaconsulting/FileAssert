@@ -154,7 +154,24 @@ public class YamlLoaderTests
         var failure = Assert.ThrowsAny<YamlException>(() => YamlLoader.Load(AliasFanOut(), singleDocument: false));
 
         // Assert - the reason names the bound
-        Assert.Contains("100000", failure.Reason, StringComparison.Ordinal);
+        Assert.Contains("100,000", failure.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the alias expansion failure is worded for FileAssert and never advises changing the options
+    ///     of the YAML library, and that it keeps the position of the problem.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_AliasExpansionBeyondLimit_ReasonDoesNotNameSerializerOptions()
+    {
+        // Act
+        var failure = Assert.ThrowsAny<YamlException>(() => YamlLoader.Load(AliasFanOut(), singleDocument: false));
+
+        // Assert
+        Assert.Equal("The aliases of the document expand to more than 100,000 nodes", failure.Reason);
+        Assert.DoesNotContain("YamlSerializerOptions", failure.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("MaxAliasExpansion", failure.Reason, StringComparison.Ordinal);
+        Assert.StartsWith("The aliases of the document expand to more than 100,000 nodes (line ", YamlLoader.Describe(failure), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -183,6 +200,57 @@ public class YamlLoaderTests
         // Act & Assert
         Assert.ThrowsAny<YamlException>(() => YamlLoader.Load("&a [*a]", singleDocument: false));
         Assert.ThrowsAny<YamlException>(() => YamlLoader.Load("&a {b: *a}", singleDocument: false));
+    }
+
+    /// <summary>
+    ///     Verifies that a collection that is an alias of itself fails the load whichever document holds it, with
+    ///     the position of the alias; here the first document is valid and the self-reference is in a later one.
+    /// </summary>
+    /// <param name="text">A stream whose second document holds a self-referencing alias.</param>
+    /// <param name="line">The expected line of the alias, counting from one.</param>
+    /// <param name="column">The expected column of the alias, counting from one.</param>
+    [Theory]
+    [InlineData("a: 1\n---\n&a [*a]\n", 3, 5)]
+    [InlineData("a: 1\n---\n&a {b: *a}\n", 3, 8)]
+    [InlineData("a: 1\n---\nx:\n  &m\n  k: [1, *m]\n", 5, 10)]
+    public void YamlLoader_Load_SelfReferencingAliasInLaterDocument_ThrowsYamlException(
+        string text, int line, int column)
+    {
+        // Act
+        var failure = Assert.ThrowsAny<YamlException>(() => YamlLoader.Load(text, singleDocument: false));
+
+        // Assert - our wording and the position of the alias
+        Assert.StartsWith("Alias '*", failure.Reason, StringComparison.Ordinal);
+        Assert.EndsWith("refers to the collection that contains it", failure.Reason, StringComparison.Ordinal);
+        Assert.EndsWith($"(line {line}, column {column})", YamlLoader.Describe(failure), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an anchor name that is defined again by an inner scalar is not a self-reference: the alias
+    ///     names the scalar, the latest definition, not the collection that contains it.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_AnchorShadowedByInnerScalar_IsNotSelfReference()
+    {
+        // Act
+        var root = YamlLoader.Load("&a [&a x, *a]", singleDocument: false);
+
+        // Assert
+        Assert.Equal(2, Assert.IsType<YamlSequence>(root).Count);
+    }
+
+    /// <summary>
+    ///     Verifies that an alias of a collection that has ended is not a self-reference, even when the alias
+    ///     follows it inside another collection.
+    /// </summary>
+    [Fact]
+    public void YamlLoader_Load_AliasOfClosedCollection_IsNotSelfReference()
+    {
+        // Act
+        var root = YamlLoader.Load("[&a [1], [*a], {k: *a}]", singleDocument: false);
+
+        // Assert
+        Assert.Equal(3, Assert.IsType<YamlSequence>(root).Count);
     }
 
     /// <summary>

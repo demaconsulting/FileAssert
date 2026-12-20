@@ -2250,7 +2250,7 @@ public class FileAssertConfigSchemaTests
 
         // Act & Assert
         var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(text.ToString()));
-        Assert.Contains("100000", exception.Reason, StringComparison.Ordinal);
+        Assert.Contains("100,000", exception.Reason, StringComparison.Ordinal);
     }
 
     /// <summary>

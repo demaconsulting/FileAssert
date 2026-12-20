@@ -718,7 +718,7 @@ public sealed class FileAssertYamlAssertTests
         // Assert - one failure that names the bound
         var error = Assert.Single(errors);
         Assert.Contains("could not be parsed as a YAML document: ", error, StringComparison.Ordinal);
-        Assert.Contains("100000", error, StringComparison.Ordinal);
+        Assert.Contains("100,000", error, StringComparison.Ordinal);
     }
 
     /// <summary>
