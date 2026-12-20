@@ -63,14 +63,15 @@ Import-Module (Join-Path $PSScriptRoot 'scripts/ProjectScripts.psm1') -Force
 # ==============================================================================
 
 $checks = [ordered]@{
-    yamllint    = @{ Title = 'YAML';             Skip = 'no YAML files changed' }
-    textlint    = @{ Title = 'spelling';         Skip = 'no spell-checked files changed' }
-    lintmark    = @{ Title = 'markdown';         Skip = 'no Markdown files changed' }
-    reqstream   = @{ Title = 'reqstream';        Skip = 'no requirements files changed' }
-    versionmark = @{ Title = 'versionmark';      Skip = '.versionmark.yaml not changed' }
-    reviewmark  = @{ Title = 'reviewmark';       Skip = 'no reviewed files changed' }
-    sysml2tools = @{ Title = 'sysml2tools';      Skip = 'no SysML2 model files changed' }
-    format      = @{ Title = 'dotnet format';    Skip = 'no C# or project files changed' }
+    yamllint      = @{ Title = 'YAML';                Skip = 'no YAML files changed' }
+    textlint      = @{ Title = 'spelling';            Skip = 'no spell-checked files changed' }
+    lintmark      = @{ Title = 'markdown';            Skip = 'no Markdown files changed' }
+    reqstream     = @{ Title = 'reqstream';           Skip = 'no requirements files changed' }
+    versionmark   = @{ Title = 'versionmark';         Skip = '.versionmark.yaml not changed' }
+    reviewmark    = @{ Title = 'reviewmark';          Skip = 'no reviewed files changed' }
+    sysml2tools   = @{ Title = 'sysml2tools';         Skip = 'no SysML2 model files changed' }
+    format        = @{ Title = 'dotnet format';       Skip = 'no C# or project files changed' }
+    'stable-deps' = @{ Title = 'stable dependencies'; Skip = 'no project or props files under src changed' }
 }
 
 # ==============================================================================
@@ -160,6 +161,10 @@ if ($Changed) {
 
         # [PROJECT-SPECIFIC] Add input filters for repository-specific checks here.
 
+        # Stable dependencies: the project and props files of the shipped projects under src, and the
+        # Directory.Build / Directory.Packages files anywhere above them that can supply a version
+        $inputsChanged['stable-deps'] = Test-AnyMatch $files '^src/.*\.(csproj|props|targets)$|(^|/)Directory\.(Build|Packages)\.(props|targets)$'
+
         # A change to this script or the shared module changes the selection logic itself, so every selected
         # check runs over the whole repository (no input filter could say what it affects)
         if (Test-AnyMatch $files '^(lint\.ps1|scripts/ProjectScripts\.psm1)$') {
@@ -246,6 +251,103 @@ if ($run.lintmark) {
 }
 
 # [PROJECT-SPECIFIC] Add additional lint checks here.
+
+# --- STABLE DEPENDENCIES SECTION ---
+# A shipped project (every project under src) must not link a pre-release package into the released tool: a
+# PackageReference that is not PrivateAssets="all" (attribute or child element) is a runtime dependency, and its
+# version, from the project, a Directory.Build.props, or Directory.Packages.props, must not contain '-'. Build-only
+# packages (PrivateAssets="all") and the test and fuzz projects are not checked: they may use pre-releases.
+# The check reads the project files as XML, ignores Condition attributes (so it can only over-report), and expands
+# $(Property) values from the project and its Directory.Build.props files.
+function Get-PrereleaseRuntimePackage {
+    param([string]$Root)
+
+    $rootFull = (Resolve-Path $Root).Path.TrimEnd('\', '/')
+    $srcDir = Join-Path $rootFull 'src'
+    if (-not (Test-Path $srcDir)) { return }
+
+    $projects = Get-ChildItem -Path $srcDir -Recurse -Filter '*.csproj' -File |
+        Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
+    foreach ($project in $projects) {
+        # The implicitly imported files, outermost folder first, then the project, then the .targets files
+        $dirs = [System.Collections.Generic.List[string]]::new()
+        $dir = $project.Directory.FullName.TrimEnd('\', '/')
+        while ($true) {
+            $dirs.Insert(0, $dir)
+            $parent = Split-Path $dir -Parent
+            if ($dir -eq $rootFull -or -not $parent -or $parent -eq $dir) { break }
+            $dir = $parent
+        }
+        $files = @()
+        foreach ($d in $dirs) {
+            foreach ($name in 'Directory.Build.props', 'Directory.Packages.props') {
+                if (Test-Path (Join-Path $d $name)) { $files += (Join-Path $d $name) }
+            }
+        }
+        $files += $project.FullName
+        foreach ($d in $dirs) {
+            if (Test-Path (Join-Path $d 'Directory.Build.targets')) { $files += (Join-Path $d 'Directory.Build.targets') }
+        }
+
+        # Read the properties, the central versions, and the package references of every file
+        $properties = @{}
+        $central = @{}
+        $references = @()
+        foreach ($file in $files) {
+            $xml = [xml](Get-Content -Raw -LiteralPath $file)
+            foreach ($node in $xml.SelectNodes('//PropertyGroup/*')) { $properties[$node.LocalName] = $node.InnerText.Trim() }
+            foreach ($node in $xml.SelectNodes('//PackageVersion')) {
+                $id = $node.GetAttribute('Include')
+                if (-not $id) { $id = $node.GetAttribute('Update') }
+                $version = $node.GetAttribute('Version')
+                if (-not $version -and $node.SelectSingleNode('Version')) { $version = $node.SelectSingleNode('Version').InnerText.Trim() }
+                if ($id -and $version) { $central[$id] = $version }
+            }
+            foreach ($node in $xml.SelectNodes('//PackageReference[@Include]')) { $references += $node }
+        }
+        $expand = {
+            param([string]$Text)
+            for ($i = 0; $i -lt 8 -and $Text -match '\$\((\w+)\)'; $i++) {
+                $Text = [regex]::Replace($Text, '\$\((\w+)\)', { param($m) if ($properties.ContainsKey($m.Groups[1].Value)) { $properties[$m.Groups[1].Value] } else { $m.Value } })
+            }
+            $Text
+        }
+        $metadata = {
+            param($Node, [string]$Name)
+            $value = $Node.GetAttribute($Name)
+            if (-not $value -and $Node.SelectSingleNode($Name)) { $value = $Node.SelectSingleNode($Name).InnerText.Trim() }
+            $value
+        }
+
+        foreach ($reference in $references) {
+            $id = $reference.GetAttribute('Include')
+            $private = & $expand (& $metadata $reference 'PrivateAssets')
+            if (@($private -split ';' | ForEach-Object { $_.Trim() }) -contains 'all') { continue }
+            $version = & $metadata $reference 'VersionOverride'
+            if (-not $version) { $version = & $metadata $reference 'Version' }
+            if (-not $version -and $central.ContainsKey($id)) { $version = $central[$id] }
+            if (-not $version) { continue }
+            $version = & $expand $version
+            $display = $project.FullName.Substring($rootFull.Length + 1).Replace('\', '/')
+            if ($version -match '\$\(') {
+                [pscustomobject]@{ Project = $display; Package = $id; Version = $version; Problem = 'its version cannot be resolved' }
+            } elseif ($version -match '-') {
+                [pscustomobject]@{ Project = $display; Package = $id; Version = $version; Problem = 'it is a pre-release' }
+            }
+        }
+    }
+}
+
+if ($run['stable-deps']) {
+    Write-Host "Linting: stable dependencies..."
+    foreach ($finding in @(Get-PrereleaseRuntimePackage -Root $PSScriptRoot)) {
+        Write-Host ("Error: project '{0}' links package '{1}' version '{2}' as a runtime dependency, but {3}; " -f $finding.Project, $finding.Package, $finding.Version, $finding.Problem) -NoNewline
+        Write-Host 'a shipped dependency must be a stable version (mark a build-only package PrivateAssets="all").'
+        $lintError = $true
+    }
+} else {
+    Write-Skipped 'stable-deps'
+}
 
 # --- DOTNET LINTING SECTION ---
 # Runs compliance tools: reqstream, versionmark, reviewmark, sysml2tools.

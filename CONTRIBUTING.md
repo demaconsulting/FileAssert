@@ -294,6 +294,10 @@ pwsh ./fix.ps1 -All
 pwsh ./lint.ps1 -All
 ```
 
+The `stable-deps` check (`pwsh ./lint.ps1 -Check stable-deps`) fails when a project under `src` links a pre-release
+package as a runtime dependency: shipped dependencies must be stable versions. Build-only packages marked
+`PrivateAssets="all"`, and the test and fuzz projects, may use pre-releases.
+
 ### 3. Code Coverage
 
 Maintain or improve code coverage. Use the `--collect "XPlat Code Coverage"` option when running tests.
