@@ -44,6 +44,7 @@ jobs:
     outputs:
       targets: ${{ steps.plan.outputs.targets }}
       minutes: ${{ steps.plan.outputs.minutes }}
+      timeout_minutes: ${{ steps.plan.outputs.timeout_minutes }}
     steps:
       - name: Select targets and duration
         id: plan
@@ -64,6 +65,8 @@ jobs:
           $json = ConvertTo-Json -InputObject @($targets) -Compress
           "targets=$json" | Add-Content $env:GITHUB_OUTPUT
           "minutes=$minutes" | Add-Content $env:GITHUB_OUTPUT
+          # Actions expressions have no arithmetic, so the job timeout (fuzzing time plus 20 minutes of overhead) is computed here
+          "timeout_minutes=$($minutes + 20)" | Add-Content $env:GITHUB_OUTPUT
           Write-Host "Fuzzing $json for $minutes minutes each"
 
   # Fuzzes one target per job so that the targets run in parallel and one failing target does not stop the others.
@@ -72,7 +75,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     # The fuzzing time plus the build, the instrumentation, and the driver download
-    timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) + 20 }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout_minutes) }}
     permissions:
       contents: read
     strategy:
