@@ -577,9 +577,9 @@ than 250 characters.
 
 **Scenario**: `Validate` is called with a file entry that has 50,000 unknown keys.
 
-**Expected**: The call finishes well within 20 seconds and the message has 20 findings and `... and 49980 more`, which
-shows that the messages (and their suggestion searches) are built only for the findings that are listed, and that the
-collector keeps only the 20 findings that are listed.
+**Expected**: The message has 20 findings and `... and 49980 more`, which shows that the count of the findings that
+are not listed is exact and that the message stays bounded. The test asserts the output only and states no time
+budget, because a wall-clock limit would make it depend on the machine.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
 

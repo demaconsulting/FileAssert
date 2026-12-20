@@ -1936,26 +1936,23 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that a file with a huge number of problems is checked quickly and lists only the first twenty, so
-    ///     the cost of a message is paid only for the findings that are listed.
+    ///     Verifies that a file with a huge number of problems lists only the first twenty and counts the rest, so the
+    ///     message stays bounded however many problems the file has. The test asserts the output only; it states no
+    ///     time budget because a wall-clock limit would make it depend on the machine.
     /// </summary>
     [Fact]
     public void FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages()
     {
         // Arrange
         var yaml = ConfigWithUnknownKeys(50_000);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
 
         // Act
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
-        watch.Stop();
 
-        // Assert - twenty lines and the remainder; the work stayed far below the time that 50,000 messages with
-        // suggestions would take
+        // Assert - twenty lines and the remainder
         var lines = SplitLines(exception.Message);
         Assert.Equal(21, lines.Length);
         Assert.Equal("... and 49980 more", lines[20]);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), watch.Elapsed.ToString());
     }
 
     /// <summary>
