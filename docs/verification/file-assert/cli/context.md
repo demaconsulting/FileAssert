@@ -115,6 +115,16 @@ with a test message.
 **Expected**: The `ArgumentException` message is exactly `Unsupported argument '--unknown'`, with
 no `(Parameter 'args')` suffix.
 
+##### Context_Create_OversizedUnknownArgument_MessageIsBounded
+
+**Scenario**: `Context.Create` is called with an unknown option of 400 characters.
+
+**Expected**: The `ArgumentException` message is `Unsupported argument '<first 200 characters>...'`.
+
+**Boundary / error path**: An argument longer than the display bound.
+
+**Requirement coverage**: `FileAssert-Context-EscapedArgument`.
+
 ##### Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
 
 **Scenario**: `Context.Create` is called with an option that holds a line feed, an escape character, and a right-to-left

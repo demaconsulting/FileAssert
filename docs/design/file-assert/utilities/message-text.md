@@ -26,6 +26,7 @@ A static class of pure functions; it holds no state and is safe for concurrent u
 | :------- | :---- | :------ |
 | `MaxNameLength` | 80 | Length bound for names echoed in a message: a field name, a key, an entry name. |
 | `MaxTextLength` | 200 | Length bound for exception or issue text echoed in a message. |
+| `MaxPathLength` | 512 | Length bound for a file path echoed in a message. |
 | `MaxListedItems` | 5 | Number of items a message lists before it summarizes the rest as `and N more`. |
 
 ##### Escape Method

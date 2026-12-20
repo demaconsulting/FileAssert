@@ -72,18 +72,20 @@ to `context` and, on the first `WriteError` or `WriteUnexpectedError` of this ru
 once with the failure header: `Test '<name>' failed` when `Description` is null, and
 `Test '<name>' failed - description: <description>` when it is not, where every run of whitespace in the description,
 including line breaks, is collapsed to one space (split on whitespace and joined with single spaces, with no regular
-expression). The name and the collapsed description are then passed through `MessageText.Escape`: whitespace has already
-folded, so what remains are the other control characters (an ANSI escape sequence, a null), the line and paragraph
-separators that are not whitespace, and the bidirectional controls, each written as `\uXXXX`. The header is therefore
-always one line that is safe for a terminal and a log. (The name check of the configuration refuses line breaks and
-control characters of the C0 and C1 ranges but not bidirectional controls, so the name is escaped as well.) The messages
-that name the test or its entries (`Test '<name>' pattern '<pattern>' failed unexpectedly` and the messages of `Create`)
-escape the name and the pattern in the same way. The wrapper is needed because the test cannot know that it has failed
-before its first error is reported. A passing test writes no header, the header does not depend on the description (only
-its text does), and every error message is forwarded unchanged. Errors reported by individual file assertions accumulate
-in the context and do not stop subsequent assertions from running. An exception that escapes the checks of one file
-entry is the outermost tier of the failure containment: it is caught and written as
-`Test '<name>' pattern '<pattern>' failed unexpectedly: <Type>: <Message>` (the text is
+expression). The name and the collapsed description are then passed through `MessageText.Sanitize`, each bounded to 200
+characters after the fold (so the bound counts the one-line text that is shown, and a longer text ends with `...`):
+whitespace has already folded, so what remains are the other control characters (an ANSI escape sequence, a null), the
+line and paragraph separators that are not whitespace, and the bidirectional controls, each written as `\uXXXX`. The
+header is therefore always one line that is safe for a terminal and a log. (The name check of the configuration refuses
+line breaks and control characters of the C0 and C1 ranges but not bidirectional controls, so the name is escaped as
+well.) The messages that name the test or its entries (`Test '<name>' pattern '<pattern>' failed unexpectedly` and the
+messages of `Create`) escape and bound the name and the pattern in the same way; the name, the description, and the
+pattern keep their full value for filtering and matching, and only what is displayed is bounded. The wrapper is needed
+because the test cannot know that it has failed before its first error is reported. A passing test writes no header, the
+header does not depend on the description (only its text does), and every error message is forwarded unchanged. Errors
+reported by individual file assertions accumulate in the context and do not stop subsequent assertions from running. An
+exception that escapes the checks of one file entry is the outermost tier of the failure containment: it is caught and
+written as `Test '<name>' pattern '<pattern>' failed unexpectedly: <Type>: <Message>` (the text is
 `FileAssertFile.UnexpectedFailureMarker`), which fails the test, and the next file entry still runs. Passing a null
 `context` or null `basePath` throws `ArgumentNullException`.
 

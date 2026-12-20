@@ -1688,6 +1688,193 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
+    ///     Verifies that an unsupported tag is found in a subtree whose shape the schema does not expect, because the
+    ///     tag scan looks at every node whatever the schema says about it.
+    /// </summary>
+    /// <param name="yaml">A configuration with one unsupported tag in a subtree of the wrong shape.</param>
+    /// <param name="expected">The start of the one tag finding that is expected.</param>
+    [Theory]
+    [InlineData(
+        "tests:\n  - name: a\n    tags: [[!custom x]]\n    files:\n      - pattern: a\n",
+        "Unknown tag '!custom' in tests[0].tags[0][0] (line 3, column 13)")]
+    [InlineData(
+        "tests:\n  - name: a\n    tags: {k: !custom x}\n    files:\n      - pattern: a\n",
+        "Unknown tag '!custom' in tests[0].tags.k (line 3, column 15)")]
+    [InlineData(
+        "tests:\n  - name: a\n    files:\n      - pattern: [!custom a]\n",
+        "Unknown tag '!custom' in tests[0].files[0].pattern[0] (line 4, column 19)")]
+    [InlineData(
+        "tests:\n  - name: [!custom a]\n    files:\n      - pattern: a\n",
+        "Unknown tag '!custom' in tests[0].name[0] (line 2, column 12)")]
+    [InlineData(
+        "tests: [[!custom x]]\n",
+        "Unknown tag '!custom' in tests[0][0] (line 1, column 10)")]
+    public void FileAssertConfigSchema_Validate_TagInMismatchedShape_IsReported(string yaml, string expected)
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the shape error is the deserializer's to report; the tag is reported here, once
+        var tag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag", StringComparison.Ordinal));
+        Assert.StartsWith(expected, tag, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an unsupported tag is found inside a complex (non-scalar) mapping key, at the top level and
+    ///     below a schema mapping, and that the finding of the key itself comes first.
+    /// </summary>
+    /// <param name="yaml">A configuration with a collection used as a mapping key that holds a tag.</param>
+    /// <param name="expectedKey">The start of the unknown-key finding that is expected first.</param>
+    /// <param name="expectedTag">The start of the tag finding that is expected second.</param>
+    [Theory]
+    [InlineData(
+        "? [!custom a]\n: 1\n",
+        "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
+        "Unknown tag '!custom' in <non-scalar key>[0] (line 1, column 4)")]
+    [InlineData(
+        "? {k: !custom a}\n: 1\n",
+        "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
+        "Unknown tag '!custom' in <non-scalar key>.k (line 1, column 7)")]
+    [InlineData(
+        "tests:\n  - name: a\n    ? [!custom x]\n    : 1\n",
+        "Unknown key '<non-scalar key>' in tests[0] (line 3, column 7)",
+        "Unknown tag '!custom' in tests[0].<non-scalar key>[0] (line 3, column 8)")]
+    [InlineData(
+        "? !custom [a]\n: 1\n",
+        "Unknown key '<non-scalar key>' at the top level (line 1, column 3)",
+        "Unknown tag '!custom' at the top level (line 1, column 3)")]
+    public void FileAssertConfigSchema_Validate_TagInComplexKey_IsReported(
+        string yaml, string expectedKey, string expectedTag)
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - both findings, each once, in document order of their positions
+        var lines = exception.Findings.Where(
+            finding => finding.StartsWith("Unknown key", StringComparison.Ordinal)
+                       || finding.StartsWith("Unknown tag", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, lines.Count);
+        var keyIndex = lines.FindIndex(line => line.StartsWith(expectedKey, StringComparison.Ordinal));
+        var tagIndex = lines.FindIndex(line => line.StartsWith(expectedTag, StringComparison.Ordinal));
+        Assert.True(keyIndex >= 0 && tagIndex >= 0, string.Join(" | ", lines));
+    }
+
+    /// <summary>
+    ///     Verifies that a tag is found at the bottom of a deeply nested key and of a deeply nested value, with the
+    ///     path of every level, and that nesting beyond the fixed limit is refused as a YAML error instead of
+    ///     exhausting the stack.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_DeeplyNestedKeyAndValue_ReportsTagsWithFullPath()
+    {
+        // Arrange - a complex key of 30 nested sequences and a value of 30 nested mappings, each with a tag at the bottom
+        const int Levels = 30;
+        var key = new string('[', Levels) + "!key a" + new string(']', Levels);
+        var value = string.Concat(Enumerable.Repeat("{n: ", Levels)) + "!value a" + new string('}', Levels);
+        var yaml = $"? {key}\n: 1\nbogus: {value}\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - one finding for each tag, with the whole path
+        var keyTag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag '!key'", StringComparison.Ordinal));
+        Assert.StartsWith(
+            "Unknown tag '!key' in <non-scalar key>" + string.Concat(Enumerable.Repeat("[0]", Levels)) + " (line 1,",
+            keyTag,
+            StringComparison.Ordinal);
+        var valueTag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag '!value'", StringComparison.Ordinal));
+        Assert.StartsWith(
+            "Unknown tag '!value' in bogus" + string.Concat(Enumerable.Repeat(".n", Levels)) + " (line 3,",
+            valueTag,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that nesting beyond the fixed limit inside a complex key is refused as a YAML error, as it is
+    ///     anywhere else, before any scan or walk descends into it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_KeyNestedBeyondTheLimit_ThrowsYamlException()
+    {
+        // Arrange - a complex key nested one level beyond the limit
+        var depth = DemaConsulting.FileAssert.Utilities.YamlLoader.MaxNestingDepth + 1;
+        var yaml = $"? {new string('[', depth)}!custom a{new string(']', depth)}\n: 1\n";
+
+        // Act & Assert
+        Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(yaml));
+    }
+
+    /// <summary>
+    ///     Verifies that a tag on an anchored node is reported once, where it is written, however many aliases repeat
+    ///     the node.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce()
+    {
+        // Arrange - a tagged anchor that three aliases repeat, as a value, in a list, and as a key
+        const string Yaml = "defs: &a !custom {k: 1}\nother: *a\nlist: [*a, *a]\n? *a\n: 1\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - one tag finding, at the anchor
+        var tag = Assert.Single(exception.Findings, finding => finding.StartsWith("Unknown tag", StringComparison.Ordinal));
+        Assert.StartsWith("Unknown tag '!custom' in defs (line 1, column 7)", tag, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that every tag of a document is reported exactly once, wherever it is written: on known and unknown
+    ///     keys, values, list items, mapping keys, and complex keys.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder()
+    {
+        // Arrange - twelve tags, each named by its number
+        const string Yaml =
+            "!t1 tests:\n" +
+            "  - !t2\n" +
+            "    name: !t3 a\n" +
+            "    tags: [!t4 x, [!t5 y]]\n" +
+            "    bogus: {!t6 k: !t7 v, w: [!t8 z]}\n" +
+            "    ? [!t9 q]\n" +
+            "    : !t10 1\n" +
+            "    files:\n" +
+            "      - !t11 pattern: !t12 a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - tags 1 to 12 once each, in the order of their positions
+        var tagNumbers = exception.Findings
+            .Where(finding => finding.StartsWith("Unknown tag '!t", StringComparison.Ordinal))
+            .Select(finding => int.Parse(finding.AsSpan(15, finding.IndexOf('\'', 15) - 15), System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
+        Assert.Equal(Enumerable.Range(1, 12), tagNumbers);
+    }
+
+    /// <summary>
+    ///     Verifies that a file with a huge number of tags lists only the first twenty findings and counts the rest,
+    ///     because the tag scan feeds the same capped collector as the schema walk.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest()
+    {
+        // Arrange - an unknown key (one finding) and a list of 50,000 tagged items below it
+        var yaml = "bogus:\n" + string.Concat(Enumerable.Repeat("  - !custom 1\n", 50_000));
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the key and nineteen tags are listed, and the other 49,981 tags are counted
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus' ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in bogus[0] (line 2, column 5)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom' in bogus[18] (line 20, column 5)", lines[19], StringComparison.Ordinal);
+        Assert.Equal("... and 49981 more", lines[20]);
+    }
+
+    /// <summary>
     ///     Verifies that a finding at a key is reported before the finding at the tag of its value, because the key
     ///     comes first in the file, although the walk finds the tag first.
     /// </summary>

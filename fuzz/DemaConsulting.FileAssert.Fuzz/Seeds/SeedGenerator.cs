@@ -140,6 +140,10 @@ internal static class SeedGenerator
             "bogus: !custom\n  inner: !other x\n  list:\n    - !third y\ntests:\n  - name: tagged\n    files:\n      - pattern: \"*.txt\"\n        pdf: !custom {}\n");
         yield return FromText(
             "config",
+            "tags-in-complex-keys-and-shapes",
+            "? [!custom a, {k: !other b}]\n: &anchor !third {x: 1}\nalias: *anchor\ntests:\n  - name: shapes\n    tags: [[!custom x], {y: !other z}]\n    ? !key [!deep {n: !leaf v}]\n    : 1\n    files:\n      - pattern: [!custom \"*.txt\"]\n");
+        yield return FromText(
+            "config",
             "name-multi-line",
             "tests:\n  - name: |\n      first line\n      second line\n    files:\n      - pattern: \"*.txt\"\n  - name: \"tab\\there\\u2028and separator\"\n    files:\n      - pattern: \"*.md\"\n");
         yield return FromText(

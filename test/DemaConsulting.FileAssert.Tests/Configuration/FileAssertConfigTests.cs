@@ -417,6 +417,55 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
+    ///     Verifies that an oversized filter is cut with the ellipsis in the error that reports it, while a filter
+    ///     of the same length still selects the test it names in full.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue()
+    {
+        // Arrange - a test whose name has 300 characters, and a filter that is the name with one letter changed
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("alpha.txt"), "alpha content");
+        var name = new string('n', 300);
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(configPath, $"""
+            tests:
+              - name: "{name}"
+                files:
+                  - pattern: "alpha.txt"
+                    count: 1
+            """);
+
+        // Act
+        var (missExit, missLog) = RunWithFilters(configPath, [new string('n', 299) + "x"]);
+        var (hitExit, hitLog) = RunWithFilters(configPath, [name]);
+
+        // Assert - the miss shows the first 200 characters and the ellipsis; the exact full name selects the test
+        Assert.Equal(1, missExit);
+        Assert.Contains($"Error: no test matches '{new string('n', MessageText.MaxTextLength)}...'", missLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('n', MessageText.MaxTextLength + 1), missLog, StringComparison.Ordinal);
+        Assert.Equal(0, hitExit);
+        Assert.DoesNotContain("no test matches", hitLog, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the path of a missing configuration file is cut with the ellipsis when it is very long.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded()
+    {
+        // Arrange - a path of more than the path bound, which names no file
+        using var tempDir = new TemporaryDirectory();
+        var path = Path.Combine(tempDir.DirectoryPath, string.Join('/', Enumerable.Repeat(new string('d', 100), 7)), "missing.yaml");
+
+        // Act
+        var exception = Assert.Throws<FileNotFoundException>(() => FileAssertConfig.ReadFromFile(path));
+
+        // Assert
+        Assert.Equal($"Configuration file not found: {path[..MessageText.MaxPathLength]}...", exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that Run still writes the results file when a filter selects no test.
     /// </summary>
     [Fact]

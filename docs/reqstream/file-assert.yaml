@@ -1002,6 +1002,8 @@ sections:
           - IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine
           - IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped
           - IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped
+          - IntegrationTest_FailingTestWithOversizedNameDescriptionAndPattern_MessagesAreBounded
+          - IntegrationTest_MissingConfigFileWithVeryLongPath_ErrorIsBounded
 
       - id: FileAssert-System-HostileInputSafety
         title: |

@@ -134,16 +134,19 @@ sections:
 
               - id: FileAssert-FileAssertConfig-EscapedCommandLineText
                 title: |
-                  The FileAssertConfig class shall escape, with the shared MessageText class, a filter that
+                  The FileAssertConfig class shall escape and bound, with the shared MessageText class, a filter that
                   selects no test and the path of a configuration file that does not exist when it names them in
-                  an error, so that the error is one line.
+                  an error, so that the error is one line of bounded length, while filtering uses the full filter.
                 justification: |
                   A filter and a path come from the command line, where a line break or an escape sequence can be
                   written. Echoed as they are, they would start a line of their own in the log or move the
-                  cursor of a terminal. Escaping them keeps the error one readable line.
+                  cursor of a terminal, or flood the log with a very long value. Escaping and bounding them keeps the error one
+                  short readable line.
                 tests:
                   - FileAssertConfig_Run_FilterWithControlCharacters_ErrorEscapesIt
                   - FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath
+                  - FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue
+                  - FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded
 
               - id: FileAssert-FileAssertConfig-ResultsTrx
                 title: |

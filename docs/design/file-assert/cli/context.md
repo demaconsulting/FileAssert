@@ -78,9 +78,11 @@ The private nested class `ArgumentParser` processes each argument in order:
   accepted.
 - The `--depth` argument additionally validates that the value is an integer between 1 and 6.
 - Unknown flag arguments (starting with `-`) throw `ArgumentException` ("Unsupported argument '{arg}'"); the argument
-  comes from the command line, so it is escaped by `MessageText.Escape` (a line break, an escape character, or a
-  bidirectional control is written as `\n` or `\uXXXX`). The path of a log file that cannot be opened is escaped in its
-  message in the same way.
+  comes from the command line, so it is escaped and bounded to 200 characters by `MessageText.Sanitize` (a line break,
+  an escape character, or a bidirectional control is written as `\n` or `\uXXXX`, and a longer text ends with `...`).
+  The path of a log file that cannot be opened is escaped in its message in the same way and bounded to
+  `MessageText.MaxPathLength` (512) characters. Only the message is bounded; the argument itself is used as it was
+  given.
 - All other arguments are accumulated in the `Filters` list.
 - Every `ArgumentException` is created without a parameter name, so its message is exactly the text
   above with no `(Parameter 'args')` suffix when `Program` prints it.

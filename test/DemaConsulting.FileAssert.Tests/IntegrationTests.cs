@@ -1408,6 +1408,65 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that an oversized test name, description, and pattern from the configuration are cut with the ellipsis
+    ///     in the failure header and in the error line on the console and in the log, and that the full name given as a
+    ///     filter still selects the test.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingTestWithOversizedNameDescriptionAndPattern_MessagesAreBounded()
+    {
+        // Arrange: a test whose name has 250 characters, whose description folds to 499 characters, and whose pattern has 256
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        var name = new string('n', 250);
+        var description = string.Join(' ', Enumerable.Repeat("word", 100));
+        var pattern = new string('q', 250) + "*.none";
+        File.WriteAllText(
+            configPath,
+            $"tests:\n  - name: \"{name}\"\n    description: \"{description}\"\n    files:\n      - pattern: \"{pattern}\"\n");
+        var shownName = name[..200] + "...";
+        var header = $"Test '{shownName}' failed - description: {description[..200]}...";
+        var error = $"Error: pattern '{pattern[..200]}...' in test '{shownName}' matched no files";
+
+        // Act: run all tests, then run only the test selected by its full name
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+        var filteredExit = Runner.Run(out var filteredOutput, "dotnet", _dllPath, "--config", configPath, name);
+
+        // Assert: the header and the error show the bounded text on the console and in the log
+        Assert.Equal(1, exitCode);
+        Assert.Contains(header, output);
+        Assert.Contains(error, output);
+        Assert.Contains(ReadLogLines(logFile), line => line == header);
+        Assert.Contains(ReadLogLines(logFile), line => line == error);
+        Assert.DoesNotContain(new string('n', 201), output);
+
+        // The full name selects the test (it runs and fails), so matching did not use the bounded text
+        Assert.Equal(1, filteredExit);
+        Assert.Contains(header, filteredOutput);
+        Assert.DoesNotContain("no test matches", filteredOutput);
+    }
+
+    /// <summary>
+    ///     Test that an explicit configuration file path that is very long and names no file is cut with the ellipsis
+    ///     in the error.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MissingConfigFileWithVeryLongPath_ErrorIsBounded()
+    {
+        // Arrange: a path of 700 characters that names no file
+        using var tempDir = new TemporaryDirectory();
+        var path = tempDir.GetFilePath(string.Join('/', Enumerable.Repeat(new string('d', 100), 7)) + "/missing.yaml");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", path);
+
+        // Assert: the first 512 characters of the path and the ellipsis
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"Configuration file not found: '{path[..512]}...'", output);
+    }
+
+    /// <summary>
     ///     Test that an unknown key is reported with its path, its location, and a suggestion.
     /// </summary>
     [Fact]

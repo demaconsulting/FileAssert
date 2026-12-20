@@ -348,6 +348,26 @@ the key cannot forge an `Error:` line.
 
 **Requirement coverage**: `FileAssert-System-EscapedMessages`.
 
+### IntegrationTest_FailingTestWithOversizedNameDescriptionAndPattern_MessagesAreBounded
+
+**Scenario**: A failing test has a 250-character name, a description that folds to 499 characters, and a 256-character
+pattern that matches nothing; the tool is run with `--log`, and then again with the full name as the filter.
+
+**Expected**: Exit code 1; the console and the log hold the header `Test '<first 200 characters>...' failed -
+description: <first 200 characters>...` and the error `Error: pattern '<first 200 characters>...' in test
+'<first 200 characters>...' matched no files` on one line each. The run with the full name as the filter selects the
+test (it runs and fails with the same header) and reports no `no test matches` error.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_MissingConfigFileWithVeryLongPath_ErrorIsBounded
+
+**Scenario**: `--config` names a file by a path of 700 characters that does not exist.
+
+**Expected**: Exit code 1; the error is `Configuration file not found: '<first 512 characters>...'`.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
 ### IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
 
 **Scenario**: The tool is invoked with no arguments from a working directory that has no

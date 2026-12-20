@@ -88,7 +88,7 @@ sections:
           - id: FileAssert-Cli-EscapedArgument
             title: |
               The Cli subsystem shall echo an argument that it rejects with control characters and
-              bidirectional controls escaped, so that the error is one line.
+              bidirectional controls escaped and long text bounded, so that the error is one short line.
             justification: |
               An argument comes from the command line, where a line break or an escape sequence can be
               written, so an error that echoed it as it is would forge a line or disguise itself. Escaping

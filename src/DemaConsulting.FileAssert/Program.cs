@@ -293,14 +293,14 @@ internal static class Program
             if (context.IsConfigFileExplicit)
             {
                 // User explicitly specified a file that cannot be found
-                context.WriteError($"Configuration file not found: '{MessageText.Escape(context.ConfigFile)}'");
+                context.WriteError($"Configuration file not found: '{MessageText.Sanitize(context.ConfigFile, MessageText.MaxPathLength)}'");
             }
             else
             {
                 // No explicit config file; a run that cannot find its configuration checked nothing, so it
                 // is an error, and the message keeps the guidance on how to get started
                 context.WriteError(
-                    $"Error: No configuration file found at '{MessageText.Escape(context.ConfigFile)}'. " +
+                    $"Error: No configuration file found at '{MessageText.Sanitize(context.ConfigFile, MessageText.MaxPathLength)}'. " +
                     "Create a configuration file or specify one with '--config <file>'.");
             }
 

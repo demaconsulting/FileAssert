@@ -107,7 +107,7 @@ internal sealed class FileAssertTest
         }
 
         // Reject a blank description: it would add nothing to the failure header (an absent one is null)
-        var shownName = MessageText.Escape(data.Name);
+        var shownName = MessageText.Sanitize(data.Name);
         if (data.Description != null && string.IsNullOrWhiteSpace(data.Description))
         {
             throw new InvalidOperationException(
@@ -229,7 +229,7 @@ internal sealed class FileAssertTest
             catch (Exception ex)
             {
                 reporter.WriteUnexpectedError(
-                    $"Test '{MessageText.Escape(Name)}' pattern '{MessageText.Escape(file.Pattern)}' " +
+                    $"Test '{MessageText.Sanitize(Name)}' pattern '{MessageText.Sanitize(file.Pattern)}' " +
                     $"{FileAssertFile.UnexpectedFailureMarker}: " +
                     FileAssertFile.Describe(ex));
             }
@@ -243,22 +243,25 @@ internal sealed class FileAssertTest
     ///     <c>Test '{name}' failed</c> when the test has no description; otherwise
     ///     <c>Test '{name}' failed - description: {description}</c>, with every run of whitespace in the description
     ///     (including the line breaks of a multi-line one) collapsed to one space. Any other control character, line
-    ///     or paragraph separator, or bidirectional control in the name or the description is escaped by
-    ///     <see cref="MessageText.Escape"/>, so the header is always one line that is safe for a terminal or a log.
+    ///     or paragraph separator, or bidirectional control in the name or the description is escaped, and the name
+    ///     and the folded one-line description are each cut at <see cref="MessageText.MaxTextLength"/> characters
+    ///     (followed by <c>...</c>) by <see cref="MessageText.Sanitize"/>, so the header is always one bounded line
+    ///     that is safe for a terminal or a log. Only the displayed text is bounded; the name and the description
+    ///     keep their full value for matching and for the results.
     /// </returns>
     private string FormatFailureHeader()
     {
         // Without a description the header names only the test, with no separator or placeholder
-        var shownName = MessageText.Escape(Name);
+        var shownName = MessageText.Sanitize(Name);
         if (Description == null)
         {
             return $"Test '{shownName}' failed";
         }
 
         // Collapse every run of whitespace so a multi-line description stays on one line, then escape what remains
-        // that could disguise or forge output (an escape sequence, a bidirectional control)
+        // that could disguise or forge output (an escape sequence, a bidirectional control) and bound the folded text
         var oneLine = string.Join(' ', Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return $"Test '{shownName}' failed - description: {MessageText.Escape(oneLine)}";
+        return $"Test '{shownName}' failed - description: {MessageText.Sanitize(oneLine)}";
     }
 
     /// <summary>

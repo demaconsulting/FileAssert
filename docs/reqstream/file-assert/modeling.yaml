@@ -73,7 +73,7 @@ sections:
             title: |
               The Modeling subsystem shall echo the text of the configuration that its messages name (the name
               and the description of a test, and a pattern) with control characters and bidirectional controls
-              escaped, so that the failure header and every error line of a failed test are one line, while
+              escaped and long text bounded, so that the failure header and every error line of a failed test are one short line, while
               the whitespace of a description still collapses to single spaces.
             justification: |
               The text of the configuration is written by people, and a quoted scalar can hold an escape

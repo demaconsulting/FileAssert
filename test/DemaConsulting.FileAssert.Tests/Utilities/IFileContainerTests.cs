@@ -160,6 +160,26 @@ public sealed class IFileContainerTests
         Assert.Equal(expectedPath, displayPath);
     }
 
+    /// <summary>
+    ///     Verifies that GetDisplayPath bounds a very long path with the ellipsis marker while the entry itself is
+    ///     still resolved by its full value.
+    /// </summary>
+    [Fact]
+    public void DirectoryFileContainer_GetDisplayPath_VeryLongPath_IsBoundedWithEllipsis()
+    {
+        // Arrange
+        using var tempDir = new TemporaryDirectory();
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+        var entryPath = string.Join('/', Enumerable.Repeat(new string('d', 100), 7)) + "/report.pdf";
+
+        // Act
+        var displayPath = container.GetDisplayPath(entryPath);
+
+        // Assert - the first 512 characters of the full path, then the ellipsis
+        var fullPath = Path.Combine(tempDir.DirectoryPath, entryPath);
+        Assert.Equal(fullPath[..MessageText.MaxPathLength] + "...", displayPath);
+    }
+
     // ---------------------------------------------------------------------------
     // ZipFileContainer tests
     // ---------------------------------------------------------------------------

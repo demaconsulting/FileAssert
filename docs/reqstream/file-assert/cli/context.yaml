@@ -48,13 +48,15 @@ sections:
 
               - id: FileAssert-Context-EscapedArgument
                 title: |
-                  The Context class shall escape, with the shared MessageText class, the unsupported argument
-                  and the log file path that it names in an error.
+                  The Context class shall escape and bound, with the shared MessageText class, the unsupported
+                  argument and the log file path that it names in an error.
                 justification: |
                   An argument and a path come from the command line, where a line break or an escape sequence
-                  can be written. Escaping them keeps the error one line that cannot forge another.
+                  can be written, and that can be very long. Escaping and bounding them keeps the error one short
+                  line that cannot forge another.
                 tests:
                   - Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
+                  - Context_Create_OversizedUnknownArgument_MessageIsBounded
 
               - id: FileAssert-Context-Output
                 title: The Context class shall write output to the console and optionally to a log file.

@@ -58,7 +58,9 @@ Every run of whitespace in a description, including its line breaks, is
 collapsed to a single space, so the header is always one line (example:
 [[#description-run]]). Any other control character or bidirectional control in
 a name or description (an ANSI escape sequence, say) is written as an escape such
-as `\u001B`, so the header is safe to print and to log.
+as `\u001B`, so the header is safe to print and to log. The name and the
+one-line description are each cut at 200 characters and end with `...`; only
+what is shown is cut, and a filter still matches the full name.
 
 ## What the header does not change
 

@@ -250,6 +250,22 @@ public class ContextTests
     }
 
     /// <summary>
+    ///     Test that an unknown argument that is very long is cut with the ellipsis in the message that reports it.
+    /// </summary>
+    [Fact]
+    public void Context_Create_OversizedUnknownArgument_MessageIsBounded()
+    {
+        // Arrange: an option of 400 characters
+        var argument = "--" + new string('x', 398);
+
+        // Act
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create([argument]));
+
+        // Assert: the first 200 characters and the ellipsis
+        Assert.Equal($"Unsupported argument '{argument[..MessageText.MaxTextLength]}...'", exception.Message);
+    }
+
+    /// <summary>
     ///     Test that an option of the tool given in place of the --log value is reported as a missing value.
     /// </summary>
     [Fact]

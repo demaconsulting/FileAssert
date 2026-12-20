@@ -54,7 +54,7 @@ sections:
 
               - id: FileAssert-FileAssertConfigSchema-AllErrors
                 title: |
-                  The FileAssertConfigSchema class shall collect every problem that its walk finds (unknown
+                  The FileAssertConfigSchema class shall collect every problem that its tag scan and its walk find (unknown
                   tag, unknown key, empty section, key with no value, empty value, empty item, test name that
                   is not a single line), in document order (by line, then column, so a key is reported before
                   the tag of its own value), and throw one InvalidOperationException whose message has one line
@@ -62,7 +62,8 @@ sections:
                   syntax error to be reported alone.
                 justification: |
                   Stopping at the first problem makes the user run the tool once for each mistake. The walk is
-                  driven by the node graph, which survives a schema problem, so it can go on and list them all.
+                  driven by the node graph, which survives a schema problem, so it can go on and list them all,
+                  and the tag scan is independent of it, so both feed one collector.
                   The findings are ordered by their position and not by the order in which the walk happens to
                   find them, so the report reads like the file. A syntax error is thrown by the loader before
                   the walk starts, because the parser cannot continue past it. The exception type stays the
@@ -75,6 +76,7 @@ sections:
                   - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
                   - FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder
                   - FileAssertConfigSchema_Validate_BlankValueWithTag_ReportsValueBeforeTag
+                  - FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
                   - FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError
                   - FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine
 
@@ -96,6 +98,7 @@ sections:
                   - FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
                   - FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
                   - FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
+                  - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
 
               - id: FileAssert-FileAssertConfigSchema-EscapedFindings
                 title: |
@@ -280,16 +283,20 @@ sections:
                   carries a tag other than the seven YAML 1.2 Core schema tags (null, bool, int, float, str,
                   seq, and map), on a key, a value, a list item, a mapping, or a sequence, with the tag, its
                   path, and its line and column, in document order, showing no more than the first 64
-                  characters of the tag, and shall accept the Core tags and an untagged node. The value of an
-                  unknown key has no schema, so nothing else in it is checked, but it shall still be scanned and
-                  every tag in it reported.
+                  characters of the tag, and shall accept the Core tags and an untagged node. The tags shall be
+                  found by one pass over every node of the document that is independent of the schema, so that a
+                  tag is reported wherever it stands: below an unknown key (whose value has no schema, so nothing
+                  else in it is checked), in a subtree whose shape the schema does not expect, and inside a
+                  mapping key that is itself a collection, at any depth within the nesting limit. A tagged anchor
+                  shall be reported once, and no tag shall be reported twice.
                 justification: |
                   SharpYaml accepts any tag silently, so a tag such as !custom or !!binary would be ignored and
                   the value it decorates read as plain text, which is not what the author wrote. Rejecting every
                   tag the schema does not know reports the mistake where it is written. The Core tags stay valid
                   because a value written with !!null is an empty value that the schema check must still
-                  recognize. A tag is wrong wherever it stands, so the value of an unknown key is scanned for
-                  tags and the user is not told about them one run later, after removing the key.
+                  recognize. A tag is wrong wherever it stands, so the check does not depend on what the schema
+                  knows about the node: a schema-coupled check misses the tag of a node that the walk does not
+                  reach, and the user would be told about it one run later, after fixing the other findings.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
@@ -300,6 +307,13 @@ sections:
                   - FileAssertConfigSchema_Validate_UnknownKeyWithTaggedValue_ReportsKeyAndEveryTag
                   - FileAssertConfigSchema_Validate_UnknownKeyWithUntaggedValue_ReportsOnlyTheKey
                   - FileAssertConfigSchema_Validate_HugeKeyBelowUnknownKey_PathIsTruncated
+                  - FileAssertConfigSchema_Validate_TagInMismatchedShape_IsReported
+                  - FileAssertConfigSchema_Validate_TagInComplexKey_IsReported
+                  - FileAssertConfigSchema_Validate_DeeplyNestedKeyAndValue_ReportsTagsWithFullPath
+                  - FileAssertConfigSchema_Validate_KeyNestedBeyondTheLimit_ThrowsYamlException
+                  - FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce
+                  - FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
+                  - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
                   - FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
                   - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
 

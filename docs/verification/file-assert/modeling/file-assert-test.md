@@ -298,6 +298,36 @@ way; the error line holds no raw override.
 
 **Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
 
+##### FileAssertTest_Run_OversizedDescription_HeaderIsBoundedOnFoldedText
+
+**Scenario**: A failing test whose description is 100 nine-letter words on separate lines (999 characters when folded).
+
+**Expected**: The header is `Test 'Docs' failed - description: ` followed by the first 200 characters of the folded text
+and `...`; `Description` still holds the full text.
+
+**Boundary / error path**: The bound is applied to the folded one-line text.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+
+##### FileAssertTest_Run_OversizedName_MessagesAreBoundedAndFilterUsesFullName
+
+**Scenario**: A failing test with a 300-character name.
+
+**Expected**: The header is `Test '<first 200 characters>...' failed`, the error line names the test the same way, and
+`MatchesFilter` is true for the full name and false for the shown (bounded) text.
+
+**Boundary / error path**: A name longer than the display bound; matching uses the full value.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+
+##### FileAssertTest_Create_OversizedName_MessageIsBounded
+
+**Scenario**: `FileAssertTest.Create` is called with a 300-character name and a blank description.
+
+**Expected**: The message names the first 200 characters of the name followed by `...`.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+
 ##### FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt
 
 **Scenario**: `FileAssertTest.Create` is called with that name and a blank description.

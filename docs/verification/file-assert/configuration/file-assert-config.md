@@ -134,6 +134,29 @@ selects no test.
 
 **Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
 
+##### FileAssertConfig_Run_OversizedFilter_ErrorIsBoundedAndMatchingUsesFullValue
+
+**Scenario**: A test with a 300-character name is run with a filter that differs from the name in its last character,
+and then with a filter equal to the full name.
+
+**Expected**: The first run reports `Error: no test matches '<first 200 characters>...'` and the log holds no longer run
+of the name; the second run selects the test, so no such error is reported and the exit code is 0.
+
+**Boundary / error path**: A filter longer than the display bound; matching uses the full value.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
+##### FileAssertConfig_ReadFromFile_MissingFileWithVeryLongPath_MessageIsBounded
+
+**Scenario**: `ReadFromFile` is called with a path of more than 700 characters that names no file.
+
+**Expected**: The `FileNotFoundException` message is `Configuration file not found: ` followed by the first
+`MessageText.MaxPathLength` (512) characters of the path and `...`.
+
+**Boundary / error path**: A path longer than the path bound.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
 ##### FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath
 
 **Scenario**: `ReadFromFile` is called with a path that holds an escape character and names no file.

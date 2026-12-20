@@ -109,8 +109,8 @@ The following sequence describes the normal execution path:
 8. Rule violations and parse failures are recorded via `context.WriteError`. The first error of a failed test is
    preceded by one failure header, written by `FileAssertTest.Run` through `context.WriteErrorNote`: `Test '<name>'
    failed`, followed by ` - description: <description>` (collapsed to one line) when the test has a description. The
-   name and the description are escaped by `MessageText.Escape`, so the header is one line that holds no control or
-   bidirectional character. The
+   name and the folded one-line description are each escaped and bounded to 200 characters (with `...` when cut) by
+   `MessageText.Sanitize`, so the header is one bounded line that holds no control or bidirectional character. The
    header is not an error, so it does not count and does not change the exit code; it is written once per failed test
    and never for a passing test. A condition that does
    not fail the file, such as a PDF page with too much text to analyze fully, is reported via

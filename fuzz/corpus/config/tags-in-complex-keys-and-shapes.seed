@@ -1,0 +1,10 @@
+? [!custom a, {k: !other b}]
+: &anchor !third {x: 1}
+alias: *anchor
+tests:
+  - name: shapes
+    tags: [[!custom x], {y: !other z}]
+    ? !key [!deep {n: !leaf v}]
+    : 1
+    files:
+      - pattern: [!custom "*.txt"]

@@ -584,6 +584,84 @@ public class FileAssertTestTests
     }
 
     /// <summary>
+    ///     Verifies that an oversized description is cut in the header on the folded one-line text and marked with the
+    ///     ellipsis, while the test keeps the full description.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_OversizedDescription_HeaderIsBoundedOnFoldedText()
+    {
+        // Arrange - a description of 100 nine-letter words on separate lines, which fold to 999 characters
+        using var tempDir = new TemporaryDirectory();
+        var description = string.Join("\n", Enumerable.Repeat("abcdefghi", 100));
+        var folded = string.Join(' ', Enumerable.Repeat("abcdefghi", 100));
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = description,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the bound counts the folded text (a fold from the raw text would end elsewhere), and the full value is kept
+        Assert.Equal(
+            ("note", $"Test 'Docs' failed - description: {folded[..MessageText.MaxTextLength]}..."),
+            context.Events[0]);
+        Assert.Equal(description, test.Description);
+    }
+
+    /// <summary>
+    ///     Verifies that an oversized test name is cut in the header and in the error lines that name the test, while
+    ///     filtering still matches the full name.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_OversizedName_MessagesAreBoundedAndFilterUsesFullName()
+    {
+        // Arrange - a name of 300 characters and an entry that matches nothing
+        using var tempDir = new TemporaryDirectory();
+        var name = new string('n', 300);
+        var shown = new string('n', MessageText.MaxTextLength) + "...";
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = name,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header and the error line show the bounded name; the full name still matches a filter
+        Assert.Equal(("note", $"Test '{shown}' failed"), context.Events[0]);
+        Assert.Contains($"in test '{shown}' matched no files", context.Events[1].Message, StringComparison.Ordinal);
+        Assert.Equal(name, test.Name);
+        Assert.True(test.MatchesFilter([name]));
+        Assert.False(test.MatchesFilter([shown]));
+    }
+
+    /// <summary>
+    ///     Verifies that the name of a test is cut in the message that rejects the test.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_OversizedName_MessageIsBounded()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = new string('n', 300),
+            Description = " ",
+            Files = [new FileAssertFileData { Pattern = "a" }]
+        }));
+
+        // Assert
+        Assert.Equal(
+            $"Test '{new string('n', MessageText.MaxTextLength)}...' has an empty description - give it a value or remove it",
+            exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that the whitespace of a multi-line description, including its line breaks, is collapsed so the
     ///     header is a single line.
     /// </summary>

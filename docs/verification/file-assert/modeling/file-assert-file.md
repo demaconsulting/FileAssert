@@ -98,6 +98,29 @@ escapes as text; the log holds neither raw character.
 
 **Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
 
+##### FileAssertFile_Run_OversizedPatternAndTestName_MessagesAreBounded
+
+**Scenario**: An entry with a 301-character pattern that matches nothing, owned by a test with a 300-character name, is
+run against an empty directory; `Create` is called with a rejected (drive-qualified) pattern of 303 characters and the
+same name.
+
+**Expected**: The error is
+`Error: pattern '<first 200 characters>...' in test '<first 200 characters>...' matched no files`; the rejection message
+starts with `Invalid pattern '<first 200 characters>...' in test '<first 200 characters>...': `.
+
+**Boundary / error path**: A pattern and a name longer than the display bound.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
+
+##### FileAssertFile_Run_OversizedPattern_StillMatchesByFullValue
+
+**Scenario**: A file with a 250-character name is checked by an entry whose pattern is 250 characters long (every
+character but the extension a `?` wildcard) with `count: 1`.
+
+**Expected**: No error: the pattern matches by its full value, because only the displayed text is bounded.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
+
 ##### FileAssertFile_Create_RejectedPatternWithControlCharacter_MessageEscapesIt
 
 **Scenario**: `Create` is called with the drive-qualified pattern `C:/x\u001B` and the test name `Do\u202Ecs`.

@@ -335,7 +335,7 @@ internal sealed class FileAssertFile
     {
         // Name the pattern and the test so the author can find the entry in a large configuration
         var inTest = InTest(testName);
-        var shownPattern = MessageText.Escape(pattern);
+        var shownPattern = MessageText.Sanitize(pattern);
 
         // Fail loudly: a pattern that names an absolute location can never be relative to the base folder
         if (IsAbsoluteOrUnc(pattern))
@@ -361,11 +361,11 @@ internal sealed class FileAssertFile
     /// </summary>
     /// <param name="testName">The name of the owning test as written in the configuration, or null when unknown.</param>
     /// <returns>
-    ///     <c> in test '{name}'</c> with the name escaped by <see cref="MessageText.Escape"/>, or an empty string when
-    ///     the test is unknown.
+    ///     <c> in test '{name}'</c> with the name escaped and bounded by <see cref="MessageText.Sanitize"/>, or an
+    ///     empty string when the test is unknown.
     /// </returns>
     private static string InTest(string? testName) =>
-        testName != null ? $" in test '{MessageText.Escape(testName)}'" : string.Empty;
+        testName != null ? $" in test '{MessageText.Sanitize(testName)}'" : string.Empty;
 
     /// <summary>
     ///     Executes the file assertion against the provided container, reporting any violations.
@@ -418,7 +418,7 @@ internal sealed class FileAssertFile
 
         var count = files.Count;
         var inArchive = archive != null ? $" in '{archive}'" : string.Empty;
-        var shownPattern = MessageText.Escape(Pattern);
+        var shownPattern = MessageText.Sanitize(Pattern);
 
         // An entry without any count constraint must match at least one file; a pattern that
         // matches nothing would otherwise run its per-file checks over zero files and pass vacuously
@@ -485,7 +485,7 @@ internal sealed class FileAssertFile
     private List<(string Name, string Key)>? ListMatches(IContext context, IFileContainer container)
     {
         var inTest = InTest(TestName);
-        var shownPattern = MessageText.Escape(Pattern);
+        var shownPattern = MessageText.Sanitize(Pattern);
         try
         {
             return container.GetFileEntries()

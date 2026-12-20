@@ -15,8 +15,9 @@ empty-section tests cover each way that YAML writes "nothing": a bare `key:`, `k
 `[]` and `{}` for lists and sections. The first tests of that group were written against the YAML library itself to
 confirm how it represents each form (a plain scalar with the text `""`, `~`, or `null`, or a quoted scalar). The tag
 tests cover a tag on a value, a mapping, a key, a list item, and a sequence, and the verbatim and non-core standard
-forms. Hostile-input tests (nesting, an alias bomb, a very long key or tag) are built in the test, so no large file is
-committed.
+forms; further tests cover a tag in a subtree of an unexpected shape, inside a complex (collection) key, at the bottom
+of a deeply nested key and value, on an anchor that aliases repeat, and in a file with 50,000 tags. Hostile-input tests
+(nesting, an alias bomb, a very long key or tag) are built in the test, so no large file is committed.
 
 #### Test Environment
 
@@ -462,6 +463,77 @@ the message is shorter than 400 characters.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
+##### FileAssertConfigSchema_Validate_TagInMismatchedShape_IsReported
+
+**Scenario**: A theory of one unsupported tag in a subtree whose shape the schema does not expect: a sequence inside the
+`tags` list (`tags: [[!custom x]]`), a mapping in place of the `tags` list, a sequence in place of the `pattern` scalar
+and of the test `name`, and a sequence of sequences in place of the `tests` list.
+
+**Expected**: Exactly one `Unknown tag` line, with the path of the nested node (for example `tests[0].tags[0][0]`) and
+the position of the tag; the shape error itself is left to the deserializer.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_TagInComplexKey_IsReported
+
+**Scenario**: A theory of a tag inside a mapping key that is a collection (`? [!custom a]`, `? {k: !custom a}`), at the
+top level and below a test, and a tag on the key collection itself (`? !custom [a]`).
+
+**Expected**: The `Unknown key '<non-scalar key>'` line and the `Unknown tag` line, each once, the tag with the path
+`<non-scalar key>[0]` (or `.k`) below the mapping path, and the position of the tag.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_DeeplyNestedKeyAndValue_ReportsTagsWithFullPath
+
+**Scenario**: A complex key of 30 nested sequences and an unknown key whose value is 30 nested mappings, each with a tag
+at the bottom.
+
+**Expected**: One `Unknown tag` line for each, with the full path of every level (`<non-scalar key>[0][0]...` and
+`bogus.n.n...`).
+
+**Boundary / error path**: Deep nesting inside the limit of the loader.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_KeyNestedBeyondTheLimit_ThrowsYamlException
+
+**Scenario**: A complex key nested one level beyond `YamlLoader.MaxNestingDepth`.
+
+**Expected**: A `YamlException` from the loader, before the tag scan or the walk descends into it.
+
+**Boundary / error path**: Nesting beyond the limit inside a key.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_TagOnAliasTarget_IsReportedOnce
+
+**Scenario**: A tagged anchor that is repeated by an alias as a value, twice in a list, and as a mapping key.
+
+**Expected**: One `Unknown tag` line, at the anchor.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
+
+**Scenario**: A document with twelve tags: on known and unknown keys, values, list items, a mapping item, a nested list,
+a flow mapping, a complex key, and an entry key.
+
+**Expected**: The twelve tags, each once, in the order of their positions.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
+
+##### FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
+
+**Scenario**: An unknown key with a list of 50,000 tagged items.
+
+**Expected**: 21 lines: the unknown key, 19 tags in order, and `... and 49981 more`, because the tag scan feeds the same
+capped collector as the walk.
+
+**Boundary / error path**: A huge number of findings from the tag scan.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
 ##### FileAssertConfigSchema_Validate_KeyFindingAndValueTag_ReportedInDocumentOrder
 
 **Scenario**: A theory of `pdf:` with the value `!custom {}`, `!custom` (no value), and the same on the following line.
@@ -482,7 +554,7 @@ the message is shorter than 400 characters.
 ##### FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
 
 **Scenario**: 19 unknown keys followed by `pdf: !custom {}`, which makes 21 findings; the walk finds the tag of `pdf`
-before its empty-section finding.
+before its empty-section finding (the tag scan runs first).
 
 **Expected**: 21 lines: the 19 unknown keys, then `Empty section 'pdf'` as the 20th line (it comes first in the file),
 and `... and 1 more` (the tag is the one that is counted, not the key).

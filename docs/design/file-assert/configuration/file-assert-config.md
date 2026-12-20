@@ -85,9 +85,9 @@ Execution proceeds as follows:
 2. The `filters` collection is materialized to avoid multiple enumeration.
 3. Each filter for which no test satisfies `MatchesFilter([filter])` is reported with
    `context.WriteError("Error: no test matches '<filter>'")`, where the filter (which comes from the command line) is
-   escaped by `MessageText.Escape` so that the error is one line. This is checked per filter, so a
-   misspelled name or tag is reported even when other filters select tests; the tests that other
-   filters select still run and the results file is still written.
+   escaped and bounded to 200 characters by `MessageText.Sanitize` so that the error is one bounded line (matching uses
+   the full filter). This is checked per filter, so a misspelled name or tag is reported even when other filters select
+   tests; the tests that other filters select still run and the results file is still written.
 4. A `TestResults` collection is created when `context.ResultsFile` is set.
 5. For each test that satisfies `MatchesFilter(filterList)`:
    a. The test's start time, the current `context.ErrorCount`, and the counts of
@@ -156,7 +156,7 @@ specify one with '--config <file>'.` and exits with a non-zero code, so a CI ste
 folder cannot pass without checking anything. When an explicitly specified
 file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code. The path
 comes from the command line, so every one of these messages (and the one of `ReadFromFile`) echoes it through
-`MessageText.Escape`.
+`MessageText.Sanitize` bounded to `MessageText.MaxPathLength` (512) characters.
 
 #### Design Decisions
 

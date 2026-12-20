@@ -56,12 +56,13 @@ sections:
               - id: FileAssert-DirectoryFileContainer-DisplayPath
                 title: |
                   The DirectoryFileContainer class shall return the full file-system path of a named
-                  entry for use in error messages.
+                  entry for use in error messages, escaped and, when longer than 512 characters, cut.
                 justification: |
                   Error messages must identify the exact file on disk so users can locate and fix
                   the offending file directly.
                 tests:
                   - DirectoryFileContainer_GetDisplayPath_RootEntry_ReturnsFullPath
+                  - DirectoryFileContainer_GetDisplayPath_VeryLongPath_IsBoundedWithEllipsis
 
               - id: FileAssert-DirectoryFileContainer-NullArgumentRejection
                 title: |

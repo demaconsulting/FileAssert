@@ -194,7 +194,7 @@ internal sealed class Context : IContext, IDisposable
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
             throw new InvalidOperationException(
-                $"Failed to open log file '{MessageText.Escape(logFile)}': {MessageText.Sanitize(ex.Message)}", ex);
+                $"Failed to open log file '{MessageText.Sanitize(logFile, MessageText.MaxPathLength)}': {MessageText.Sanitize(ex.Message)}", ex);
         }
     }
 
@@ -350,7 +350,7 @@ internal sealed class Context : IContext, IDisposable
                     if (arg.StartsWith('-'))
                     {
                         // No parameter name: Program prints the message, which must not end in "(Parameter 'args')"
-                        throw new ArgumentException($"Unsupported argument '{MessageText.Escape(arg)}'");
+                        throw new ArgumentException($"Unsupported argument '{MessageText.Sanitize(arg)}'");
                     }
 
                     Filters.Add(arg);

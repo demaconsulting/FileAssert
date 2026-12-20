@@ -176,6 +176,53 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that an oversized pattern and test name are cut with the ellipsis in the message of a pattern that
+    ///     matches nothing, and in the message that rejects a pattern.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_OversizedPatternAndTestName_MessagesAreBounded()
+    {
+        // Arrange - a pattern and a test name of 300 characters; the pattern matches nothing
+        var shownPattern = new string('?', MessageText.MaxTextLength) + "...";
+        var shownName = new string('n', MessageText.MaxTextLength) + "...";
+        var data = new FileAssertFileData { Pattern = new string('?', 296) + ".none" };
+
+        // Act
+        var (exitCode, log) = RunAgainstEmptyDirectory(data, new string('n', 300));
+        var rejected = Assert.Throws<InvalidOperationException>(
+            () => FileAssertFile.Create(new FileAssertFileData { Pattern = "C:/" + new string('x', 300) }, new string('n', 300)));
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"Error: pattern '{shownPattern}' in test '{shownName}' matched no files", log, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"Invalid pattern 'C:/{new string('x', MessageText.MaxTextLength - 3)}...' in test '{shownName}': ",
+            rejected.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a pattern longer than the display bound still selects the file it names, because only the
+    ///     displayed text is bounded.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_OversizedPattern_StillMatchesByFullValue()
+    {
+        // Arrange - a file whose name has 250 characters and a pattern of 250 '?' wildcards that matches it
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath(new string('a', 246) + ".txt"), "x");
+        var file = FileAssertFile.Create(new FileAssertFileData { Pattern = new string('?', 246) + ".txt", Count = 1 });
+        using var container = new DirectoryFileContainer(tempDir.DirectoryPath);
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        file.Run(context, container);
+
+        // Assert - the entry is matched by its full pattern: exactly one file, no error
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
     ///     Verifies that Run omits the test name from the message when the file was created without one.
     /// </summary>
     [Fact]

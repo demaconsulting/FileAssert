@@ -24,6 +24,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using DemaConsulting.FileAssert.Utilities;
 using SharpYaml;
+using SharpYaml.Events;
 using SharpYaml.Model;
 
 namespace DemaConsulting.FileAssert.Configuration;
@@ -40,9 +41,10 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         <c>FileAssertData.cs</c>, so those classes stay the single source of truth.
 ///     </para>
 ///     <para>
-///         The check walks the YAML node graph rather than a deserialized object because only the node graph
-///         keeps the line and column of each key and the path to it, which the error message reports.
-///         Every problem is collected and reported in document order (by line, then column), so one run shows all of
+///         Two independent passes feed one collector. The schema walk goes through the YAML node graph rather than a
+///         deserialized object because only the node graph keeps the line and column of each key and the path to it,
+///         which the error message reports. The tag scan (<c>TagScan</c>) goes through the parser events and looks at
+///         every node of the document, whatever the schema says about it. Every problem is collected and reported in document order (by line, then column), so one run shows all of
 ///         them; the report lists the
 ///         first <see cref="MaxReportedErrors"/> and counts the rest (<c>... and N more</c>), and the message of
 ///         a finding is built only when it is among those listed, so a file with a huge number of problems
@@ -51,15 +53,19 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         controls and a finding echoes (a key, a tag, a segment of a path) is escaped and bounded by
 ///         <see cref="MessageText"/>: a key written as <c>"a\nb"</c> is shown as <c>a\nb</c> and can neither start
 ///         a line of its own nor reorder the text with a bidirectional control. The value of an unknown key is not checked against
-///         the schema, but it is still scanned for unsupported YAML tags, so they are reported as well. The text is loaded by <see cref="YamlLoader"/>,
-///         so the walk is bounded by its fixed nesting limit; a YAML syntax error is thrown by the loader before
+///         the schema, but the tag scan still covers it. The text is loaded by <see cref="YamlLoader"/>,
+///         so both passes are bounded by its fixed nesting limit; a YAML syntax error is thrown by the loader before
 ///         the walk and is reported alone, because the parser cannot continue past it. The class holds no
 ///         state and is safe for concurrent use.
 ///     </para>
 ///     <para>
 ///         A node may carry a YAML tag only when it is one of the seven tags of the YAML 1.2 Core schema
 ///         (<c>!!null</c>, <c>!!bool</c>, <c>!!int</c>, <c>!!float</c>, <c>!!str</c>, <c>!!seq</c>, <c>!!map</c>);
-///         the parser accepts any other tag silently, so the walk rejects it with its position.
+///         the parser accepts any other tag silently, so the tag scan rejects it with its position. The scan visits every
+///         node once, so a tag is found in a subtree of a shape the schema does not expect (<c>tags: [[!custom x]]</c>),
+///         below an unknown key, and in a mapping key of any kind, including a key that is a collection
+///         (<c>? [!custom a]</c>); a tagged anchor is reported where it is defined and not again at its aliases. The
+///         schema walk has no tag logic of its own, so no tag is reported twice.
 ///     </para>
 ///     <para>
 ///         The node graph is also the only place where a section written with no value (<c>text:</c>), as
@@ -136,20 +142,6 @@ internal static class FileAssertConfigSchema
     private static readonly string[] NullSpellings = ["", "~", "null", "Null", "NULL"];
 
     /// <summary>
-    ///     The seven tags of the YAML 1.2 Core schema, the only tags that a configuration may use.
-    /// </summary>
-    private static readonly string[] CoreTags =
-    [
-        NullTag,
-        "tag:yaml.org,2002:bool",
-        "tag:yaml.org,2002:int",
-        "tag:yaml.org,2002:float",
-        "tag:yaml.org,2002:str",
-        "tag:yaml.org,2002:seq",
-        "tag:yaml.org,2002:map"
-    ];
-
-    /// <summary>
     ///     Checks that every key of a YAML configuration document is part of the configuration schema.
     /// </summary>
     /// <remarks>
@@ -165,7 +157,7 @@ internal static class FileAssertConfigSchema
     ///     <see cref="YamlLoader.MaxAliasExpansion"/> nodes; the exception carries the position of the problem.
     /// </exception>
     /// <exception cref="ConfigurationFindingsException">
-    ///     Thrown (it is an <see cref="InvalidOperationException"/>) when the walk finds any problem: an unknown tag, an
+    ///     Thrown (it is an <see cref="InvalidOperationException"/>) when either pass finds any problem: an unknown tag (anywhere in the document), an
     ///     unknown key (the finding names the key, its path, its line and column, and a suggestion when a known key is
     ///     close, or else advice to remove it or turn it into a comment), an empty section, a key with no value, an
     ///     empty value (a string key whose value is blank), or an empty list item (a null item, or a blank tag). The
@@ -187,9 +179,11 @@ internal static class FileAssertConfigSchema
             return;
         }
 
-        // Walk the document from its root against the top-level configuration type, collecting every finding
+        // Scan every node of the document for unsupported tags first (so that, at one position, the tag is listed
+        // before a finding of the schema walk), then walk the document from its root against the top-level
+        // configuration type; both passes feed the one collector
         var findings = new FindingCollector();
-        CheckTag(root, string.Empty, findings);
+        TagScan.Run(yamlText, findings);
         WalkNode(root, typeof(FileAssertConfigData), string.Empty, findings);
 
         // Report all findings at once
@@ -342,7 +336,6 @@ internal static class FileAssertConfigSchema
                 // An item that is null (or {} in a list of schema objects) would check nothing or hold no value
                 var item = sequence[index];
                 var itemPath = $"{path}[{index}]";
-                CheckTag(item, itemPath, findings);
                 if (IsEmptyItem(item, itemType))
                 {
                     findings.Report(item, () => EmptyItem(item, itemPath, IsSchemaType(itemType)));
@@ -386,21 +379,17 @@ internal static class FileAssertConfigSchema
         // Check the keys in document order so that the findings are reported in the order of the file
         foreach (var (keyNode, valueNode) in mapping)
         {
-            CheckTag(keyNode, path, findings);
             var key = (keyNode as YamlValue)?.Value;
             var property = properties.FirstOrDefault(p => p.Alias == key);
             if (key == null || property.Alias == null)
             {
-                // The value of an unknown key has no schema, so its keys are not checked against one; the checks
-                // that apply everywhere (the tags) still cover the whole value
+                // The value of an unknown key has no schema, so it is not checked against one (its tags are found
+                // by the independent tag scan)
                 findings.Report(keyNode, () => UnknownKey(keyNode, key, known, path));
-                CheckTagsInValue(valueNode, ChildPath(path, key), findings);
                 continue;
             }
 
-            // The value may carry a tag only when it is a tag of the Core schema
             var childPath = ChildPath(path, key);
-            CheckTag(valueNode, childPath, findings);
 
             // A section or key written with nothing in it would check nothing, so it is reported here
             if (IsEmptyValue(valueNode, property.PropertyType))
@@ -432,70 +421,6 @@ internal static class FileAssertConfigSchema
             if (valueNode != null)
             {
                 WalkNode(valueNode, property.PropertyType, childPath, findings);
-            }
-        }
-    }
-
-    /// <summary>
-    ///     Checks that a node carries no tag, or a tag of the YAML 1.2 Core schema.
-    /// </summary>
-    /// <remarks>
-    ///     The parser accepts every other tag silently and the deserializer ignores it, so it is reported here;
-    ///     a tag that FileAssert does not understand is a sign that the file was written for another reader.
-    /// </remarks>
-    /// <param name="node">The node to check; a null node carries no tag.</param>
-    /// <param name="path">The path of the node from the document root; empty for the root.</param>
-    /// <param name="findings">The collector that receives the problem when the node carries any other tag.</param>
-    private static void CheckTag(YamlElement? node, string path, FindingCollector findings)
-    {
-        if (node != null && IsUnknownTag(node.Tag))
-        {
-            var tag = node.Tag;
-            findings.Report(node, () => UnknownTag(node, tag, path));
-        }
-    }
-
-    /// <summary>
-    ///     Checks the value of an unknown key for unsupported YAML tags, which are the only problem that is found
-    ///     wherever a node stands.
-    /// </summary>
-    /// <remarks>
-    ///     An unknown key has no schema, so its value is not checked for empty values, unknown keys, or the
-    ///     like; a tag that FileAssert does not understand is a problem anywhere, so it is still reported. The
-    ///     descent is bounded by the nesting limit of <see cref="YamlLoader"/>.
-    /// </remarks>
-    /// <param name="value">The value node of the unknown key; may be null.</param>
-    /// <param name="path">The path of the value from the document root.</param>
-    /// <param name="findings">The collector that receives every tag problem in the value.</param>
-    private static void CheckTagsInValue(YamlElement? value, string path, FindingCollector findings)
-    {
-        // The value itself first, then everything below it
-        CheckTag(value, path, findings);
-        CheckTagsBelow(value, path, findings);
-    }
-
-    /// <summary>
-    ///     Checks every node below a node for unsupported YAML tags, whatever the schema says about it.
-    /// </summary>
-    /// <param name="node">The node whose descendants are checked; may be null.</param>
-    /// <param name="path">The path of the node from the document root.</param>
-    /// <param name="findings">The collector that receives every tag problem below the node.</param>
-    private static void CheckTagsBelow(YamlElement? node, string path, FindingCollector findings)
-    {
-        if (node is YamlMapping mapping)
-        {
-            foreach (var (keyNode, valueNode) in mapping)
-            {
-                CheckTag(keyNode, path, findings);
-                var childPath = ChildPath(path, (keyNode as YamlValue)?.Value);
-                CheckTagsInValue(valueNode, childPath, findings);
-            }
-        }
-        else if (node is YamlSequence sequence)
-        {
-            for (var index = 0; index < sequence.Count; index++)
-            {
-                CheckTagsInValue(sequence[index], $"{path}[{index}]", findings);
             }
         }
     }
@@ -549,14 +474,6 @@ internal static class FileAssertConfigSchema
     internal static bool IsLineBreakOrControl(char character) =>
         char.IsControl(character)
         || char.GetUnicodeCategory(character) is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
-
-    /// <summary>
-    ///     Determines whether a tag is present and is not a tag of the YAML 1.2 Core schema.
-    /// </summary>
-    /// <param name="tag">The tag as the parser resolved it; null or empty when the node is untagged.</param>
-    /// <returns>True when the tag must be rejected.</returns>
-    private static bool IsUnknownTag([NotNullWhen(true)] string? tag) =>
-        !string.IsNullOrEmpty(tag) && !CoreTags.Contains(tag);
 
     /// <summary>
     ///     Determines whether a type is one of the schema classes that a mapping can stand for.
@@ -813,22 +730,6 @@ internal static class FileAssertConfigSchema
     }
 
     /// <summary>
-    ///     Builds the message that reports a tag that is not a tag of the YAML 1.2 Core schema.
-    /// </summary>
-    /// <param name="node">The tagged node, which carries the line and column.</param>
-    /// <param name="tag">The tag as the parser resolved it.</param>
-    /// <param name="path">The path of the node from the document root; empty for the root.</param>
-    /// <returns>The message shown to the user.</returns>
-    private static string UnknownTag(YamlElement node, string tag, string path)
-    {
-        // Name the tag (escaped and capped, so it can neither forge a line nor flood the message) and where it is written
-        var shown = Echo(tag);
-        var where = path.Length == 0 ? "at the top level" : $"in {path}";
-        var (line, column) = YamlLoader.PositionOf(node);
-        return $"Unknown tag '{shown}' {where} (line {line}, column {column}) - remove the tag";
-    }
-
-    /// <summary>
     ///     Builds the message that reports an unknown key.
     /// </summary>
     /// <param name="keyNode">The key node, which carries the line and column.</param>
@@ -853,6 +754,229 @@ internal static class FileAssertConfigSchema
         return suggestion != null
             ? message + $" - did you mean '{MessageText.Escape(suggestion)}'?"
             : message + UnknownKeyHint;
+    }
+
+    /// <summary>
+    ///     Scans every node of a YAML document for tags that are not of the YAML 1.2 Core schema, independently of the
+    ///     configuration schema.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The scan reads the parser events of the document, one for each node as it is written: every mapping,
+    ///         sequence, and scalar, every mapping key at any depth (a key that is itself a collection included), and
+    ///         the node under an unknown key or of a shape that the schema does not expect. An alias is an event of
+    ///         its own that carries no tag, so a tagged anchor is reported once, where it is defined, however
+    ///         often an alias repeats it. The scan has no knowledge of the schema, so the schema walk has no tag
+    ///         logic and no tag can be missed or reported twice because of the shape of the document.
+    ///     </para>
+    ///     <para>
+    ///         The scan is iterative, so it has no recursion to bound: it keeps one small frame for each open
+    ///         collection, and the parser itself refuses a document nested beyond <see cref="YamlLoader.MaxNestingDepth"/>
+    ///         levels, the same limit that <see cref="YamlLoader"/> applies before the schema walk. Each finding goes
+    ///         straight to the capped <see cref="FindingCollector"/>, so memory stays bounded for any number of tags,
+    ///         and the path of a node is built only for a node that carries an unsupported tag or opens a collection.
+    ///     </para>
+    /// </remarks>
+    private sealed class TagScan(FindingCollector findings)
+    {
+        /// <summary>
+        ///     The seven tags of the YAML 1.2 Core schema, the only tags that a configuration may use.
+        /// </summary>
+        private static readonly string[] CoreTags =
+        [
+            NullTag,
+            "tag:yaml.org,2002:bool",
+            "tag:yaml.org,2002:int",
+            "tag:yaml.org,2002:float",
+            "tag:yaml.org,2002:str",
+            "tag:yaml.org,2002:seq",
+            "tag:yaml.org,2002:map"
+        ];
+
+        /// <summary>
+        ///     The collections that are open at the current event, innermost on top.
+        /// </summary>
+        private readonly Stack<Frame> _frames = new();
+
+        /// <summary>
+        ///     The scalar text of every anchor of the document so far (null for an anchored collection), which is the
+        ///     text of the key that an alias of the anchor stands for.
+        /// </summary>
+        private readonly Dictionary<string, string?> _anchors = new(StringComparer.Ordinal);
+
+        /// <summary>
+        ///     Scans a document that the loader has already accepted and reports each unsupported tag.
+        /// </summary>
+        /// <param name="yamlText">The YAML text, which is valid and holds one document.</param>
+        /// <param name="findings">The collector that receives one finding for each unsupported tag.</param>
+        internal static void Run(string yamlText, FindingCollector findings)
+        {
+            var scan = new TagScan(findings);
+            using var reader = new StringReader(yamlText);
+            var parser = Parser.CreateParser(reader, YamlLoader.MaxNestingDepth);
+            while (parser.MoveNext())
+            {
+                scan.Read(parser.Current);
+            }
+        }
+
+        /// <summary>
+        ///     Reads one event of the document.
+        /// </summary>
+        /// <param name="current">The event.</param>
+        private void Read(ParsingEvent? current)
+        {
+            switch (current)
+            {
+                case DocumentStart:
+                    _anchors.Clear();
+                    _frames.Clear();
+                    break;
+
+                case Scalar scalar:
+                    Visit(scalar, scalar.Tag, scalar.Value, scalar.Anchor, isCollection: false);
+                    break;
+
+                case AnchorAlias alias:
+                    Visit(alias, null, _anchors.GetValueOrDefault(alias.Value), null, isCollection: false);
+                    break;
+
+                case MappingStart mapping:
+                    _frames.Push(new Frame(true, Visit(mapping, mapping.Tag, null, mapping.Anchor, isCollection: true)));
+                    break;
+
+                case SequenceStart sequence:
+                    _frames.Push(new Frame(false, Visit(sequence, sequence.Tag, null, sequence.Anchor, isCollection: true)));
+                    break;
+
+                case MappingEnd or SequenceEnd:
+                    _frames.TryPop(out _);
+                    break;
+            }
+        }
+
+        /// <summary>
+        ///     Visits one node: records its anchor, advances its parent, and reports its tag when it is unsupported.
+        /// </summary>
+        /// <param name="node">The event of the node, which carries its position.</param>
+        /// <param name="tag">The tag as the parser resolved it; null or empty when the node is untagged.</param>
+        /// <param name="text">The scalar text of the node, or of the scalar that an alias stands for; otherwise null.</param>
+        /// <param name="anchor">The anchor that the node defines, or null.</param>
+        /// <param name="isCollection">True for the start of a mapping or a sequence.</param>
+        /// <returns>The path that the children of the node are under; meaningful for a collection only.</returns>
+        private string Visit(ParsingEvent node, string? tag, string? text, string? anchor, bool isCollection)
+        {
+            // An alias of this anchor stands for its scalar text when it is a mapping key
+            if (!string.IsNullOrEmpty(anchor))
+            {
+                _anchors[anchor] = isCollection ? null : text;
+            }
+
+            // Place the node under its parent; the path is only needed for a collection or a reported tag
+            var unsupported = IsUnsupportedTag(tag);
+            _frames.TryPeek(out var parent);
+            var (named, children) = Place(parent, text, isCollection, isCollection || unsupported);
+            if (unsupported)
+            {
+                var shownTag = tag ?? string.Empty;
+                var (line, column) = (node.Start.Line + 1, node.Start.Column + 1);
+                findings.Report(line, column, () => Describe(line, column, shownTag, named));
+            }
+
+            return children;
+        }
+
+        /// <summary>
+        ///     Places a node under its parent collection and advances the parent to its next node.
+        /// </summary>
+        /// <param name="parent">The innermost open collection, or null for the root.</param>
+        /// <param name="text">The scalar text of the node, or null when it is not a scalar.</param>
+        /// <param name="isCollection">True when the node is a mapping or a sequence.</param>
+        /// <param name="needsPath">True when a path is wanted; otherwise the paths are empty.</param>
+        /// <returns>
+        ///     The path that a message names the node by (a key is named by its mapping, a value by its key, an item
+        ///     by its index), and the path that the children of the node are under (a collection used as a key has
+        ///     the segment <c>&lt;non-scalar key&gt;</c>).
+        /// </returns>
+        private static (string Named, string Children) Place(Frame? parent, string? text, bool isCollection, bool needsPath)
+        {
+            // The root of the document
+            if (parent == null)
+            {
+                return (string.Empty, string.Empty);
+            }
+
+            // An item of a sequence
+            if (!parent.IsMapping)
+            {
+                var item = needsPath ? $"{parent.Location}[{parent.ItemCount}]" : string.Empty;
+                parent.ItemCount++;
+                return (item, item);
+            }
+
+            // The nodes of a mapping alternate between key and value; a key is named by its mapping
+            if (parent.NextIsKey)
+            {
+                parent.NextIsKey = false;
+                parent.KeyText = isCollection ? null : text;
+                return (parent.Location, needsPath ? ChildPath(parent.Location, null) : string.Empty);
+            }
+
+            // The value of the key just read
+            parent.NextIsKey = true;
+            var value = needsPath ? ChildPath(parent.Location, parent.KeyText) : string.Empty;
+            return (value, value);
+        }
+
+        /// <summary>
+        ///     Determines whether a tag is present and is not a tag of the YAML 1.2 Core schema.
+        /// </summary>
+        /// <remarks>
+        ///     The parser accepts every other tag silently and the deserializer ignores it; a tag that FileAssert
+        ///     does not understand is a sign that the file was written for another reader.
+        /// </remarks>
+        /// <param name="tag">The tag as the parser resolved it; null or empty when the node is untagged.</param>
+        /// <returns>True when the tag must be rejected.</returns>
+        private static bool IsUnsupportedTag([NotNullWhen(true)] string? tag) =>
+            !string.IsNullOrEmpty(tag) && !CoreTags.Contains(tag);
+
+        /// <summary>
+        ///     Builds the message that reports a tag that is not a tag of the YAML 1.2 Core schema.
+        /// </summary>
+        /// <param name="line">The line of the tagged node, counting from one.</param>
+        /// <param name="column">The column of the tagged node, counting from one.</param>
+        /// <param name="tag">The tag as the parser resolved it.</param>
+        /// <param name="path">The path of the node from the document root; empty for the root.</param>
+        /// <returns>The message shown to the user.</returns>
+        private static string Describe(int line, int column, string tag, string path)
+        {
+            // Name the tag (escaped and capped, so it can neither forge a line nor flood the message) and where it is written
+            var where = path.Length == 0 ? "at the top level" : $"in {path}";
+            return $"Unknown tag '{Echo(tag)}' {where} (line {line}, column {column}) - remove the tag";
+        }
+
+        /// <summary>
+        ///     The state of one open collection.
+        /// </summary>
+        /// <param name="isMapping">True for a mapping; false for a sequence.</param>
+        /// <param name="location">The path of the collection from the document root.</param>
+        private sealed class Frame(bool isMapping, string location)
+        {
+            /// <summary>Gets a value indicating whether the collection is a mapping.</summary>
+            public bool IsMapping { get; } = isMapping;
+
+            /// <summary>Gets the path of the collection from the document root.</summary>
+            public string Location { get; } = location;
+
+            /// <summary>Gets or sets a value indicating whether the next node of a mapping is a key.</summary>
+            public bool NextIsKey { get; set; } = true;
+
+            /// <summary>Gets or sets the number of items of a sequence read so far.</summary>
+            public int ItemCount { get; set; }
+
+            /// <summary>Gets or sets the text of the key just read, or null when it is not a scalar.</summary>
+            public string? KeyText { get; set; }
+        }
     }
 
     /// <summary>
@@ -890,10 +1014,21 @@ internal static class FileAssertConfigSchema
         /// <param name="describe">Builds the message; called only for a finding that the report lists.</param>
         public void Report(YamlElement at, Func<string> describe)
         {
+            var (line, column) = YamlLoader.PositionOf(at);
+            Report(line, column, describe);
+        }
+
+        /// <summary>
+        ///     Records one finding at a position.
+        /// </summary>
+        /// <param name="line">The line of the finding, counting from one.</param>
+        /// <param name="column">The column of the finding, counting from one.</param>
+        /// <param name="describe">Builds the message; called only for a finding that the report lists.</param>
+        public void Report(int line, int column, Func<string> describe)
+        {
             _total++;
 
             // Find where the finding belongs among those kept: after every finding that is not later than it
-            var (line, column) = YamlLoader.PositionOf(at);
             var index = _kept.Count;
             while (index > 0 && (line, column).CompareTo((_kept[index - 1].Line, _kept[index - 1].Column)) < 0)
             {

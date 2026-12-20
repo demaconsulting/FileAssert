@@ -25,7 +25,9 @@ problem of the walk, so one run reports all of them (up to a cap, then a count).
 | `Suggest(string key, IReadOnlyList<string> known)` | Returns the closest known key, or `null`. |
 | `EditDistance(string first, string second)` | Optimal string alignment distance of two strings. |
 
-A private nested class `FindingCollector` collects the findings of one walk (see *Reporting Every Problem*).
+Two private nested classes do the work: `TagScan` looks at every node of the document for an unsupported tag (see
+*Tags*), and `FindingCollector` collects the findings of the tag scan and of the schema walk (see *Reporting Every
+Problem*).
 
 ##### Message Format
 
@@ -86,7 +88,8 @@ control, or byte order mark as `\uXXXX`, and the escaped text is cut at 64 chara
 an escape sequence, because `MessageText` escapes before it cuts). `ChildPath` applies `Echo` to every key segment, so a
 path is built from escaped text once and is reused as it is; the keys that the schema itself names (known keys, the
 subject `Test name`) are literals and are not escaped. The suggestion of an unknown key is a known key, and passes
-through `MessageText.Escape` as well, so that no finding can hold a control character whatever the walk echoes. The
+through `MessageText.Escape` as well (it is text of the schema, not of the file), so that no finding can hold a control
+character whatever the walk echoes. The
 result is that every finding is one line, and a key that holds a line break shows as `bad\nkey`.
 
 ##### Findings Carrier
@@ -116,9 +119,8 @@ be whole findings.
    repeats within one mapping. Invalid YAML and each of those refusals throw a `YamlException`, propagated unchanged.
 2. Returns when the loader returns `null` (empty or comment-only text). A root that is not a mapping is
    not walked either. The deserializer that runs afterwards decides what such a file means.
-3. Checks the tag of the root, then walks the first document depth-first with `(node, schema type, path)`. Every node
-   the walk visits (a key node, a value node, a list item) is checked for a tag before anything else is said about it,
-   because the tag is written before the value:
+3. Runs the tag scan over the text (see *Tags*), which reports every unsupported tag of the document to the collector,
+   then walks the first document depth-first with `(node, schema type, path)`. The walk has no tag logic of its own:
    - A sequence node for a `List<T>` property: each item is walked as `T` with the path `{path}[{index}]`.
      Before an item is walked, a null scalar item of any list (a list of schema classes or of plain strings
      such as `tags`), and an empty mapping item of a list of schema classes, is reported as an empty item and not
@@ -126,7 +128,7 @@ be whole findings.
    - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties of the class
      that carry a `[JsonPropertyName("...")]`, in declaration order. The pairs are enumerated, never looked up, in
      document order. A key that is not a scalar, or whose text is not a property name, is unknown and its value is not
-     checked against a schema; it is scanned for unsupported tags only (see *Reporting Every Problem*). For a known key
+     checked against a schema (its tags are found by the tag scan). For a known key
      the value is tested for emptiness (see *Empty Values*) and, when it is empty, reported; otherwise the value is
      walked with the type of the property and the path `{path}.{name}`.
    - Anything else (a scalar where a mapping is expected, `files: foo`, a scalar where a list is expected)
@@ -135,36 +137,36 @@ be whole findings.
    collector holds a problem, one `ConfigurationFindingsException` is thrown with the listed findings (see
    *Reporting Every Problem*). Nesting such as
    `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document. The
-   recursion is as deep as the document, which the loader has already limited to 64 levels.
+   recursion is as deep as the document, which the loader has already limited to 64 levels. The tag scan is iterative
+   and has no recursion.
 
 ##### Reporting Every Problem
 
-The walk does not throw. Each finding is handed to a private `FindingCollector` as the node that places it in the
-document and a `Func<string>` that builds its message: `Report(at, describe)` counts the finding, reads its line and
-column from the node, and keeps it only when it is among the first `MaxReportedErrors` (20) findings by (line, column).
-The collector keeps at most 20 `Finding` values (line, column, delegate) in a list ordered by position; a new finding is
+Neither pass throws. Each finding is handed to a private `FindingCollector` as the position that places it in the
+document (the node, or the line and column) and a `Func<string>` that builds its message: `Report` counts the finding
+and keeps it only when it is among the first `MaxReportedErrors` (20) findings by (line, column). Both passes feed the
+same collector, the tag scan first, so findings at one position list the tag before the finding of the walk. The
+collector keeps at most 20 `Finding` values (line, column, delegate) in a list ordered by position; a new finding is
 inserted after every kept finding that is not later than it (so findings at one position keep the order in which they
-were found), and the finding that falls beyond the 20th place is dropped. The walk can find a finding out of document
-order (the tag of a value is checked before the key finding that depends on the value, such as an empty section, so that
-the tag is not lost when the value is not walked), so ordering by position, and not by arrival, is what makes the report
-read like the file. A file with a huge number of problems costs a counter increment and a bounded insertion for each
-problem beyond the cap, keeps at most 20 findings in memory, and never builds a message (and never runs the
-edit-distance search of `Suggest`) for a finding that is not listed. `ThrowIfAny()` ends the walk: with no finding it
-returns; otherwise it builds the message of each kept finding and throws one `ConfigurationFindingsException` that
-carries those messages as its items and the count of the findings that were only counted (`... and N more` is a line of
-`Lines`, not a part of an item). The exception derives from `InvalidOperationException`, so every caller that binds
-`InvalidOperationException` still works, and a single problem gives the same one-line message as before (plus the advice
-that an unknown key now carries).
+were found), and the finding that falls beyond the 20th place is dropped. The two passes find findings out of document
+order (every tag is found before the first finding of the walk, and the key of an empty section is found after the tag
+of its value), so ordering by position, and not by arrival, is what makes the report read like the file. A file with a
+huge number of problems costs a counter increment and a bounded insertion for each problem beyond the cap, keeps at most
+20 findings in memory, and never builds a message (and never runs the edit-distance search of `Suggest`) for a finding
+that is not listed. `ThrowIfAny()` ends the walk: with no finding it returns; otherwise it builds the message of each
+kept finding and throws one `ConfigurationFindingsException` that carries those messages as its items and the count of
+the findings that were only counted (`... and N more` is a line of `Lines`, not a part of an item). The exception
+derives from `InvalidOperationException`, so every caller that binds `InvalidOperationException` still works, and a
+single problem gives the same one-line message as before (plus the advice that an unknown key now carries).
 
-What the walk reports about a node does not depend on the other findings, so the lines are exactly the findings of
+What either pass reports about a node does not depend on the other findings, so the lines are exactly the findings of
 the first, single-problem design, in document order. A YAML syntax error is the exception: it is thrown by
 `YamlLoader.Load` in step 1, before any walk, because the parser cannot continue past it, so it is reported alone.
 
 The value of an unknown key has no schema, so no key, section, or value rule applies to it, but a tag is wrong wherever
-it stands. `CheckTagsInValue` therefore checks the tag of the value and descends through the mappings and sequences
-below it (`CheckTagsBelow`), reporting every unknown tag at its own position with the path `{path}.{key}` (a key echoed
-in the path is escaped and cut to `MaxSuggestKeyLength` characters, like the key of the unknown-key message), so one run
-reports both the unknown key and every tag below it.
+it stands. The tag scan does not depend on the schema, so one run reports both the unknown key and every tag below it,
+and a tag in a subtree of an unexpected shape (`tags: [[!custom x]]`) or in a mapping key that is a collection
+(`? [!custom a]`) is not lost.
 
 ##### Tags
 
@@ -172,8 +174,23 @@ A node (a key, a value, a list item, a mapping, a sequence) may carry a tag only
 tags of the YAML 1.2 Core schema: `tag:yaml.org,2002:` followed by `null`, `bool`, `int`, `float`, `str`, `seq`, or
 `map` (written `!!null`, `!!bool`, and so on). SharpYaml accepts every other tag silently and the typed deserializer
 ignores it, so a file written with `!custom`, a verbatim tag, `!!binary`, or `!!timestamp` would be read as something
-other than what its author wrote. `CheckTag` reports the unknown-tag message at the position of the tag. `!!null` stays
-valid because it marks an empty value (see *Empty Values*).
+other than what its author wrote. `!!null` stays valid because it marks an empty value (see *Empty Values*).
+
+The tags are found by **one independent pass over every node of the document**, `TagScan`, not by the schema walk. The
+scan reads the parser events of the text (`Parser.CreateParser` with `YamlLoader.MaxNestingDepth`), one for each node as
+it is written: every mapping start, sequence start, and scalar, so every mapping key at any depth (a key that is a
+collection included) and every node below an unknown key or of a shape that the schema does not expect. An alias is
+an event of its own with no tag, so a tagged anchor is reported once, where it is defined, however many aliases repeat
+it. The scan keeps one small frame for each open collection (is it a mapping, the path of the collection, whether the
+next node of a mapping is a key, the text of the key just read, the number of items read) and a table of the scalar text
+of the anchors (the text of a key that is an alias). It is iterative, so it has no recursion to guard; the parser itself
+refuses a document nested beyond `YamlLoader.MaxNestingDepth` levels, the limit that `YamlLoader.Load` has already
+applied to the same text. The path of a node is built only for a collection or a node that carries an unsupported tag:
+a key is named by its mapping (`in {path}`), a value by its key (`in {path}.{key}`), an item by its index
+(`in {path}[{n}]`), and the children of a key that is a collection are under the segment `<non-scalar key>`. Each
+unsupported tag goes straight to the capped `FindingCollector`, so the memory of a file with any number of tags is
+bounded. The message is the unknown-tag form above, with the tag escaped and cut to `MaxSuggestKeyLength` characters.
+The schema walk has no tag logic, so no tag is reported twice.
 
 ##### Single-Line Values
 
