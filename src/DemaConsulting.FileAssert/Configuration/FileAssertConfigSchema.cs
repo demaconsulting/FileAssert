@@ -46,7 +46,11 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///         them; the report lists the
 ///         first <see cref="MaxReportedErrors"/> and counts the rest (<c>... and N more</c>), and the message of
 ///         a finding is built only when it is among those listed, so a file with a huge number of problems
-///         costs one counter increment for each of the rest. The value of an unknown key is not checked against
+///         costs one counter increment for each of the rest. The findings travel as separate items of a
+///         <see cref="ConfigurationFindingsException"/>, so a reporter prints one line for each. Text that the file
+///         controls and a finding echoes (a key, a tag, a segment of a path) is escaped and bounded by
+///         <see cref="MessageText"/>: a key written as <c>"a\nb"</c> is shown as <c>a\nb</c> and can neither start
+///         a line of its own nor reorder the text with a bidirectional control. The value of an unknown key is not checked against
 ///         the schema, but it is still scanned for unsupported YAML tags, so they are reported as well. The text is loaded by <see cref="YamlLoader"/>,
 ///         so the walk is bounded by its fixed nesting limit; a YAML syntax error is thrown by the loader before
 ///         the walk and is reported alone, because the parser cannot continue past it. The class holds no
@@ -101,8 +105,8 @@ internal static class FileAssertConfigSchema
     private const int MinSegmentKeyLength = 3;
 
     /// <summary>
-    ///     The longest unknown key (in characters) for which a suggestion is attempted, and the longest key text
-    ///     echoed in a message.
+    ///     The longest unknown key (in characters) for which a suggestion is attempted, and the longest key, tag, or
+    ///     path segment text echoed in a message (after escaping).
     /// </summary>
     /// <remarks>
     ///     The longest known key is far shorter than this and a suggestion is at most two edits away, so no known key
@@ -160,14 +164,15 @@ internal static class FileAssertConfigSchema
     ///     document, is nested beyond <see cref="YamlLoader.MaxNestingDepth"/> levels, or expands aliases beyond
     ///     <see cref="YamlLoader.MaxAliasExpansion"/> nodes; the exception carries the position of the problem.
     /// </exception>
-    /// <exception cref="InvalidOperationException">
-    ///     Thrown when the walk finds any problem: an unknown tag, an unknown key (the message names the key, its
-    ///     path, its line and column, and a suggestion when a known key is close, or else advice to remove it or
-    ///     turn it into a comment), an empty section, a key with no value, an empty value (a string key whose
-    ///     value is blank), or an empty list item (a null item, or a blank tag). The message holds one line for
-    ///     each problem in document order, at most <see cref="MaxReportedErrors"/> of them, followed by
-    ///     <c>... and N more</c> when there are further problems. Each line names the key or item, its path, and
-    ///     its line and column.
+    /// <exception cref="ConfigurationFindingsException">
+    ///     Thrown (it is an <see cref="InvalidOperationException"/>) when the walk finds any problem: an unknown tag, an
+    ///     unknown key (the finding names the key, its path, its line and column, and a suggestion when a known key is
+    ///     close, or else advice to remove it or turn it into a comment), an empty section, a key with no value, an
+    ///     empty value (a string key whose value is blank), or an empty list item (a null item, or a blank tag). The
+    ///     exception carries one item for each problem in document order, at most <see cref="MaxReportedErrors"/> of
+    ///     them, and the count of the further problems (<c>... and N more</c>). Each item names the key or item, its
+    ///     path, and its line and column; every text of the file that it echoes is escaped and bounded by
+    ///     <see cref="MessageText"/>, so an item is always one line.
     /// </exception>
     internal static void Validate(string yamlText)
     {
@@ -389,7 +394,7 @@ internal static class FileAssertConfigSchema
                 // The value of an unknown key has no schema, so its keys are not checked against one; the checks
                 // that apply everywhere (the tags) still cover the whole value
                 findings.Report(keyNode, () => UnknownKey(keyNode, key, known, path));
-                CheckTagsInValue(valueNode, ChildPath(path, key == null ? null : Shorten(key)), findings);
+                CheckTagsInValue(valueNode, ChildPath(path, key), findings);
                 continue;
             }
 
@@ -482,7 +487,7 @@ internal static class FileAssertConfigSchema
             foreach (var (keyNode, valueNode) in mapping)
             {
                 CheckTag(keyNode, path, findings);
-                var childPath = ChildPath(path, (keyNode as YamlValue)?.Value is { } key ? Shorten(key) : null);
+                var childPath = ChildPath(path, (keyNode as YamlValue)?.Value);
                 CheckTagsInValue(valueNode, childPath, findings);
             }
         }
@@ -499,21 +504,29 @@ internal static class FileAssertConfigSchema
     ///     Builds the path of a child key from the path of its mapping.
     /// </summary>
     /// <param name="path">The path of the mapping; empty for the document root.</param>
-    /// <param name="key">The key text, or null when the key is not a plain scalar.</param>
-    /// <returns>The path of the child, with <c>&lt;non-scalar key&gt;</c> standing for a key without text.</returns>
+    /// <param name="key">The key text as written in the file, or null when the key is not a plain scalar.</param>
+    /// <returns>
+    ///     The path of the child, with <c>&lt;non-scalar key&gt;</c> standing for a key without text. The key is the
+    ///     text of the file, so the segment is made safe to echo by <see cref="Echo"/>; a path is therefore always one
+    ///     line of printable text.
+    /// </returns>
     private static string ChildPath(string path, string? key)
     {
-        var segment = key ?? "<non-scalar key>";
+        var segment = key == null ? "<non-scalar key>" : Echo(key);
         return path.Length == 0 ? segment : $"{path}.{segment}";
     }
 
     /// <summary>
-    ///     Caps a key that is echoed in a message, so that a very long key cannot flood it.
+    ///     Makes a text of the configuration file safe to echo in a finding: control and bidirectional characters are
+    ///     escaped and a very long text is cut, so that a key, a tag, or a path segment can neither forge a line nor
+    ///     flood the report.
     /// </summary>
-    /// <param name="key">The key text.</param>
-    /// <returns>The key, cut to <see cref="MaxSuggestKeyLength"/> characters and followed by <c>...</c> when longer.</returns>
-    private static string Shorten(string key) =>
-        key.Length > MaxSuggestKeyLength ? key[..MaxSuggestKeyLength] + "..." : key;
+    /// <param name="text">The text as written in the file.</param>
+    /// <returns>
+    ///     The text escaped by <see cref="MessageText.Sanitize"/> and bounded to <see cref="MaxSuggestKeyLength"/>
+    ///     characters (followed by <c>...</c> when it was cut).
+    /// </returns>
+    private static string Echo(string text) => MessageText.Sanitize(text, MaxSuggestKeyLength);
 
     /// <summary>
     ///     Determines whether a node is a scalar whose text holds a line break or another control character.
@@ -808,8 +821,8 @@ internal static class FileAssertConfigSchema
     /// <returns>The message shown to the user.</returns>
     private static string UnknownTag(YamlElement node, string tag, string path)
     {
-        // Name the tag (capped, so a very long tag cannot flood the message) and where it is written
-        var shown = tag.Length > MaxSuggestKeyLength ? tag[..MaxSuggestKeyLength] + "..." : tag;
+        // Name the tag (escaped and capped, so it can neither forge a line nor flood the message) and where it is written
+        var shown = Echo(tag);
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
         var (line, column) = YamlLoader.PositionOf(node);
         return $"Unknown tag '{shown}' {where} (line {line}, column {column}) - remove the tag";
@@ -830,11 +843,7 @@ internal static class FileAssertConfigSchema
         YamlElement keyNode, string? key, IReadOnlyList<string> known, string path)
     {
         // Name the key, where it is, and where it is written (full path, so it can be found in a long file)
-        var shown = key ?? "<non-scalar key>";
-        if (shown.Length > MaxSuggestKeyLength)
-        {
-            shown = shown[..MaxSuggestKeyLength] + "...";
-        }
+        var shown = key == null ? "<non-scalar key>" : Echo(key);
         var where = path.Length == 0 ? "at the top level" : $"in {path}";
         var (line, column) = YamlLoader.PositionOf(keyNode);
         var message = $"Unknown key '{shown}' {where} (line {line}, column {column})";
@@ -842,7 +851,7 @@ internal static class FileAssertConfigSchema
         // Suggest the known key that is close, or else tell the user what to do with the key
         var suggestion = key == null ? null : Suggest(key, known);
         return suggestion != null
-            ? message + $" - did you mean '{suggestion}'?"
+            ? message + $" - did you mean '{MessageText.Escape(suggestion)}'?"
             : message + UnknownKeyHint;
     }
 
@@ -906,11 +915,11 @@ internal static class FileAssertConfigSchema
         }
 
         /// <summary>
-        ///     Throws one <see cref="InvalidOperationException"/> that lists the findings, if there are any.
+        ///     Throws one <see cref="ConfigurationFindingsException"/> that carries the findings, if there are any.
         /// </summary>
-        /// <exception cref="InvalidOperationException">
-        ///     Thrown when at least one finding was reported; the message has one line for each listed finding and a
-        ///     last line <c>... and N more</c> when there were more than <see cref="MaxReportedErrors"/>.
+        /// <exception cref="ConfigurationFindingsException">
+        ///     Thrown when at least one finding was reported; it carries each listed finding as one item and the number of
+        ///     findings that were only counted (more than <see cref="MaxReportedErrors"/>).
         /// </exception>
         public void ThrowIfAny()
         {
@@ -919,14 +928,9 @@ internal static class FileAssertConfigSchema
                 return;
             }
 
-            // Build the messages of the listed findings only, then count the rest
-            var lines = _kept.Select(finding => finding.Describe()).ToList();
-            if (_total > _kept.Count)
-            {
-                lines.Add($"... and {_total - _kept.Count} more");
-            }
-
-            throw new InvalidOperationException(string.Join(Environment.NewLine, lines));
+            // Build the messages of the listed findings only; the rest are carried as a count
+            var findings = _kept.Select(finding => finding.Describe()).ToList();
+            throw new ConfigurationFindingsException(findings, _total - _kept.Count);
         }
 
         /// <summary>
@@ -936,5 +940,87 @@ internal static class FileAssertConfigSchema
         /// <param name="Column">The column of the finding, counting from one.</param>
         /// <param name="Describe">Builds the message of the finding.</param>
         private readonly record struct Finding(int Line, int Column, Func<string> Describe);
+    }
+}
+
+/// <summary>
+///     The error of a configuration that breaks the schema: it carries every finding as a separate item, so that a
+///     reporter prints exactly one line for each, whatever text the configuration file contained.
+/// </summary>
+/// <remarks>
+///     <para>
+///         The exception derives from <see cref="InvalidOperationException"/>, so a caller that handles the schema
+///         error as an invalid operation keeps working; <see cref="Exception.Message"/> joins the lines with
+///         <see cref="Environment.NewLine"/> for such a consumer. A consumer that reports line by line (the command
+///         line) reads <see cref="Lines"/> instead of splitting the message, because only the items are known to be
+///         whole findings: the text of the file that a finding echoes is escaped (see <see cref="MessageText"/>) and
+///         can never contain a line break of its own.
+///     </para>
+///     <para>
+///         The items are escaped again by the constructor, which is a no-op for the text that the schema walk
+///         builds (the escape is idempotent) and makes the one-line invariant hold for any caller. The exception is
+///         immutable and holds at most <see cref="FileAssertConfigSchema.MaxReportedErrors"/> items.
+///     </para>
+/// </remarks>
+internal sealed class ConfigurationFindingsException : InvalidOperationException
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="ConfigurationFindingsException"/> class.
+    /// </summary>
+    /// <param name="findings">The listed findings, in document order; each becomes one item.</param>
+    /// <param name="omittedCount">The number of further findings that were counted but not listed; not negative.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="findings"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="omittedCount"/> is negative.</exception>
+    internal ConfigurationFindingsException(IReadOnlyList<string> findings, int omittedCount)
+        : base(Join(findings, omittedCount))
+    {
+        // The base constructor has validated both arguments; keep the escaped items and the count
+        Findings = findings.Select(MessageText.Escape).ToList().AsReadOnly();
+        OmittedCount = omittedCount;
+    }
+
+    /// <summary>
+    ///     Gets the listed findings, in document order, each one line without control characters.
+    /// </summary>
+    internal IReadOnlyList<string> Findings { get; }
+
+    /// <summary>
+    ///     Gets the number of further findings that were counted but not listed.
+    /// </summary>
+    internal int OmittedCount { get; }
+
+    /// <summary>
+    ///     Gets every line of the report: the listed findings, followed by <c>... and N more</c> when some were not listed.
+    /// </summary>
+    internal IReadOnlyList<string> Lines => LinesOf(Findings, OmittedCount);
+
+    /// <summary>
+    ///     Builds the message of the exception: the lines joined by <see cref="Environment.NewLine"/>.
+    /// </summary>
+    /// <param name="findings">The listed findings.</param>
+    /// <param name="omittedCount">The number of findings that are not listed.</param>
+    /// <returns>The joined lines.</returns>
+    private static string Join(IReadOnlyList<string> findings, int omittedCount)
+    {
+        ArgumentNullException.ThrowIfNull(findings);
+        ArgumentOutOfRangeException.ThrowIfNegative(omittedCount);
+        return string.Join(Environment.NewLine, LinesOf(findings.Select(MessageText.Escape).ToList(), omittedCount));
+    }
+
+    /// <summary>
+    ///     Appends the <c>... and N more</c> line to the findings when some were not listed.
+    /// </summary>
+    /// <param name="findings">The listed findings.</param>
+    /// <param name="omittedCount">The number of findings that are not listed.</param>
+    /// <returns>The report lines.</returns>
+    private static List<string> LinesOf(IReadOnlyList<string> findings, int omittedCount)
+    {
+        var lines = findings.ToList();
+        if (omittedCount > 0)
+        {
+            lines.Add($"... and {omittedCount} more");
+        }
+
+        return lines;
     }
 }

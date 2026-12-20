@@ -1,0 +1,10 @@
+"bad\nkey": 1
+"esc\u001B-key": 2
+"rtl\u202E-key": 3
+"tag\rkey": 4
+tests:
+  - name: control
+    description: "escape \u001B[31m and bidi \u202E done"
+    files:
+      - pattern: "*.txt"
+        "min\tsize": 1

@@ -193,7 +193,8 @@ internal sealed class Context : IContext, IDisposable
         // NotSupportedException, and other file system-related exceptions. Resource exhaustion is not wrapped.
         catch (Exception ex) when (!InputLimits.IsResourceFatal(ex))
         {
-            throw new InvalidOperationException($"Failed to open log file '{logFile}': {ex.Message}", ex);
+            throw new InvalidOperationException(
+                $"Failed to open log file '{MessageText.Escape(logFile)}': {MessageText.Sanitize(ex.Message)}", ex);
         }
     }
 
@@ -349,7 +350,7 @@ internal sealed class Context : IContext, IDisposable
                     if (arg.StartsWith('-'))
                     {
                         // No parameter name: Program prints the message, which must not end in "(Parameter 'args')"
-                        throw new ArgumentException($"Unsupported argument '{arg}'");
+                        throw new ArgumentException($"Unsupported argument '{MessageText.Escape(arg)}'");
                     }
 
                     Filters.Add(arg);

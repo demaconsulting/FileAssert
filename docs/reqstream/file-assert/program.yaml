@@ -116,6 +116,21 @@ sections:
               - Program_FormatError_SingleLine_IsErrorPrefixed
               - Program_FormatError_CrLfMessage_PrefixesEachLine
 
+          - id: FileAssert-Program-FindingsErrorLines
+            title: >-
+              The Program class shall write a failure that carries its findings as items (the configuration
+              schema errors) with exactly one `Error: ` line for each finding and one for the count of the
+              findings that are not listed, never splitting the text of a finding into several lines.
+            justification: |
+              A finding echoes text of the configuration file, and splitting the joined message at its line
+              breaks would let a key that holds a line break start an `Error:` line of its own, which a
+              reader or a log scraper would take for a real finding. Printing from the items makes the number
+              of `Error:` lines equal to the number of findings whatever the file holds.
+            tests:
+              - Program_FormatError_ConfigurationFindings_OneErrorLineForEachItem
+              - Program_FormatError_ConfigurationFindingWithLineBreak_StaysOneErrorLine
+              - Program_Main_KeyWithEscapedNewline_ReportsOneErrorLine
+
           - id: FileAssert-Program-ExpectedErrors
             title: >-
               The Program class shall report a failure caused by arguments, files, or input data

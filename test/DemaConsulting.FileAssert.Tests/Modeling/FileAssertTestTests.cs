@@ -608,6 +608,84 @@ public class FileAssertTestTests
     }
 
     /// <summary>
+    ///     Verifies that a control character or a bidirectional control in a description is escaped in the header, while
+    ///     the whitespace (including the line breaks) still folds to single spaces, so the header is one line that is
+    ///     safe for a terminal or a log.
+    /// </summary>
+    /// <param name="description">The description as configured.</param>
+    /// <param name="expectedText">The description as the header must show it.</param>
+    [Theory]
+    [InlineData("Looks \u001B[31m red\u001B[0m", "Looks \\u001B[31m red\\u001B[0m")]
+    [InlineData("bidi \u202E evil", "bidi \\u202E evil")]
+    [InlineData("a\u001Bb\nc\r\nd\te\u0085f", "a\\u001Bb c d e f")]
+    [InlineData("nul\0byte", "nul\\u0000byte")]
+    public void FileAssertTest_Run_DescriptionWithControlCharacters_HeaderEscapesThem(
+        string description, string expectedText)
+    {
+        // Arrange - a failing test with the description
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Docs",
+            Description = description,
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header is one line, shows the description escaped, and holds no control character
+        var (kind, header) = context.Events[0];
+        Assert.Equal("note", kind);
+        Assert.Equal($"Test 'Docs' failed - description: {expectedText}", header);
+        Assert.DoesNotContain(header, character => char.IsControl(character));
+    }
+
+    /// <summary>
+    ///     Verifies that a bidirectional control in the name of a test (which the name check allows) is escaped in the
+    ///     header and in the messages that name the test.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Run_NameWithBidirectionalControl_HeaderEscapesIt()
+    {
+        // Arrange - a failing test whose name holds a right-to-left override
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Do\u202Ecs",
+            Files = [new FileAssertFileData { Pattern = "a-*.none" }]
+        });
+        var context = new RecordingContext();
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header and the error line both show the name escaped
+        Assert.Equal(("note", "Test 'Do\\u202Ecs' failed"), context.Events[0]);
+        Assert.Contains("in test 'Do\\u202Ecs'", context.Events[1].Item2, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u202E', context.Events[1].Item2);
+    }
+
+    /// <summary>
+    ///     Verifies that the name of a test is escaped in the message that rejects the test.
+    /// </summary>
+    [Fact]
+    public void FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Do\u202Ecs",
+            Description = " ",
+            Files = [new FileAssertFileData { Pattern = "a" }]
+        }));
+
+        // Assert
+        Assert.Equal("Test 'Do\\u202Ecs' has an empty description - give it a value or remove it", exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that the header is not an error: the error count equals the number of real errors, the header is
     ///     the first recorded message, and it is not output.
     /// </summary>

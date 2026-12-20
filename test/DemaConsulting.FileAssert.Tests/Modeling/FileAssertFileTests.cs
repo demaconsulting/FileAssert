@@ -139,6 +139,43 @@ public class FileAssertFileTests
     }
 
     /// <summary>
+    ///     Verifies that a pattern and a test name that hold control or bidirectional characters are echoed escaped in
+    ///     the message of a pattern that matches nothing, so the message is one line without them.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Run_PatternAndTestNameWithControlCharacters_MessageEscapesThem()
+    {
+        // Arrange - a pattern with an escape character and a test name with a right-to-left override
+        var data = new FileAssertFileData { Pattern = "a\u001B-*.txt" };
+
+        // Act
+        var (exitCode, log) = RunAgainstEmptyDirectory(data, "Do\u202Ecs");
+
+        // Assert - the escape sequences are written as text and no raw character reaches the log
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: pattern 'a\\u001B-*.txt' in test 'Do\\u202Ecs' matched no files", log, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001B', log);
+        Assert.DoesNotContain('\u202E', log);
+    }
+
+    /// <summary>
+    ///     Verifies that a rejected pattern is echoed escaped in the message that names it and its test.
+    /// </summary>
+    [Fact]
+    public void FileAssertFile_Create_RejectedPatternWithControlCharacter_MessageEscapesIt()
+    {
+        // Arrange - a drive-qualified pattern, which is refused, with an escape character, and a test name with an override
+        var data = new FileAssertFileData { Pattern = "C:/x\u001B" };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertFile.Create(data, "Do\u202Ecs"));
+
+        // Assert
+        Assert.StartsWith("Invalid pattern 'C:/x\\u001B' in test 'Do\\u202Ecs': ", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(exception.Message, character => char.IsControl(character));
+    }
+
+    /// <summary>
     ///     Verifies that Run omits the test name from the message when the file was created without one.
     /// </summary>
     [Fact]

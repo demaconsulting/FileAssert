@@ -79,12 +79,16 @@ internal static string FormatError(Exception ex)
 **Purpose**: Formats an expected failure as the text that `Execute` writes to standard error, so that a failure
 that reports several problems prints one self-contained `Error:` line for each.
 
-**Algorithm**: Takes the description of the failure from `DescribeError(ex)`, splits it on the line feed, drops a
-trailing carriage return from each line, puts `Error: ` in front of every line, and joins the lines with
-`Environment.NewLine`. A one-line message gives the single line `Error: {message}`, as before. The configuration schema
-check is the one failure that has several lines: it lists every problem of the file (at most 20) and ends with
-`... and N more` when there are more, and that last line is prefixed like the others (`Error: ... and N more`), so the
-output is uniform and each line can be read, searched, and logged on its own.
+**Algorithm**: A `ConfigurationFindingsException` (the configuration schema check, which lists every problem of the
+file, at most 20, and ends with `... and N more` when there are more) is formatted from its items: `Error: ` in front of
+each line of `Lines`, so there is exactly one `Error:` line for each finding and one for the count, whatever text of the
+file a finding echoes. The message is never split for this type, because a finding is one line of escaped text (see
+`MessageText`) and splitting the joined message would be the way for a key with a line break to start a line of its own.
+For any other failure the algorithm takes the description of the failure from `DescribeError(ex)`, splits it on the line
+feed, drops a trailing carriage return from each line, puts `Error: ` in front of every line, and joins the lines with
+`Environment.NewLine`. A one-line message gives the single line `Error: {message}`, as before. The count line is
+prefixed like the others (`Error: ... and N more`), so the output is uniform and each line can be read, searched, and
+logged on its own.
 
 **Preconditions**: `ex` must not be null.
 

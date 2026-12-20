@@ -92,7 +92,7 @@ internal sealed class FileAssertConfig
         // Ensure the configuration file exists before attempting to read it
         if (!File.Exists(path))
         {
-            throw new FileNotFoundException($"Configuration file not found: {path}", path);
+            throw new FileNotFoundException($"Configuration file not found: {MessageText.Escape(path)}", path);
         }
 
         // Read the full YAML text from the configuration file and parse it
@@ -201,7 +201,8 @@ internal sealed class FileAssertConfig
     /// </summary>
     /// <remarks>
     ///     Every filter that selects no test (by name or tag) is reported as
-    ///     <c>Error: no test matches '{filter}'</c>, so a misspelled filter is not silently ignored even
+    ///     <c>Error: no test matches '{filter}'</c> (the filter comes from the command line, so it is escaped by
+    ///     <see cref="MessageText.Escape"/>), so a misspelled filter is not silently ignored even
     ///     when other filters select tests. The tests that the other filters select still run, and the
     ///     results file is still written.
     /// </remarks>
@@ -229,7 +230,7 @@ internal sealed class FileAssertConfig
         // instead of a run that checks nothing
         foreach (var filter in filterList.Where(f => !Tests.Any(t => t.MatchesFilter([f]))))
         {
-            context.WriteError($"Error: no test matches '{filter}'");
+            context.WriteError($"Error: no test matches '{MessageText.Escape(filter)}'");
         }
 
         // Create a results collection when results serialization is requested

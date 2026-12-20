@@ -236,6 +236,20 @@ public class ContextTests
     }
 
     /// <summary>
+    ///     Test that an unsupported argument with a control or bidirectional character is echoed escaped, so the
+    ///     message is one line.
+    /// </summary>
+    [Fact]
+    public void Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem()
+    {
+        // Act: parse an unknown option that holds a line break, an escape character, and a right-to-left override
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--bad\n\u001B-opt\u202E"]));
+
+        // Assert
+        Assert.Equal("Unsupported argument '--bad\\n\\u001B-opt\\u202E'", exception.Message);
+    }
+
+    /// <summary>
     ///     Test that an option of the tool given in place of the --log value is reported as a missing value.
     /// </summary>
     [Fact]

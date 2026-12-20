@@ -118,6 +118,12 @@ omitted when `TestName` is `null`, and the ` in '<archive>'` part is omitted whe
 archive nested in another) names the archive, whose display path is the full breadcrumb
 (for example `outer.zip > inner.zip`).
 
+The pattern and the test name come from the configuration, where a quoted scalar can hold a line break or an escape
+sequence, so every message that echoes them (these, the listing failure message, the unexpected-failure message, and the
+`Invalid pattern` message, whose parser text is also bounded by `MessageText.Sanitize`) writes them through
+`MessageText.Escape`: control characters and bidirectional controls become `\n` or `\uXXXX`, and nothing is shortened,
+so an ordinary pattern reads as it was written.
+
 ##### Size Constraint Error Messages
 
 ```text

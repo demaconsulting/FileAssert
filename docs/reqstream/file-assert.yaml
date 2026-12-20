@@ -978,6 +978,31 @@ sections:
           - IntegrationTest_CorruptZipEntry_FailsOnlyThatTest_RunContinues
           - IntegrationTest_FailingAssertions_ResultsFilesCarryFailureMessage
 
+      - id: FileAssert-System-EscapedMessages
+        title: |
+          The FileAssert tool shall echo text taken from the configuration file or the command line (a key,
+          a tag, the name, the description, and the pattern of a test, a filter, an argument) in its
+          messages with control characters and bidirectional controls escaped and long text bounded, so
+          that every error line and every failure header is one line, and a key that holds a line break
+          is reported as exactly one error line.
+        justification: |
+          A message line is the unit of the log and of the CI annotation. Configuration is written by
+          people and arguments come from scripts, and a quoted YAML scalar can hold a line break or an
+          escape sequence. Echoed as it is, such text could forge an error line, hide a finding, or move
+          the cursor of a terminal. Escaping it with one shared rule, and printing each finding from its own
+          item, keeps every message trustworthy.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-EscapedMessageText
+          - FileAssert-Modeling-EscapedMessageText
+          - FileAssert-Cli-EscapedArgument
+          - FileAssert-Program-FindingsErrorLines
+          - FileAssert-Utilities-MessageSafety
+        tests:
+          - IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine
+          - IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped
+          - IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped
+
       - id: FileAssert-System-HostileInputSafety
         title: |
           The FileAssert tool shall check hostile or malformed files and configuration (a corrupt archive,

@@ -16,4 +16,7 @@ package FileAssert_FileAssertTest {
             requirementFiles = ("docs/reqstream/file-assert/modeling/file-assert-test.yaml");
         }
     }
+
+    // Escapes the name and the description of the test that its failure header and messages echo
+    dependency FileAssertTest to FileAssert_MessageText::MessageText;
 }

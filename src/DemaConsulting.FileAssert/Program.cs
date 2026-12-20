@@ -182,13 +182,21 @@ internal static class Program
     /// <param name="ex">The expected failure (see <see cref="IsExpectedError"/>). Must not be null.</param>
     /// <returns>
     ///     The description of the failure (see <see cref="DescribeError"/>) with <c>Error: </c> in front of every
-    ///     line, so a failure that reports several problems (the configuration schema check lists one per line)
-    ///     prints one self-contained <c>Error:</c> line for each; the lines are joined with
-    ///     <see cref="Environment.NewLine"/>. A one-line description gives the single line <c>Error: {message}</c>.
+    ///     line, so a failure whose message has several lines prints one <c>Error:</c> line for each, joined with
+    ///     <see cref="Environment.NewLine"/>; a one-line description gives the single line <c>Error: {message}</c>.
+    ///     A <see cref="ConfigurationFindingsException"/> (the configuration schema check lists one finding per line) is
+    ///     printed from its items, never from its message: exactly one <c>Error:</c> line for each finding and one for
+    ///     <c>... and N more</c>, so text of the configuration file that a finding echoes can never add a line.
     /// </returns>
     /// <remarks>Stateless and thread-safe.</remarks>
     internal static string FormatError(Exception ex)
     {
+        // A schema failure carries its findings as items, each already one line of escaped text
+        if (ex is ConfigurationFindingsException findings)
+        {
+            return string.Join(Environment.NewLine, findings.Lines.Select(line => $"Error: {line}"));
+        }
+
         // Split on the line feed and drop a carriage return, so both line endings give clean lines
         var lines = DescribeError(ex).Split('\n').Select(line => $"Error: {line.TrimEnd('\r')}");
         return string.Join(Environment.NewLine, lines);
@@ -285,14 +293,14 @@ internal static class Program
             if (context.IsConfigFileExplicit)
             {
                 // User explicitly specified a file that cannot be found
-                context.WriteError($"Configuration file not found: '{context.ConfigFile}'");
+                context.WriteError($"Configuration file not found: '{MessageText.Escape(context.ConfigFile)}'");
             }
             else
             {
                 // No explicit config file; a run that cannot find its configuration checked nothing, so it
                 // is an error, and the message keeps the guidance on how to get started
                 context.WriteError(
-                    $"Error: No configuration file found at '{context.ConfigFile}'. " +
+                    $"Error: No configuration file found at '{MessageText.Escape(context.ConfigFile)}'. " +
                     "Create a configuration file or specify one with '--config <file>'.");
             }
 

@@ -274,22 +274,23 @@ to standard error and exit with code 1. Another option of the tool given in plac
 counts as a missing value, so `fileassert --log --silent` reports
 `Error: --log requires a filename argument` instead of creating a log file named `--silent`.
 
-Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log`
-take effect, so they are always printed and never logged. The same applies to a configuration
-file that is not valid YAML, that misses a required key, that has an unknown key, that has a text rule with
-more than one key, that has a section, key, or list item with nothing in it, that defines no test, or that has a test
-without `files`: the tool prints `Error: ...` and exits
-with code 1. A configuration with several schema problems (unknown keys, sections with nothing in them) prints one
-`Error:` line for each problem, in the order of the file, at most 20 of them, then `Error: ... and N more`; only a
-YAML syntax error is printed alone, because the parser cannot go on past it. A malformed environment variable
-reference in a PDF `password` (see *PDF Passwords*) is
-reported the same way. Errors found later, such as a failed assertion, a pattern that matches no file
+Argument errors, and a log file that cannot be opened, are found before `--silent` and `--log` take effect, so they are
+always printed and never logged. The same applies to a configuration file that is not valid YAML, that misses a required
+key, that has an unknown key, that has a text rule with more than one key, that has a section, key, or list item with
+nothing in it, that defines no test, or that has a test without `files`: the tool prints `Error: ...` and exits with
+code 1. A configuration with several schema problems (unknown keys, sections with nothing in them) prints one `Error:`
+line for each problem, in the order of the file, at most 20 of them, then `Error: ... and N more`; only a YAML syntax
+error is printed alone, because the parser cannot go on past it. Text of the file or the command line that an error
+echoes (a key, a pattern, a test name, a filter) is shown with line breaks, other control characters, and bidirectional
+controls written as escapes such as `\n` and `\u001B`, so each problem is exactly one `Error:` line. A malformed
+environment variable reference in a PDF `password` (see *PDF Passwords*) is reported the same way. Errors found later,
+such as a failed assertion, a pattern that matches no file
 (`Error: pattern '<pattern>' in test '<name>' matched no files`), a filter that selects no test
 (`Error: no test matches '<filter>'`), a missing default configuration file
-(`Error: No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be
-written, follow `--silent` and `--log`: they are hidden from the console by `--silent`, written to
-the log file by `--log`, and still give exit code 1. The failure header of a failed test (see *Test Descriptions*)
-follows `--silent` and `--log` in the same way, and it is not an error: it does not change the exit code.
+(`Error: No configuration file found at '.fileassert.yaml'. ...`), or a results file that cannot be written, follow
+`--silent` and `--log`: they are hidden from the console by `--silent`, written to the log file by `--log`, and still
+give exit code 1. The failure header of a failed test (see *Test Descriptions*) follows `--silent` and `--log` in the
+same way, and it is not an error: it does not change the exit code.
 
 When the configuration cannot be loaded, no `--results` file is written (see *Running Tests*): the error on the
 console and exit code 1 are the signal.
@@ -506,7 +507,9 @@ File 'docs/build_notes/generated/build_notes.html' does not contain expected tex
 ```
 
 A passing test prints no header. Every run of whitespace in a description, including its line breaks, is collapsed
-to a single space, so the header is always one line, however the description is written. The name of a test is not
+to a single space, so the header is always one line, however the description is written. Any other control character
+or bidirectional control in a name or description (such as an ANSI escape sequence) is written as an escape like
+`\u001B`, so the header is safe to print and to log. The name of a test is not
 collapsed; it must already be one line, so a name with a line break or another control character (a `|` block scalar,
 or `"a\nb"`) is an error with its position, and the name is not echoed:
 

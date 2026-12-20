@@ -151,3 +151,22 @@ sections:
                   - FileAssertTest_Run_MultiLineDescription_HeaderIsOneLine
                   - FileAssertTest_Run_FailingTest_HeaderIsNotAnError
                   - FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError
+
+              - id: FileAssert-FileAssertTest-EscapedText
+                title: |
+                  The FileAssertTest class shall escape, with the shared MessageText class, the name and the
+                  description of a test wherever a message echoes them (the failure header, the unexpected-failure
+                  message, and the messages that reject the test), after the whitespace of the description has
+                  collapsed to single spaces, so that each such message is one line without a control character
+                  or a bidirectional control.
+                justification: |
+                  The name and the description are written in the configuration, where a quoted scalar can hold
+                  an escape sequence (which a terminal obeys) or a bidirectional control (which reorders what the
+                  reader sees); the name check only refuses line breaks and the control characters of the C0 and
+                  C1 ranges. The failure header is the first line a reader sees for a failed test, so it must be
+                  safe to print in a terminal and a log, and escaping with the shared class applies the rule of
+                  the rest of the tool.
+                tests:
+                  - FileAssertTest_Run_DescriptionWithControlCharacters_HeaderEscapesThem
+                  - FileAssertTest_Run_NameWithBidirectionalControl_HeaderEscapesIt
+                  - FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt

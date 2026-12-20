@@ -1321,6 +1321,93 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a filter from the command line that holds control and bidirectional characters is echoed escaped in
+    ///     the no-test-matches error, so the error is one line without them.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped()
+    {
+        // Arrange: a valid passing configuration and a filter with an escape character and a right-to-left override
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                files:
+                  - pattern: "present.txt"
+                    count: 1
+            """);
+
+        // Act
+        var exitCode = Runner.Run(
+            out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile, "bad\u001B[0m\u202E");
+
+        // Assert: the filter is written as escape sequences on the console and in the log, which hold no raw control
+        const string Expected = "Error: no test matches 'bad\\u001B[0m\\u202E'";
+        Assert.Equal(1, exitCode);
+        Assert.Contains(Expected, output);
+        Assert.Contains(ReadLogLines(logFile), line => line == Expected);
+        Assert.DoesNotContain('\u001B', File.ReadAllText(logFile));
+        Assert.DoesNotContain('\u202E', File.ReadAllText(logFile));
+    }
+
+    /// <summary>
+    ///     Test that a configuration key that holds a line break (written as an escape in a quoted key) is reported as
+    ///     exactly one error line, with the line break shown escaped, so the key cannot forge an error line.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine()
+    {
+        // Arrange: a configuration whose only problem is a key that holds a line break and looks like an error line
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(
+            configPath,
+            "\"bad\\nError: forged\": 1\ntests:\n  - name: \"Present\"\n    files:\n      - pattern: \"present.txt\"\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exactly one error line, which shows the line break as text, so the key forges no second one
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(
+            "Error: Unknown key 'bad\\nError: forged' at the top level (line 1, column 1) - remove it or turn it into a comment",
+            Assert.Single(lines, line => line.StartsWith("Error: ", StringComparison.Ordinal)));
+        Assert.Single(lines, line => line.Contains("forged", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Test that an escape character in the description of a failing test is escaped in the failure header on the
+    ///     console and in the log file, so the header is one line without a raw control character.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped()
+    {
+        // Arrange: a described test whose description holds an ANSI escape sequence and a line break
+        using var tempDir = new TemporaryDirectory();
+        var logFile = tempDir.GetFilePath("run.log");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: \"Docs\"\n    description: \"Red \\u001B[31mtext\\u001B[0m\\nsecond line\"\n" +
+            "    files:\n      - pattern: \"a-*.none\"\n");
+        const string Header = "Test 'Docs' failed - description: Red \\u001B[31mtext\\u001B[0m second line";
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath, "--log", logFile);
+
+        // Assert: the header is one escaped line on the console and in the log, which hold no raw escape character
+        Assert.Equal(1, exitCode);
+        Assert.Contains(Header, output);
+        Assert.Contains(ReadLogLines(logFile), line => line == Header);
+        Assert.DoesNotContain('\u001B', File.ReadAllText(logFile));
+    }
+
+    /// <summary>
     ///     Test that an unknown key is reported with its path, its location, and a suggestion.
     /// </summary>
     [Fact]

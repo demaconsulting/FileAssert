@@ -273,3 +273,13 @@ test exists` is the first message, `Test 'Plain' failed` is the fourth (each dir
 test), and nothing mentions the passing test.
 
 **Requirement coverage**: `FileAssert-Modeling-FailureHeader`.
+
+#### Modeling_FailingTest_ConfigurationTextWithControlCharacters_IsEscapedInEveryMessage
+
+**Scenario**: A failing test whose name holds a right-to-left override, whose description holds an escape sequence and a
+line feed, and whose pattern holds an escape character is run on a real silent context.
+
+**Expected**: Two messages: `Test 'Do\u202Ecs' failed - description: Red \u001B[31mtext\u001B[0m second line` and
+`Error: pattern 'a\u001B-*.none' in test 'Do\u202Ecs' matched no files`; no message holds a control character.
+
+**Requirement coverage**: `FileAssert-Modeling-EscapedMessageText`.

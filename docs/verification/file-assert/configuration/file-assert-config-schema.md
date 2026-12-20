@@ -508,6 +508,87 @@ and `... and 1 more` (the tag is the one that is counted, not the key).
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeys`.
 
+##### FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacters_IsEscapedInOneFinding
+
+**Scenario**: A theory over a top-level key written as a double-quoted scalar with an escape for a line feed, a
+carriage return, a tab, an escape character (`\u001B`), a right-to-left override (`\u202E`), a line separator
+(`\u2028`), next to a valid test.
+
+**Expected**: Exactly one finding,
+`Unknown key '<key>' at the top level (line 1, column 1) - remove it or turn it into a comment`, with the key written as
+escape sequences (`bad\nkey`, `esc\u001B-key`, ...); the finding holds no control character and the message is one line.
+
+**Boundary / error path**: Every kind of character that `MessageText` escapes, as a key.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacterAndTaggedValue_PathIsEscaped
+
+**Scenario**: The unknown key `"x\ny"` with the value `!custom 1`.
+
+**Expected**: Two findings, each one line without a control character: the unknown key `x\ny`, and the unknown tag
+`!custom` in the path `x\ny`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyOfLineBreaks_EscapedTextIsBounded
+
+**Scenario**: An unknown key made of 400 line feeds, written with escapes.
+
+**Expected**: The finding shows the first 32 escapes (64 characters) and `...`: the escaped text is cut at the bound and
+never inside an escape sequence.
+
+**Boundary / error path**: The length bound applies to the escaped text, not to the key as written.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### FileAssertConfigSchema_Validate_TwentyFiveErrors_CarriesTwentyItemsAndCountOfRest
+
+**Scenario**: A file entry with 25 unknown keys.
+
+**Expected**: `Findings` holds 20 items (`bogus1` first), `OmittedCount` is 5, `Lines` holds 21 lines ending with
+`... and 5 more`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### ConfigurationFindingsException_Constructor_CarriesFindingsAndCount
+
+**Scenario**: The exception is built with two findings and a count of three.
+
+**Expected**: It is an `InvalidOperationException`; `Findings` holds the two items, `OmittedCount` is 3, `Lines` adds
+`... and 3 more`, and `Message` joins the lines with the platform line break.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### ConfigurationFindingsException_Constructor_NothingOmitted_HasNoCountLine
+
+**Scenario**: The exception is built with one finding and a count of zero.
+
+**Expected**: `Lines` and `Message` hold the finding only.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### ConfigurationFindingsException_Constructor_ItemWithControlCharacters_IsEscaped
+
+**Scenario**: The exception is built with one item that holds a line feed, an escape character, and a right-to-left
+override.
+
+**Expected**: The item and the message are one line, with the characters written as `\n`, `\u001B`, and `\u202E`.
+
+**Boundary / error path**: The one-line invariant holds for any caller of the constructor.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
+##### ConfigurationFindingsException_Constructor_InvalidArguments_Throws
+
+**Scenario**: The exception is built with no list of findings, and with a negative count.
+
+**Expected**: `ArgumentNullException` and `ArgumentOutOfRangeException`.
+
+**Boundary / error path**: Invalid arguments of the carrier.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-EscapedFindings`.
+
 ##### FileAssertConfigSchema_Validate_MultipleDocuments_ThrowsAtSecondDocument
 
 **Scenario**: A configuration with a second document after `---`.

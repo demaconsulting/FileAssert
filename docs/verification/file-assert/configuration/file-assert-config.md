@@ -122,6 +122,26 @@ filter selects does not; exit code is 1.
 
 **Expected**: The results file is still written.
 
+##### FileAssertConfig_Run_FilterWithControlCharacters_ErrorEscapesIt
+
+**Scenario**: `Run` is called with the filter `bad`, a line feed, `\u001B[0m`, and a right-to-left override, which
+selects no test.
+
+**Expected**: The log holds exactly one `no test matches` line,
+`Error: no test matches 'bad\n\u001B[0m\u202E'`, and neither the escape character nor the override.
+
+**Boundary / error path**: A filter from the command line is echoed escaped.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
+##### FileAssertConfig_ReadFromFile_MissingFileWithControlCharacter_MessageEscapesPath
+
+**Scenario**: `ReadFromFile` is called with a path that holds an escape character and names no file.
+
+**Expected**: The `FileNotFoundException` message ends with `missing\u001B.yaml`, written with the escape as text.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-EscapedCommandLineText`.
+
 ##### FileAssertConfig_ReadFromFile_NoTestsKey_ThrowsInvalidOperationException
 
 **Scenario**: `ReadFromFile` is called with a file that has content but no `tests` key.

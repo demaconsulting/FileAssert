@@ -109,6 +109,8 @@ The following sequence describes the normal execution path:
 8. Rule violations and parse failures are recorded via `context.WriteError`. The first error of a failed test is
    preceded by one failure header, written by `FileAssertTest.Run` through `context.WriteErrorNote`: `Test '<name>'
    failed`, followed by ` - description: <description>` (collapsed to one line) when the test has a description. The
+   name and the description are escaped by `MessageText.Escape`, so the header is one line that holds no control or
+   bidirectional character. The
    header is not an error, so it does not count and does not change the exit code; it is written once per failed test
    and never for a passing test. A condition that does
    not fail the file, such as a PDF page with too much text to analyze fully, is reported via
@@ -123,11 +125,13 @@ The following sequence describes the normal execution path:
 11. `Program.Main` (through `Program.Execute`) returns `context.ExitCode`. An expected failure that escapes to
     `Program.Execute` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception; see
     `Program.IsExpectedError`) is written to stderr as `Error: {message}`, with `Error: ` in front of every line of a
-    multi-line message such as the list of configuration schema errors (`Program.FormatError`), and causes exit
-    code 1; any other
-    exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit code 1. Neither is
-    re-thrown, so the process never ends with a runtime stack trace. A failure while one file is being checked does
-    not escape at all (see *Failure Containment*).
+    multi-line message, and with exactly one `Error: ` line for each finding of the configuration schema errors, which
+    travel as separate items of a `ConfigurationFindingsException` (`Program.FormatError`); the text of the
+    configuration file or the command line that a message echoes (a key, a tag, a name, a pattern, a filter, an
+    argument) is escaped by `MessageText` first, so it can never start a line of its own. An expected failure causes
+    exit code 1; any other exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit
+    code 1. Neither is re-thrown, so the process never ends with a runtime stack trace. A failure while one file is
+    being checked does not escape at all (see *Failure Containment*).
 
 ## Failure Containment
 

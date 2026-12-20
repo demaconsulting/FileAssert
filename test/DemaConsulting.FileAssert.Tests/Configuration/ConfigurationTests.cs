@@ -291,7 +291,7 @@ public class ConfigurationTests
             // The blocks are written as keys of a file entry; indent them to sit beside 'pattern'
             var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
             File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
-            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
             Assert.Contains($" in {path} (line ", exception.Message);
         }
     }
@@ -327,7 +327,7 @@ public class ConfigurationTests
         {
             var indented = string.Join('\n', block.Split('\n').Select(line => "    " + line));
             File.WriteAllText(configPath, $"tests:\n  - name: t\n    files:\n      - pattern: a\n{indented}\n");
-            var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+            var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
             Assert.StartsWith($"Empty section '{key}' in {path} (line ", exception.Message, StringComparison.Ordinal);
         }
     }
@@ -345,7 +345,7 @@ public class ConfigurationTests
 
         // Act & Assert - the key with no value
         File.WriteAllText(configPath, "tests:\n  - name: t\n    files:\n      - pattern: a\n        min-size:\n");
-        var noValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var noValue = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it",
             noValue.Message);
@@ -354,7 +354,7 @@ public class ConfigurationTests
         File.WriteAllText(
             configPath,
             "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: x\n          -\n");
-        var emptyItem = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var emptyItem = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.StartsWith("Empty item in tests[0].files[0].text[1] (line 7, column ", emptyItem.Message, StringComparison.Ordinal);
     }
 
@@ -384,7 +384,7 @@ public class ConfigurationTests
             "      - pattern: b\n");
 
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
 
         // Assert - four lines, in the order of the file
         var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
@@ -393,6 +393,35 @@ public class ConfigurationTests
         Assert.StartsWith("Empty section 'text' in tests[0].files[0] (line 6, column 9)", lines[1], StringComparison.Ordinal);
         Assert.StartsWith("Key 'min-size' in tests[0].files[0] has no value (line 7, column 9)", lines[2], StringComparison.Ordinal);
         Assert.StartsWith("Unknown key 'note' in tests[1] (line 9, column 5)", lines[3], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem echoes text of the file escaped: a key that holds a line break, an
+    ///     escape character, and a bidirectional control is one finding that shows them as escape sequences, a filter
+    ///     with control characters is echoed escaped, and a missing file is named escaped.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding()
+    {
+        // Arrange - one unknown key whose text would split the message and disguise it
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "\"bad\\nkey\\u001B[0m\\u202E\": 1\ntests:\n  - name: a\n    files:\n      - pattern: a\n");
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var missing = Assert.Throws<FileNotFoundException>(
+            () => FileAssertConfig.ReadFromFile(Path.Combine(tempDir.DirectoryPath, "missing\u001B.yaml")));
+
+        // Assert - one finding, escaped, and a message of one line that names the missing file escaped
+        Assert.Equal(
+            "Unknown key 'bad\\nkey\\u001B[0m\\u202E' at the top level (line 1, column 1) - remove it or turn it into a comment",
+            Assert.Single(exception.Findings));
+        Assert.Single(exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None));
+        Assert.Contains("missing\\u001B.yaml", missing.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001B', missing.Message);
     }
 
     /// <summary>
@@ -410,7 +439,7 @@ public class ConfigurationTests
             "tests:\n  - name: t\n    files:\n      - pattern: a\n        description: x\n");
 
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
 
         // Assert
         Assert.Equal(
@@ -433,14 +462,14 @@ public class ConfigurationTests
         File.WriteAllText(
             configPath,
             "tests:\n  - name: t\n    files:\n      - pattern: a\n        text:\n          - contains: \"\"\n");
-        var emptyValue = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var emptyValue = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Empty value for 'contains' in tests[0].files[0].text[0] (line 6, column 13) - give it a value or remove it",
             emptyValue.Message);
 
         // Act & Assert - a blank tag
         File.WriteAllText(configPath, "tests:\n  - name: t\n    tags: [a, ' ']\n    files:\n      - pattern: a\n");
-        var blankTag = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var blankTag = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
         Assert.Equal(
             "Empty item in tests[0].tags[1] (line 3, column 15) - give it a value or remove it",
             blankTag.Message);
@@ -462,7 +491,7 @@ public class ConfigurationTests
             "tests:\n  - name: |\n      one\n      two\n    bogus: 1\n    files:\n      - pattern: a\n");
 
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
 
         // Assert
         var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
@@ -488,7 +517,7 @@ public class ConfigurationTests
             "tests:\n  - name: t\n    bogus: !custom x\n    files:\n      - pattern: a\n        pdf: !other {}\n");
 
         // Act
-        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.ReadFromFile(configPath));
 
         // Assert
         var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
@@ -997,7 +1026,7 @@ public class ConfigurationTests
 
         // Act
         var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "fuzz.yaml"));
-        var keyError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
+        var keyError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(hugeKey, "fuzz.yaml"));
 
         // Assert - both are configuration errors; the first names the limit, the second does not echo the whole key
         Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
@@ -1023,7 +1052,7 @@ public class ConfigurationTests
 
         // Act
         var booleanError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(boolean, "c.yaml"));
-        var tagError = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
+        var tagError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
         var duplicateError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(duplicate, "c.yaml"));
         var documentsError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(documents, "c.yaml"));
         var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "c.yaml"));

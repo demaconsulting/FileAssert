@@ -113,6 +113,24 @@ sections:
             tests:
               - Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
               - Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
+
+          - id: FileAssert-Configuration-EscapedMessageText
+            title: |
+              The Configuration subsystem shall echo text of the configuration file and of the command line
+              that its errors name (an unknown key, a tag, a path, a filter, the path of the file) with
+              control characters and bidirectional controls escaped and long text bounded, and shall carry
+              the schema findings as separate items, so that every finding is one line and none can start
+              another.
+            justification: |
+              A key written as a quoted string can hold a line break, and a filter or a path from the command
+              line can hold any character. An error that echoed such text as it is would let a file or an
+              argument forge a line of the log or disguise a message. Verifying it at the subsystem level proves
+              that a key with a line break is one finding that shows the break as an escape sequence.
+            children:
+              - FileAssert-FileAssertConfigSchema-EscapedFindings
+              - FileAssert-FileAssertConfig-EscapedCommandLineText
+            tests:
+              - Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding
           - id: FileAssert-Configuration-TestName
             title: |
               The Configuration subsystem shall reject, when the file is loaded, a test name that holds a

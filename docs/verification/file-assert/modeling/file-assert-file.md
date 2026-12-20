@@ -88,6 +88,27 @@ no files.
 
 **Expected**: The message does not contain `in test`.
 
+##### FileAssertFile_Run_PatternAndTestNameWithControlCharacters_MessageEscapesThem
+
+**Scenario**: The file is created with the pattern `a\u001B-*.txt` (an escape character) and the test name `Do\u202Ecs`
+(a right-to-left override), and `Run` is called on an empty directory.
+
+**Expected**: The message is `Error: pattern 'a\u001B-*.txt' in test 'Do\u202Ecs' matched no files`, written with the
+escapes as text; the log holds neither raw character.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
+
+##### FileAssertFile_Create_RejectedPatternWithControlCharacter_MessageEscapesIt
+
+**Scenario**: `Create` is called with the drive-qualified pattern `C:/x\u001B` and the test name `Do\u202Ecs`.
+
+**Expected**: The `InvalidOperationException` message starts with `Invalid pattern 'C:/x\u001B' in test 'Do\u202Ecs': `
+and holds no control character.
+
+**Boundary / error path**: A pattern that is refused is echoed escaped.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-EscapedText`.
+
 ##### FileAssertFile_Run_NoMatchingFiles_ExplicitMinZero_NoError
 
 **Scenario**: `Run` is called with `min: 0` and a pattern that matches no files.

@@ -77,7 +77,10 @@ The private nested class `ArgumentParser` processes each argument in order:
   rather than a log file named `--silent`; any other value, including one that starts with `-`, is
   accepted.
 - The `--depth` argument additionally validates that the value is an integer between 1 and 6.
-- Unknown flag arguments (starting with `-`) throw `ArgumentException` ("Unsupported argument '{arg}'").
+- Unknown flag arguments (starting with `-`) throw `ArgumentException` ("Unsupported argument '{arg}'"); the argument
+  comes from the command line, so it is escaped by `MessageText.Escape` (a line break, an escape character, or a
+  bidirectional control is written as `\n` or `\uXXXX`). The path of a log file that cannot be opened is escaped in its
+  message in the same way.
 - All other arguments are accumulated in the `Filters` list.
 - Every `ArgumentException` is created without a parameter name, so its message is exactly the text
   above with no `(Parameter 'args')` suffix when `Program` prints it.

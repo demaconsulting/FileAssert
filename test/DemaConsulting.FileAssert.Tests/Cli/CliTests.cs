@@ -111,6 +111,20 @@ public class CliTests
     }
 
     /// <summary>
+    ///     Verifies that the Cli subsystem echoes an unsupported argument escaped, so the error is one line without a
+    ///     raw control or bidirectional character.
+    /// </summary>
+    [Fact]
+    public void Cli_UnsupportedArgumentWithControlCharacters_MessageIsEscaped()
+    {
+        // Act
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--bad\n\u001B-opt\u202E"]));
+
+        // Assert
+        Assert.Equal("Unsupported argument '--bad\\n\\u001B-opt\\u202E'", exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that WriteError changes the context exit code from 0 to 1 after a successful Create.
     /// </summary>
     [Fact]

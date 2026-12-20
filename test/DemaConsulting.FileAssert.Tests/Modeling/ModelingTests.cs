@@ -1141,6 +1141,38 @@ public class ModelingTests
     }
 
     /// <summary>
+    ///     Verifies that the Modeling subsystem echoes the text of the configuration (a description, a name, a pattern)
+    ///     escaped, so that the failure header and the error line of a failing test are each one line without a raw
+    ///     control or bidirectional character.
+    /// </summary>
+    [Fact]
+    public void Modeling_FailingTest_ConfigurationTextWithControlCharacters_IsEscapedInEveryMessage()
+    {
+        // Arrange - a failing test whose name, description, and pattern hold control and bidirectional characters
+        using var tempDir = new TemporaryDirectory();
+        var test = FileAssertTest.Create(new FileAssertTestData
+        {
+            Name = "Do\u202Ecs",
+            Description = "Red \u001B[31mtext\u001B[0m\nsecond line",
+            Files = [new FileAssertFileData { Pattern = "a\u001B-*.none" }]
+        });
+        using var context = Context.Create(["--silent"]);
+
+        // Act
+        test.Run(context, tempDir.DirectoryPath);
+
+        // Assert - the header and the error line are escaped text
+        Assert.Equal(2, context.ErrorMessages.Count);
+        Assert.Equal(
+            "Test 'Do\\u202Ecs' failed - description: Red \\u001B[31mtext\\u001B[0m second line",
+            context.ErrorMessages[0]);
+        Assert.Equal(
+            "Error: pattern 'a\\u001B-*.none' in test 'Do\\u202Ecs' matched no files",
+            context.ErrorMessages[1]);
+        Assert.All(context.ErrorMessages, message => Assert.DoesNotContain(message, character => char.IsControl(character)));
+    }
+
+    /// <summary>
     ///     Verifies that a damaged entry in an archive fails only that file: its failure is reported with the
     ///     reason, and the other file assertions of the test are still checked afterwards.
     /// </summary>

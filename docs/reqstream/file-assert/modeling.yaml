@@ -69,6 +69,23 @@ sections:
             tests:
               - Modeling_FailingTest_ReportsHeaderOnce_WithOrWithoutDescription
 
+          - id: FileAssert-Modeling-EscapedMessageText
+            title: |
+              The Modeling subsystem shall echo the text of the configuration that its messages name (the name
+              and the description of a test, and a pattern) with control characters and bidirectional controls
+              escaped, so that the failure header and every error line of a failed test are one line, while
+              the whitespace of a description still collapses to single spaces.
+            justification: |
+              The text of the configuration is written by people, and a quoted scalar can hold an escape
+              sequence that a terminal obeys or a line break that forges a log line. The failure header is
+              the line a reader looks at first, so it must be safe to print. Verifying it at the subsystem
+              level proves that the header and the error line of a failing test are both safe.
+            children:
+              - FileAssert-FileAssertTest-EscapedText
+              - FileAssert-FileAssertFile-EscapedText
+            tests:
+              - Modeling_FailingTest_ConfigurationTextWithControlCharacters_IsEscapedInEveryMessage
+
           - id: FileAssert-Modeling-NoMatchingFiles
             title: |
               The Modeling subsystem shall report a file pattern that matches no file, including a pattern

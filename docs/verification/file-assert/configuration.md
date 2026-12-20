@@ -112,6 +112,19 @@ positions, in the order of the file, across file entries and tests and across ki
 
 **Requirement coverage**: `FileAssert-Configuration-AllErrors`.
 
+#### Configuration_LoadYaml_KeyWithControlCharacters_ReportsOneEscapedFinding
+
+**Scenario** (negative): A configuration file whose only problem is the key `"bad\nkey\u001B[0m\u202E"` (a quoted key
+with escapes for a line feed, an escape character, and a right-to-left override); then a path with an escape character
+that names no file is read.
+
+**Expected**: A `ConfigurationFindingsException` with exactly one finding,
+`Unknown key 'bad\nkey\u001B[0m\u202E' at the top level (line 1, column 1) - remove it or turn it into a comment`, whose
+message is one line; the `FileNotFoundException` names the missing file with the escape as text and holds no raw escape
+character.
+
+**Requirement coverage**: `FileAssert-Configuration-EscapedMessageText`.
+
 #### Configuration_LoadYaml_UnknownKeyWithTag_ReportsKeyThenTagInDocumentOrder
 
 **Scenario** (negative): A configuration file with an unknown key whose value carries an unsupported tag, and a file

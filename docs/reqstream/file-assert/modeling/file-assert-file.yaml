@@ -224,3 +224,18 @@ sections:
                   - FileAssertFile_Run_UnexpectedAndExpectedFailures_UseTypedSignalOnlyForUnexpected
                   - FileAssertFile_Run_FileNamedLikeMarker_IsOrdinaryError
                   - FileAssertFile_Run_OutOfMemoryInBroadParserCatch_IsReportedAsUnexpected
+
+              - id: FileAssert-FileAssertFile-EscapedText
+                title: |
+                  The FileAssertFile class shall escape, with the shared MessageText class, the pattern and the
+                  name of the owning test wherever a message echoes them (a pattern that matches no file, a count
+                  that is not met, a listing that fails, and a pattern that is rejected), so that each message is
+                  one line without a control character or a bidirectional control.
+                justification: |
+                  The pattern and the test name are written in the configuration, where a quoted scalar can hold
+                  a line break or an escape sequence. A message that echoed them as they are could forge a line
+                  of the log or move the cursor of a terminal, so the rule that the rest of the tool applies to
+                  the text of a file is applied to the text of the configuration as well.
+                tests:
+                  - FileAssertFile_Run_PatternAndTestNameWithControlCharacters_MessageEscapesThem
+                  - FileAssertFile_Create_RejectedPatternWithControlCharacter_MessageEscapesIt

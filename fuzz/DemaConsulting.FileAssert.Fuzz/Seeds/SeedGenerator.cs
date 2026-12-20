@@ -127,6 +127,10 @@ internal static class SeedGenerator
         yield return FromText("config", "many-schema-errors", ManySchemaErrors());
         yield return FromText(
             "config",
+            "unknown-key-control",
+            "\"bad\\nkey\": 1\n\"esc\\u001B-key\": 2\n\"rtl\\u202E-key\": 3\n\"tag\\rkey\": 4\ntests:\n  - name: control\n    description: \"escape \\u001B[31m and bidi \\u202E done\"\n    files:\n      - pattern: \"*.txt\"\n        \"min\\tsize\": 1\n");
+        yield return FromText(
+            "config",
             "description",
             "tests:\n  - name: folded\n    description: \"A description that\n      continues on a second line\"\n    files:\n      - pattern: \"*.txt\"\n  - name: block\n    description: |\n      Literal block\n      with two lines\n    files:\n      - pattern: \"*.md\"\n");
         yield return FromText("config", "description-blank", "tests:\n  - name: blank\n    description: \"   \"\n    files:\n      - pattern: \"*.txt\"\n");

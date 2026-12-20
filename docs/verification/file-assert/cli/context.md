@@ -115,6 +115,16 @@ with a test message.
 **Expected**: The `ArgumentException` message is exactly `Unsupported argument '--unknown'`, with
 no `(Parameter 'args')` suffix.
 
+##### Context_Create_UnknownArgumentWithControlCharacters_MessageEscapesThem
+
+**Scenario**: `Context.Create` is called with an option that holds a line feed, an escape character, and a right-to-left
+override.
+
+**Expected**: The `ArgumentException` message is `Unsupported argument '--bad\n\u001B-opt\u202E'`, one line of escape
+sequences.
+
+**Requirement coverage**: `FileAssert-Context-EscapedArgument`.
+
 ##### Context_Create_LogFlag_FollowedByOption_ThrowsArgumentException
 
 **Scenario**: `Context.Create` is called with `["--log", "--silent"]`.

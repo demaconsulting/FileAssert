@@ -21,4 +21,7 @@ package FileAssert_FileAssertFile {
 
     // Passes the fixed limits to the content, zip, and nested assert units it creates
     dependency FileAssertFile to FileAssert_InputLimits::InputLimits;
+
+    // Escapes the pattern and the test name of the configuration that a message echoes
+    dependency FileAssertFile to FileAssert_MessageText::MessageText;
 }

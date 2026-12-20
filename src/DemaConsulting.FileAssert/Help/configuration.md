@@ -202,6 +202,8 @@ Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean
 Error: Unknown key 'note' in tests[0] (line 4, column 5) - remove it or turn it into a comment
 ```
 
+A control character in a key is shown escaped (`\n`).
+
 The check runs before the checks for nothing to run (above), so a misspelled
 `tests` is an unknown key. Invalid YAML shows only its own error. A text rule
 with more than one key is an error as well ([[text]]).

@@ -107,17 +107,18 @@ internal sealed class FileAssertTest
         }
 
         // Reject a blank description: it would add nothing to the failure header (an absent one is null)
+        var shownName = MessageText.Escape(data.Name);
         if (data.Description != null && string.IsNullOrWhiteSpace(data.Description))
         {
             throw new InvalidOperationException(
-                $"Test '{data.Name}' has an empty description - give it a value or remove it");
+                $"Test '{shownName}' has an empty description - give it a value or remove it");
         }
 
         // Require at least one file assertion; a test with no files would pass without checking anything
         if (data.Files is not { Count: > 0 })
         {
             throw new InvalidOperationException(
-                $"Test '{data.Name}' must specify at least one entry under 'files:'");
+                $"Test '{shownName}' must specify at least one entry under 'files:'");
         }
 
         // Reject a null or blank tag: it has no meaning and no filter can select it
@@ -126,14 +127,14 @@ internal sealed class FileAssertTest
         if (emptyTagIndex >= 0)
         {
             throw new InvalidOperationException(
-                $"Test '{data.Name}' has an empty tag at index {emptyTagIndex} of 'tags:' - give it a value or remove it");
+                $"Test '{shownName}' has an empty tag at index {emptyTagIndex} of 'tags:' - give it a value or remove it");
         }
 
         // Reject a null entry under 'files:' with a clear message instead of failing inside the entry factory
         if (data.Files.Contains(null!))
         {
             throw new InvalidOperationException(
-                $"Test '{data.Name}' has an empty entry under 'files:' - add a pattern or remove it");
+                $"Test '{shownName}' has an empty entry under 'files:' - add a pattern or remove it");
         }
 
         // Build the list of file assertions from the YAML data, naming this test in their messages
@@ -228,7 +229,8 @@ internal sealed class FileAssertTest
             catch (Exception ex)
             {
                 reporter.WriteUnexpectedError(
-                    $"Test '{Name}' pattern '{file.Pattern}' {FileAssertFile.UnexpectedFailureMarker}: " +
+                    $"Test '{MessageText.Escape(Name)}' pattern '{MessageText.Escape(file.Pattern)}' " +
+                    $"{FileAssertFile.UnexpectedFailureMarker}: " +
                     FileAssertFile.Describe(ex));
             }
         }
@@ -240,19 +242,23 @@ internal sealed class FileAssertTest
     /// <returns>
     ///     <c>Test '{name}' failed</c> when the test has no description; otherwise
     ///     <c>Test '{name}' failed - description: {description}</c>, with every run of whitespace in the description
-    ///     (including the line breaks of a multi-line one) collapsed to one space.
+    ///     (including the line breaks of a multi-line one) collapsed to one space. Any other control character, line
+    ///     or paragraph separator, or bidirectional control in the name or the description is escaped by
+    ///     <see cref="MessageText.Escape"/>, so the header is always one line that is safe for a terminal or a log.
     /// </returns>
     private string FormatFailureHeader()
     {
         // Without a description the header names only the test, with no separator or placeholder
+        var shownName = MessageText.Escape(Name);
         if (Description == null)
         {
-            return $"Test '{Name}' failed";
+            return $"Test '{shownName}' failed";
         }
 
-        // Collapse every run of whitespace so a multi-line description stays on one line
+        // Collapse every run of whitespace so a multi-line description stays on one line, then escape what remains
+        // that could disguise or forge output (an escape sequence, a bidirectional control)
         var oneLine = string.Join(' ', Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return $"Test '{Name}' failed - description: {oneLine}";
+        return $"Test '{shownName}' failed - description: {MessageText.Escape(oneLine)}";
     }
 
     /// <summary>

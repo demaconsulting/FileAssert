@@ -84,7 +84,8 @@ Execution proceeds as follows:
    location, not the working directory.
 2. The `filters` collection is materialized to avoid multiple enumeration.
 3. Each filter for which no test satisfies `MatchesFilter([filter])` is reported with
-   `context.WriteError("Error: no test matches '<filter>'")`. This is checked per filter, so a
+   `context.WriteError("Error: no test matches '<filter>'")`, where the filter (which comes from the command line) is
+   escaped by `MessageText.Escape` so that the error is one line. This is checked per filter, so a
    misspelled name or tag is reported even when other filters select tests; the tests that other
    filters select still run and the results file is still written.
 4. A `TestResults` collection is created when `context.ResultsFile` is set.
@@ -153,7 +154,9 @@ tests:
 the tool writes `Error: No configuration file found at '<file>'. Create a configuration file or
 specify one with '--config <file>'.` and exits with a non-zero code, so a CI step run from the wrong
 folder cannot pass without checking anything. When an explicitly specified
-file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code.
+file is absent, the tool reports `Configuration file not found: '<file>'` and exits with a non-zero code. The path
+comes from the command line, so every one of these messages (and the one of `ReadFromFile`) echoes it through
+`MessageText.Escape`.
 
 #### Design Decisions
 

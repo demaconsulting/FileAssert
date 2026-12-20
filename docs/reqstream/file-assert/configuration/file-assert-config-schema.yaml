@@ -97,6 +97,30 @@ sections:
                   - FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
                   - FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
 
+              - id: FileAssert-FileAssertConfigSchema-EscapedFindings
+                title: |
+                  The FileAssertConfigSchema class shall escape and bound every text of the configuration file that
+                  a finding echoes (an unknown key, a tag, and the segments of a path), so that each finding is one
+                  line without a line break, another control character, or a bidirectional control, and shall
+                  carry the findings as separate items of an exception that is an InvalidOperationException, with
+                  the count of the findings that are not listed.
+                justification: |
+                  A key written as a quoted string can hold a line break, so a finding that echoed it as it is
+                  would start a line of its own, and a reader or a log scraper that takes a line for a finding
+                  would see a forged one. Escaping the text with the shared MessageText class keeps every finding
+                  one line and every key readable, and carrying the findings as items, not as a joined text that a
+                  reporter must split, lets a reporter print exactly one line for each finding. The exception stays
+                  an InvalidOperationException, so a caller that handles the schema error as an invalid operation
+                  keeps working.
+                tests:
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacters_IsEscapedInOneFinding
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithControlCharacterAndTaggedValue_PathIsEscaped
+                  - FileAssertConfigSchema_Validate_UnknownKeyOfLineBreaks_EscapedTextIsBounded
+                  - FileAssertConfigSchema_Validate_TwentyFiveErrors_CarriesTwentyItemsAndCountOfRest
+                  - ConfigurationFindingsException_Constructor_CarriesFindingsAndCount
+                  - ConfigurationFindingsException_Constructor_NothingOmitted_HasNoCountLine
+                  - ConfigurationFindingsException_Constructor_ItemWithControlCharacters_IsEscaped
+                  - ConfigurationFindingsException_Constructor_InvalidArguments_Throws
               - id: FileAssert-FileAssertConfigSchema-Suggestion
                 title: |
                   The FileAssertConfigSchema class shall suggest the closest known key for an unknown key

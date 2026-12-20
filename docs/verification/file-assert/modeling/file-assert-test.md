@@ -275,6 +275,39 @@ exit code is 1.
 
 **Requirement coverage**: `FileAssert-FileAssertTest-FailureHeader`.
 
+##### FileAssertTest_Run_DescriptionWithControlCharacters_HeaderEscapesThem
+
+**Scenario**: A theory over a failing test whose description holds an ANSI escape sequence (`\u001B[31m`), a
+right-to-left override, a mix of an escape character with a line feed, a carriage return and line feed, a tab, and a
+next line character, and a null character.
+
+**Expected**: The header is `Test 'Docs' failed - description: ` followed by the description with the whitespace folded
+to single spaces and every other control or bidirectional character written as `\uXXXX`; the header holds no control
+character.
+
+**Boundary / error path**: Whitespace folds, other controls are escaped.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+
+##### FileAssertTest_Run_NameWithBidirectionalControl_HeaderEscapesIt
+
+**Scenario**: A failing test is named `Do\u202Ecs` (a right-to-left override, which the name check allows).
+
+**Expected**: The header is `Test 'Do\u202Ecs' failed` and the error line that names the test shows the name the same
+way; the error line holds no raw override.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+
+##### FileAssertTest_Create_NameWithBidirectionalControl_MessageEscapesIt
+
+**Scenario**: `FileAssertTest.Create` is called with that name and a blank description.
+
+**Expected**: The message is `Test 'Do\u202Ecs' has an empty description - give it a value or remove it`.
+
+**Boundary / error path**: The name is escaped in a rejection message.
+
+**Requirement coverage**: `FileAssert-FileAssertTest-EscapedText`.
+
 ##### FileAssertTest_Run_UnexpectedFailure_HeaderThenUnexpectedError
 
 **Scenario**: A context whose first ordinary error write throws is used with a failing test.

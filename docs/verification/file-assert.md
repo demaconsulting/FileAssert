@@ -317,6 +317,37 @@ and declares none of `min`, `max`, and `count`.
 
 **Expected**: Exit code 1; the output contains `Error: no test matches '<filter>'`.
 
+### IntegrationTest_NoMatchingTest_FilterWithControlCharacters_IsEscaped
+
+**Scenario**: A valid, passing configuration is run with `--log` and a positional filter that holds an escape character
+(`\u001B[31m`) and a right-to-left override.
+
+**Expected**: Exit code 1; the console and the log hold `Error: no test matches 'bad\u001B[0m\u202E'` with the
+escapes written as text, and the log holds neither raw character.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_UnknownKeyWithEscapedNewline_ReportsExactlyOneErrorLine
+
+**Scenario**: A configuration whose only problem is the quoted key `"bad\nError: forged"` (a line feed, then text that
+looks like an error line) is run with `--config`.
+
+**Expected**: Exit code 1; exactly one output line starts with `Error: `, `Error: Unknown key 'bad\nError: forged' at
+the top level (line 1, column 1) - remove it or turn it into a comment`, and only that line holds the text `forged`, so
+the key cannot forge an `Error:` line.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
+### IntegrationTest_FailingTestWithEscapeInDescription_HeaderIsEscaped
+
+**Scenario**: A failing test has a description with an ANSI escape sequence and a line feed; the tool is run with
+`--log`.
+
+**Expected**: Exit code 1; the console and the log hold the header `Test 'Docs' failed - description: Red
+\u001B[31mtext\u001B[0m second line` on one line, and the log holds no raw escape character.
+
+**Requirement coverage**: `FileAssert-System-EscapedMessages`.
+
 ### IntegrationTest_MissingDefaultConfig_ReportsErrorAndReturnsNonZero
 
 **Scenario**: The tool is invoked with no arguments from a working directory that has no

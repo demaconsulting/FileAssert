@@ -29,15 +29,15 @@ A private nested class `FindingCollector` collects the findings of one walk (see
 
 ##### Message Format
 
-`Validate` throws an `InvalidOperationException` for the problems of the schema, an expected error that `Program.Main`
-prints as `Error: <message>` with exit code 1 (every line of the message gets the prefix, see `Program.FormatError`).
-`InvalidOperationException` is used rather than `YamlException`
-because `Program.DescribeError` appends a line and column to a `YamlException`, and the message
-already carries them. A problem of the YAML itself (a syntax error, a repeated key, a second document, nesting or alias
-expansion beyond the fixed limits) is a `YamlException` from `YamlLoader`, which `Program.DescribeError` words as
+`Validate` throws a `ConfigurationFindingsException` (an `InvalidOperationException`, see *Findings Carrier*) for the
+problems of the schema, an expected error that `Program.Main` prints as one `Error: <finding>` line for each finding
+with exit code 1 (see `Program.FormatError`). `InvalidOperationException` is the base rather than `YamlException`
+because `Program.DescribeError` appends a line and column to a `YamlException`, and the message already carries them. A
+problem of the YAML itself (a syntax error, a repeated key, a second document, nesting or alias expansion beyond the
+fixed limits) is a `YamlException` from `YamlLoader`, which `Program.DescribeError` words as
 `<reason> (line L, column C)`.
 
-The message has one line for each problem, and each line has one of these forms:
+The report has one line for each problem, and each line has one of these forms:
 
 ```text
 Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-size'?
@@ -57,7 +57,7 @@ comment (the same ` - ... or ...` imperative style as the advice of the other fo
 and the fourth is a
 key that is not a plain scalar (which never gets a suggestion, so it gets the advice). The suggestion and the advice are
 never both present. The fifth is a node that carries a tag other
-than the seven of the YAML 1.2 Core schema (the tag is shown cut to 64 characters, and its position is that of the
+than the seven of the YAML 1.2 Core schema (the tag is escaped and cut to 64 characters, and its position is that of the
 tag). The sixth is a section (a schema class, or
 a list of schema classes) written with no value, as `[]`, or as `{}`; the seventh is a scalar key written with
 no value; the eighth is a list item that is null or `{}` (or, in a list of strings, a null or blank tag, with the
@@ -68,13 +68,44 @@ empty-section, no-value, empty-value, and single-line forms the
 position is that of the key, and for the empty item it is that of the item node. `at the top level`
 replaces `in <path>` for a key of the document root, in the empty-section, no-value, and empty-value forms as well.
 
-When there are more than `MaxReportedErrors` (20) problems, the message lists the first 20 in document order and ends
+When there are more than `MaxReportedErrors` (20) problems, the report lists the first 20 in document order and ends
 with one more line, `... and N more`, where N is the number of problems that are not listed. With 20 problems or fewer
 there is no such line, and a single problem gives a one-line message with no summary.
 
 The path is the full path from the top of the document: `.` joins mapping keys and `[n]` is the
 zero-based index of a list item, so a user can find the key even in a long file. Line and column are
 one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) and are those of the key.
+
+##### Escaping Echoed Text
+
+A finding echoes text that the configuration file controls: an unknown key (it can be any quoted string, so it can hold
+a line break written as `"bad\nkey"`), a tag, and the segments of a path, which are keys. Such text is passed through
+`MessageText.Sanitize(text, MaxSuggestKeyLength)` by one private helper, `Echo`: a carriage return, a line feed, and a
+tab are written as `\r`, `\n`, and `\t`, any other control character, line or paragraph separator, bidirectional
+control, or byte order mark as `\uXXXX`, and the escaped text is cut at 64 characters, followed by `...` (never inside
+an escape sequence, because `MessageText` escapes before it cuts). `ChildPath` applies `Echo` to every key segment, so a
+path is built from escaped text once and is reused as it is; the keys that the schema itself names (known keys, the
+subject `Test name`) are literals and are not escaped. The suggestion of an unknown key is a known key, and passes
+through `MessageText.Escape` as well, so that no finding can hold a control character whatever the walk echoes. The
+result is that every finding is one line, and a key that holds a line break shows as `bad\nkey`.
+
+##### Findings Carrier
+
+`ConfigurationFindingsException` is a second `internal sealed class` of `FileAssertConfigSchema.cs`, in the way
+`FileAssertData.cs` holds several types of the unit. It derives from `InvalidOperationException`, so a caller that
+handles the schema error as an invalid operation keeps working (a test binds it with
+`Assert.Throws<ConfigurationFindingsException>` or `Assert.ThrowsAny<InvalidOperationException>`).
+
+- `ConfigurationFindingsException(IReadOnlyList<string> findings, int omittedCount)` throws `ArgumentNullException` for
+  no list and `ArgumentOutOfRangeException` for a negative count.
+- `Findings` holds the listed findings, in document order, each escaped by `MessageText.Escape` (a no-op for the text
+  that the walk builds, so the escape is idempotent and the one-line invariant holds for any caller).
+- `OmittedCount` is the number of findings that were counted and not listed.
+- `Lines` is `Findings`, followed by `... and N more` when `OmittedCount` is more than zero.
+- `Message` is `Lines` joined by `Environment.NewLine`, for a consumer that does not know the type.
+
+A reporter that prints one line for each finding reads `Lines` and never splits `Message`: only the items are known to
+be whole findings.
 
 #### Algorithm
 
@@ -101,7 +132,7 @@ one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) a
    - Anything else (a scalar where a mapping is expected, `files: foo`, a scalar where a list is expected)
      ends the descent without an error. The deserializer reports the type error.
 4. Each problem is reported to the collector and the walk goes on with the next key or item. After the walk, when the
-   collector holds a problem, one `InvalidOperationException` is thrown with the message of every listed problem (see
+   collector holds a problem, one `ConfigurationFindingsException` is thrown with the listed findings (see
    *Reporting Every Problem*). Nesting such as
    `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document. The
    recursion is as deep as the document, which the loader has already limited to 64 levels.
@@ -111,19 +142,19 @@ one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) a
 The walk does not throw. Each finding is handed to a private `FindingCollector` as the node that places it in the
 document and a `Func<string>` that builds its message: `Report(at, describe)` counts the finding, reads its line and
 column from the node, and keeps it only when it is among the first `MaxReportedErrors` (20) findings by (line, column).
-The collector keeps at most 20 `Finding` values (line, column, delegate) in a list ordered by position; a new finding
-is inserted after every kept finding that is not later than it (so findings at one position keep the order in which
-they were found), and the finding that falls beyond the 20th place is dropped. The walk can find a finding out of
-document order (the tag of a value is checked before the key finding that depends on the value, such as an empty
-section, so that the tag is not lost when the value is not walked), so ordering by position, and not by arrival, is what
-makes the report read like the file. A file with a huge number of problems costs a counter increment and a bounded
-insertion for each problem beyond the cap, keeps at most 20 findings in memory, and never builds a message (and never
-runs the edit-distance search of `Suggest`) for a finding that is not listed. `ThrowIfAny()` ends
-the walk: with no finding it returns; otherwise it builds the message of each kept finding and throws one
-`InvalidOperationException` whose message is those messages joined by `Environment.NewLine`, plus the line
-`... and N more` when the count exceeds the kept findings.
-The exception type is unchanged, so every caller and test that binds `InvalidOperationException` still works, and a
-single problem gives the same one-line message as before (plus the advice that an unknown key now carries).
+The collector keeps at most 20 `Finding` values (line, column, delegate) in a list ordered by position; a new finding is
+inserted after every kept finding that is not later than it (so findings at one position keep the order in which they
+were found), and the finding that falls beyond the 20th place is dropped. The walk can find a finding out of document
+order (the tag of a value is checked before the key finding that depends on the value, such as an empty section, so that
+the tag is not lost when the value is not walked), so ordering by position, and not by arrival, is what makes the report
+read like the file. A file with a huge number of problems costs a counter increment and a bounded insertion for each
+problem beyond the cap, keeps at most 20 findings in memory, and never builds a message (and never runs the
+edit-distance search of `Suggest`) for a finding that is not listed. `ThrowIfAny()` ends the walk: with no finding it
+returns; otherwise it builds the message of each kept finding and throws one `ConfigurationFindingsException` that
+carries those messages as its items and the count of the findings that were only counted (`... and N more` is a line of
+`Lines`, not a part of an item). The exception derives from `InvalidOperationException`, so every caller that binds
+`InvalidOperationException` still works, and a single problem gives the same one-line message as before (plus the advice
+that an unknown key now carries).
 
 What the walk reports about a node does not depend on the other findings, so the lines are exactly the findings of
 the first, single-problem design, in document order. A YAML syntax error is the exception: it is thrown by
@@ -131,9 +162,9 @@ the first, single-problem design, in document order. A YAML syntax error is the 
 
 The value of an unknown key has no schema, so no key, section, or value rule applies to it, but a tag is wrong wherever
 it stands. `CheckTagsInValue` therefore checks the tag of the value and descends through the mappings and sequences
-below it (`CheckTagsBelow`), reporting every unknown tag at its own position with the path `{path}.{key}` (a key
-echoed in the path is cut to `MaxSuggestKeyLength` characters, like the key of the unknown-key message), so one
-run reports both the unknown key and every tag below it.
+below it (`CheckTagsBelow`), reporting every unknown tag at its own position with the path `{path}.{key}` (a key echoed
+in the path is escaped and cut to `MaxSuggestKeyLength` characters, like the key of the unknown-key message), so one run
+reports both the unknown key and every tag below it.
 
 ##### Tags
 

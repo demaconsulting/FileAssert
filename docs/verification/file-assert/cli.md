@@ -103,6 +103,15 @@ called with a message.
 
 **Requirement coverage**: `FileAssert-Cli-ErrorNotes`.
 
+#### Cli_UnsupportedArgumentWithControlCharacters_MessageIsEscaped
+
+**Scenario**: `Context.Create` is called with an option that holds a line feed, an escape character, and a right-to-left
+override.
+
+**Expected**: The `ArgumentException` message is `Unsupported argument '--bad\n\u001B-opt\u202E'`, one line.
+
+**Requirement coverage**: `FileAssert-Cli-EscapedArgument`.
+
 #### Cli_HelpCommand_TopicRequested_PrintsTopic
 
 **Scenario**: Arguments `["help", "command-line"]` are offered to `HelpCommand.TryRun` on a help
