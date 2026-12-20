@@ -267,8 +267,9 @@ internal static partial class Validation
     /// <remarks>
     ///     The run is made with <c>--silent</c> and a log file so that nothing reaches the console. An
     ///     expected failure that escapes <see cref="Program.Run"/> (see <see cref="Program.IsExpectedError"/>)
-    ///     is converted the same way <see cref="Program.Main"/> converts it: exit code 1 and an
-    ///     <c>Error: </c> line, so the self-test sees what a user would see.
+    ///     is converted the same way <see cref="Program.Main"/> converts it (see <see cref="Program.FormatError"/>):
+    ///     exit code 1 and an <c>Error: </c> line for every line of the message, so the self-test sees what a
+    ///     user would see.
     /// </remarks>
     /// <param name="args">The command-line arguments, without <c>--silent</c> and <c>--log</c>.</param>
     /// <returns>The exit code and the text that the run wrote (log file content plus any escaped error).</returns>
@@ -289,7 +290,7 @@ internal static partial class Validation
         catch (Exception ex) when (Program.IsExpectedError(ex))
         {
             exitCode = 1;
-            thrown = $"Error: {Program.DescribeError(ex)}{Environment.NewLine}";
+            thrown = $"{Program.FormatError(ex)}{Environment.NewLine}";
         }
 
         // The context is disposed by now, so the log file is complete and unlocked

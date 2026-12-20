@@ -41,9 +41,11 @@ the user, not read from the files under test. `Parse`:
 1. Validates that `text` and `path` are not null.
 2. Calls `LoadData`, which first calls `FileAssertConfigSchema.Validate` on the text. That loads it through `YamlLoader`
    (a `YamlException` for invalid YAML, a repeated key, a second document, nesting beyond 64 levels, or alias expansion
-   beyond 100,000 nodes) and throws an `InvalidOperationException` for the first problem in document order: an unknown
+   beyond 100,000 nodes) and throws one `InvalidOperationException` whose message lists every problem of the walk in
+   document order, one line each (at most 20, then `... and N more`): an unknown
    tag (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
-   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close), or a section, key,
+   (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close and the advice
+   `- remove it or turn it into a comment` when none is), or a section, key,
    or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
    `Key '<key>' in <path> has no value ...`, `Empty item in <path>[<i>] ...`), or a string written as a quoted empty or
    blank string where that could never be meaningful (`Empty value for '<key>' in <path> ...`, and
@@ -211,9 +213,9 @@ serialization.
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Repeated key, second document, nesting or alias limit | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
 | Value of the wrong type (`yes` for a boolean) | `YamlException` from the typed deserialization, with position. |
-| Unknown tag anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
-| Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
-| Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema` (`Error:`, exit 1). |
+| Unknown tag anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
+| Unknown key anywhere in the file | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
+| Empty section, key, or list item | `InvalidOperationException` from `FileAssertConfigSchema`; one line of the list. |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `Parse` (`Error:`, exit 1). |
 | Filter that selects no test | Error via `context.WriteError` for each such filter; run continues. |
 | Null `context` or `filters` passed to `Run` | `ArgumentNullException` propagated to caller. |

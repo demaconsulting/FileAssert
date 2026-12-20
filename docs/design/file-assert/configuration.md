@@ -39,7 +39,7 @@ and runs the tests.
 | `FileAssertConfig.ReadFromFile(path)` | Reads the file, rejects unknown keys, deserializes it; returns the config. |
 | `FileAssertConfig.LoadData(text)` | The one safe path from text to DTOs (schema check, then strict deserialization). |
 | `FileAssertConfig.Run(context, filters)` | Executes filtered tests; writes results if `context.ResultsFile` is set. |
-| `FileAssertConfigSchema.Validate(yamlText)` | Throws for the first unknown key or empty section, with position. |
+| `FileAssertConfigSchema.Validate(yamlText)` | Throws one error that lists every unknown key and empty section. |
 | `FileAssertData` DTO classes | Intermediate data holders produced during deserialization; consumed by Modeling. |
 
 #### Consumed
@@ -108,7 +108,8 @@ tests:
   with no logic. The Modeling subsystem owns the domain objects built from them.
 - **Strict deserialization**: Unknown keys are errors, not ignored, because an ignored key drops
   the check that it names. `FileAssertConfigSchema` derives the schema from the `FileAssertData`
-  aliases and reports the first unknown key with its path, position, and a suggestion; the strict
+  aliases and reports every unknown key with its path, position, and a suggestion or advice (at most 20, then a
+  count); the strict
   deserializer that follows is a second layer. The schema check runs first, so it takes
   precedence over the empty-suite error.
 - **Base directory from config path**: Resolving glob patterns relative to the configuration

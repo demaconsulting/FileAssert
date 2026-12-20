@@ -422,6 +422,77 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Test that a configuration with several schema errors is reported with <c>Error: </c> in front of every line
+    ///     of the message, so each line stands alone, and returns exit code 1.
+    /// </summary>
+    [Fact]
+    public void Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine()
+    {
+        // Arrange: a configuration with 22 unknown keys, two more than a report lists; capture stderr
+        var configFile = Path.Combine(Path.GetTempPath(), $"program_test_{Guid.NewGuid()}.yaml");
+        var text = new System.Text.StringBuilder("tests:\n  - name: a\n    files:\n      - pattern: a\n");
+        for (var index = 1; index <= 22; index++)
+        {
+            text.Append("        bogus").Append(index).Append(": 1\n");
+        }
+
+        File.WriteAllText(configFile, text.ToString());
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            Console.SetOut(outWriter);
+            Console.SetError(errWriter);
+
+            // Act: invoke Main with the configuration file
+            var result = Program.Main(["--config", configFile]);
+
+            // Assert: twenty findings and the remainder, each its own error line
+            var lines = errWriter.ToString().Trim().Split(["\r\n", "\n"], StringSplitOptions.None);
+            Assert.Equal(1, result);
+            Assert.Equal(21, lines.Length);
+            Assert.All(lines, line => Assert.StartsWith("Error: ", line, StringComparison.Ordinal));
+            Assert.StartsWith("Error: Unknown key 'bogus1' ", lines[0], StringComparison.Ordinal);
+            Assert.Equal("Error: ... and 2 more", lines[20]);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            File.Delete(configFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that the formatted error of a one-line failure is the single line <c>Error: {message}</c>.
+    /// </summary>
+    [Fact]
+    public void Program_FormatError_SingleLine_IsErrorPrefixed()
+    {
+        // Act & Assert
+        Assert.Equal("Error: message", Program.FormatError(new InvalidOperationException("message")));
+    }
+
+    /// <summary>
+    ///     Test that a message with Windows or Unix line endings is split into lines and each is prefixed, with no
+    ///     carriage return left behind.
+    /// </summary>
+    [Fact]
+    public void Program_FormatError_CrLfMessage_PrefixesEachLine()
+    {
+        // Act
+        var windows = Program.FormatError(new InvalidOperationException("one\r\ntwo"));
+        var unix = Program.FormatError(new InvalidOperationException("one\ntwo"));
+
+        // Assert
+        var expected = "Error: one" + Environment.NewLine + "Error: two";
+        Assert.Equal(expected, windows);
+        Assert.Equal(expected, unix);
+    }
+
+    /// <summary>
     ///     Test that the classification used by Main's expected-error catch includes every argument, file,
     ///     data, and parser failure type.
     /// </summary>

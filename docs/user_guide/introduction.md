@@ -227,8 +227,9 @@ Each test proves specific functionality works correctly:
   reported as errors.
 - **`FileAssert_NoMatchingTest`** - a filter that selects no test is reported as an error.
 - **`FileAssert_MissingConfig`** - a missing default `.fileassert.yaml` is reported as an error.
-- **`FileAssert_UnknownKey`** - an unknown key, in a file entry or at the top level, is reported as an error with its
-  path, its line and column, and a suggestion.
+- **`FileAssert_UnknownKey`** - unknown keys, in a file entry or at the top level, are reported as errors, every one
+  of them, each with its path, its line and column, and a suggestion or the advice to remove the key or turn it
+  into a comment.
 - **`FileAssert_MultiKeyRule`** - a text rule with more than one key is reported as an error that names the keys.
 - **`FileAssert_EmptySection`** - a section written with no value, such as `text:`, or as `{}`, such as `pdf: {}`,
   is reported as an error with its path, its line and column.
@@ -278,7 +279,10 @@ take effect, so they are always printed and never logged. The same applies to a 
 file that is not valid YAML, that misses a required key, that has an unknown key, that has a text rule with
 more than one key, that has a section, key, or list item with nothing in it, that defines no test, or that has a test
 without `files`: the tool prints `Error: ...` and exits
-with code 1. A malformed environment variable reference in a PDF `password` (see *PDF Passwords*) is
+with code 1. A configuration with several schema problems (unknown keys, sections with nothing in them) prints one
+`Error:` line for each problem, in the order of the file, at most 20 of them, then `Error: ... and N more`; only a
+YAML syntax error is printed alone, because the parser cannot go on past it. A malformed environment variable
+reference in a PDF `password` (see *PDF Passwords*) is
 reported the same way. Errors found later, such as a failed assertion, a pattern that matches no file
 (`Error: pattern '<pattern>' in test '<name>' matched no files`), a filter that selects no test
 (`Error: no test matches '<filter>'`), a missing default configuration file
@@ -550,7 +554,7 @@ What stays the same:
 - YAML merge keys (`<<`) are not supported; they are an ordinary key, and in the configuration an unknown key.
 
 To move a configuration to this version, write booleans as `true` and `false`, remove tags, keep one document in the
-file, and put a space before the colon after an alias key. The error of the first problem tells where it is.
+file, and put a space before the colon after an alias key. The error message tells where each problem is.
 
 ## Glob Patterns
 
@@ -671,19 +675,22 @@ There is no option to turn these checks off.
 Configuration that the tool would otherwise ignore is an error too, so a misspelled key cannot silently skip a
 check. The tool prints `Error: ...` and exits with code 1 for each of these:
 
-- **An unknown key, at any depth of the file, including the top level.** The message gives the first unknown key in
-  the file, its path from the top of the file, its position, and the closest known key when there is one:
+- **An unknown key, at any depth of the file, including the top level.** The message gives the unknown key, its path
+  from the top of the file, its position, and the closest known key when there is one. A key that matches no known
+  key is told to be removed or turned into a comment:
 
   ```text
   Error: Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-size'?
   Error: Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?
-  Error: Unknown key 'mincount' in tests[0].files[0] (line 5, column 9)
+  Error: Unknown key 'mincount' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a comment
   ```
 
   The check covers every block of the format: tests, file entries, `text` rules, `pdf` and its sub-blocks, `xml`,
-  `html`, `json`, `yaml`, and `zip` blocks at any nesting depth. Only the first unknown key is reported, so fix
-  it and run again for the next one. Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
-  A key that is written for another tool is an unknown key: remove it or write it as a YAML comment. A test accepts
+  `html`, `json`, `yaml`, and `zip` blocks at any nesting depth. Every problem of the file is reported, in the order
+  of the file and one `Error:` line each, so one run shows everything to fix. At most 20 problems are listed; when
+  there are more, a last line `Error: ... and N more` counts the others, and fixing the listed ones shows the rest.
+  Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
+  A key that is written for another tool is an unknown key: remove it or turn it into a comment. A test accepts
   a `description` (see *Test Descriptions*), but a file entry or any other block does not. YAML merge keys (`<<`)
   are not supported.
 - **An unknown tag, or a key that is written twice.** A YAML tag that is not one of the seven tags of YAML 1.2
@@ -735,10 +742,10 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   it is an error, `Error: PDF assertion must specify at least one check, such as 'pages', 'metadata', 'text', or
   'well-formed'`. A `pages` block needs `min` or `max`, and a `metadata` or `text` list needs at least one rule.
 
-The unknown key check and the empty section check run in one pass, so the first of the two problems in the file is
-the one that is reported. They run before the checks for a run that checks nothing, so a file whose only key is the
-misspelled `teests` is reported as an unknown key, not as a missing `tests` list. There is no option to ignore
-unknown keys or empty sections.
+The unknown key check and the empty section check run in one pass, so every problem of the two kinds in the file is
+reported, in the order of the file. They run before the checks for a run that checks nothing, so a file whose only key
+is the misspelled `teests` is reported as an unknown key, not as a missing `tests` list. A YAML syntax error stops the
+parser, so it is the only error shown for such a file. There is no option to ignore unknown keys or empty sections.
 
 ## Acceptance Criteria Reference
 

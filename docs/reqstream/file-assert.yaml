@@ -245,21 +245,59 @@ sections:
 
       - id: FileAssert-System-UnknownKeys
         title: |
-          The FileAssert tool shall report a key that is not part of the configuration schema, at any
+          The FileAssert tool shall report each key that is not part of the configuration schema, at any
           depth of the file including the top level, as 'Unknown key <key> in <path> (line N, column N)'
           with a 'did you mean' suggestion when a known key is close, and return exit code 1; an unknown
           key shall be reported before a missing tests key.
         justification: |
           A misspelled optional key would otherwise be ignored and the check it names would never run, so
-          a CI/CD pipeline stays green while a requirement goes unchecked. Reporting the key with its
-          location and the key that was probably meant makes the mistake quick to fix, and reporting it
-          before a missing tests key keeps a misspelled top-level key from looking like an empty suite.
+          a CI/CD pipeline stays green while a requirement goes unchecked. Reporting every such key with
+          its location and the key that was probably meant makes the mistake quick to fix, and reporting
+          it before a missing tests key keeps a misspelled top-level key from looking like an empty suite.
         tags: [system]
         children:
           - FileAssert-Configuration-UnknownKeys
         tests:
           - IntegrationTest_UnknownKey_ReportsLocationAndSuggestion
           - IntegrationTest_UnknownTopLevelKey_MisspelledTests_ReportsUnknownKey
+          - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+
+      - id: FileAssert-System-UnknownKeyHint
+        title: |
+          The FileAssert tool shall end the report of an unknown key for which no known key is close
+          with the advice 'remove it or turn it into a comment', and shall give the 'did you mean'
+          suggestion and no advice when a known key is close.
+        justification: |
+          A key written for another tool, or one that matches nothing, has no suggestion to offer, and
+          an error with no way out leaves the reader guessing. Naming the two ways out, removing the
+          key or keeping it as a comment, makes the message actionable, while a key with a close match
+          keeps the shorter and more useful suggestion.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-UnknownKeyHint
+        tests:
+          - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+          - IntegrationTest_DescriptionOnFileEntry_ReportsUnknownKey
+
+      - id: FileAssert-System-AllConfigurationErrors
+        title: |
+          The FileAssert tool shall report every error that the schema check finds in the configuration
+          file, in the order of the file, as one error line each, up to 20 lines followed by the line
+          '... and N more' that counts the rest, and return exit code 1; a YAML syntax error, which the
+          parser cannot continue past, shall be reported alone.
+        justification: |
+          A report of only the first error makes the user fix and run again once for every mistake. One
+          run that lists them all, in the order of the file, saves the round trips, and a cap with a count
+          keeps the report readable for a file that is wrong throughout, such as one written for another
+          tool. A syntax error stops the parser, so nothing after it can be checked.
+        tags: [system]
+        children:
+          - FileAssert-Configuration-AllErrors
+          - FileAssert-Program-MultiLineErrors
+        tests:
+          - IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+          - IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder
+          - IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError
 
       - id: FileAssert-System-MultiKeyRule
         title: |
@@ -297,7 +335,7 @@ sections:
       - id: FileAssert-System-EmptySection
         title: |
           The FileAssert tool shall report an error that names the section or key, its path, and its
-          line and column, and return exit code 1, for a section, list item, or key of the configuration
+          line and column, and return exit code 1, for each section, list item, or key of the configuration
           file that is written with no value, as an empty list, or as an empty mapping; an empty tests
           or files list shall keep its own message, and no results file shall be written for the
           rejected configuration.

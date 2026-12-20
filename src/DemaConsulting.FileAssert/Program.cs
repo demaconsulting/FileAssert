@@ -72,7 +72,8 @@ internal static class Program
     ///     </para>
     ///     <para>
     ///         Expected failures (see <see cref="IsExpectedError"/>) have their messages written to
-    ///         stderr as <c>Error: {message}</c>, and exit code 1 is returned without a stack trace. Any
+    ///         stderr as <c>Error: {message}</c> (with <c>Error: </c> in front of every line of a multi-line message,
+    ///         see <see cref="FormatError"/>), and exit code 1 is returned without a stack trace. Any
     ///         other exception is written to stderr as <c>Error: Unexpected error: {Type}: {Message}</c> and
     ///         also returns exit code 1: it is never re-thrown, so a defect cannot crash the process with a
     ///         runtime stack trace and the exit code stays one a caller can test for.
@@ -113,7 +114,7 @@ internal static class Program
         catch (Exception ex) when (IsExpectedError(ex))
         {
             // Print expected failures (bad arguments, file or data problems) and return error code
-            Console.Error.WriteLine($"Error: {DescribeError(ex)}");
+            Console.Error.WriteLine(FormatError(ex));
             return 1;
         }
         // Generic catch is justified here as the last line of defense of the process: any other exception is a
@@ -174,6 +175,24 @@ internal static class Program
         ex is YamlException yamlException
             ? YamlLoader.Describe(yamlException)
             : ex.Message;
+
+    /// <summary>
+    ///     Formats an expected failure as the text that <see cref="Main"/> prints to stderr.
+    /// </summary>
+    /// <param name="ex">The expected failure (see <see cref="IsExpectedError"/>). Must not be null.</param>
+    /// <returns>
+    ///     The description of the failure (see <see cref="DescribeError"/>) with <c>Error: </c> in front of every
+    ///     line, so a failure that reports several problems (the configuration schema check lists one per line)
+    ///     prints one self-contained <c>Error:</c> line for each; the lines are joined with
+    ///     <see cref="Environment.NewLine"/>. A one-line description gives the single line <c>Error: {message}</c>.
+    /// </returns>
+    /// <remarks>Stateless and thread-safe.</remarks>
+    internal static string FormatError(Exception ex)
+    {
+        // Split on the line feed and drop a carriage return, so both line endings give clean lines
+        var lines = DescribeError(ex).Split('\n').Select(line => $"Error: {line.TrimEnd('\r')}");
+        return string.Join(Environment.NewLine, lines);
+    }
 
     /// <summary>
     ///     Runs the program logic based on the provided context.

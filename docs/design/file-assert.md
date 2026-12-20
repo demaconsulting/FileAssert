@@ -71,7 +71,9 @@ The following sequence describes the normal execution path:
    then deserializes it into a hierarchy of
    `FileAssertTest`, `FileAssertFile`, `FileAssertTextAssert`, and `FileAssertRule` instances.
    An unknown key, a text rule with more than one key, a configuration with no test, and a test
-   with no `files` entry are rejected here. An unknown key is reported before a missing `tests` key.
+   with no `files` entry are rejected here; the schema check reports every unknown key and empty section of the file
+   at once (up to 20, then `... and N more`), each with a suggestion or advice. An unknown key is reported before a
+   missing `tests` key.
 5. `FileAssertConfig.Run` filters the test list against `context.Filters` (the positional
    name-or-tag arguments) and executes each matching test. An empty filter list runs all tests.
    Each filter that selects no test is reported as an error.
@@ -120,7 +122,9 @@ The following sequence describes the normal execution path:
     results to the file specified by `context.ResultsFile`.
 11. `Program.Main` (through `Program.Execute`) returns `context.ExitCode`. An expected failure that escapes to
     `Program.Execute` (an argument, operation, file-system, bad-data, YAML, or PDF parser exception; see
-    `Program.IsExpectedError`) is written to stderr as `Error: {message}` and causes exit code 1; any other
+    `Program.IsExpectedError`) is written to stderr as `Error: {message}`, with `Error: ` in front of every line of a
+    multi-line message such as the list of configuration schema errors (`Program.FormatError`), and causes exit
+    code 1; any other
     exception is written as `Error: Unexpected error: {Type}: {Message}` and also causes exit code 1. Neither is
     re-thrown, so the process never ends with a runtime stack trace. A failure while one file is being checked does
     not escape at all (see *Failure Containment*).
@@ -413,7 +417,7 @@ Outputs:
 - **YAML configuration**: YAML is human-readable, widely supported, and handled by SharpYaml as YAML 1.2 (Core
   schema): `yes` and `no` are text, a tag that the schema does not know is refused, and a configuration is exactly one
   document. Unknown keys are errors, not ignored: a misspelled key would otherwise drop the check
-  that it names (see *FileAssertConfigSchema Design*).
+  that it names, and every such problem of a file is reported in one run (see *FileAssertConfigSchema Design*).
 - **Internal visibility**: All classes except test-facing members are `internal`, limiting the
   public API surface to what is strictly necessary.
 - **Error accumulation**: Failures are accumulated via `Context.WriteError` rather than

@@ -102,6 +102,26 @@ list has a null second item.
 a value or remove it`; the second throws a message that starts with `Empty item in tests[0].files[0].text[1] (line
 7, column `.
 
+#### Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
+
+**Scenario** (negative): A configuration file with an unknown key with a close match (`szie`), an empty section
+(`text:`), a key with no value (`min-size:`), all in one file entry, and an unknown key in the second test is loaded.
+
+**Expected**: One `InvalidOperationException` whose four lines name the four problems with their own paths and
+positions, in the order of the file, across file entries and tests and across kinds of error.
+
+**Requirement coverage**: `FileAssert-Configuration-AllErrors`.
+
+#### Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
+
+**Scenario** (negative): A configuration file whose file entry has a `description` key, which no file entry key is
+close to, is loaded.
+
+**Expected**: `Unknown key 'description' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a
+comment`.
+
+**Requirement coverage**: `FileAssert-Configuration-UnknownKeyHint`.
+
 #### Configuration_LoadYaml_BlankValueAndBlankTag_ThrowsWithPathAndLocation
 
 **Scenario** (negative): A configuration file whose text rule has `contains: ""` is loaded, then one whose test has

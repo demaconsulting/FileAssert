@@ -82,6 +82,36 @@ sections:
               - Configuration_LoadYaml_UnknownKey_NestedBlocks_ThrowsWithPathAndLocation
               - Configuration_LoadYaml_AllKnownKeys_LoadsWithoutError
 
+          - id: FileAssert-Configuration-UnknownKeyHint
+            title: |
+              The Configuration subsystem shall end the message of an unknown key for which no known key
+              is close with the advice to remove it or turn it into a comment, and shall give the
+              suggestion and no advice when a known key is close.
+            justification: |
+              An unknown key that matches nothing, such as one written for another tool, has no suggestion
+              to offer. Telling the user the two ways out makes the load error actionable, and a close match
+              keeps the suggestion, which is the more specific help.
+            children:
+              - FileAssert-FileAssertConfigSchema-UnknownKeyHint
+            tests:
+              - Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint
+
+          - id: FileAssert-Configuration-AllErrors
+            title: |
+              The Configuration subsystem shall report every schema error of the configuration file, in
+              document order and at most 20 of them followed by a count of the rest, in one error when the
+              file is loaded, and shall report a YAML syntax error alone.
+            justification: |
+              Reporting only the first problem makes the user fix and load again once for each mistake.
+              Collecting all of them in one pass, in the order of the file, shows the whole job at once,
+              and the cap keeps the message short for a file that is wrong throughout. A syntax error stops
+              the parser, so nothing after it can be checked.
+            children:
+              - FileAssert-FileAssertConfigSchema-AllErrors
+              - FileAssert-FileAssertConfigSchema-ErrorCap
+              - FileAssert-FileAssertConfig-StrictRead
+            tests:
+              - Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder
           - id: FileAssert-Configuration-EmptySection
             title: |
               The Configuration subsystem shall reject, when the file is loaded, a section, key, or list

@@ -100,11 +100,27 @@ sections:
               the problem without a stack trace.
             tests:
               - Program_Main_WithInvalidYamlConfig_ReportsLineAndColumn
+          - id: FileAssert-Program-MultiLineErrors
+            title: >-
+              The Program class shall write a failure whose message has several lines (such as the list of
+              configuration schema errors) with `Error: ` in front of every line, so that each line is a
+              complete error message, and return exit code 1.
+            justification: |
+              The configuration schema check reports every problem of a file, one per line, up to a cap and
+              a count of the rest. A prefix on the first line only would leave the other lines looking like
+              unrelated output, and a log scraper or a reader that searches for `Error:` would miss them.
+              Prefixing each line, the count line included, keeps the output uniform. A one-line message is
+              unchanged.
+            tests:
+              - Program_Execute_SeveralConfigurationErrors_PrefixesEveryLine
+              - Program_FormatError_SingleLine_IsErrorPrefixed
+              - Program_FormatError_CrLfMessage_PrefixesEachLine
+
           - id: FileAssert-Program-ExpectedErrors
             title: >-
               The Program class shall report a failure caused by arguments, files, or input data
-              (including a YAML or PDF parser error) as a single `Error:` line on standard error and
-              return exit code 1.
+              (including a YAML or PDF parser error) as an `Error:` line on standard error (one for each
+              line of a multi-line message) and return exit code 1.
             justification: |
               These failures come from what the user supplied, so they are reported as a plain
               message rather than as an unexpected error with a stack trace. Any other failure is

@@ -79,10 +79,13 @@ write a specific message, which proves that a run that checks nothing is not rep
 The last three expect the run to fail for configuration that the tool would otherwise ignore:
 
 - `FileAssert_UnknownKey`: a misspelled `szie` in a file entry fails with
-  `Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, and a file
+  `Unknown key 'szie' in tests[0].files[0] (line 5, column 9) - did you mean 'min-size'?`, a file
   whose only key is the misspelled `teests` fails with
   `Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?`, which proves that the
-  unknown key is reported before the missing `tests` list.
+  unknown key is reported before the missing `tests` list, and a file entry with both `szie` and a
+  `description` fails with two lines, `Error: ` before each, the second being
+  `Unknown key 'description' in tests[0].files[0] (line 6, column 9) - remove it or turn it into a comment`, which
+  proves that every problem is reported, in order, and the advice for a key with no close match.
 - `FileAssert_MultiKeyRule`: a text rule with `contains` and `matches`, in either order, fails with
   `Rule must specify only one key, but specifies 'contains' and 'matches'`.
 - `FileAssert_EmptySection`: `text:` with no value fails with
@@ -149,7 +152,8 @@ private static string? RunExpectingFailure(string[] args, string expectedText, s
 
 `RunCapturing` runs `Program.Run` in-process with `--silent` and a log file, and returns the exit code and the
 text that the run wrote. An expected failure that escapes `Program.Run` (see `Program.IsExpectedError`) is
-mapped the way `Program.Main` maps it: exit code 1 and an `Error: ` line from `Program.DescribeError`, so a
+mapped the way `Program.Main` maps it: exit code 1 and the `Error: ` lines of `Program.FormatError` (one for every
+line of the message), so a
 load-time error such as an empty suite is seen the way a user sees it. `RunExpectingFailure` returns `null`
 when the run exits with code 1 and its text contains `expectedText`, and otherwise a message that starts
 with `scenario`. The tests that expect a failure are built on it.

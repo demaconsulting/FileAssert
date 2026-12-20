@@ -124,6 +124,7 @@ internal static class SeedGenerator
             "tests:\n  - name: zip\n    files:\n      - pattern: \"*.zip\"\n        zip:\n          files:\n            - pattern: \"**/*.txt\"\n              text:\n                - matches: \"v[0-9]+\"\n            - pattern: \"inner.zip\"\n              zip:\n                files:\n                  - pattern: \"*.xml\"\n");
         yield return FromText("config", "unknown-key", "tests:\n  - name: bad\n    files:\n      - pattern: \"*.txt\"\n        mincount: 1\n");
         yield return FromText("config", "empty-section", "tests:\n  - name: empty\n    files:\n      - pattern: \"*.txt\"\n        text:\n");
+        yield return FromText("config", "many-schema-errors", ManySchemaErrors());
         yield return FromText(
             "config",
             "description",
@@ -133,6 +134,23 @@ internal static class SeedGenerator
             "config",
             "yaml-features",
             "# a comment\nanchors:\n  base: &base\n    pattern: \"*.md\"\ntests:\n  - name: \"quoted: name\"\n    files:\n      - <<: *base\n        text:\n          - does-not-contain-regex: 'TODO|FIXME'\n");
+    }
+
+    /// <summary>
+    ///     Creates the text of a configuration with more schema errors than a report lists, so that the cap and the
+    ///     <c>... and N more</c> line are reached: twenty-five unknown keys (one of them close to a known key) and
+    ///     one empty section.
+    /// </summary>
+    /// <returns>The configuration text.</returns>
+    private static string ManySchemaErrors()
+    {
+        var text = new StringBuilder("tests:\n  - name: many\n    files:\n      - pattern: \"*.txt\"\n        szie: 1\n");
+        for (var index = 1; index < 25; index++)
+        {
+            text.Append("        unknown-").Append(index).Append(": 1\n");
+        }
+
+        return text.Append("        text:\n").ToString();
     }
 
     /// <summary>

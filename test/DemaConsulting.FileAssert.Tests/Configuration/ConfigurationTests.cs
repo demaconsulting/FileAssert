@@ -359,6 +359,66 @@ public class ConfigurationTests
     }
 
     /// <summary>
+    ///     Verifies that the Configuration subsystem reports every schema error of a file, in document order, across
+    ///     the blocks of the file and across kinds of error.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_SeveralSchemaErrors_ReportsAllInOrder()
+    {
+        // Arrange - an unknown key with a close match, an empty section, a key with no value, and an unknown key in
+        // the second test
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n" +
+            "  - name: a\n" +
+            "    files:\n" +
+            "      - pattern: a\n" +
+            "        szie: 1\n" +
+            "        text:\n" +
+            "        min-size:\n" +
+            "  - name: b\n" +
+            "    note: x\n" +
+            "    files:\n" +
+            "      - pattern: b\n");
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert - four lines, in the order of the file
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5, column 9)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'text' in tests[0].files[0] (line 6, column 9)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Key 'min-size' in tests[0].files[0] has no value (line 7, column 9)", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'note' in tests[1] (line 9, column 5)", lines[3], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the Configuration subsystem tells the user what to do with an unknown key that matches
+    ///     no known key, and keeps the suggestion for one that does.
+    /// </summary>
+    [Fact]
+    public void Configuration_LoadYaml_UnknownKeyWithoutSuggestion_ReportsHint()
+    {
+        // Arrange - 'description' is not a key of a file entry, and is not close to one
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath("config.yaml");
+        File.WriteAllText(
+            configPath,
+            "tests:\n  - name: t\n    files:\n      - pattern: a\n        description: x\n");
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(configPath));
+
+        // Assert
+        Assert.Equal(
+            "Unknown key 'description' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a comment",
+            exception.Message);
+    }
+
+    /// <summary>
     ///     Verifies that the Configuration subsystem rejects a quoted empty or blank string where a value
     ///     is required, and reports each with its path and its position.
     /// </summary>

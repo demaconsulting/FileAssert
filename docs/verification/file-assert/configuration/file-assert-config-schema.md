@@ -46,11 +46,25 @@ project minimum threshold.
 **Expected**: An `InvalidOperationException` with the message `Unknown key 'szie' in tests[0].files[0] (line 5,
 column 9) - did you mean 'min-size'?`. This also shows that the issue's example maps to `min-size`.
 
-##### FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion
+##### FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithHint
 
 **Scenario**: `Validate` is called with the key `mincount`.
 
-**Expected**: The message has the path and the position but no suggestion.
+**Expected**: The message has the path and the position, no suggestion, and ends with ` - remove it or turn it into a
+comment`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeyHint`.
+
+##### FileAssertConfigSchema_Validate_UnknownKeyWithCloseMatch_HasSuggestionAndNoHint
+
+**Scenario**: `Validate` is called with a file entry that has `szie` (close to `min-size`) and `description` (close to
+no key of a file entry).
+
+**Expected**: Two lines. The first ends with ` - did you mean 'min-size'?` and has no advice; the second ends with `
+
+- remove it or turn it into a comment` and has no suggestion.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownKeyHint`.
 
 ##### FileAssertConfigSchema_Validate_TopLevelUnknownKey_ThrowsAtTheTopLevel
 
@@ -75,11 +89,17 @@ and a zip block nested in a zip block. Each row has the key `bogus` in that bloc
 
 **Expected**: The path is `tests[0]` and the suggestion is `tags`.
 
-##### FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported
+##### FileAssertConfigSchema_Validate_EveryUnknownKey_ReportedInDocumentOrder
 
 **Scenario**: A document has two unknown keys in the first file entry and one in a second test.
 
-**Expected**: Only the first key in document order is reported.
+**Expected**: Three lines, in document order: `first` (line 5), `second` (line 6), and `third` in `tests[1]` (line 8).
+
+##### FileAssertConfigSchema_Validate_MultipleUnknownKeys_AllReported
+
+**Scenario**: A file entry has three unknown keys, `alpha`, `beta`, and `gamma`, on consecutive lines.
+
+**Expected**: Three lines, each with its own path and position, in the order of the file.
 
 ##### FileAssertConfigSchema_Validate_EmptySection_ThrowsWithPathLineAndColumn
 
@@ -229,18 +249,19 @@ rule keys, and `contains` and `matches` of a `pdf.metadata[]` rule.
 
 **Boundary / error path**: This is the guard that a new string property must decide its blank policy.
 
-##### FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+##### FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder
 
 **Scenario**: A theory with an unknown key before an empty section, an empty section before an unknown key, and
 a key with no value before an empty section.
 
-**Expected**: Only the first problem in document order is reported, whichever kind it is.
+**Expected**: Both problems are reported, one line each, in document order, whichever kind comes first.
 
-##### FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
+##### FileAssertConfigSchema_Validate_NonScalarKey_HasHint
 
 **Scenario**: A mapping uses a sequence as a key.
 
-**Expected**: The error is an unknown key (`<non-scalar key>`).
+**Expected**: The error is an unknown key (`<non-scalar key>`) that ends with the advice to remove it or turn it into a
+comment, because no known key can be close to it.
 
 ##### FileAssertConfigSchema_Validate_ShapeMismatch_DoesNotThrow
 
@@ -404,11 +425,11 @@ ends with ` - remove the tag`; the position is that of the tag.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
-##### FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder
+##### FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
 
 **Scenario**: An unknown tag before an unknown key, and the reverse.
 
-**Expected**: The first of the two in the file is the one named.
+**Expected**: Both are reported, one line each, in the order of the file.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-UnknownTags`.
 
@@ -449,12 +470,67 @@ known key.
 
 **Expected**: It returns `null` without throwing, showing that a key at the cap is still compared.
 
-##### FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion
+##### FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint
 
 **Scenario**: `Validate` is called with an explicit key of 200,000 characters that is not a known key.
 
 **Expected**: An `InvalidOperationException` whose message starts with `Unknown key '` followed by the first 64
-characters and `...`, has no suggestion, and is shorter than 200 characters.
+characters and `...`, has no suggestion, ends with the advice to remove it or turn it into a comment, and is shorter
+than 250 characters.
+
+##### FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder
+
+**Scenario**: `Validate` is called with a file entry that has 25 unknown keys (`bogus1` to `bogus25`).
+
+**Expected**: 21 lines: the first 20 findings in document order (`bogus1` first, `bogus20` last) and `... and 5 more`.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
+##### FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
+
+**Scenario**: `Validate` is called with exactly 20 unknown keys.
+
+**Expected**: 20 lines, each an unknown key, and no `... and N more` line.
+
+**Boundary / error path**: The cap boundary.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
+##### FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore
+
+**Scenario**: `Validate` is called with 21 unknown keys.
+
+**Expected**: 21 lines: 20 findings and `... and 1 more`.
+
+**Boundary / error path**: The cap boundary.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
+##### FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
+
+**Scenario**: `Validate` is called with a file entry that has 50,000 unknown keys.
+
+**Expected**: The call finishes well within 20 seconds and the message has 20 findings and `... and 49980 more`, which
+shows that the messages (and their suggestion searches) are built only for the findings that are listed.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
+
+##### FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError
+
+**Scenario**: `Validate` is called with an unknown key followed by a flow sequence that is never closed.
+
+**Expected**: A `YamlException` (not an `InvalidOperationException`), so the syntax error is reported alone, because
+the loader fails before the walk starts.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
+
+##### FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine
+
+**Scenario**: `Validate` is called with one unknown key.
+
+**Expected**: A message of exactly one line, with no `... and N more` line.
+
+**Requirement coverage**: `FileAssert-FileAssertConfigSchema-AllErrors`.
 
 ##### FileAssertConfigSchema_Validate_TestDescription_IsAccepted
 

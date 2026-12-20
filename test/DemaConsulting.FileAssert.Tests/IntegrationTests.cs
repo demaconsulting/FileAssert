@@ -1373,6 +1373,101 @@ public partial class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that several unknown keys are each reported on their own error line, in document order, with a
+    ///     suggestion when a known key is close and the advice to remove the key otherwise.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion()
+    {
+        // Arrange: a misspelled key, a key that matches nothing, and a misspelled test key
+        using var tempDir = new TemporaryDirectory();
+        File.WriteAllText(tempDir.GetFilePath("present.txt"), "present");
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, """
+            tests:
+              - name: "Present"
+                tag: [smoke]
+                files:
+                  - pattern: "present.txt"
+                    szie: 100
+                    description: "A note"
+            """);
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: one error line for each, in the order of the file, and nothing ran
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("Error: Unknown key 'tag' in tests[0] (line 3, column 5) - did you mean 'tags'?", lines[0]);
+        Assert.Equal(
+            "Error: Unknown key 'szie' in tests[0].files[0] (line 6, column 9) - did you mean 'min-size'?", lines[1]);
+        Assert.Equal(
+            "Error: Unknown key 'description' in tests[0].files[0] (line 7, column 9)" +
+            " - remove it or turn it into a comment",
+            lines[2]);
+    }
+
+    /// <summary>
+    ///     Test that more than twenty configuration errors are reported as twenty error lines followed by the count
+    ///     of the rest.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder()
+    {
+        // Arrange: 25 unknown keys that match no known key
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        var yaml = new System.Text.StringBuilder("tests:\n  - name: \"Many\"\n    files:\n      - pattern: \"*.txt\"\n");
+        for (var index = 1; index <= 25; index++)
+        {
+            yaml.Append("        bogus").Append(index).Append(": 1\n");
+        }
+
+        File.WriteAllText(configPath, yaml.ToString());
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: exit code 1, twenty findings in document order, then the remainder
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(21, lines.Length);
+        Assert.StartsWith("Error: Unknown key 'bogus1' ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Error: Unknown key 'bogus20' ", lines[19], StringComparison.Ordinal);
+        Assert.Equal("Error: ... and 5 more", lines[20]);
+        Assert.DoesNotContain("bogus21", output);
+    }
+
+    /// <summary>
+    ///     Test that a YAML syntax error is reported alone, even when the text before it has schema errors.
+    /// </summary>
+    [Fact]
+    public void IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError()
+    {
+        // Arrange: an unknown key, then a flow sequence that is never closed
+        using var tempDir = new TemporaryDirectory();
+        var configPath = tempDir.GetFilePath(".fileassert.yaml");
+        File.WriteAllText(configPath, "bogus: 1\ntests: [a, b\n");
+
+        // Act
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "--config", configPath);
+
+        // Assert: one error line, from the YAML parser
+        Assert.Equal(1, exitCode);
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("Error: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Single(lines);
+        Assert.DoesNotContain("Unknown key", output);
+    }
+
+    /// <summary>
     ///     Test that a text rule with more than one key is reported as an error that names the keys.
     /// </summary>
     [Fact]
@@ -1851,7 +1946,10 @@ public partial class IntegrationTests
 
         // Assert
         Assert.Equal(1, exitCode);
-        Assert.Contains("Error: Unknown key 'description' in tests[0].files[0] (line 5, column 9)", output);
+        Assert.Contains(
+            "Error: Unknown key 'description' in tests[0].files[0] (line 5, column 9)" +
+            " - remove it or turn it into a comment",
+            output);
     }
 
     /// <summary>

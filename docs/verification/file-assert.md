@@ -341,6 +341,30 @@ column 9) - did you mean 'min-size'?`.
 
 1) - did you mean 'tests'?` and does not contain the missing tests list message.
 
+### IntegrationTest_SeveralUnknownKeys_ReportsEachWithHintOrSuggestion
+
+**Scenario**: A configuration with the misspelled test key `tag`, the misspelled file entry key `szie`, and the key
+`description` on a file entry (which matches no key) is run with `--config`.
+
+**Expected**: Exit code 1; the output has exactly three `Error:` lines, in the order of the file: `Unknown key 'tag' in
+tests[0] (line 3, column 5) - did you mean 'tags'?`, `Unknown key 'szie' in tests[0].files[0] (line 6, column 9) -
+did you mean 'min-size'?`, and `Unknown key 'description' in tests[0].files[0] (line 7, column 9) - remove it or turn
+it into a comment`.
+
+### IntegrationTest_MoreThanTwentyErrors_ReportsCapAndRemainder
+
+**Scenario**: A configuration with 25 unknown keys in one file entry is run with `--config`.
+
+**Expected**: Exit code 1; the output has 21 `Error:` lines: 20 unknown keys in document order (`bogus1` to `bogus20`)
+and `Error: ... and 5 more`; `bogus21` is not named.
+
+### IntegrationTest_YamlSyntaxError_ReportsOnlyYamlError
+
+**Scenario**: A configuration with an unknown key followed by a flow sequence that is never closed is run with
+`--config`.
+
+**Expected**: Exit code 1; the output has a single `Error:` line, from the YAML parser, and no `Unknown key`.
+
 ### IntegrationTest_MultiKeyRule_ReportsKeys
 
 **Scenario**: A configuration whose `text` rule item sets both `contains` (which the file satisfies) and
@@ -487,7 +511,7 @@ give it a value or remove it`.
 **Scenario**: A file entry with a `description` key is run with `--config`.
 
 **Expected**: Exit code 1; the output contains `Error: Unknown key 'description' in tests[0].files[0] (line 5, column
-9)`.
+9) - remove it or turn it into a comment`.
 
 ### IntegrationTest_MinCountConstraint_TooFewFiles_ReturnsNonZero
 

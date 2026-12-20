@@ -519,11 +519,10 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that ReadFromFile reports the first problem in document order when an empty section
-    ///     comes before an unknown key, and the unknown key when it comes first.
+    ///     Verifies that ReadFromFile reports an empty section and an unknown key together, in document order.
     /// </summary>
     [Fact]
-    public void FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument()
+    public void FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsBothInDocumentOrder()
     {
         // Arrange - one file with the empty section first, one with the unknown key first
         using var tempDir = new TemporaryDirectory();
@@ -532,11 +531,44 @@ public class FileAssertConfigTests
         File.WriteAllText(emptyFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        pdf: {}\n        szie: 1\n");
         File.WriteAllText(unknownFirst, "tests:\n  - name: t\n    files:\n      - pattern: a\n        szie: 1\n        pdf: {}\n");
 
-        // Act & Assert
+        // Act
         var first = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(emptyFirst));
-        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 5", first.Message, StringComparison.Ordinal);
         var second = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.ReadFromFile(unknownFirst));
-        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5", second.Message, StringComparison.Ordinal);
+
+        // Assert - both problems of each file, in the order of the file
+        var firstLines = first.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(2, firstLines.Length);
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 5", firstLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 6", firstLines[1], StringComparison.Ordinal);
+        var secondLines = second.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(2, secondLines.Length);
+        Assert.StartsWith("Unknown key 'szie' in tests[0].files[0] (line 5", secondLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Empty section 'pdf' in tests[0].files[0] (line 6", secondLines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Parse throws one message that holds every schema error of the text, one per line, and that the
+    ///     structure checks that come after the schema check are not reached.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfig_Parse_SeveralSchemaErrors_ThrowsOneMessageWithEveryError()
+    {
+        // Arrange - a misspelled top-level key and two unknown keys with no close match; the file also has no
+        // tests, which is a structure problem that must not hide the schema errors
+        const string Text = "teests: 1\nbogus: 2\nfiles:\n";
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfig.Parse(Text, "fuzz.yaml"));
+
+        // Assert
+        var lines = exception.Message.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Equal(3, lines.Length);
+        Assert.Equal(
+            "Unknown key 'teests' at the top level (line 1, column 1) - did you mean 'tests'?", lines[0]);
+        Assert.Equal(
+            "Unknown key 'bogus' at the top level (line 2, column 1) - remove it or turn it into a comment", lines[1]);
+        Assert.Equal(
+            "Unknown key 'files' at the top level (line 3, column 1) - remove it or turn it into a comment", lines[2]);
     }
 
     /// <summary>

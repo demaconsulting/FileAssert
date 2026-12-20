@@ -6,10 +6,12 @@
 
 The `FileAssertConfigSchema` class checks a YAML configuration document against the configuration
 schema before the document is deserialized. It makes three kinds of mistake an error, each with the path
-and position of the offending node: a key that the tool does not know (with a suggestion), so that a
-misspelled optional key cannot silently drop a check, a tag that the YAML 1.2 Core schema does not know, so that a
+and position of the offending node: a key that the tool does not know (with a suggestion, or with advice on what to do
+with it), so that a misspelled optional key cannot silently drop a check, a tag that the YAML 1.2 Core schema does not
+know, so that a
 value is never read as something other than what was written, and a section, key, or list item that is written
-with nothing in it, so that a check that is present in the file but empty cannot silently pass.
+with nothing in it, so that a check that is present in the file but empty cannot silently pass. It collects every
+problem of the walk, so one run reports all of them (up to a cap, then a count).
 
 #### Class Structure
 
@@ -19,26 +21,29 @@ with nothing in it, so that a check that is present in the file but empty cannot
 
 | Method | Description |
 | :----- | :---------- |
-| `Validate(string yamlText)` | Loads the text; throws for the first unknown tag, key, or empty section. |
+| `Validate(string yamlText)` | Loads the text; throws one error that lists every unknown tag, key, or empty value. |
 | `Suggest(string key, IReadOnlyList<string> known)` | Returns the closest known key, or `null`. |
 | `EditDistance(string first, string second)` | Optimal string alignment distance of two strings. |
 
+A private nested class `FindingCollector` collects the findings of one walk (see *Reporting Every Problem*).
+
 ##### Message Format
 
-`Validate` throws an `InvalidOperationException` for a problem of the schema, an expected error that `Program.Main`
-prints as `Error: <message>` with exit code 1. `InvalidOperationException` is used rather than `YamlException`
+`Validate` throws an `InvalidOperationException` for the problems of the schema, an expected error that `Program.Main`
+prints as `Error: <message>` with exit code 1 (every line of the message gets the prefix, see `Program.FormatError`).
+`InvalidOperationException` is used rather than `YamlException`
 because `Program.DescribeError` appends a line and column to a `YamlException`, and the message
 already carries them. A problem of the YAML itself (a syntax error, a repeated key, a second document, nesting or alias
 expansion beyond the fixed limits) is a `YamlException` from `YamlLoader`, which `Program.DescribeError` words as
 `<reason> (line L, column C)`.
 
-The message has one of these forms:
+The message has one line for each problem, and each line has one of these forms:
 
 ```text
 Unknown key 'szie' in tests[0].files[0] (line 7, column 9) - did you mean 'min-size'?
-Unknown key 'mincount' in tests[0].files[0] (line 7, column 9)
+Unknown key 'mincount' in tests[0].files[0] (line 7, column 9) - remove it or turn it into a comment
 Unknown key 'teests' at the top level (line 10, column 1) - did you mean 'tests'?
-Unknown key '<non-scalar key>' in tests[0] (line 4, column 5)
+Unknown key '<non-scalar key>' in tests[0] (line 4, column 5) - remove it or turn it into a comment
 Unknown tag '!custom' in tests[0].files[0] (line 6, column 19) - remove the tag
 Empty section 'text' in tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it
 Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it
@@ -46,8 +51,11 @@ Empty item in tests[0].files[0].text[1] (line 7, column 12) - add a check or rem
 Empty value for 'contains' in tests[0].files[0].text[0] (line 7, column 13) - give it a value or remove it
 ```
 
-The first form has a close match, the second has none, the third is a top-level key, and the fourth is a
-key that is not a plain scalar (which never gets a suggestion). The fifth is a node that carries a tag other
+The first form has a close match, the second has none and gets the advice to remove the key or turn it into a
+comment (the same ` - ... or ...` imperative style as the advice of the other forms), the third is a top-level key,
+and the fourth is a
+key that is not a plain scalar (which never gets a suggestion, so it gets the advice). The suggestion and the advice are
+never both present. The fifth is a node that carries a tag other
 than the seven of the YAML 1.2 Core schema (the tag is shown cut to 64 characters, and its position is that of the
 tag). The sixth is a section (a schema class, or
 a list of schema classes) written with no value, as `[]`, or as `{}`; the seventh is a scalar key written with
@@ -56,6 +64,10 @@ advice `give it a value or remove it`); the ninth is a string key written as a q
 empty-section, no-value, and empty-value forms the
 position is that of the key, and for the empty item it is that of the item node. `at the top level`
 replaces `in <path>` for a key of the document root, in the empty-section, no-value, and empty-value forms as well.
+
+When there are more than `MaxReportedErrors` (20) problems, the message lists the first 20 in document order and ends
+with one more line, `... and N more`, where N is the number of problems that are not listed. With 20 problems or fewer
+there is no such line, and a single problem gives a one-line message with no summary.
 
 The path is the full path from the top of the document: `.` joins mapping keys and `[n]` is the
 zero-based index of a list item, so a user can find the key even in a long file. Line and column are
@@ -75,17 +87,36 @@ one-based (`YamlLoader.PositionOf` converts the zero-based marks of SharpYaml) a
    because the tag is written before the value:
    - A sequence node for a `List<T>` property: each item is walked as `T` with the path `{path}[{index}]`.
      Before an item is walked, a null scalar item of any list (a list of schema classes or of plain strings
-     such as `tags`), and an empty mapping item of a list of schema classes, is thrown as an empty item.
+     such as `tags`), and an empty mapping item of a list of schema classes, is reported as an empty item and not
+     walked further.
    - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties of the class
      that carry a `[JsonPropertyName("...")]`, in declaration order. The pairs are enumerated, never looked up, in
-     document order. A key that is not a scalar, or whose text is not a property name, is unknown. For a known key the
-     value is tested for emptiness (see *Empty Values*) and, when it is empty, thrown; otherwise the value is walked
+     document order. A key that is not a scalar, or whose text is not a property name, is unknown and its value is not
+     walked. For a known key the
+     value is tested for emptiness (see *Empty Values*) and, when it is empty, reported; otherwise the value is walked
      with the type of the property and the path `{path}.{name}`.
    - Anything else (a scalar where a mapping is expected, `files: foo`, a scalar where a list is expected)
      ends the descent without an error. The deserializer reports the type error.
-4. The first problem in document order, an unknown tag, an unknown key, or an empty value, is thrown. Nesting such as
+4. Each problem is reported to the collector and the walk goes on with the next key or item. After the walk, when the
+   collector holds a problem, one `InvalidOperationException` is thrown with the message of every listed problem (see
+   *Reporting Every Problem*). Nesting such as
    `zip.files[n].zip.files[m]` needs no special case because the recursion follows the nodes of the document. The
    recursion is as deep as the document, which the loader has already limited to 64 levels.
+
+##### Reporting Every Problem
+
+The walk does not throw. Each finding is handed to a private `FindingCollector` as a `Func<string>` that builds its
+message: `Report(describe)` counts the finding, and calls `describe` only while fewer than `MaxReportedErrors` (20)
+messages are kept. A file with a huge number of problems therefore costs a counter increment for each problem beyond
+the cap, and never builds a message (and never runs the edit-distance search of `Suggest`) for it. `ThrowIfAny()` ends
+the walk: with no finding it returns; otherwise it throws one `InvalidOperationException` whose message is the kept
+messages joined by `Environment.NewLine`, plus the line `... and N more` when the count exceeds the kept messages.
+The exception type is unchanged, so every caller and test that binds `InvalidOperationException` still works, and a
+single problem gives the same one-line message as before (plus the advice that an unknown key now carries).
+
+What the walk reports about a node does not depend on the other findings, so the lines are exactly the findings of
+the first, single-problem design, in document order. A YAML syntax error is the exception: it is thrown by
+`YamlLoader.Load` in step 1, before any walk, because the parser cannot continue past it, so it is reported alone.
 
 ##### Tags
 
@@ -93,7 +124,7 @@ A node (a key, a value, a list item, a mapping, a sequence) may carry a tag only
 tags of the YAML 1.2 Core schema: `tag:yaml.org,2002:` followed by `null`, `bool`, `int`, `float`, `str`, `seq`, or
 `map` (written `!!null`, `!!bool`, and so on). SharpYaml accepts every other tag silently and the typed deserializer
 ignores it, so a file written with `!custom`, a verbatim tag, `!!binary`, or `!!timestamp` would be read as something
-other than what its author wrote. `CheckTag` throws the unknown-tag message at the position of the tag. `!!null` stays
+other than what its author wrote. `CheckTag` reports the unknown-tag message at the position of the tag. `!!null` stays
 valid because it marks an empty value (see *Empty Values*).
 
 ##### Empty Values
@@ -168,6 +199,8 @@ wrong suggestion misleads more than none does, so `mincount` gets no suggestion.
 | `ShortKeyLength` | `const int` (4) | Longest key for which a whole-key suggestion may be at most one edit away. |
 | `MinSegmentKeyLength` | `const int` (3) | Shortest key for which a hyphen-segment suggestion is attempted. |
 | `MaxSuggestKeyLength` | `const int` (64) | Longest unknown key compared or echoed in a message. |
+| `MaxReportedErrors` | `const int` (20) | Most problems that a message lists; the rest are counted. |
+| `UnknownKeyHint` | `const string` | The advice ` - remove it or turn it into a comment`. |
 | `NullTag` | `const string` | The YAML tag `tag:yaml.org,2002:null` that marks a scalar as null whatever its text. |
 | `NullSpellings` | `string[]` | The plain scalar texts that mean null: empty, `~`, `null`, `Null`, `NULL`. |
 
@@ -177,7 +210,7 @@ The class has no instance data.
 
 | Method | Preconditions | Postconditions |
 | :----- | :------------ | :------------- |
-| `Validate(yamlText)` | `yamlText` is not null. | Returns, or throws for the first problem. |
+| `Validate(yamlText)` | `yamlText` is not null. | Returns, or throws once with every problem (max 20 lines). |
 | `Suggest(key, known)` | Neither argument is null. | Returns a member of `known`, or `null`. |
 | `EditDistance(first, second)` | Neither argument is null. | Returns `0` to the longer length. |
 
@@ -186,13 +219,14 @@ The class has no instance data.
 | Scenario | Handling |
 | :------- | :------- |
 | Null argument | `ArgumentNullException` propagated to the caller. |
-| Invalid YAML, a repeated key, a second document | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
+| Invalid YAML, a repeated key, a second document | `YamlException` from `YamlLoader` (`Error:`, exit 1); alone. |
 | Nesting beyond 64 levels, alias expansion beyond 100,000 nodes | `YamlException` with the reason and position. |
 | An alias with no anchor, or a collection that contains itself | `YamlException` from `YamlLoader`, with position. |
-| A tag other than the seven Core schema tags | `InvalidOperationException`: `Unknown tag '<tag>' in <path> ...`. |
-| Unknown key longer than `MaxSuggestKeyLength` | No suggestion; the message shows the first 64 characters and `...`. |
-| Unknown key | `InvalidOperationException` with the message above (`Error:`, exit 1). |
-| Empty section, key with no value, empty value, or item | `InvalidOperationException` as above (`Error:`, exit 1). |
+| A tag other than the seven Core schema tags | A line `Unknown tag '<tag>' in <path> ...` in the exception. |
+| Unknown key longer than `MaxSuggestKeyLength` | No suggestion, so the advice; shows 64 characters and `...`. |
+| Unknown key | A line with the suggestion or the advice in the `InvalidOperationException`. |
+| Empty section, key with no value, empty value, or item | A line as above in the `InvalidOperationException`. |
+| More than 20 problems | The first 20 lines, then `... and N more`; later messages are never built. |
 | Value of the wrong shape (for example `text: foo`) | Not reported here; the deserializer reports it. |
 | Empty `tests` or `files` list, empty `tags` | Not reported here; their own messages apply. |
 
@@ -212,9 +246,16 @@ The class has no instance data.
   author that a tag is not understood; the seven Core tags stay valid so that `!!null` keeps marking an empty value.
 - **Full path in the message**: The path starts at the document root, so the message locates the key
   without the reader counting indentation.
-- **Only the first problem**: One precise message is easier to act on than a list, and the next run
-  reports the next problem. Unknown keys and empty values are found in one pass, so the file order decides
-  which is reported first.
+- **All problems, capped**: A file that is wrong in several places should show all of them in one run, so the user does
+  not fix one mistake and run again for each. The walk is driven by the node graph, which is intact whatever the
+  schema problems are, so it simply goes on after a finding. The report is capped at 20 lines, with a count of the
+  rest, because a file written for another tool can be wrong in hundreds of places, and the messages are built lazily
+  so a hostile file stays cheap. A YAML syntax error cannot be reported with the others, because the parser stops there.
+  The exception type stays `InvalidOperationException` (about 165 existing tests and the callers bind it exactly), and
+  the lines are in document order, so the report is predictable.
+- **Advice for a key with no close match**: A key without a suggestion used to end the message with nothing to act on.
+  ` - remove it or turn it into a comment` names the two ways out; it has the same ` - ... or ...` imperative form as
+  ` - give it a value or remove it`, and a key with a close match keeps the suggestion instead, never both.
 - **The walk owns what is explicit and syntactic**: A key with no value, `[]`, `{}`, or a blank string can be seen only
   in the node graph, which also has the position, so that every error from a value in the file carries a line and
   column. What is semantic and visible in the data objects (a `pdf` block with only a `password`, a `pages` block with
@@ -240,4 +281,4 @@ The class has no instance data.
 #### Callers
 
 - **Caller**: `FileAssertConfig.ReadFromFile` calls `Validate` with the text of the file before it
-  deserializes, so an unknown key or an empty section is reported before a missing or empty `tests` list.
+  deserializes, so every unknown key and empty section is reported before a missing or empty `tests` list.

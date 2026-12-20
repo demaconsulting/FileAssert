@@ -173,13 +173,24 @@ tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or re
 
 **Boundary / error path**: A key that the deserializer reads as an absent key.
 
-##### FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsFirstInDocument
+##### FileAssertConfig_ReadFromFile_EmptySectionAndUnknownKey_ReportsBothInDocumentOrder
 
 **Scenario**: `ReadFromFile` is called with two files: one whose entry has `pdf: {}` before a misspelled key,
 and one with the misspelled key before `pdf: {}`.
 
-**Expected**: The first file reports `Empty section 'pdf'`; the second reports `Unknown key 'szie'`. The one that
-comes first in the document wins.
+**Expected**: Each file reports both problems in a two-line message, in the order of the file: the first file
+`Empty section 'pdf'` then `Unknown key 'szie'`, the second the reverse.
+
+##### FileAssertConfig_Parse_SeveralSchemaErrors_ThrowsOneMessageWithEveryError
+
+**Scenario**: `Parse` is called with a text that has the misspelled top-level key `teests` and two other unknown keys,
+and no `tests`.
+
+**Expected**: One `InvalidOperationException` whose three lines are the three unknown keys, the first with the
+suggestion `tests` and the other two with the advice to remove the key or turn it into a comment; the missing tests
+list is not reported, because the schema check comes first.
+
+**Requirement coverage**: `FileAssert-FileAssertConfig-StrictRead`.
 
 ##### FileAssertConfig_ReadFromFile_NullTag_ThrowsEmptyItemWithLocation
 

@@ -35,7 +35,7 @@ examples:
   - name: typo-run
     kind: command
     language: shell
-    description: Run it. The first unknown key is an error, with a suggestion. Exits 1.
+    description: Run it. Both unknown keys are errors. Exits 1.
     content: '{{tool}} --config broken.yaml'
     exit: 1
     expect: "Unknown key 'counts'"
@@ -102,9 +102,9 @@ Find the message you see, then apply the fix below it.
 - `Error: Test 'NAME' must specify at least one entry under 'files:'`: The test has no `files` or an empty list.
 - `Error: Unsupported argument 'X'`: An unknown or misspelled option.
 - `Error: --log requires a filename argument`: An option that needs a value was last or was followed by another option.
-- `Error: Unknown key 'KEY' in PATH (line N, column N)`, with `- did you mean 'KEY'?` when a known key is close: The
-  file has a key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]). Only the
-  first unknown key is reported, so fix it and run again.
+- `Error: Unknown key 'KEY' in PATH (line N, column N)`, then `- did you mean 'KEY'?` or `- remove it or turn it
+  into a comment`: A key that is not part of the configuration, such as a misspelled `counts` (example: [[#typo]]).
+  Every problem is listed, up to 20, then `Error: ... and N more`.
 - `Error: Rule must specify only one key, but specifies 'A' and 'B'`: A text rule has more than one of `contains`,
   `does-not-contain`, `matches`, and `does-not-contain-regex`. Write one rule item per check ([[text]]).
 - `File 'FILE' query 'QUERY' matched nothing`: A query has none of count, min, and max, which means `min: 1`, and it

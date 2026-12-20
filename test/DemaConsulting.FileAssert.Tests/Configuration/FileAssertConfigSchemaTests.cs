@@ -257,10 +257,11 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate reports an unknown key without a suggestion when no known key is close.
+    ///     Verifies that Validate reports an unknown key with advice to remove it or turn it into a comment, and no
+    ///     suggestion, when no known key is close.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion()
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithHint()
     {
         // Arrange
         const string Yaml = """
@@ -273,8 +274,75 @@ public class FileAssertConfigSchemaTests
 
         // Act & Assert
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
-        Assert.Equal("Unknown key 'mincount' in tests[0].files[0] (line 5, column 9)", exception.Message);
+        Assert.Equal(
+            "Unknown key 'mincount' in tests[0].files[0] (line 5, column 9) - remove it or turn it into a comment",
+            exception.Message);
     }
+
+    /// <summary>
+    ///     Verifies that Validate gives a suggestion and no hint when a known key is close, and a hint and no
+    ///     suggestion when none is, in one report.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_UnknownKeyWithCloseMatch_HasSuggestionAndNoHint()
+    {
+        // Arrange - 'szie' is close to 'min-size'; 'description' is not close to any key of a file entry
+        const string Yaml = """
+            tests:
+              - name: t
+                files:
+                  - pattern: a
+                    szie: 1
+                    description: note
+            """;
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - each key gets exactly one of the two endings
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.EndsWith(" - did you mean 'min-size'?", lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("remove it or turn it into a comment", lines[0], StringComparison.Ordinal);
+        Assert.EndsWith(" - remove it or turn it into a comment", lines[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("did you mean", lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate reports every unknown key of a mapping, not only the first, in document order.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_MultipleUnknownKeys_AllReported()
+    {
+        // Arrange - three unknown keys in one file entry
+        const string Yaml = """
+            tests:
+              - name: t
+                files:
+                  - pattern: a
+                    alpha: 1
+                    beta: 2
+                    gamma: 3
+            """;
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
+
+        // Assert - one line each, with its own position
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("Unknown key 'alpha' in tests[0].files[0] (line 5, column 9)", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'beta' in tests[0].files[0] (line 6, column 9)", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'gamma' in tests[0].files[0] (line 7, column 9)", lines[2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Splits a multi-line message into its lines.
+    /// </summary>
+    /// <param name="message">The message, with <see cref="Environment.NewLine"/> between the lines.</param>
+    /// <returns>The lines of the message.</returns>
+    private static string[] SplitLines(string message) =>
+        message.Split(["\r\n", "\n"], StringSplitOptions.None);
 
     /// <summary>
     ///     Verifies that Validate reports an unknown top-level key as such.
@@ -357,12 +425,12 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate reports the first unknown key in document order, not a later one.
+    ///     Verifies that Validate reports every unknown key in document order, across tests and file entries.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported()
+    public void FileAssertConfigSchema_Validate_EveryUnknownKey_ReportedInDocumentOrder()
     {
-        // Arrange - an unknown key deep in the first test comes before the one in the second test
+        // Arrange - two unknown keys in the first test's file entry come before the one in the second test
         const string Yaml = """
             tests:
               - name: a
@@ -374,9 +442,15 @@ public class FileAssertConfigSchemaTests
                 third: 3
             """;
 
-        // Act & Assert
+        // Act
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
-        Assert.StartsWith("Unknown key 'first' in tests[0].files[0] (line 5", exception.Message, StringComparison.Ordinal);
+
+        // Assert - first, second, third, in the order of the file
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("Unknown key 'first' in tests[0].files[0] (line 5", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'second' in tests[0].files[0] (line 6", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'third' in tests[1] (line 8", lines[2], StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -934,24 +1008,38 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate reports the first problem in document order when an unknown key and an
-    ///     empty section are both present.
+    ///     Verifies that Validate reports problems of different kinds together, in document order.
     /// </summary>
     /// <param name="fileEntryBody">The lines that follow <c>pattern: a</c> inside the file entry.</param>
-    /// <param name="expectedStart">The start of the message that must be reported.</param>
+    /// <param name="expectedFirst">The start of the first line that must be reported.</param>
+    /// <param name="expectedSecond">The start of the second line that must be reported.</param>
     [Theory]
-    [InlineData("bogus: 1\ntext:", "Unknown key 'bogus' in tests[0].files[0] (line 5")]
-    [InlineData("text:\nbogus: 1", "Empty section 'text' in tests[0].files[0] (line 5")]
-    [InlineData("min-size:\ntext:", "Key 'min-size' in tests[0].files[0] has no value (line 5")]
-    public void FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported(
-        string fileEntryBody, string expectedStart)
+    [InlineData(
+        "bogus: 1\ntext:",
+        "Unknown key 'bogus' in tests[0].files[0] (line 5",
+        "Empty section 'text' in tests[0].files[0] (line 6")]
+    [InlineData(
+        "text:\nbogus: 1",
+        "Empty section 'text' in tests[0].files[0] (line 5",
+        "Unknown key 'bogus' in tests[0].files[0] (line 6")]
+    [InlineData(
+        "min-size:\ntext:",
+        "Key 'min-size' in tests[0].files[0] has no value (line 5",
+        "Empty section 'text' in tests[0].files[0] (line 6")]
+    public void FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder(
+        string fileEntryBody, string expectedFirst, string expectedSecond)
     {
         // Arrange
         var yaml = ConfigWithFileEntry(fileEntryBody);
 
-        // Act & Assert
+        // Act
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
-        Assert.StartsWith(expectedStart, exception.Message, StringComparison.Ordinal);
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith(expectedFirst, lines[0], StringComparison.Ordinal);
+        Assert.StartsWith(expectedSecond, lines[1], StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1122,10 +1210,11 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that Validate reports a key that is not a plain scalar as an unknown key.
+    ///     Verifies that Validate reports a key that is not a plain scalar as an unknown key, with the hint to remove it
+    ///     because no known key can be close to it.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey()
+    public void FileAssertConfigSchema_Validate_NonScalarKey_HasHint()
     {
         // Arrange - a sequence used as a mapping key
         const string Yaml = "? [a, b]\n: c\n";
@@ -1133,6 +1222,7 @@ public class FileAssertConfigSchemaTests
         // Act & Assert
         var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(Yaml));
         Assert.StartsWith("Unknown key '<non-scalar key>' at the top level", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - remove it or turn it into a comment", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1395,11 +1485,11 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that an unknown key of huge length is reported with the key cut to the cap and no
-    ///     suggestion, so the message stays short.
+    ///     Verifies that an unknown key of huge length is reported with the key cut to the cap, no suggestion, and the
+    ///     hint, so the message stays short.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion()
+    public void FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint()
     {
         // Arrange - an explicit key (an implicit YAML key is limited to 1,024 characters) of 200,000 characters
         var key = new string('k', 200_000);
@@ -1410,8 +1500,9 @@ public class FileAssertConfigSchemaTests
 
         // Assert - the message holds the first 64 characters and "...", not the whole key
         Assert.StartsWith($"Unknown key '{new string('k', 64)}...' at the top level", ex.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" - remove it or turn it into a comment", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("did you mean", ex.Message, StringComparison.Ordinal);
-        Assert.True(ex.Message.Length < 200, ex.Message.Length.ToString());
+        Assert.True(ex.Message.Length < 250, ex.Message.Length.ToString());
     }
 
     /// <summary>
@@ -1486,11 +1577,10 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
-    ///     Verifies that an unknown tag and an unknown key are reported in document order, so that the first of the two
-    ///     in the file is the one named.
+    ///     Verifies that an unknown tag and an unknown key are both reported, in document order.
     /// </summary>
     [Fact]
-    public void FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder()
+    public void FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth()
     {
         // Act
         var tagFirst = Assert.Throws<InvalidOperationException>(
@@ -1499,8 +1589,134 @@ public class FileAssertConfigSchemaTests
             () => FileAssertConfigSchema.Validate("tests:\n  - bogus: 1\n    name: !custom x\n"));
 
         // Assert
-        Assert.StartsWith("Unknown tag '!custom'", tagFirst.Message, StringComparison.Ordinal);
-        Assert.StartsWith("Unknown key 'bogus'", keyFirst.Message, StringComparison.Ordinal);
+        var tagFirstLines = SplitLines(tagFirst.Message);
+        Assert.Equal(2, tagFirstLines.Length);
+        Assert.StartsWith("Unknown tag '!custom'", tagFirstLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'bogus'", tagFirstLines[1], StringComparison.Ordinal);
+        var keyFirstLines = SplitLines(keyFirst.Message);
+        Assert.Equal(2, keyFirstLines.Length);
+        Assert.StartsWith("Unknown key 'bogus'", keyFirstLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown tag '!custom'", keyFirstLines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that Validate lists the first twenty problems and counts the remainder, when there are more
+    ///     than twenty.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(25)));
+
+        // Assert - twenty findings in document order, then the count of the other five
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(FileAssertConfigSchema.MaxReportedErrors + 1, lines.Length);
+        Assert.StartsWith("Unknown key 'bogus1' ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Unknown key 'bogus20' ", lines[19], StringComparison.Ordinal);
+        Assert.Equal("... and 5 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that exactly twenty problems are all listed, with no remainder line.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(20)));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(20, lines.Length);
+        Assert.All(lines, line => Assert.StartsWith("Unknown key ", line, StringComparison.Ordinal));
+        Assert.DoesNotContain("more", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that twenty-one problems list twenty and count one more.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(21)));
+
+        // Assert
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.Equal("... and 1 more", lines[20]);
+    }
+
+    /// <summary>
+    ///     Verifies that a file with a huge number of problems is checked quickly and lists only the first twenty, so
+    ///     the cost of a message is paid only for the findings that are listed.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages()
+    {
+        // Arrange
+        var yaml = ConfigWithUnknownKeys(50_000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => FileAssertConfigSchema.Validate(yaml));
+        watch.Stop();
+
+        // Assert - twenty lines and the remainder; the work stayed far below the time that 50,000 messages with
+        // suggestions would take
+        var lines = SplitLines(exception.Message);
+        Assert.Equal(21, lines.Length);
+        Assert.Equal("... and 49980 more", lines[20]);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), watch.Elapsed.ToString());
+    }
+
+    /// <summary>
+    ///     Verifies that a YAML syntax error is reported alone, even when the text before it has schema problems,
+    ///     because the parser cannot continue past it.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError()
+    {
+        // Arrange - an unknown key, then an unterminated flow sequence
+        const string Yaml = "bogus: 1\ntests: [a, b\n";
+
+        // Act & Assert - the loader fails before the walk, with a YAML exception and no schema message
+        Assert.ThrowsAny<YamlException>(() => FileAssertConfigSchema.Validate(Yaml));
+    }
+
+    /// <summary>
+    ///     Verifies that one problem gives a message of one line, with no summary line.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine()
+    {
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => FileAssertConfigSchema.Validate(ConfigWithUnknownKeys(1)));
+
+        // Assert
+        Assert.Single(SplitLines(exception.Message));
+        Assert.DoesNotContain("more", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Builds a configuration whose file entry holds a number of unknown keys that have no close match.
+    /// </summary>
+    /// <param name="count">The number of unknown keys, named <c>bogus1</c> upward.</param>
+    /// <returns>The YAML text.</returns>
+    private static string ConfigWithUnknownKeys(int count)
+    {
+        var text = new System.Text.StringBuilder("tests:\n  - name: t\n    files:\n      - pattern: a\n");
+        for (var index = 1; index <= count; index++)
+        {
+            text.Append("        bogus").Append(index).Append(": 1\n");
+        }
+
+        return text.ToString();
     }
 
     /// <summary>

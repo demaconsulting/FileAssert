@@ -14,27 +14,80 @@ sections:
             requirements:
               - id: FileAssert-FileAssertConfigSchema-UnknownKeys
                 title: |
-                  The FileAssertConfigSchema class shall report the first key of a configuration document
-                  that is not part of the schema, in document order, with its path and its line and column.
+                  The FileAssertConfigSchema class shall report every key of a configuration document that
+                  is not part of the schema, in document order, each with its path and its line and column.
                 justification: |
                   A misspelled key must be found where it is written, however deeply it is nested, so the
-                  message gives the full path from the top of the file and the position of the key. Only
-                  the first unknown key is reported so that the message stays short and the order of the
-                  file decides which mistake is fixed first.
+                  message gives the full path from the top of the file and the position of the key. Every
+                  unknown key is reported, and the order of the file decides the order of the lines, so one
+                  run shows all the mistakes to fix.
                 children:
                   - FileAssert-OTS-SharpYaml-DocumentModel
                 tests:
                   - FileAssertConfigSchema_Validate_UnknownKey_ThrowsWithPathLineAndColumn
-                  - FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithoutSuggestion
                   - FileAssertConfigSchema_Validate_TopLevelUnknownKey_ThrowsAtTheTopLevel
                   - FileAssertConfigSchema_Validate_UnknownKeyInEveryBlock_ReportsPath
                   - FileAssertConfigSchema_Validate_UnknownKeyInTest_ReportsTestPath
-                  - FileAssertConfigSchema_Validate_FirstUnknownKeyInDocumentOrder_Reported
-                  - FileAssertConfigSchema_Validate_NonScalarKey_ThrowsUnknownKey
+                  - FileAssertConfigSchema_Validate_MultipleUnknownKeys_AllReported
+                  - FileAssertConfigSchema_Validate_EveryUnknownKey_ReportedInDocumentOrder
                   - FileAssertConfigSchema_Validate_MergeKey_IsUnknownKey
                   - FileAssertConfigSchema_Validate_ShapeMismatch_DoesNotThrow
                   - FileAssertConfigSchema_Validate_InvalidYaml_ThrowsYamlException
                   - FileAssertConfigSchema_Validate_NullText_ThrowsArgumentNullException
+
+              - id: FileAssert-FileAssertConfigSchema-UnknownKeyHint
+                title: |
+                  The FileAssertConfigSchema class shall end the message of an unknown key for which no
+                  known key is close, including a key that is not a plain scalar and a key longer than 64
+                  characters, with ' - remove it or turn it into a comment', and shall end it with the
+                  'did you mean' suggestion and no advice when a known key is close.
+                justification: |
+                  A key with no close match gives the reader nothing to act on. The two ways out, removing the
+                  key or turning it into a YAML comment, are named in the message itself, in the same style as
+                  the advice of the other configuration errors. A key with a close match keeps the suggestion,
+                  which is the more specific help, so the two endings never appear together.
+                tests:
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithoutCloseMatch_ThrowsWithHint
+                  - FileAssertConfigSchema_Validate_UnknownKeyWithCloseMatch_HasSuggestionAndNoHint
+                  - FileAssertConfigSchema_Validate_NonScalarKey_HasHint
+                  - FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint
+
+              - id: FileAssert-FileAssertConfigSchema-AllErrors
+                title: |
+                  The FileAssertConfigSchema class shall collect every problem that its walk finds (unknown
+                  tag, unknown key, empty section, key with no value, empty value, empty item), in document
+                  order, and throw one InvalidOperationException whose message has one line for each; it shall
+                  continue past a problem to the next key or item, and shall leave a YAML syntax error to be
+                  reported alone.
+                justification: |
+                  Stopping at the first problem makes the user run the tool once for each mistake. The walk is
+                  driven by the node graph, which survives a schema problem, so it can go on and list them all.
+                  A syntax error is thrown by the loader before the walk starts, because the parser cannot
+                  continue past it. The exception type stays the same, so every caller that already handles it
+                  keeps working, and a single problem gives the same one-line message as before.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
+                tests:
+                  - FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder
+                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
+                  - FileAssertConfigSchema_Validate_SyntaxErrorAfterSchemaProblem_ReportsOnlyTheYamlError
+                  - FileAssertConfigSchema_Validate_SingleError_MessageHasNoSummaryLine
+
+              - id: FileAssert-FileAssertConfigSchema-ErrorCap
+                title: |
+                  The FileAssertConfigSchema class shall list at most 20 problems in its message and add the
+                  last line '... and N more' that counts the others when there are more than 20, and shall
+                  build the message of a problem only when it is listed.
+                justification: |
+                  A file that is wrong throughout, such as one written for another tool, would otherwise print
+                  hundreds of lines. The count tells the user that more remain. Building a message can cost a
+                  suggestion search, so a hostile file with a huge number of problems is held to one counter
+                  increment for each problem beyond the cap.
+                tests:
+                  - FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder
+                  - FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
+                  - FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore
+                  - FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
 
               - id: FileAssert-FileAssertConfigSchema-Suggestion
                 title: |
@@ -68,7 +121,7 @@ sections:
 
               - id: FileAssert-FileAssertConfigSchema-EmptySection
                 title: |
-                  The FileAssertConfigSchema class shall report the first section, key, or list item of a
+                  The FileAssertConfigSchema class shall report every section, key, or list item of a
                   configuration document that is written with no value, as an empty list, or as an empty
                   mapping, with its path and its line and column, in document order, including a null item
                   of the tags list, and shall not report an absent or empty tests, files, or tags list or a
@@ -94,11 +147,11 @@ sections:
                   - FileAssertConfigSchema_Validate_NullThroughAlias_ThrowsNoValue
                   - FileAssertConfigSchema_Validate_EveryDtoPropertyTypeIsKnown
                   - FileAssertConfigSchema_Validate_ContainerAndTagLists_NotReported
-                  - FileAssertConfigSchema_Validate_FirstProblemInDocumentOrder_Reported
+                  - FileAssertConfigSchema_Validate_MixedProblems_AllReportedInDocumentOrder
 
               - id: FileAssert-FileAssertConfigSchema-EmptyValue
                 title: |
-                  The FileAssertConfigSchema class shall report the first string value of a configuration
+                  The FileAssertConfigSchema class shall report every string value of a configuration
                   document that is written as a quoted empty or blank string where such a value could never
                   be meaningful (a test name, a pattern, a query, a PDF metadata field, a PDF version bound,
                   a PDF/A claim, and a tag, and for a text rule value or PDF metadata contains or matches the
@@ -171,7 +224,7 @@ sections:
 
               - id: FileAssert-FileAssertConfigSchema-UnknownTags
                 title: |
-                  The FileAssertConfigSchema class shall report the first node of a configuration document that
+                  The FileAssertConfigSchema class shall report every node of a configuration document that
                   carries a tag other than the seven YAML 1.2 Core schema tags (null, bool, int, float, str,
                   seq, and map), on a key, a value, a list item, a mapping, or a sequence, with the tag, its
                   path, and its line and column, in document order, showing no more than the first 64
@@ -188,7 +241,7 @@ sections:
                   - FileAssertConfigSchema_Validate_UnknownTag_ThrowsWithPathLineAndColumn
                   - FileAssertConfigSchema_Validate_CoreTags_AreAccepted
                   - FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
-                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsFirstInDocumentOrder
+                  - FileAssertConfigSchema_Validate_UnknownTagAndUnknownKey_ReportsBoth
                   - FileAssertConfig_Parse_UnknownTag_ThrowsConfigurationError
                   - IntegrationTest_ConfigUnknownTag_ReportsErrorWithLocation
 
@@ -235,4 +288,4 @@ sections:
                 tests:
                   - FileAssertConfigSchema_Suggest_KeyLongerThanCap_ReturnsNull
                   - FileAssertConfigSchema_Suggest_KeyAtCap_StillCompared
-                  - FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithoutSuggestion
+                  - FileAssertConfigSchema_Validate_HugeUnknownKey_ReportsTruncatedKeyWithHint
