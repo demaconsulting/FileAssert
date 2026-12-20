@@ -352,6 +352,7 @@ sections:
                   - ZipFileContainer_Constructor_NestedStreamFailsDuringRead_IsTranslated
                   - ZipFileContainer_OpenEntry_EntryStreamFailsDuringRead_IsTranslated
                   - ZipFileContainer_Constructor_EntriesFailWhenMaterialized_IsTranslated
+                  - ZipFileContainer_Constructor_PreflightFails_IsTranslated
 
               - id: FileAssert-ZipFileContainer-SeekableInPlace
                 title: |

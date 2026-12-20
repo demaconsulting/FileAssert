@@ -642,6 +642,16 @@ original as the inner exception); the invalid-data and out-of-memory exceptions 
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
 
+##### ZipFileContainer_Constructor_PreflightFails_IsTranslated
+
+**Scenario**: A small valid archive is opened on a seekable stream that fails, with the same five exceptions, on the
+read of the directory check (before the archive reader runs).
+
+**Expected**: The first three are reported as `InvalidDataException` (`The zip archive could not be read (Type): ...`,
+original as the inner exception); the other two leave the constructor unchanged.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
 ##### ZipFileContainer_Constructor_EntriesFailWhenMaterialized_IsTranslated
 
 **Scenario**: A valid archive is opened on a seekable stream that fails, with the same five exceptions, only for the

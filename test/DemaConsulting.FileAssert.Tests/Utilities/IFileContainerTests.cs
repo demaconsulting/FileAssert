@@ -1918,6 +1918,41 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that an exception raised by the stream while the directory is checked, before the archive reader runs,
+    ///     is reported as an invalid archive, that an <see cref="InvalidDataException"/> passes through, and that
+    ///     resource exhaustion is never converted.
+    /// </summary>
+    /// <param name="kind">The exception: 0 argument, 1 not supported, 2 overflow, 3 invalid data, 4 out of memory.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ZipFileContainer_Constructor_PreflightFails_IsTranslated(int kind)
+    {
+        // Arrange - a small archive: the preflight reads all of it from position 0, which is where this stream fails
+        var bytes = CreateStoredZipBytes("a.txt", "hello world");
+        var failure = ReadFailure(kind);
+        using var stream = new FailingRegionStream(bytes, from: 0, to: 1, failure);
+
+        // Act
+        var ex = Record.Exception(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        if (kind <= 2)
+        {
+            var invalid = Assert.IsType<InvalidDataException>(ex);
+            Assert.StartsWith("The zip archive could not be read (", invalid.Message, StringComparison.Ordinal);
+            Assert.Same(failure, invalid.InnerException);
+        }
+        else
+        {
+            Assert.Same(failure, ex);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that an exception raised while the entries of the archive are materialized (the reader reads the
     ///     central directory when the entries are first asked for, after the archive has opened) is reported as an
     ///     invalid archive, that an <see cref="InvalidDataException"/> passes through, and that resource exhaustion is

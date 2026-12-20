@@ -205,14 +205,17 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             PreflightDirectory(source, effective);
             _archive = OpenArchive(source);
         }
+        catch (Exception ex) when (IsReaderRefusal(ex))
+        {
+            // The preflight reads the stream too, so a refusal of the stream there is a refusal of the archive
+            ReleaseCopy(source, stream);
+            throw new InvalidDataException(
+                $"The zip archive could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
+        }
         catch
         {
             // The caller releases the stream it passed; the copy made here is released here
-            if (!ReferenceEquals(source, stream))
-            {
-                source.Dispose();
-            }
-
+            ReleaseCopy(source, stream);
             throw;
         }
 
@@ -254,6 +257,20 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         {
             _archive.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    ///     Releases the in-memory copy of a nested archive, which only this unit holds; the stream that the caller
+    ///     passed stays with the caller.
+    /// </summary>
+    /// <param name="source">The stream the archive was read from: the caller's stream or the copy.</param>
+    /// <param name="passed">The stream the caller passed.</param>
+    private static void ReleaseCopy(Stream source, Stream passed)
+    {
+        if (!ReferenceEquals(source, passed))
+        {
+            source.Dispose();
         }
     }
 
