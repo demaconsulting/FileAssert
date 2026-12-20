@@ -47,6 +47,12 @@ results file or `CreateOrReplace` for the log stream. The scope is always truste
 the output location, so no root applies, and a contained scope would cost handle-based walks that give no benefit
 here. The FileScope banned-API analyzer option is not enabled.
 
+FileAssert keeps FileScope's default `Durable` setting. A durable `WriteAllText` flushes the content before the
+replacement and, on Linux and macOS, flushes the destination folder after it, so the replacement itself survives a
+power loss or an operating-system crash there; a durable `CreateOrReplace` likewise flushes the folder on Linux and
+macOS after replacing the file, and the content of the log stream stays the caller's to flush. Windows flushes no
+folder.
+
 FileAssert deliberately does not use FileScope for on-disk traversal (`Scope.Glob`), nor to read the configuration
 file or the matched files; those remain plain `System.IO`. The measurements behind that decision are recorded in the
 FileAssertFile design (*Performance* and *Known Limitation and Deferred Decision*).

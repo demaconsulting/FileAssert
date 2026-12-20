@@ -11,12 +11,14 @@ atomic output operations that write the results and log files.
 ### Verification Approach
 
 The library has no self-validation mode. It is verified in two ways, and it is never mocked. First, FileAssert's own
-file-selection tests run the real assertion pipeline with the real matcher and check which files are selected.
-Second, a small set of pin tests in the `Ots` folder of the test project call the documented public API of the library
-directly to record the behaviors FileAssert depends on and the pipeline cannot show on its own: the exact syntax that
-is accepted and refused, how odd entry names are treated, and the file-system guarantees of an atomic write and of a
-replace-at-open stream. A FileScope upgrade that changes one of those behaviors fails the pin tests first. The tests
-run on every operating system and .NET version in the CI matrix, and their TRX results are consumed by ReqStream.
+file-selection tests run the real assertion pipeline with the real matcher and check which files are selected. Second, a
+small set of pin tests in the `Ots` folder of the test project call the documented public API of the library directly to
+record the behaviors FileAssert depends on and the pipeline cannot show on its own: the exact syntax that is accepted
+and refused, how odd entry names are treated, and the file-system guarantees of an atomic write and of a replace-at-open
+stream (the folder flush that the default durable setting adds on Linux and macOS is a power-loss guarantee that these
+tests cannot observe, so it is taken from the library's own verification). A FileScope upgrade that changes one of those
+behaviors fails the pin tests first. The tests run on every operating system and .NET version in the CI matrix, and
+their TRX results are consumed by ReqStream.
 
 ### Test Environment
 
