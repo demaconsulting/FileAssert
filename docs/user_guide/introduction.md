@@ -251,7 +251,10 @@ that does not share the file until the run ends.
 
 The `--results` file is treated the same way for the folder and for links, and it is written in one step: the
 text is written to a temporary file beside it and renamed over it, so a CI step that collects the results sees
-either the previous file or the complete new one, and a crash never leaves a partly written file.
+either the previous file or the complete new one, and a crash never leaves a partly written file. The content is
+flushed to disk before the replacement, and on Linux and macOS the folder that holds the file is flushed after it, so
+the replacement itself also survives a power loss or an operating-system crash there. The name of the `--log` file
+is flushed the same way when it is created; the log's content is handed to the file message by message, as above.
 
 ## Error Handling
 

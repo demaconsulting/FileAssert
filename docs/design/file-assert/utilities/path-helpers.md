@@ -54,7 +54,10 @@ current directory; `content` is the complete text, written as UTF-8 without a by
 3. Call `Scope.WriteAllText`, which creates every missing folder, writes the text to a temporary file beside
    the destination, and renames it over the destination. A reader sees the previous file or the complete
    new one, a crash cannot leave a partial file, and a link or hard link at the destination is replaced as a
-   name, never written through.
+   name, never written through. FileScope's default `Durable` setting, which FileAssert keeps, flushes the content
+   before the replacement and, on Linux and macOS, the destination folder after it (and the parent of each folder
+   the call created), so the replacement itself survives a power loss or an operating-system crash there; Windows
+   flushes no folder.
 
 ##### OpenLogStream Method
 
@@ -70,7 +73,8 @@ Opens the log file for writing and returns the stream; the caller owns and dispo
 2. Open a FileScope trusted scope and call `Scope.CreateOrReplace`, which creates missing folders and replaces
    the previous file with a new empty one when the stream is opened (created as a temporary file and renamed
    into place at once), so a new run's log is never mixed with an old one. A link or hard link at the path is
-   replaced as a name.
+   replaced as a name. With the default `Durable` setting, `CreateOrReplace` also flushes the folder on Linux and
+   macOS after replacing the file, so the name survives a power loss there; the content stays the caller's to flush.
 3. Return the write stream. A trusted scope holds no operating-system handle, so disposing it before the stream
    is used does not affect the stream.
 

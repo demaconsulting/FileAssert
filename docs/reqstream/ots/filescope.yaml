@@ -62,7 +62,10 @@ sections:
               A results file is collected by a later step of a build, so a reader must never see a partly
               written file and a crash must never leave one. Replacing the name rather than writing through
               it keeps a linked file that is outside the output folder from being overwritten by mistake.
-              Creating the folders lets output go to a folder that a later step collects.
+              Creating the folders lets output go to a folder that a later step collects. FileScope's default
+              durable setting also flushes the content before the replacement and, on Linux and macOS, the
+              destination folder after it, so the replacement itself survives a power loss or an operating-system
+              crash there.
             tags: [ots]
             tests:
               - FileScope_WriteAllText_MissingFolders_AreCreated
@@ -81,7 +84,8 @@ sections:
               message must be in the file as soon as it is flushed, even if the process ends without closing
               the file. Replacing the previous log when the file is opened prevents a new run's log from
               being mixed with an old one, and replacing it as a name keeps a linked file from being
-              overwritten.
+              overwritten. With its default durable setting, on Linux and macOS the replacement of the file is
+              also flushed through its folder, so the name of the log survives a power loss there.
             tags: [ots]
             tests:
               - FileScope_CreateOrReplace_ExistingFile_IsReplacedAtOpen
