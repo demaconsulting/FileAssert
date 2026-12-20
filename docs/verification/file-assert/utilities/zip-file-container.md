@@ -580,6 +580,99 @@ corrupt entry).
 
 **Requirement coverage**: `FileAssert-ZipFileContainer-NestedBufferLimit`.
 
+##### ZipFileContainer_OpenEntry_EntryStream_IsForwardOnly
+
+**Scenario**: A stored entry and a deflated entry of an archive are opened; the stream is asked for `CanSeek`,
+`Length`, `Position` (read and written), and `Seek`, and is then read as text.
+
+**Expected**: `CanSeek` is false and the other four throw `NotSupportedException`, whatever the compression of the
+entry; the text is read in full. A consumer therefore never sizes, positions, or checks anything from a length that
+comes from the archive.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedBufferLimit`.
+
+##### ZipFileContainer_Constructor_NestedStoredArchiveClaimingHugeLength_ReadByBytesNotClaim
+
+**Scenario**: A valid archive is stored in an entry whose local and central headers claim 0xFF000112 bytes (more than
+4 GiB, not a valid array length), and the entry is opened as a nested archive.
+
+**Expected**: The nested archive opens and its entry reads correctly, or, on a runtime that checks the claim against
+the data, it fails as `InvalidDataException`. Never any other exception.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedBufferLimit`.
+
+##### ZipFileContainer_Constructor_NestedNonArchiveClaimingHugeLength_ThrowsInvalidDataException
+
+**Scenario**: 167 bytes that are not an archive are stored in an entry that claims 0xFF000112 bytes (the shape of the
+fuzz finding), and the entry is opened as a nested archive.
+
+**Expected**: `InvalidDataException`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedBufferLimit`.
+
+##### ZipFileContainer_Constructor_NestedArchiveOverLimitClaimingSmallLength_ThrowsInputLimitOrInvalidData
+
+**Scenario**: 8 KiB of incompressible bytes are stored in an entry that claims only 100 bytes, and the entry is opened
+as a nested archive with a nested limit of 4 KiB.
+
+**Expected**: `InputLimitException` (the runtime handed out all 8 KiB, which pass the limit) or `InvalidDataException`
+(the runtime clamped the entry to the 100 bytes it claims, which are not an archive): the limit is enforced on the bytes
+read, never on the claim.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-NestedBufferLimit`.
+
+##### ZipFileContainer_Constructor_ReaderRaisesArgumentException_ThrowsInvalidDataException
+
+**Scenario**: A valid archive is opened on a seekable stream whose `Seek` refuses with `ArgumentOutOfRangeException`,
+as a memory stream does for an offset beyond 2 GiB.
+
+**Expected**: `InvalidDataException` whose message starts with
+`The zip archive could not be read (ArgumentOutOfRangeException): ` and whose inner exception is the
+`ArgumentOutOfRangeException`.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
+##### ZipFileContainer_Constructor_NestedStreamFailsDuringRead_IsTranslated
+
+**Scenario**: A nested archive is opened from a stream that cannot seek and throws when it is read, with an argument,
+not-supported, overflow, invalid-data, or out-of-memory exception.
+
+**Expected**: The first three are reported as `InvalidDataException` (`The zip archive could not be read (Type): ...`,
+original as the inner exception); the invalid-data and out-of-memory exceptions leave the constructor unchanged.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
+##### ZipFileContainer_Constructor_PreflightFails_IsTranslated
+
+**Scenario**: A small valid archive is opened on a seekable stream that fails, with the same five exceptions, on the
+read of the directory check (before the archive reader runs).
+
+**Expected**: The first three are reported as `InvalidDataException` (`The zip archive could not be read (Type): ...`,
+original as the inner exception); the other two leave the constructor unchanged.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
+##### ZipFileContainer_Constructor_EntriesFailWhenMaterialized_IsTranslated
+
+**Scenario**: A valid archive is opened on a seekable stream that fails, with the same five exceptions, only for the
+larger reads of the central directory, which the archive reader makes when the entries are first asked for (after the
+archive has opened and the preflight has read its four bytes).
+
+**Expected**: The first three are reported as `InvalidDataException` (`The zip archive could not be read (Type): ...`,
+original as the inner exception); the other two leave the constructor unchanged; the archive is released.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
+##### ZipFileContainer_OpenEntry_EntryStreamFailsDuringRead_IsTranslated
+
+**Scenario**: A stored entry is opened on a stream that throws when the data of the entry is read (after the open
+succeeded), with the same five exceptions.
+
+**Expected**: The first three are reported by the read as `InvalidDataException` that starts with
+`Zip entry 'a.txt' could not be read (` and keeps the original; the other two pass through unchanged.
+
+**Requirement coverage**: `FileAssert-ZipFileContainer-ReaderRefusal`.
+
 ##### ZipFileContainer_Constructor_SeekableStream_NotSubjectToNestedLimit
 
 **Scenario**: An archive larger than the nested limit on a seekable stream is opened.

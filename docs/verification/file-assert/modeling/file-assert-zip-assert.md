@@ -511,6 +511,26 @@ run: an encrypted entry that is itself an archive) is checked through `FileAsser
 
 **Requirement coverage**: `FileAssert-FileAssertZipAssert-EncryptedEntry`.
 
+##### FileAssertZipAssert_Run_FuzzRegressionStoredEntryClaimedLength_FailsCleanly
+
+**Scenario**: The committed fuzz regression seed `zip/regression-stored-entry-claimed-length.seed` (found by the
+scheduled fuzz run: a stored entry that is itself an archive, whose header claims about 4 GiB) is checked through
+`FileAssertFile` with a `zip:` rule.
+
+**Expected**: The entry fails as `could not be read as a zip archive: ...`; no unexpected failure is reported.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ParseError`.
+
+##### FileAssertZipAssert_Run_NestedStoredArchiveClaimingHugeLength_IsReadByBytes
+
+**Scenario**: An archive stores two nested archives without compression, both claiming 0xFF000112 bytes: a good one and
+167 bytes that are not an archive.
+
+**Expected**: The entry that is not an archive fails as `could not be read as a zip archive: ...`; the good one is
+checked (or fails the same way on a runtime that checks the claim); no unexpected failure is reported.
+
+**Requirement coverage**: `FileAssert-FileAssertZipAssert-ParseError`.
+
 ##### FileAssertZipAssert_Run_TooManyEntries_FailsArchiveNamingLimit
 
 **Scenario**: An archive of nine entries is checked with the small limits (eight entries).

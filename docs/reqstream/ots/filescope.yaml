@@ -46,6 +46,7 @@ sections:
             tags: [ots]
             tests:
               - FileScope_GlobPattern_MalformedPattern_ThrowsPathException
+              - FileScope_GlobPattern_LoneSurrogatePatternOrName_ThrowsArgumentException
               - FileAssertFile_Create_InvalidPattern_ThrowsInvalidOperationException
 
           - id: FileAssert-OTS-FileScope-InMemoryMatching

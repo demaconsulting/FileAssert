@@ -421,6 +421,91 @@ literal name. Unchanged.
 
 **Expected**: The message is `Invalid pattern '**.txt': ` followed by the reason, with no test clause.
 
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
+##### FileAssertFile_Create_GlobPatternWithInvalidCodePoint_ThrowsInvalidOperationExceptionNamingPatternAndTest
+
+**Scenario**: Patterns that hold a noncharacter (U+FFFE, U+FFFF, U+FDD0, U+FDEF, U+1FFFE, U+10FFFF) are passed to
+`Create` with a test name.
+
+**Expected**: Each raises an `InvalidOperationException` whose message is exactly
+`Invalid pattern '<pattern>' in test 'My Test': a pattern must not contain a lone surrogate or a noncharacter (U+XXXX at position N)`,
+naming the character and its index. The runtime's own normalization accepts some of these (U+FFFF) and refuses others
+(U+FFFE) with an undocumented `ArgumentException`; FileAssert refuses all of them the same way.
+
+**Boundary / error path**: The whole class of noncharacters, in the middle, at the start, and at the end of a pattern.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
+##### FileAssertFile_Create_GlobPatternWithLoneSurrogate_ThrowsInvalidOperationExceptionNamingPatternAndTest
+
+**Scenario**: Patterns with a lone high or low surrogate at the start, in the middle, and at the end are passed to
+`Create` with a test name (the surrogate is built in the test, because a theory cannot carry one).
+
+**Expected**: The same message as for a noncharacter, with `U+D800`, `U+DBFF`, `U+DC00`, `U+DFFF`, or `U+D83D` and the
+index of the character.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
+##### FileAssertFile_Create_GlobFuzzFindingNoncharacterPattern_ThrowsInvalidOperationException
+
+**Scenario**: The 12-byte pattern of the fuzz regression seed `glob/regression-noncharacter-pattern.seed`
+(`01 2A EF BF BE BF 2F 07 2A EF BF BF`, which holds U+FFFE and U+FFFF) is decoded as UTF-8 and passed to `Create`.
+
+**Expected**: `InvalidOperationException` (exactly that type; not the `ArgumentException` that FileScope's normalization
+threw before) with
+`... in test 'Fuzz': a pattern must not contain a lone surrogate or a noncharacter (U+FFFE at position 2)`.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
+##### FileAssertFile_Run_GlobPatternWithSurrogatePair_MatchesName
+
+**Scenario**: The pattern `a😀*` (a valid supplementary character) is run against `a😀b.txt` and `ab.txt`.
+
+**Expected**: The pattern is accepted and selects only `a😀b.txt`: a valid surrogate pair is not a lone surrogate.
+
+**Boundary / error path**: The accepted control for the rejection above.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidPattern`.
+
+##### FileAssertFile_Run_GlobEntryNameWithInvalidCodePoint_IsMatchedUnderItsOwnName
+
+**Scenario**: The names `a<U+FFFE>b.exe`, `<U+D800>.exe`, `c<U+1FFFF>d.exe`, and `plain.txt` are listed and matched by
+`*.exe` (with `count: 3`) and by `a?b.exe`.
+
+**Expected**: The three names are selected (the count is met), no error and no unexpected failure is reported, and
+`a?b.exe` selects `a<U+FFFE>b.exe` under its own name: the single-character wildcard stands for the replaced character.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
+##### FileAssertFile_Run_GlobEntryNameWithUnpairedSurrogate_IsMatchedAndTerminates
+
+**Scenario**: One entry whose name holds an unpaired surrogate (low at the start, in the middle, and at the end; high at
+the end; high before an ordinary character; two highs; a valid pair before a lone high; a lone high alone) is listed
+with `*` and matched with a pattern whose `?` stands for each unpaired surrogate, on a worker with a 30 s limit.
+
+**Expected**: The listing and the match end, no error is written, and the entry is selected under its own name. A high
+surrogate at the end of a name once stopped the replacement loop from advancing (a hang).
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
+##### FileAssertFile_Run_GlobZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
+
+**Scenario**: A zip archive holds entries named with U+FFFE and U+1FFFF; `*.txt` and `a?b.txt` are matched.
+
+**Expected**: The entries are selected under their own names. Independent of the file system.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
+##### FileAssertFile_Run_GlobDirectoryFilesWithNoncharacter_AreMatchedUnderTheirOwnNames
+
+**Scenario**: Files named with U+FFFE and U+1FFFF are created in a directory and `*.txt` and `a?b.txt` are matched.
+
+**Expected**: The files are selected under their own names. The test is skipped, with the reason, on a file system that
+refuses to create such a name (macOS fails with an illegal byte sequence error) or lists it under another name.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
 ##### FileAssertFile_Create_GlobAbsoluteOrUncPattern_ThrowsInvalidOperationException
 
 **Scenario**: `//a.txt`, `//server/share/a.txt`, `\\server\share\a.txt`, `///a.txt`, `/\a.txt`, `C:\a.txt`,

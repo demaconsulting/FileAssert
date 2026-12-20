@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Text;
 using DemaConsulting.FileAssert.Cli;
 using DemaConsulting.FileAssert.Configuration;
 using DemaConsulting.FileAssert.Utilities;
@@ -217,8 +218,9 @@ internal sealed class FileAssertFile
     /// <returns>A new <see cref="FileAssertFile"/> instance.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the pattern is not specified, is an absolute, UNC, or drive-qualified path, or is not a
-    ///     valid glob pattern (the message names the pattern, the test, and the reason).
+    ///     Thrown when the pattern is not specified, is an absolute, UNC, or drive-qualified path, holds a lone
+    ///     surrogate or a Unicode noncharacter, or is not a valid glob pattern (the message names the pattern, the
+    ///     test, and the reason).
     /// </exception>
     internal static FileAssertFile Create(FileAssertFileData data, string? testName = null, InputLimits? limits = null)
     {
@@ -329,13 +331,17 @@ internal sealed class FileAssertFile
     ///     The pattern is parsed with <see cref="GlobOptions.Default"/>: case is ignored on every operating
     ///     system (so one committed configuration selects the same files everywhere), names that start with a
     ///     dot are matched by every wildcard, and braces are ordinary characters. An absolute, UNC, or
-    ///     drive-qualified pattern is rejected here, before the matcher sees it.
+    ///     drive-qualified pattern is rejected here, before the matcher sees it, and so is a pattern that holds a lone
+    ///     surrogate or a Unicode noncharacter. Any <see cref="ArgumentException"/> that the matcher raises for a
+    ///     pattern (FileScope documents <see cref="PathException"/>, but its normalization of the text can raise a plain
+    ///     <see cref="ArgumentException"/>) is turned into the same configuration error.
     /// </remarks>
     /// <param name="pattern">The pattern as written in the configuration. Must not be null.</param>
     /// <param name="testName">The owning test, named in the error message, or null when unknown.</param>
     /// <returns>The compiled pattern.</returns>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the pattern is an absolute, UNC, or drive-qualified path or is not a valid glob pattern.
+    ///     Thrown when the pattern is an absolute, UNC, or drive-qualified path, holds a lone surrogate or a
+    ///     noncharacter, or is not a valid glob pattern.
     /// </exception>
     private static GlobPattern CompilePattern(string pattern, string? testName)
     {
@@ -351,15 +357,138 @@ internal sealed class FileAssertFile
                 "patterns are relative to the configuration folder");
         }
 
+        // Fail loudly, and the same way on every runtime: the normalization that the matcher applies to a pattern
+        // rejects some of these characters with an exception that FileScope does not document, and accepts others
+        // (see FindInvalidCodePoint)
+        var invalidAt = FindInvalidCodePoint(pattern, out var invalidValue);
+        if (invalidAt >= 0)
+        {
+            throw new InvalidOperationException(
+                $"Invalid pattern '{shownPattern}'{inTest}: a pattern must not contain a lone surrogate or a " +
+                $"noncharacter (U+{invalidValue:X4} at position {invalidAt})");
+        }
+
         try
         {
             return GlobPattern.Parse(NormalizePattern(pattern), GlobOptions.Default);
         }
-        catch (PathException ex)
+        catch (ArgumentException ex)
         {
+            // FileScope documents PathException (an ArgumentException) for a pattern it rejects; any other
+            // argument exception that it raises while compiling is a rejection of the pattern as well. Only
+            // argument exceptions are converted, so an exhausted resource or an unrelated defect is never hidden
             throw new InvalidOperationException(
                 $"Invalid pattern '{shownPattern}'{inTest}: {MessageText.Sanitize(ex.Message)}", ex);
         }
+    }
+
+    /// <summary>
+    ///     Finds the first character of a text that the matcher cannot normalize or that is not valid text: a lone
+    ///     surrogate or a Unicode noncharacter.
+    /// </summary>
+    /// <remarks>
+    ///     The noncharacters are U+FDD0 to U+FDEF and the last two code points of every plane (U+FFFE, U+FFFF,
+    ///     U+1FFFE, and so on). The Unicode normalization of the runtime, which FileScope applies to every pattern
+    ///     and name it compares, throws an <see cref="ArgumentException"/> ("String contains invalid Unicode code
+    ///     points") for a lone surrogate and for U+FFFE but not for the other noncharacters. Rejecting the whole
+    ///     class makes the rule independent of the runtime and of the operating system. Pure function.
+    /// </remarks>
+    /// <param name="text">The text to examine. Must not be null.</param>
+    /// <param name="value">The UTF-16 value or code point that was found, or 0 when none was found.</param>
+    /// <returns>The index of the first invalid character, or -1 when the text has none.</returns>
+    private static int FindInvalidCodePoint(string text, out int value)
+    {
+        for (var index = 0; index < text.Length;)
+        {
+            if (IsInvalidAt(text, index, out var units, out value))
+            {
+                return index;
+            }
+
+            index += units;
+        }
+
+        value = 0;
+        return -1;
+    }
+
+    /// <summary>
+    ///     Classifies the character at an index of a text: a lone surrogate or a noncharacter is invalid.
+    /// </summary>
+    /// <remarks>
+    ///     Works on the UTF-16 units directly, so it needs no decoder state: a high surrogate that is followed by a low
+    ///     surrogate is one supplementary code point of two units; any other surrogate, including a high surrogate
+    ///     at the end of the text or one followed by anything but a low surrogate, is lone and is one invalid unit.
+    ///     Every call consumes at least one unit, so a loop that advances by <paramref name="units"/> always ends.
+    ///     Pure function.
+    /// </remarks>
+    /// <param name="text">The text. Must not be null.</param>
+    /// <param name="index">The index of the character; less than the length of the text.</param>
+    /// <param name="units">The number of UTF-16 units of the character: 1 or 2.</param>
+    /// <param name="value">The UTF-16 value of a lone surrogate, or the code point otherwise.</param>
+    /// <returns>True when the character is a lone surrogate or a noncharacter.</returns>
+    private static bool IsInvalidAt(string text, int index, out int units, out int value)
+    {
+        var current = text[index];
+        if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+        {
+            units = 2;
+            value = char.ConvertToUtf32(current, text[index + 1]);
+            return IsNoncharacter(value);
+        }
+
+        units = 1;
+        value = current;
+        return char.IsSurrogate(current) || IsNoncharacter(current);
+    }
+
+    /// <summary>
+    ///     Determines whether a code point is a Unicode noncharacter.
+    /// </summary>
+    /// <param name="codePoint">The code point.</param>
+    /// <returns>True for U+FDD0 to U+FDEF and for the last two code points of every plane.</returns>
+    private static bool IsNoncharacter(int codePoint) =>
+        codePoint is >= 0xFDD0 and <= 0xFDEF || (codePoint & 0xFFFE) == 0xFFFE;
+
+    /// <summary>
+    ///     Replaces every lone surrogate and noncharacter of an entry name with U+FFFD, so that the name can be
+    ///     matched.
+    /// </summary>
+    /// <remarks>
+    ///     A file system can hold a name with a lone surrogate (Windows) and an archive can store a name with
+    ///     U+FFFE, but the matcher refuses to compare such a name. The name is matched with U+FFFD in place of each
+    ///     such character, so that the entry is still selected by a wildcard pattern (a rule that says "no file may
+    ///     match <c>*.exe</c>" holds for a name that carries one) and is never skipped silently. The entry keeps its
+    ///     own name everywhere else. Pure function.
+    /// </remarks>
+    /// <param name="name">The entry name. Must not be null.</param>
+    /// <returns>The name itself when it has no such character; otherwise the name with each replaced.</returns>
+    private static string ForMatching(string name)
+    {
+        var first = FindInvalidCodePoint(name, out _);
+        if (first < 0)
+        {
+            return name;
+        }
+
+        var builder = new StringBuilder(name.Length);
+        builder.Append(name, 0, first);
+        for (var index = first; index < name.Length;)
+        {
+            var invalid = IsInvalidAt(name, index, out var units, out _);
+            if (invalid)
+            {
+                builder.Append(Rune.ReplacementChar);
+            }
+            else
+            {
+                builder.Append(name, index, units);
+            }
+
+            index += units;
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
@@ -496,7 +625,7 @@ internal sealed class FileAssertFile
         try
         {
             return container.GetFileEntries()
-                .Where(entry => _glob.IsMatch(entry.Name))
+                .Where(entry => _glob.IsMatch(ForMatching(entry.Name)))
                 .OrderBy(entry => entry.Name, StringComparer.Ordinal)
                 .ToList();
         }

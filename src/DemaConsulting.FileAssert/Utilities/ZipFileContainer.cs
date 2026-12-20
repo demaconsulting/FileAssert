@@ -153,8 +153,11 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     ///     The archive takes ownership of the stream and closes it on disposal.
     ///     <para>
     ///         The fixed limits of <see cref="InputLimits"/> apply. A stream that cannot seek is copied into memory by the
-    ///         archive reader, so it is read through a bound of <see cref="InputLimits.MaxNestedArchiveBytes"/> bytes; a
-    ///         stream that can seek is read in place and is not wrapped, so no copy is forced. Before the archive reader
+    ///         archive reader, so it is read through a bound of <see cref="InputLimits.MaxNestedArchiveBytes"/> bytes,
+    ///         counted as the bytes are read and never sized from a length that the stream or the archive claims (the
+    ///         entry streams of <see cref="OpenEntry"/> never seek for this reason, so every nested archive is read
+    ///         this way); a stream that can seek is read in place and is not wrapped, so no copy is forced, and must
+    ///         report its true length (a file or a memory stream). Before the archive reader
     ///         parses the central directory, the end record is read and an archive that announces more than
     ///         <see cref="InputLimits.MaxArchiveEntries"/> entries, a directory larger than
     ///         <see cref="InputLimits.MaxArchiveDirectoryBytes"/>, or a directory that does not fit in the stream is
@@ -175,7 +178,10 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="stream"/> or <paramref name="displayName"/> is null.
     /// </exception>
-    /// <exception cref="InvalidDataException">Thrown when the stream is not a valid zip archive.</exception>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the stream is not a valid zip archive, including an archive that the archive reader refuses with
+    ///     an argument or arithmetic exception.
+    /// </exception>
     /// <exception cref="InputLimitException">
     ///     Thrown when a fixed limit is exceeded: the archive holds too many entries, or the nested archive is larger
     ///     than may be buffered in memory.
@@ -197,22 +203,27 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         {
             // Check what the directory announces before the reader materializes it
             PreflightDirectory(source, effective);
-            _archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: false);
+            _archive = OpenArchive(source);
+        }
+        catch (Exception ex) when (IsReaderRefusal(ex))
+        {
+            // The preflight reads the stream too, so a refusal of the stream there is a refusal of the archive
+            ReleaseCopy(source, stream);
+            throw new InvalidDataException(
+                $"The zip archive could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
         }
         catch
         {
             // The caller releases the stream it passed; the copy made here is released here
-            if (!ReferenceEquals(source, stream))
-            {
-                source.Dispose();
-            }
-
+            ReleaseCopy(source, stream);
             throw;
         }
 
         _displayName = displayName;
 
-        // Anything that fails from here on must release the archive, and with it the stream and any buffered copy
+        // Anything that fails from here on must release the archive, and with it the stream and any buffered copy.
+        // The reader materializes the central directory when the entries are first asked for, and decodes the name
+        // of each entry when it is read, so these accesses are inside the same translation boundary as the open
         try
         {
             // Backstop (defense in depth): the announced count was checked above, but the archive's own entry list
@@ -236,10 +247,30 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
                 .GroupBy(file => file.Name, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         }
+        catch (Exception ex) when (IsReaderRefusal(ex))
+        {
+            _archive.Dispose();
+            throw new InvalidDataException(
+                $"The zip archive could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
+        }
         catch
         {
             _archive.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    ///     Releases the in-memory copy of a nested archive, which only this unit holds; the stream that the caller
+    ///     passed stays with the caller.
+    /// </summary>
+    /// <param name="source">The stream the archive was read from: the caller's stream or the copy.</param>
+    /// <param name="passed">The stream the caller passed.</param>
+    private static void ReleaseCopy(Stream source, Stream passed)
+    {
+        if (!ReferenceEquals(source, passed))
+        {
+            source.Dispose();
         }
     }
 
@@ -280,18 +311,57 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     }
 
     /// <summary>
+    ///     Opens the archive reader over a stream, reporting every refusal of the reader as an invalid archive.
+    /// </summary>
+    /// <remarks>
+    ///     The reader documents <see cref="InvalidDataException"/> for an archive it cannot read, but a hostile
+    ///     structure can also make it raise an argument or arithmetic exception from the stream it was given (for
+    ///     example a position or length that the stream refuses). That is the reader refusing the archive, not a defect
+    ///     of this tool, so it is reported the same way, with the original exception kept as the inner exception.
+    ///     Resource exhaustion and every other exception are not converted.
+    /// </remarks>
+    /// <param name="source">The seekable stream that holds the archive.</param>
+    /// <returns>The archive, which owns <paramref name="source"/>.</returns>
+    /// <exception cref="InvalidDataException">Thrown when the reader refuses the archive.</exception>
+    private static ZipArchive OpenArchive(Stream source)
+    {
+        try
+        {
+            return new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: false);
+        }
+        catch (Exception ex) when (IsReaderRefusal(ex))
+        {
+            throw new InvalidDataException(
+                $"The zip archive could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
+        }
+    }
+
+    /// <summary>
     ///     Reads a stream that cannot seek into memory, failing when it holds more than a nested archive may.
     /// </summary>
     /// <param name="stream">The stream to read; it is disposed once it has been read.</param>
     /// <param name="limits">The fixed limits.</param>
     /// <returns>A seekable stream over the bytes that were read.</returns>
     /// <exception cref="InputLimitException">Thrown when the stream holds more than the nested archive limit.</exception>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the stream fails while it is read with an exception that is a refusal of the archive reader (see
+    ///     <see cref="IsReaderRefusal"/>); an <see cref="InvalidDataException"/> of the stream passes through.
+    /// </exception>
     private static MemoryStream BufferNestedArchive(Stream stream, InputLimits limits)
     {
         // The stream is owned by this call and released once its bytes are in memory; the bytes are counted as they
-        // are read, never sized from a length the stream reports
+        // are read, never sized from a length the stream reports. The read happens here, so a failure of the stream
+        // is translated here, before the constructor has an archive to release
         using var owned = stream;
-        return new MemoryStream(InputLimits.ReadAllBytes(owned, limits.MaxNestedArchiveBytes, "A nested zip archive"));
+        try
+        {
+            return new MemoryStream(InputLimits.ReadAllBytes(owned, limits.MaxNestedArchiveBytes, "A nested zip archive"));
+        }
+        catch (Exception ex) when (IsReaderRefusal(ex))
+        {
+            throw new InvalidDataException(
+                $"The zip archive could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
+        }
     }
 
     /// <summary>
@@ -803,7 +873,104 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
     public Stream OpenEntry(string entryPath)
     {
         var file = FindEntry(entryPath);
-        return new InputLimits.BoundedReadStream(OpenDecoded(file), _expandedBudget);
+
+        // Forward-only: the archive reader's stream can report a length or position taken from the entry header,
+        // and a reader of the runtime (a stored entry) can offer a seekable stream where another cannot. Hiding both
+        // means every consumer, a nested archive above all, reads the actual bytes through the budget. The reads of
+        // the entry are translated too: the reader decodes lazily, so a damaged entry fails in Read, not in Open
+        var decoded = new ReaderFaultStream(OpenDecoded(file), file.Display);
+        return new InputLimits.BoundedReadStream(decoded, _expandedBudget, forwardOnly: true);
+    }
+
+    /// <summary>
+    ///     Determines whether an exception is the archive reader refusing the archive or an entry with an exception
+    ///     that it does not document.
+    /// </summary>
+    /// <remarks>
+    ///     Argument, not-supported, and arithmetic exceptions are what a hostile structure makes the reader raise from
+    ///     the stream it was given. Resource exhaustion is never a refusal (an argument exception never is one). Pure
+    ///     function.
+    /// </remarks>
+    /// <param name="ex">The exception. Must not be null.</param>
+    /// <returns>True when the exception is to be reported as an invalid archive or entry.</returns>
+    private static bool IsReaderRefusal(Exception ex) =>
+        ex is ArgumentException or NotSupportedException or OverflowException && !InputLimits.IsResourceFatal(ex);
+
+    /// <summary>
+    ///     A read-only stream that reports the refusals of the archive reader during a read as invalid data.
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="ZipArchiveEntry.Open()"/> returns a stream that decodes while it is read, so a damaged entry fails
+    ///     in <c>Read</c>, after the exceptions of the open were translated. An <see cref="InvalidDataException"/> of
+    ///     the reader is already the right type and passes through; an exception for which <see cref="IsReaderRefusal"/>
+    ///     is true becomes an <see cref="InvalidDataException"/> that names the entry, with the original as the inner
+    ///     exception; every other exception, and a limit exception, passes through unchanged.
+    /// </remarks>
+    /// <param name="inner">The stream the reader returned; disposed with this stream.</param>
+    /// <param name="display">The name of the entry, used in the message.</param>
+    private sealed class ReaderFaultStream(Stream inner, string display) : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => inner.CanRead;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => false;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Read-only: nothing is buffered for writing
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        /// <inheritdoc/>
+        public override int Read(Span<byte> buffer)
+        {
+            try
+            {
+                return inner.Read(buffer);
+            }
+            catch (Exception ex) when (IsReaderRefusal(ex))
+            {
+                throw new InvalidDataException(
+                    $"Zip entry '{display}' could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
+            }
+        }
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     /// <summary>
@@ -845,6 +1012,12 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
         {
             throw new InvalidDataException(
                 $"Zip entry '{file.Display}' could not be opened: {MessageText.Sanitize(ex.Message)}", ex);
+        }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException && !InputLimits.IsResourceFatal(ex))
+        {
+            // The reader refused a position or size of the entry header that the stream under it cannot hold
+            throw new InvalidDataException(
+                $"Zip entry '{file.Display}' could not be opened ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
         }
     }
 

@@ -120,6 +120,34 @@ public class FileScopeTests
     }
 
     /// <summary>
+    ///     Verifies the behavior of FileScope that FileAssert guards against: a pattern or a name with a lone
+    ///     surrogate, or with the last character of the basic plane, is refused with an
+    ///     <see cref="ArgumentException"/> (not the documented <see cref="PathException"/>, though that is an argument
+    ///     exception too and is accepted should FileScope document it).
+    /// </summary>
+    /// <remarks>
+    ///     The exception comes from the Unicode normalization of the runtime that FileScope applies. FileAssert never
+    ///     passes such a pattern or name to FileScope (it refuses the pattern itself and matches the name with a
+    ///     replacement character), so this test only pins what the guard is for: when a FileScope version accepts these
+    ///     texts, it fails and tells that the guard can be reviewed. The values are given as numbers: 55296 is a high
+    ///     surrogate, 56320 is a low surrogate, and 65534 ends the basic plane.
+    /// </remarks>
+    [Fact]
+    public void FileScope_GlobPattern_LoneSurrogatePatternOrName_ThrowsArgumentException()
+    {
+        // Arrange - a lone high surrogate, a lone low surrogate, and the last character of the basic plane
+        var invalid = new[] { 55296, 56320, 65534 }.Select(unit => $"a{(char)unit}b").ToArray();
+        var pattern = GlobPattern.Parse("a*b");
+
+        // Act & Assert - the exception type is an argument exception for the pattern and for the name
+        foreach (var text in invalid)
+        {
+            Assert.IsAssignableFrom<ArgumentException>(Record.Exception(() => GlobPattern.Parse(text)));
+            Assert.IsAssignableFrom<ArgumentException>(Record.Exception(() => pattern.IsMatch(text)));
+        }
+    }
+
+    /// <summary>
     ///     Verifies that matching decides from the path text alone: names that exist nowhere on disk,
     ///     including a name that is the entry of an archive, are matched without any file-system access.
     /// </summary>

@@ -316,14 +316,43 @@ sections:
               - id: FileAssert-ZipFileContainer-NestedBufferLimit
                 title: |
                   The ZipFileContainer class shall buffer an archive that is read from a stream that cannot seek
-                  only up to the fixed nested-archive limit, and shall fail with an exception that names the limit
-                  when the archive is larger.
+                  only up to the fixed nested-archive limit, counted on the bytes actually read and never sized from
+                  a length that the entry header or the stream claims, and shall fail with an exception that names
+                  the limit when the archive is larger. The stream of an entry that it returns shall never seek and
+                  shall not report a length or position, so that every nested archive is read this way on every
+                  runtime.
                 justification: |
                   Bounding the copy of a nested archive keeps it from exhausting memory, and a failure that names
-                  the limit tells the user why the archive was refused.
+                  the limit tells the user why the archive was refused. A crafted entry header can claim any size
+                  (a stored entry can claim more than 4 GiB), and a runtime may report that claim as the length of
+                  the entry stream or offer a seekable stream for a stored entry where another does not; sizing,
+                  seeking, or checking anything from them would fail on some runtimes and not on others, so only the
+                  bytes that are read count.
                 tests:
                   - ZipFileContainer_Constructor_NonSeekableStreamOverNestedLimit_ThrowsInputLimitException
                   - ZipFileContainer_Constructor_NonSeekableStreamWithinNestedLimit_Opens
+                  - ZipFileContainer_OpenEntry_EntryStream_IsForwardOnly
+                  - ZipFileContainer_Constructor_NestedStoredArchiveClaimingHugeLength_ReadByBytesNotClaim
+                  - ZipFileContainer_Constructor_NestedNonArchiveClaimingHugeLength_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_NestedArchiveOverLimitClaimingSmallLength_ThrowsInputLimitOrInvalidData
+
+              - id: FileAssert-ZipFileContainer-ReaderRefusal
+                title: |
+                  The ZipFileContainer class shall report an archive that the archive reader refuses with an
+                  argument, not-supported, or arithmetic exception as invalid data, naming the exception type and
+                  keeping it as the inner exception, so that it is a failed archive and never an unexpected
+                  failure.
+                justification: |
+                  The reader documents invalid data for an archive it cannot read, but a hostile structure can make
+                  it raise another exception from the stream it was given (for example a position that the stream
+                  refuses). That is a refusal of the archive and not a defect of the tool, and every archive
+                  that cannot be read must fail the same way, with a reason.
+                tests:
+                  - ZipFileContainer_Constructor_ReaderRaisesArgumentException_ThrowsInvalidDataException
+                  - ZipFileContainer_Constructor_NestedStreamFailsDuringRead_IsTranslated
+                  - ZipFileContainer_OpenEntry_EntryStreamFailsDuringRead_IsTranslated
+                  - ZipFileContainer_Constructor_EntriesFailWhenMaterialized_IsTranslated
+                  - ZipFileContainer_Constructor_PreflightFails_IsTranslated
 
               - id: FileAssert-ZipFileContainer-SeekableInPlace
                 title: |

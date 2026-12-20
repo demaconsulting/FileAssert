@@ -169,6 +169,7 @@ A configured pattern is rewritten by `NormalizePattern` and then compiled with t
 | A leading `..` | Matches nothing: the pattern text cannot name a path elsewhere. |
 | Two or more leading separators, or a drive | `Create` throws: `//h/x`, `\\h\x`, `C:\x`, `C:x`, `/C:/x`. |
 | Malformed pattern | `InvalidOperationException` from `Create`; see below. |
+| A lone surrogate or a noncharacter | `InvalidOperationException` from `Create`; see below. |
 
 A single leading `/` or `\` is the compatibility form that anchors a pattern at the base folder (`/a.txt` is
 `a.txt`, `/sub/a.txt` is `sub/a.txt`); it is not an absolute path. Two or more leading separators and a drive prefix
@@ -185,6 +186,26 @@ left to the drive-relative handling of the matcher instead of the documented mes
 an ordinary name, including one whose second character is not a colon (`/ab:c.txt`, `/1:a.txt`), is the supported
 base-anchored form and is accepted. A malformed pattern is `**` inside a segment, an unclosed
 `[`, or a `..` after a wildcard.
+
+Every rejection of a pattern is one configuration error, `Invalid pattern 'P' in test 'T': <reason>`. FileScope
+documents `PathException` (an `ArgumentException`) for a pattern it refuses, and `CompilePattern` converts any
+`ArgumentException` from `GlobPattern.Parse` (the original is the inner exception), so an argument exception that
+FileScope does not document cannot escape from `Create`. Only argument exceptions are converted: an exhausted
+resource or an unrelated defect is never hidden. The one such exception that is known comes from the Unicode
+normalization of the runtime, which FileScope applies to every pattern and name: it throws `ArgumentException`
+(`String contains invalid Unicode code points`) for a lone surrogate and for U+FFFE, and accepts the other
+noncharacters. `FindInvalidCodePoint` therefore refuses, before FileScope is called, a pattern that holds a lone
+surrogate or any Unicode noncharacter (U+FDD0 to U+FDEF and the last two code points of every plane), with
+`Invalid pattern 'P' in test 'T': a pattern must not contain a lone surrogate or a noncharacter (U+XXXX at position N)`.
+The rule is the same on every runtime and operating system (it was verified with the ICU of Linux and of Windows),
+and does not depend on which noncharacters a runtime happens to refuse. A valid supplementary character (a surrogate
+pair) is accepted.
+
+The same normalization refuses an entry **name** that holds such a character (a Windows file name can hold a lone
+surrogate, and an archive can store U+FFFE), which would otherwise fail the listing of the pattern as an unexpected
+failure. `ForMatching` therefore replaces each such character of a name with U+FFFD for the comparison only, so that
+the entry is still matched by a wildcard (a rule that no file may match `*.exe` holds for a name that carries one)
+and is never skipped; the entry keeps its own name in every message and for every later read.
 
 The matcher cleans each candidate name lexically before comparing, so a zip entry stored as `./c.txt`,
 `a//b.txt`, or `x/../y.txt` is selected by the pattern for its cleaned form and is reported, sized, and opened

@@ -129,6 +129,17 @@ source; the other does not seek; neither is writable. The second read of the fou
 
 **Requirement coverage**: `FileAssert-InputLimits-BoundedRead`.
 
+##### InputLimits_BoundedReadStream_ForwardOnly_HidesSeekingLengthAndPosition
+
+**Scenario**: A seekable source that claims a length of 4 GiB and holds four bytes is wrapped forward-only with a budget
+of ten, and copied to a memory stream.
+
+**Expected**: `CanSeek` is false and `Length`, `Position` (read and written), and `Seek` throw
+`NotSupportedException`; the four bytes that exist are copied and charged to the budget; the length of the source is
+never read.
+
+**Requirement coverage**: `FileAssert-InputLimits-BoundedRead`.
+
 ##### InputLimits_ReadBudget_SharedBetweenStreams_CountsTotal
 
 **Scenario**: Two streams of six bytes share a budget of ten.

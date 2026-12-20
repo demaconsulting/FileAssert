@@ -138,6 +138,8 @@ sections:
                   - FileAssertZipAssert_Run_InvalidZipFile_WritesError
                   - FileAssertZipAssert_Run_NonExistentFile_WritesError
                   - FileAssertZipAssert_Run_NotAZipArchive_FailsFileWithReason
+                  - FileAssertZipAssert_Run_FuzzRegressionStoredEntryClaimedLength_FailsCleanly
+                  - FileAssertZipAssert_Run_NestedStoredArchiveClaimingHugeLength_IsReadByBytes
 
               - id: FileAssert-FileAssertZipAssert-AmbiguousArchiveRefused
                 title: |
