@@ -95,7 +95,7 @@ sections:
                   - FileAssertConfigSchema_Validate_TwentyFiveErrors_ReportsTwentyAndRemainder
                   - FileAssertConfigSchema_Validate_ExactlyTwentyErrors_NoRemainderLine
                   - FileAssertConfigSchema_Validate_TwentyOneErrors_ReportsOneMore
-                  - FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
+                  - FileAssertConfigSchema_Validate_ManyErrors_ReportsFirstTwentyAndCount
                   - FileAssertConfigSchema_Validate_KeyBeforeTagAtTheCap_ListsKeyAndCountsTag
                   - FileAssertConfigSchema_Validate_ManyKeyAndTagPairs_ListsFirstTwentyInDocumentOrder
                   - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest

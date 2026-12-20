@@ -726,7 +726,7 @@ than 250 characters.
 
 **Requirement coverage**: `FileAssert-FileAssertConfigSchema-ErrorCap`.
 
-##### FileAssertConfigSchema_Validate_ManyErrors_BuildsOnlyReportedMessages
+##### FileAssertConfigSchema_Validate_ManyErrors_ReportsFirstTwentyAndCount
 
 **Scenario**: `Validate` is called with a file entry that has 50,000 unknown keys.
 
