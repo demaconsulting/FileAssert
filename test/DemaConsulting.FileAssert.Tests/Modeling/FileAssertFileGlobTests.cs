@@ -484,31 +484,64 @@ public class FileAssertFileGlobTests
     }
 
     /// <summary>
-    ///     Verifies that the entries of a directory and of a zip archive whose names hold a noncharacter are matched
-    ///     by a wildcard under their own names, with no failure.
+    ///     Verifies that the entries of a zip archive whose names hold a noncharacter are matched by a wildcard under
+    ///     their own names, with no failure.
     /// </summary>
     /// <remarks>
     ///     A zip archive stores names as UTF-8, which cannot hold an unpaired surrogate, so a noncharacter is the case
-    ///     that both kinds of container can carry; the unpaired surrogates are covered by a list of names.
+    ///     that it can carry; the unpaired surrogates are covered by a list of names. Independent of the file system.
     /// </remarks>
     [Fact]
-    public void FileAssertFile_Run_GlobDirectoryAndZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames()
+    public void FileAssertFile_Run_GlobZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames()
     {
         // Arrange - a name with the last character of the basic plane, and one with the last of the second plane
         string[] names = ["a\uFFFEb.txt", "x\U0001FFFFy.txt"];
-        using var scratch = ScratchDirectory.Create();
-        WriteFiles(scratch, names);
-        using var directory = new DirectoryFileContainer(scratch.Path);
         using var zip = CreateZipContainer(names);
 
         // Act
-        var inDirectory = Match("*.txt", directory);
-        var inZip = Match("*.txt", zip);
+        var all = Match("*.txt", zip);
         var single = Match("a?b.txt", zip);
 
         // Assert
-        Assert.Equal(names.Order(StringComparer.Ordinal), inDirectory);
-        Assert.Equal(names.Order(StringComparer.Ordinal), inZip);
+        Assert.Equal(names.Order(StringComparer.Ordinal), all);
+        Assert.Equal(["a\uFFFEb.txt"], single);
+    }
+
+    /// <summary>
+    ///     Verifies that the files of a directory whose names hold a noncharacter are matched by a wildcard under their
+    ///     own names, with no failure, on a file system that can hold such names.
+    /// </summary>
+    /// <remarks>
+    ///     Some file systems refuse such a name (macOS fails the creation with an illegal byte sequence error) or list
+    ///     it under another name; the test is skipped there, with the reason. The matching itself is covered without
+    ///     a file system by the list and zip tests.
+    /// </remarks>
+    [Fact]
+    public void FileAssertFile_Run_GlobDirectoryFilesWithNoncharacter_AreMatchedUnderTheirOwnNames()
+    {
+        // Arrange - names with the last character of the basic plane and of the second plane, on disk if possible
+        string[] names = ["a\uFFFEb.txt", "x\U0001FFFFy.txt"];
+        using var scratch = ScratchDirectory.Create();
+        try
+        {
+            WriteFiles(scratch, names);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+        {
+            Assert.Skip($"The file system cannot create a file named with a noncharacter: {ex.Message}");
+        }
+
+        using var directory = new DirectoryFileContainer(scratch.Path);
+        Assert.SkipUnless(
+            names.All(directory.GetEntries().Contains),
+            "The file system lists a file named with a noncharacter under another name.");
+
+        // Act
+        var all = Match("*.txt", directory);
+        var single = Match("a?b.txt", directory);
+
+        // Assert
+        Assert.Equal(names.Order(StringComparer.Ordinal), all);
         Assert.Equal(["a\uFFFEb.txt"], single);
     }
 

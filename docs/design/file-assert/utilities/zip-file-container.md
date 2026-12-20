@@ -122,7 +122,9 @@ closes the underlying `stream` automatically.
   `ZipArchive` raise an `ArgumentException` (such as `ArgumentOutOfRangeException` from a stream that refuses a
   position), a `NotSupportedException`, or an `OverflowException` that it does not document; the unit reports each as
   `InvalidDataException` (`The zip archive could not be read ({Type}): {reason}`) with the original exception as the
-  inner exception, so that it is a failed archive and never an unexpected failure. The same translation covers the
+  inner exception, so that it is a failed archive and never an unexpected failure. The boundary covers the open, the
+  materialization of the entries (the reader reads the central directory when the entries are first asked for) and the
+  reading of their names. The same translation covers the
   reads: the buffering of a nested archive (a failure while the stream is read) and every read of an entry stream, which
   `OpenEntry` wraps so that the exception of a lazily decoding entry becomes `InvalidDataException`
   (`Zip entry '{name}' could not be read ({Type}): {reason}`). No other exception, and no

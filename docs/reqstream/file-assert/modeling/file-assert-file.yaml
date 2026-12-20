@@ -173,7 +173,8 @@ sections:
                 tests:
                   - FileAssertFile_Run_GlobEntryNameWithInvalidCodePoint_IsMatchedUnderItsOwnName
                   - FileAssertFile_Run_GlobEntryNameWithUnpairedSurrogate_IsMatchedAndTerminates
-                  - FileAssertFile_Run_GlobDirectoryAndZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
+                  - FileAssertFile_Run_GlobZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
+                  - FileAssertFile_Run_GlobDirectoryFilesWithNoncharacter_AreMatchedUnderTheirOwnNames
                 children:
                   - FileAssert-OTS-FileScope-MalformedPattern
 

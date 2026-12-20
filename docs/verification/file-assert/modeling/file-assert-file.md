@@ -489,12 +489,20 @@ surrogate at the end of a name once stopped the replacement loop from advancing 
 
 **Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
 
-##### FileAssertFile_Run_GlobDirectoryAndZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
+##### FileAssertFile_Run_GlobZipEntriesWithNoncharacter_AreMatchedUnderTheirOwnNames
 
-**Scenario**: A directory and a zip archive hold entries named with U+FFFE and U+1FFFF; `*.txt` and `a?b.txt` are
-matched.
+**Scenario**: A zip archive holds entries named with U+FFFE and U+1FFFF; `*.txt` and `a?b.txt` are matched.
 
-**Expected**: The entries are selected under their own names in both kinds of container.
+**Expected**: The entries are selected under their own names. Independent of the file system.
+
+**Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
+
+##### FileAssertFile_Run_GlobDirectoryFilesWithNoncharacter_AreMatchedUnderTheirOwnNames
+
+**Scenario**: Files named with U+FFFE and U+1FFFF are created in a directory and `*.txt` and `a?b.txt` are matched.
+
+**Expected**: The files are selected under their own names. The test is skipped, with the reason, on a file system that
+refuses to create such a name (macOS fails with an illegal byte sequence error) or lists it under another name.
 
 **Requirement coverage**: `FileAssert-FileAssertFile-InvalidCharacterNames`.
 

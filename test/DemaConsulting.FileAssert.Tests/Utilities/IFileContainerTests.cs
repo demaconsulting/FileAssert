@@ -1918,6 +1918,43 @@ public sealed class IFileContainerTests
     }
 
     /// <summary>
+    ///     Verifies that an exception raised while the entries of the archive are materialized (the reader reads the
+    ///     central directory when the entries are first asked for, after the archive has opened) is reported as an
+    ///     invalid archive, that an <see cref="InvalidDataException"/> passes through, and that resource exhaustion is
+    ///     never converted.
+    /// </summary>
+    /// <param name="kind">The exception: 0 argument, 1 not supported, 2 overflow, 3 invalid data, 4 out of memory.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ZipFileContainer_Constructor_EntriesFailWhenMaterialized_IsTranslated(int kind)
+    {
+        // Arrange - a stream that fails only for the larger reads of the central directory (46 to 70), which come
+        // after the archive has opened and the preflight has read its four bytes
+        var bytes = CreateStoredZipBytes("a.txt", "hello world");
+        var failure = ReadFailure(kind);
+        using var stream = new FailingRegionStream(bytes, from: 46, to: 70, failure, minCount: 16);
+
+        // Act
+        var ex = Record.Exception(() => new ZipFileContainer(stream, "archive.zip", InputLimits.Small));
+
+        // Assert
+        if (kind <= 2)
+        {
+            var invalid = Assert.IsType<InvalidDataException>(ex);
+            Assert.StartsWith("The zip archive could not be read (", invalid.Message, StringComparison.Ordinal);
+            Assert.Same(failure, invalid.InnerException);
+        }
+        else
+        {
+            Assert.Same(failure, ex);
+        }
+    }
+
+    /// <summary>
     ///     Creates the exception that a stream of a test throws.
     /// </summary>
     /// <param name="kind">0 argument, 1 not supported, 2 overflow, 3 invalid data, 4 out of memory.</param>
@@ -2006,7 +2043,8 @@ public sealed class IFileContainerTests
     /// <param name="from">The first position of the region.</param>
     /// <param name="to">The position after the region.</param>
     /// <param name="failure">The exception to throw.</param>
-    private sealed class FailingRegionStream(byte[] bytes, long from, long to, Exception failure) : Stream
+    /// <param name="minCount">The smallest read that fails; smaller reads succeed.</param>
+    private sealed class FailingRegionStream(byte[] bytes, long from, long to, Exception failure, int minCount = 0) : Stream
     {
         private readonly MemoryStream _inner = new(bytes);
 
@@ -2037,7 +2075,9 @@ public sealed class IFileContainerTests
 
         /// <inheritdoc/>
         public override int Read(byte[] buffer, int offset, int count) =>
-            _inner.Position >= from && _inner.Position < to ? throw failure : _inner.Read(buffer, offset, count);
+            count >= minCount && _inner.Position >= from && _inner.Position < to
+                ? throw failure
+                : _inner.Read(buffer, offset, count);
 
         /// <inheritdoc/>
         public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);

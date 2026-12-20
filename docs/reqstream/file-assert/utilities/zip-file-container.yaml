@@ -351,6 +351,7 @@ sections:
                   - ZipFileContainer_Constructor_ReaderRaisesArgumentException_ThrowsInvalidDataException
                   - ZipFileContainer_Constructor_NestedStreamFailsDuringRead_IsTranslated
                   - ZipFileContainer_OpenEntry_EntryStreamFailsDuringRead_IsTranslated
+                  - ZipFileContainer_Constructor_EntriesFailWhenMaterialized_IsTranslated
 
               - id: FileAssert-ZipFileContainer-SeekableInPlace
                 title: |

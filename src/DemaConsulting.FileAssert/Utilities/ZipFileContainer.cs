@@ -218,7 +218,9 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
 
         _displayName = displayName;
 
-        // Anything that fails from here on must release the archive, and with it the stream and any buffered copy
+        // Anything that fails from here on must release the archive, and with it the stream and any buffered copy.
+        // The reader materializes the central directory when the entries are first asked for, and decodes the name
+        // of each entry when it is read, so these accesses are inside the same translation boundary as the open
         try
         {
             // Backstop (defense in depth): the announced count was checked above, but the archive's own entry list
@@ -241,6 +243,12 @@ internal sealed class ZipFileContainer : IFileContainer, IDisposable
             _firstByName = _files
                 .GroupBy(file => file.Name, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (IsReaderRefusal(ex))
+        {
+            _archive.Dispose();
+            throw new InvalidDataException(
+                $"The zip archive could not be read ({ex.GetType().Name}): {MessageText.Sanitize(ex.Message)}", ex);
         }
         catch
         {
