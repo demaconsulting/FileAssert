@@ -22,6 +22,7 @@ This user guide covers:
 - Running file assertion tests
 - The built-in `fileassert help` command
 - YAML test file format and acceptance criteria
+- Breaking changes since the earlier release 0.6.1
 - Command-line options reference
 - Practical examples for various scenarios
 
@@ -47,7 +48,7 @@ compliance evidence is generated automatically on every CI run.
 
 # Installation
 
-Install the tool globally using the .NET CLI:
+FileAssert requires the .NET 10 SDK or later. Install the tool globally using the .NET CLI:
 
 ```bash
 dotnet tool install -g DemaConsulting.FileAssert
@@ -280,10 +281,15 @@ key, that has an unknown key, that has a text rule with more than one key, that 
 nothing in it, that defines no test, or that has a test without `files`: the tool prints `Error: ...` and exits with
 code 1. A configuration with several schema problems (unknown keys, sections with nothing in them) prints one `Error:`
 line for each problem, in the order of the file, at most 20 of them, then `Error: ... and N more`; only a YAML syntax
-error is printed alone, because the parser cannot go on past it. Text of the file or the command line that an error
-echoes (a key, a pattern, a test name, a filter) is shown with line breaks, other control characters, and bidirectional
-controls written as escapes such as `\n` and `\u001B`, and a text longer than 200 characters (512 for a file path) cut
-and ended with `...`, so each problem is exactly one short `Error:` line. A malformed environment variable reference in
+error is printed alone, because the parser cannot go on past it, and so is a text rule with more than one key, which is
+found after those checks and reported without a position (see *Unknown Keys, Empty Sections, and Rules with Several
+Keys*). Text of the file or the command line that an error
+echoes (a key, a pattern, a test name, a filter) is shown with line breaks, tabs, other control characters, and
+invisible format characters (bidirectional controls, zero-width characters, the byte order mark) written as escapes
+such as `\n` and `\u001B`, and a text longer than 200 characters is cut and ended with `...`, so each problem is
+exactly one short `Error:` line. The bound is 512 characters for a file path and 80 for a name that a YAML or PDF
+message echoes (a repeated key, an alias, an environment variable in a PDF `password`, a signature field, a PDF/A
+level, a results file extension). A malformed environment variable reference in
 a PDF `password` (see *PDF Passwords*) is reported the same way. Errors found later, such as a failed assertion, a
 pattern that matches no file (`Error: pattern '<pattern>' in test '<name>' matched no files`), a filter that selects no
 test (`Error: no test matches '<filter>'`), a missing default configuration file
@@ -562,7 +568,8 @@ What stays the same:
   is data: a tagged node counts like an untagged one, and `yes` and `no` are ordinary text.
 - A key that a mapping repeats is an error with its position: `Error: Duplicate key name (line 3, column 5)` in the
   configuration, and in a YAML file under test `could not be parsed as a YAML document: Duplicate key a (line 3,
-  column 1)`. Only the first document of a file with several documents is checked for repeated keys.
+  column 1)`. A repeated key in any document of a file with several documents fails the file, not only one in the
+  first.
 - A `yaml:` query counts exactly as before: the first document of the file is queried, a later document must still
   be valid YAML, and a sequence counts its items. The `yaml:` failure message now carries the reason and the position
   of every kind of parse failure, not only of a document that is nested too deeply.
@@ -658,8 +665,8 @@ A run that checks nothing is an error, not a pass. The tool reports these cases 
 | ------------------------------------------------- | ------------------------------------------------------------ |
 | Pattern matches no file, no `count`/`min`/`max` | `Error: pattern '<pattern>' in test '<name>' matched no files` |
 | The same inside a `zip:` block | the same message, ending with ` in '<archive>'` |
-| No `tests` key, empty `tests`, or empty file | `Configuration must specify at least one test under 'tests:'` |
-| A test without `files`, or with empty `files` | `Test '<name>' must specify at least one entry under 'files:'` |
+| No `tests` key, empty `tests`, or empty file | `Error: Configuration must specify at least one test under 'tests:'` |
+| A test without `files`, or empty `files` | `Error: Test '<name>' must specify at least one entry under 'files:'` |
 | A name or tag filter that selects no test | `Error: no test matches '<filter>'` |
 | A query that matches nothing, no `count`/`min`/`max` | `File '<file>' query '<query>' matched nothing (...)` |
 | A section, key, or item with nothing in it | `Error: Empty section '<key>' in <path> (line <n>, column <n>) ...` |
@@ -722,8 +729,10 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
 - **A text rule with more than one key.** An item of a `text` list (including `pdf.text` and the `text` list of a
   zip entry) must have exactly one of `contains`, `does-not-contain`, `matches`, and `does-not-contain-regex`. The
   message names the keys, for example `Error: Rule must specify only one key, but specifies 'contains' and
-  'matches'`; write one list item per check. The `pdf.metadata[]` rules are not affected: a rule with `field`,
-  `contains`, and `matches` checks both.
+  'matches'`; write one list item per check. This rule is checked after the unknown key and empty section checks, so
+  its message has no path, line, or column, only the first such rule is reported, and it is shown alone: the
+  problems above come first, and this one appears once they are fixed. The `pdf.metadata[]` rules are not affected: a
+  rule with `field`, `contains`, and `matches` checks both.
 - **A section, key, or list item written with nothing in it.** A block or list such as `text`, `xml`, `pdf`,
   `pages`, or `zip` written with no value (`text:`), as `[]`, or as `{}` would check nothing, and the tool cannot
   tell it from a key that was left out. It is reported with its path and its position, and so is a scalar key with
@@ -834,8 +843,11 @@ parser, so it is the only error shown for such a file. There is no option to ign
 | `json[].max` | Maximum number of matched JSON nodes |
 | `zip:` | Zip archive assertions (fails if file is not a valid zip) |
 | `zip.files[].pattern` | Glob pattern selecting zip archive entry names (see *Glob Patterns*) |
-| `zip.files[].min` | Minimum number of matching zip entries |
+| `zip.files[].count` | Exact number of matching zip entries |
+| `zip.files[].min` | Minimum number of matching zip entries (at least 1 when none of `count`, `min`, `max` is given) |
 | `zip.files[].max` | Maximum number of matching zip entries |
+| `zip.files[].min-size` | Minimum size in bytes of each matching zip entry |
+| `zip.files[].max-size` | Maximum size in bytes of each matching zip entry |
 | `zip.files[].text` | Text content assertions applied to each matching zip entry |
 | `zip.files[].pdf` | PDF assertions applied to each matching zip entry |
 | `zip.files[].xml` | XML assertions applied to each matching zip entry |
@@ -1096,6 +1108,92 @@ GitHub Actions workflow:
 Single quotes around the value are recommended, because they keep `$`, `{`, and `}` as they are in
 YAML.
 
+# Breaking Changes since 0.6.1
+
+A configuration that passed with release 0.6.1 can fail now, and a report can change, without any change to the
+files that are checked. Every change below makes the tool stricter or more exact; none is switched off by an option.
+The table lists each one with what to do; the sections named in it have the detail. Run `fileassert` with the
+configuration once after the upgrade: every configuration error is printed as an `Error:` line with a path and a
+position, so the table is a checklist and the messages are the guide.
+
+| Change | In 0.6.1 | Now | What to do |
+| ------ | -------- | --- | ---------- |
+| Pattern matches no file | Passed | Fails | `count: 0` or `min: 0` if none is expected |
+| Query matches nothing | Passed | Fails | `count: 0` or `min: 0` if none is expected |
+| Filter selects no test | Passed, ran nothing | Error, exit 1 | Fix the name or tag |
+| Missing default `.fileassert.yaml` | Note, exit 0 | Error, exit 1 | Create it, or use `--config` |
+| No tests, or a test without `files` | Passed | Error, exit 1 | Add the test or its `files` |
+| Unknown or misspelled key | Ignored | Error | Fix, remove, or comment out the key |
+| `description` on a test | Ignored (unknown key) | A description | Nothing; use it |
+| Empty section, item, or blank value | Accepted | Error | Add a check or remove it |
+| Text rule with several keys | Accepted | Error | One key per list item |
+| `pdf` block with only `password` | Accepted | Error | Add a `pdf` check |
+| Repeated key in a mapping | Accepted | Error | Remove the repeat |
+| Test name with a line break | Accepted | Error | Write the name on one line |
+| YAML 1.2 scalars | YAML 1.1 | `yes` is text | Write `true`, `false`, `0o17` |
+| Glob `?`, `[`, errors, case, order | Different | Changed | See *Glob Patterns* |
+| PDF body text | PdfPig text | Reading order | Check `pdf.text` rules |
+| Input limits | None fixed | Fixed | Stay within *Fixed Limits* |
+
+## Checks That Fail a Run That Checks Nothing
+
+- **Zero matches.** In 0.6.1 a pattern, or an `xml`, `html`, `json`, or `yaml` query, that declared none of `count`,
+  `min`, and `max` and matched nothing passed. It now fails, also inside a `zip:` block, because it means `min: 1`.
+  Write `count: 0` (or `max: 0`) to require that nothing matches, or `min: 0` to accept any number. `min-size` and
+  `max-size` are not a count, so a pattern with only those still means `min: 1`. See *What Counts as Checked*.
+- **A filter that selects no test**, a **missing default `.fileassert.yaml`**, a **configuration without tests**, and a
+  **test without `files`**. All are errors with exit code 1. In 0.6.1 the missing default file printed a note and
+  exited with code 0, and a misspelled filter ran nothing and passed.
+- **Unknown keys, empty sections, empty or blank values, rules with several keys, and a `pdf` block with only a
+  `password`.** In 0.6.1 an unknown key was ignored, so a misspelled `min-size` checked nothing, and the others were
+  accepted. Each is now an error; the unknown keys, empty sections, and empty values of one file are reported
+  together, in file order, the first 20 and then a count. A rule with several keys is reported alone and has no
+  position. See *Unknown Keys, Empty Sections, and Rules with Several Keys*.
+- **A repeated key in a mapping** of the configuration. In 0.6.1 it was accepted without a message. A repeated key in
+  a YAML file that a `yaml:` block checks fails that file, in any document of it.
+- **A test name** must be a single line without control characters, because a name is echoed in every message. In
+  0.6.1 a name with a line break (a `|` block scalar, `"a\nb"`) was accepted. See *Test Descriptions*.
+
+An unknown YAML tag and a second YAML document in the configuration were already errors in 0.6.1, with another
+message; they are errors now with a path and a position, so a configuration that had them did not run before either.
+
+## Reading of YAML and Glob Patterns
+
+- **YAML 1.2.** The configuration and the files of a `yaml:` block are read as YAML 1.2 (the Core schema). `yes`, `no`,
+  `on`, and `off` are text and not booleans, a number with a leading zero such as `010` is decimal 10 and not octal 8,
+  and a value of the wrong type names the value. See *YAML Version*.
+- **Glob patterns.** `?` and `[...]` are wildcards and classes, so a name that contained one needs `[?]` or `[[]`.
+  `**` is allowed only as a whole segment, a malformed pattern, a drive prefix, and a UNC form are errors on every
+  operating system, case is ignored everywhere, and the matched files are checked in ordinal order. An invalid
+  pattern is an error even in a test that a filter would not run. See *Differences from Earlier Versions* under
+  *Glob Patterns*.
+
+## PDF Text and Limits
+
+- **PDF body text.** The `pdf.text` rules are checked against the text in reading order, from the PdfKit library
+  instead of PdfPig. The lines of a paragraph are joined with one space and a word hyphenated across a line break is
+  joined again, so a `contains` or `matches` that depended on the old layout (a line break inside a phrase, or a
+  hyphen and a break inside a word) can change its result. The two-column order is the order a person reads. Run the
+  rules against the documents once and adjust the ones that now fail. See *PDF Body Text*.
+- **Fixed limits.** Every file is read within fixed limits that no option changes: 64 MiB for text and JSON, 16 MiB
+  for XML, HTML, and YAML, 256 MiB (268,435,456 bytes) for a PDF file and for a nested zip archive, 8 GiB expanded
+  and 500,000 entries for a zip archive, and the nesting, alias, and time limits of *Fixed Limits*. A file over a limit
+  fails its own test, with a message that names the limit, so a PDF file over 256 MiB now fails.
+- **Messages.** Control characters and invisible format characters in text that a message echoes are written as
+  escapes (`\n`, `\u200B`), and echoed text is cut at 200 characters, so a message that quoted such text differs in
+  the log and in the results file. The missing default configuration message reads
+  `No configuration file found at '.fileassert.yaml'. ...` without a second `Error:` prefix.
+
+## Additions That Do Not Break a Configuration
+
+Test `description` and the failure header (see *Test Descriptions*), the PDF document, conformance, and signature
+checks, PDF passwords, and the failure message of a failed test in the TRX and JUnit results file are additions, and a
+configuration that does not use them is not changed by them. The `--results` file is now written in one step, so a CI
+step never reads a partly written file. The self-validation grew from 11 to 20 tests (see *Self-Validation*): the
+added 9 prove the checks of this section on the installed tool.
+
+The prerequisite is unchanged: the .NET 10 SDK or later (see *Installation*).
+
 # Command-Line Options
 
 The following command-line options are supported:
@@ -1110,7 +1208,7 @@ The following command-line options are supported:
 | `--log <file>` | Write output to log file, replacing the log of an earlier run |
 | `--config <file>` | Path to the tests file (default: `.fileassert.yaml`) |
 | `--depth <#>` | Heading depth for self-validation output (1-6, default: 1) |
-| `<name-or-tag>` | Test name or tag to run (any argument not starting with `--`) |
+| `<name-or-tag>` | Test name or tag to run (any argument not starting with `-`) |
 
 # Examples
 
