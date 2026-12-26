@@ -64,7 +64,7 @@
     <!-- FileScope is pre-1.0: its API may change in any minor release, so the reference is an exact pin (a [x.y.z] range, not a minimum) and is
          bumped deliberately, in the same change as its OTS requirements, design, and verification evidence.
          Its FileScopeBannedApis analyzer option is intentionally not enabled. -->
-    <PackageReference Include="DemaConsulting.FileScope" Version="[0.2.0]" />
+    <PackageReference Include="DemaConsulting.FileScope" Version="[0.2.1]" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <!-- PdfKit is pre-1.0: its API may change in any minor release, so all three packages are pinned to the same
          exact stable version ([x.y.z] ranges, not minimums; a floating reference could substitute an incompatible API) and are bumped together.
