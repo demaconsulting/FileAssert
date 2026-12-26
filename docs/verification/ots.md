@@ -16,8 +16,8 @@ depending on the nature of the item:
   by named test scenarios that exercise the specific features required by this project. Each
   scenario identifies a test method, the expected outcome, and the requirement it covers.
 
-- **CI pipeline evidence**: OTS tools (BuildMark, CanvasNet, LintMark, Pandoc, ReqStream,
-  ReviewMark, SarifMark, SbomMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint,
+- **CI pipeline evidence**: OTS tools (BuildMark, CanvasNet, LintMark, PrintMark, ReqStream,
+  ReviewMark, SarifMark, SbomMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark,
   YamlLint) are verified by their self-validation results where the tool has one (`--validate
   --results`, produced in the CI job that runs the tool), and by a chain of transitive evidence: the item
   executes in CI, produces its expected output, and a subsequent step (typically a FileAssert
@@ -46,8 +46,8 @@ The following evidence is collected and retained for each OTS item:
   all named test scenarios have a recorded passing result.
 
 - **OTS tools**: The self-validation TRX files of each tool that has one (for SonarScanner, the
-  FileAssert result of its `report-task.txt` check), and a passing CI pipeline run, including Pandoc
-  HTML generation, WeasyPrint PDF rendering, FileAssert assertions on every generated document, and
+  FileAssert result of its `report-task.txt` check), and a passing CI pipeline run, including PrintMark
+  PDF compilation, FileAssert assertions on every generated document, and
   `reqstream --enforce` with no unmet requirements. The combined CI log and artifacts constitute the
   qualification record. For SharpFuzz and LibFuzzer, the TRX results of the corpus replay tests.
 
@@ -74,8 +74,8 @@ The following OTS software items are used by FileAssert and are verified in this
 - **BuildMark** — generates a markdown build-notes document from GitHub Actions workflow metadata,
   verified by CI pipeline success and downstream document validation.
 
-- **Pandoc** — converts Markdown source documents to HTML as part of the documentation build;
-  verified by FileAssert assertions on each generated HTML document.
+- **PrintMark** — compiles the Markdown source of each documentation collection directly to a PDF document as
+  part of the documentation build; verified by FileAssert assertions on each generated PDF document.
 
 - **LibFuzzer** — drives the instrumented fuzz targets with generated inputs and saves every input that crashes,
   hangs, or exhausts memory; verified by the corpus replay tests, which replay seeds of the same form.
@@ -87,17 +87,18 @@ The following OTS software items are used by FileAssert and are verified in this
   verified by `--enforce` mode passing with complete test coverage.
 
 - **ReviewMark** — generates review plan and review report documents from the `.reviewmark.yaml`
-  configuration; verified by Pandoc compilation and FileAssert PDF assertions.
+  configuration; verified by PrintMark compilation and FileAssert PDF assertions.
 
 - **SarifMark** — reads CodeQL SARIF output and renders a human-readable markdown code-quality
-  report; verified by Pandoc compilation and FileAssert PDF assertions.
+  report; verified by PrintMark compilation and FileAssert PDF assertions.
 
-- **SbomMark** — embeds a CycloneDX and an SPDX SBOM in the tool package at pack time and verifies and checks them;
-  verified by its self-validation, by its `verify` and `check` steps in CI, and by a FileAssert check that the
-  package contains both SBOMs.
+- **SbomMark** — embeds a CycloneDX and an SPDX SBOM in the tool package at pack time, verifies and checks them, and
+  extracts them as standalone files; verified by its self-validation, by its `verify`, `check`, and `extract` steps
+  in CI, and by FileAssert checks that the package contains both SBOMs, that the extraction wrote one standalone SBOM
+  of each format, and that the dependency report lists the build-time components.
 
 - **SonarMark** — retrieves quality-gate and metrics data from SonarCloud and renders a markdown
-  quality report; verified by Pandoc compilation and FileAssert PDF assertions.
+  quality report; verified by PrintMark compilation and FileAssert PDF assertions.
 
 - **SysML2Tools** — validates the SysML2 architecture model and renders its declared views to SVG
   diagrams consumed by the design documentation; verified by its self-validation and by a FileAssert
@@ -106,15 +107,12 @@ The following OTS software items are used by FileAssert and are verified in this
 - **VersionMark** — captures tool-version metadata from CI jobs and publishes a versions markdown
   document; verified by its inclusion in the Build Notes compilation.
 
-- **WeasyPrint** — converts HTML documents to PDF; verified by FileAssert assertions on each
-  generated PDF document.
-
 - **YamlLint**, **TextLint**, **LintMark** — lint the YAML, spelling, and Markdown of the repository in CI,
   which fails on any finding (fixable formatting problems are repaired only by the local `fix.ps1`);
   verified by their self-validation in the CI quality-checks job.
 
-- **CanvasNet** — renders the diagram blocks of the documents through its Pandoc filter; verified by its
-  self-validation in the CI build-docs job before the first document is compiled.
+- **CanvasNet** — renders the README hero image and compares images; verified by its self-validation in the CI
+  build-docs job before the first document is compiled, and by the check that the committed hero image is current.
 
 - **SonarScanner** — submits the static analysis and coverage of the build to SonarCloud; verified by a
   FileAssert check that its `report-task.txt` names the submitted analysis task.

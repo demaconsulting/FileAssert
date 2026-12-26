@@ -274,7 +274,7 @@ sections:
       - id: FileAssert-System-UnknownKeys
         title: |
           The FileAssert tool shall report each key that is not part of the configuration schema, at any
-          depth of the file including the top level, as 'Unknown key <key> in <path> (line N, column N)'
+          depth of the file including the top level, as `Unknown key <key> in <path> (line N, column N)`
           with a 'did you mean' suggestion when a known key is close, and return exit code 1; an unknown
           key shall be reported before a missing tests key.
         justification: |
