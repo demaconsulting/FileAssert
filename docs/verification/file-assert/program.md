@@ -86,7 +86,7 @@ current working directory holds a `.fileassert.yaml` whose only assertion passes
 current working directory contains no `.fileassert.yaml`.
 
 **Expected**: Standard error contains "No configuration file found at '.fileassert.yaml'" and the
-guidance "specify one with '--config <file>'"; exit code is 1.
+guidance "specify one with `--config <file>`"; exit code is 1.
 
 #### Program_Run_MissingDefaultConfig_MessageHasNoErrorPrefix
 

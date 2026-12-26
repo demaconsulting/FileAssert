@@ -66,7 +66,7 @@ sections:
           - FileAssert-OTS-SonarMark
           - FileAssert-OTS-SonarScanner-Analysis
 
-      - id: FileAssert-Quality-SupplyChainTransparency
+      - id: FileAssert-Quality-PackageSbom
         title: >-
           Every package shall embed accurate, verifiable CycloneDX and SPDX SBOMs
           that meet the NTIA minimum elements.
@@ -101,15 +101,15 @@ sections:
 
       - id: FileAssert-Quality-DocumentationGeneration
         title: >-
-          Repository documentation shall be generated in reviewable and
-          distributable formats and validated before release.
+          Repository documentation shall be generated in a distributable format
+          and validated before release.
         justification: |
           Design, verification, review, and user-guide documentation authored in
-          Markdown must be converted into distributable formats (HTML for review,
-          PDF for archival and distribution) as part of the release pipeline, and
+          Markdown must be compiled into a distributable format (PDF for archival
+          and distribution) as part of the release pipeline, and
           each generated document must be validated to confirm it exists, is
           well-formed, and contains the expected content, so that a broken
-          conversion step cannot silently ship incomplete or corrupt compliance
+          compilation step cannot silently ship incomplete or corrupt compliance
           documentation. Because this repository builds FileAssert itself, CI validates
           the generated documentation with the FileAssert package built by the same run,
           only after that package has passed its unit tests and its `--validate`
@@ -119,9 +119,7 @@ sections:
           node, and verification evidence is carried by each atomic child requirement's tests.
         tags: [quality]
         children:
-          - FileAssert-OTS-Pandoc
-          - FileAssert-OTS-WeasyPrint
-          - FileAssert-OTS-CanvasNet-PandocFilter
+          - FileAssert-OTS-PrintMark
           - FileAssert-OTS-CanvasNet-Render
           - FileAssert-System-Results
           - FileAssert-System-ExactCountConstraint

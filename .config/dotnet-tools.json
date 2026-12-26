@@ -8,17 +8,12 @@
         "dotnet-sonarscanner"
       ]
     },
-    "demaconsulting.pandoctool": {
-      "version": "3.15.0",
+    "demaconsulting.printmark.tool": {
+      "version": "0.1.7",
       "commands": [
-        "pandoc"
-      ]
-    },
-    "demaconsulting.weasyprinttool": {
-      "version": "70.0.0",
-      "commands": [
-        "weasyprint"
-      ]
+        "printmark"
+      ],
+      "rollForward": false
     },
     "demaconsulting.sarifmark": {
       "version": "2.0.1",
