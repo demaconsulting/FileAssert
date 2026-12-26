@@ -40,9 +40,11 @@ The project uses the following ReqStream command-line interface:
 | :--- | :--- |
 | `dotnet reqstream --enforce <requirements.yaml> <trx-files...>` | Generates reports; fails if coverage is broken |
 
-The three generated Markdown files (`requirements.md`, `justifications.md`, `trace_matrix.md`)
-are written to `docs/requirements/generated/` and consumed by PrintMark to produce the
-Requirements PDF.
+The three generated Markdown files are written to their collection folders and consumed by PrintMark:
+`requirements.md` and `justifications.md` in `docs/requirements_doc/generated/` for the Requirements PDF, and
+`trace_matrix.md` in `docs/requirements_report/generated/` for the Trace Matrix PDF. The two documents are compiled
+twice in CI: after a first, non-enforcing run (so that their FileAssert result exists as PrintMark evidence) and
+again after the `--enforce` run.
 
 ### Dependencies
 
