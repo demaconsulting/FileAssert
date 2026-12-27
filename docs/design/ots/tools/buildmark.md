@@ -13,7 +13,7 @@ Build Notes PDF artifact, giving reviewers a permanent record of the build prove
 release.
 
 BuildMark is chosen because it integrates directly with the GitHub Actions event context,
-requiring no manual input, and produces Markdown that is compatible with the Pandoc pipeline
+requiring no manual input, and produces Markdown that is compatible with the PrintMark pipeline
 already used for all other document collections.
 
 ### Integration
@@ -22,8 +22,8 @@ BuildMark is installed as a .NET local tool defined in `.config/dotnet-tools.jso
 package name `demaconsulting.buildmark` and restored with `dotnet tool restore`. The tool is
 invoked in the CI pipeline's build-docs job with the `--output` argument pointing to the
 generated Markdown path. The generated file is placed in
-`docs/build_notes/generated/build_notes.md`, which Pandoc incorporates into the Build Notes
-HTML document.
+`docs/build_notes/generated/build_notes.md`, which PrintMark incorporates into the Build Notes
+PDF document.
 
 ### Configuration
 

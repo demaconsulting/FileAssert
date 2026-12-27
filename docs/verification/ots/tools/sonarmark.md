@@ -13,9 +13,9 @@ error.
 ### Verification Approach
 
 SonarMark is verified by the CI pipeline invoking SonarMark against the live SonarCloud API to
-generate `docs/code_quality/generated/sonar-quality.md`. Pandoc converts this file to HTML; if
-the file were absent or malformed, Pandoc would fail. WeasyPrint renders the result to PDF and
-FileAssert asserts the PDF contains expected content (`WeasyPrint_CodeQualityPdf`). A CI build
+generate `docs/code_quality/generated/sonar-quality.md`. PrintMark compiles this file into the PDF; if
+the file were absent or malformed, PrintMark would fail. FileAssert
+asserts the PDF contains expected content (`PrintMark_CodeQualityPdf`). A CI build
 failure at any step is evidence that SonarMark did not retrieve and render quality data correctly.
 
 ### Test Scenarios

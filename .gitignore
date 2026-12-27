@@ -124,3 +124,7 @@ fuzz/**/crash-*
 fuzz/**/leak-*
 fuzz/**/oom-*
 fuzz/**/timeout-*
+
+# OS
+.DS_Store
+Thumbs.db

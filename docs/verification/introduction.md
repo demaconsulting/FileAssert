@@ -67,10 +67,10 @@ The following runtime OTS items are also covered:
 The following OTS tools are also covered:
 
 - **BuildMark** — build-notes documentation tool
-- **CanvasNet** — diagram and image rendering tool
+- **CanvasNet** — image rendering and comparison tool
 - **LintMark** — Markdown lint and auto-fix tool
 - **LibFuzzer** — coverage-guided fuzzing driver
-- **Pandoc** — Markdown-to-HTML conversion tool
+- **PrintMark** — Markdown-to-PDF document compiler
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
@@ -81,7 +81,6 @@ The following OTS tools are also covered:
 - **SysML2Tools** — architecture model validation and diagram rendering tool
 - **TextLint** — spell-checking tool
 - **VersionMark** — tool-version documentation tool
-- **WeasyPrint** — HTML-to-PDF conversion tool
 - **xUnit** — unit-testing framework
 - **YamlLint** — YAML lint and auto-fix tool
 

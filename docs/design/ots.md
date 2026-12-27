@@ -32,10 +32,10 @@ They are parts of the `Toolchain` in `docs/sysml2/model/tools.sysml`, and their 
 | OTS Tool | Role |
 | :--- | :--- |
 | BuildMark | Generates build-notes documentation from GitHub Actions metadata |
-| CanvasNet | Renders the diagram blocks of the documents (Pandoc filter) and the README hero image |
+| CanvasNet | Renders the README hero image and checks that the committed image is current |
 | LibFuzzer | Generates the inputs of the fuzz campaign and saves every input that crashes, hangs, or exhausts memory |
 | LintMark | Lints the Markdown files in CI; `fix.ps1` auto-fixes them locally |
-| Pandoc | Converts Markdown source documents to HTML for each document collection |
+| PrintMark | Compiles the Markdown of each document collection directly to a PDF document |
 | ReqStream | Enforces requirements traceability against TRX test-result files |
 | ReviewMark | Generates review plan and review report from the review configuration |
 | SarifMark | Converts CodeQL SARIF results into a human-readable Markdown report |
@@ -46,7 +46,6 @@ They are parts of the `Toolchain` in `docs/sysml2/model/tools.sysml`, and their 
 | SysML2Tools | Validates the SysML2 architecture model and renders its views to SVG diagrams |
 | TextLint | Spell-checks the documentation, configuration, and source files |
 | VersionMark | Captures and publishes tool-version information for each CI job |
-| WeasyPrint | Converts HTML documents to PDF for release artifact archiving |
 | xUnit | Discovers, executes, and reports unit tests; produces TRX output |
 | YamlLint | Lints the YAML files in CI; `fix.ps1` auto-fixes them locally |
 
@@ -98,8 +97,8 @@ manifest outside of the design artifact set.
 
 OTS items in this project fall into three integration categories:
 
-- **dotnet tools** (BuildMark, CanvasNet, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SbomMark, SharpFuzz,
-  SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, YamlLint) — installed in the CI environment
+- **dotnet tools** (BuildMark, CanvasNet, LintMark, PrintMark, ReqStream, ReviewMark, SarifMark, SbomMark, SharpFuzz,
+  SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, YamlLint) — installed in the CI environment
   via `dotnet tool restore` from `.config/dotnet-tools.json` and invoked as command-line executables within GitHub
   Actions workflow steps. No wrapper code is written; tools are invoked directly with documented command-line flags. A
   non-zero exit code from any tool step causes the CI job to fail immediately, consistent with the GitHub Actions
@@ -133,7 +132,7 @@ OTS items are qualified for use in this project through a combination of the fol
   Vendor release notes are reviewed before a major
   version upgrade is accepted into this project.
 - **Pipeline integration tests**: for OTS tools whose outputs are consumed by downstream steps
-  (e.g., Pandoc HTML output validated by FileAssert assertions, ReqStream traceability checked
+  (e.g., PrintMark PDF output validated by FileAssert assertions, ReqStream traceability checked
   against TRX results), the CI pipeline acts as an integration harness — a tool that produces
   incorrect output will cause a downstream step to fail.
 - **Local unit tests** (xUnit): the xUnit framework is implicitly qualified by the passing of all

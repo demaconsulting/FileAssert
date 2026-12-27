@@ -1,23 +1,24 @@
 ## CanvasNet OTS Design
 
-DemaConsulting.CanvasNet.Tool is a .NET dotnet tool that draws diagrams and images for the documentation.
+DemaConsulting.CanvasNet.Tool is a .NET dotnet tool that draws images for the documentation.
 
 ### Purpose
 
-CanvasNet renders the diagram blocks of the Markdown documents during the Pandoc conversion and draws the README
-hero image.
+The CanvasNet tool draws the pictures of the repository at authoring time: it renders the SVG source of the README
+hero image (`docs/images/hero.svg`) to the PNG image that the README shows, and compares a fresh drawing with the
+committed PNG. The documents of the repository are compiled by PrintMark, which embeds the CanvasNet drawing library
+itself, so the CanvasNet command-line tool is not a part of the document pipeline.
 
 ### Features Used
 
-- **Pandoc filter**: `docs/filters/canvasnet.lua` starts `canvasnet pandoc-filter` once per document to render
-  diagram blocks into the HTML.
-- **Rendering**: `docs/images/render-hero.ps1` renders `docs/images/hero.svg` to PNG.
-- **Image comparison**: `docs/images/render-hero.ps1` compares the committed PNG with a fresh drawing.
+- **Rendering**: `docs/images/render-hero.ps1` renders `docs/images/hero.svg` to PNG (`canvasnet render`).
+- **Image comparison**: `docs/images/render-hero.ps1` compares the committed PNG with a fresh drawing
+  (`canvasnet compare`).
 - **Self-validation**: runs its built-in test suite and writes the results (`--validate --results`).
 
 ### Integration Pattern
 
-CanvasNet is installed as a .NET local tool from `.config/dotnet-tools.json`. Every document definition lists
-`docs/filters/canvasnet.lua` as a Pandoc filter, so each Pandoc step of the build-docs job uses it. The build-docs
-job runs the self-validation before the first document is compiled and stores
-`artifacts/canvasnet-self-validation.trx` as OTS evidence. CanvasNet is a build-time tool only.
+CanvasNet is installed as a .NET local tool from `.config/dotnet-tools.json`. The build-docs job runs
+`dotnet canvasnet --validate --results artifacts/canvasnet-self-validation.trx` before the first document is
+compiled and stores the results as OTS evidence. It then runs `pwsh docs/images/render-hero.ps1 -Check`, which draws
+the hero image again and fails the build when the committed `hero.png` differs. CanvasNet is a build-time tool only.

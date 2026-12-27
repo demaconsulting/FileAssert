@@ -13,9 +13,9 @@ executed without error.
 ### Verification Approach
 
 SarifMark is verified by the CI pipeline invoking SarifMark with the CodeQL SARIF output to
-generate `docs/code_quality/generated/codeql-quality.md`. Pandoc converts this file to HTML; if
-the file were absent or malformed, Pandoc would fail. WeasyPrint renders the result to PDF and
-FileAssert asserts the PDF contains expected content (`WeasyPrint_CodeQualityPdf`). A CI build
+generate `docs/code_quality/generated/codeql-quality.md`. PrintMark compiles this file into the PDF; if
+the file were absent or malformed, PrintMark would fail. FileAssert
+asserts the PDF contains expected content (`PrintMark_CodeQualityPdf`). A CI build
 failure at any step is evidence that SarifMark did not produce the required output.
 
 ### Test Scenarios

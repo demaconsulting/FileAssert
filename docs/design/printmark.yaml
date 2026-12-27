@@ -1,0 +1,77 @@
+---
+# FileAssert Software Design Document, built by PrintMark
+printmark: 1
+language: en-US
+theme: [../theme/dema.theme.yaml]
+resource-path: [generated, ../images]
+heading-numbers: {enabled: true, depth: 3}
+pdfa: a3u
+parts:
+  - {id: cover, kind: cover, template: cover}
+  - {id: contents, kind: toc, title: Contents, depth: 3, start: next}
+  - id: design
+    start: next
+    files:
+      - title.txt
+      - introduction.md
+      - file-assert.md
+      - file-assert/program.md
+      - file-assert/cli.md
+      - file-assert/cli/context.md
+      - file-assert/cli/i-context.md
+      - file-assert/cli/help-command.md
+      - file-assert/configuration.md
+      - file-assert/configuration/file-assert-config.md
+      - file-assert/configuration/file-assert-config-schema.md
+      - file-assert/configuration/file-assert-data.md
+      - file-assert/modeling.md
+      - file-assert/modeling/file-assert-test.md
+      - file-assert/modeling/file-assert-file.md
+      - file-assert/modeling/file-assert-rule.md
+      - file-assert/modeling/file-assert-text-assert.md
+      - file-assert/modeling/file-assert-pdf-assert.md
+      - file-assert/modeling/file-assert-pdf-document-checks.md
+      - file-assert/modeling/file-assert-pdf-signature-checks.md
+      - file-assert/modeling/file-assert-xml-assert.md
+      - file-assert/modeling/file-assert-html-assert.md
+      - file-assert/modeling/file-assert-yaml-assert.md
+      - file-assert/modeling/file-assert-json-assert.md
+      - file-assert/modeling/file-assert-zip-assert.md
+      - file-assert/utilities.md
+      - file-assert/utilities/path-helpers.md
+      - file-assert/utilities/temporary-directory.md
+      - file-assert/utilities/environment-template.md
+      - file-assert/utilities/i-file-container.md
+      - file-assert/utilities/directory-file-container.md
+      - file-assert/utilities/zip-file-container.md
+      - file-assert/utilities/input-limits.md
+      - file-assert/utilities/message-text.md
+      - file-assert/utilities/yaml-loader.md
+      - file-assert/selftest.md
+      - file-assert/selftest/validation.md
+      - ots.md
+      - ots/sharpyaml.md
+      - ots/pdfkitcore.md
+      - ots/pdfkitlayout.md
+      - ots/pdfkitsigning.md
+      - ots/htmlagilitypack.md
+      - ots/filescope.md
+      - ots/help-cards.md
+      - ots/test-results.md
+      - ots/tools/buildmark.md
+      - ots/tools/canvasnet.md
+      - ots/tools/lintmark.md
+      - ots/tools/libfuzzer.md
+      - ots/tools/printmark.md
+      - ots/tools/reqstream.md
+      - ots/tools/reviewmark.md
+      - ots/tools/sarifmark.md
+      - ots/tools/sbommark.md
+      - ots/tools/sharpfuzz.md
+      - ots/tools/sonarmark.md
+      - ots/tools/sonarscanner.md
+      - ots/tools/sysml2tools.md
+      - ots/tools/textlint.md
+      - ots/tools/versionmark.md
+      - ots/tools/xunit.md
+      - ots/tools/yamllint.md

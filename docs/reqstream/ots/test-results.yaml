@@ -12,7 +12,7 @@ sections:
           - id: FileAssert-OTS-TestResults-Trx
             title: DemaConsulting.TestResults shall serialize a collection of test results to TRX format.
             justification: |
-              Assertion and self-validation results written with '--results <file>.trx' are consumed
+              Assertion and self-validation results written with `--results <file>.trx` are consumed
               by ReqStream and Microsoft test tooling as evidence, so the serializer must produce a
               valid TRX test run with the outcome of each test.
             tags: [ots]
@@ -23,7 +23,7 @@ sections:
           - id: FileAssert-OTS-TestResults-JUnit
             title: DemaConsulting.TestResults shall serialize a collection of test results to JUnit XML format.
             justification: |
-              Assertion and self-validation results written with '--results <file>.xml' are consumed
+              Assertion and self-validation results written with `--results <file>.xml` are consumed
               by CI systems outside the Microsoft ecosystem, so the serializer must produce a valid
               JUnit document with the outcome of each test.
             tags: [ots]

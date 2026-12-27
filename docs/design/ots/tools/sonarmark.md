@@ -13,7 +13,7 @@ each release, independent of the SonarCloud web dashboard.
 
 SonarMark is chosen because it integrates with the SonarCloud REST API to retrieve data that
 is not available from the CI runner's standard output, and it produces Markdown output
-compatible with the Pandoc pipeline.
+compatible with the PrintMark pipeline.
 
 ### Integration
 
@@ -38,7 +38,7 @@ The project uses the following SonarMark command-line interface:
 | `dotnet sonarmark --project <key> --output <markdown-file>` | Queries SonarCloud and writes a Markdown report |
 
 The generated Markdown file is written to `docs/code_quality/generated/sonar-quality.md` and
-consumed by Pandoc to produce the Code Quality HTML and subsequently the Code Quality PDF.
+consumed by PrintMark to produce the Code Quality PDF.
 
 ### Dependencies
 

@@ -318,7 +318,7 @@ sections:
               - id: FileAssert-FileAssertConfigSchema-DuplicateKeys
                 title: |
                   The FileAssertConfigSchema class shall report a key that a mapping of the configuration
-                  repeats as 'Duplicate key <key>' with the line and column of the second occurrence.
+                  repeats as `Duplicate key <key>` with the line and column of the second occurrence.
                 justification: |
                   A repeated key silently drops one of its values, so a check that the author wrote would never
                   run. Reporting the second occurrence with its position, in the same form as every other

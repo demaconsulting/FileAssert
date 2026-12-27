@@ -14,7 +14,7 @@ been reviewed, by whom, and when.
 
 ReviewMark is chosen because it integrates directly with the repository-level review evidence
 pattern used by this project's Continuous Compliance methodology and produces Markdown output
-compatible with the Pandoc pipeline.
+compatible with the PrintMark pipeline.
 
 ### Features Used
 
@@ -42,7 +42,7 @@ deliberate change from a purely local evidence store and means the CI job runnin
 on network availability.
 
 The CI pipeline invokes ReviewMark in two separate steps, each producing a Markdown document that
-Pandoc consumes to render the corresponding PDF:
+PrintMark consumes to render the corresponding PDF:
 
 - `dotnet reviewmark --plan docs/code_review_plan/generated/plan.md` — generates the review plan.
 - `dotnet reviewmark --report docs/code_review_report/generated/report.md` — generates the review

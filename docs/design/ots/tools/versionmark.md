@@ -12,7 +12,7 @@ then merges all captured data and publishes a Markdown document included in the 
 artifact. This supports reproducibility and compliance traceability for all build tools.
 
 VersionMark is chosen because it operates as a local dotnet tool alongside the other pipeline
-tools, requires no external service, and produces Markdown output compatible with the Pandoc
+tools, requires no external service, and produces Markdown output compatible with the PrintMark
 pipeline.
 
 ### Features Used
@@ -36,7 +36,7 @@ It is used in three modes across the CI pipeline:
   interrogate installed tool versions and write a JSON file to the artifacts folder.
 - **Publish mode** (build-docs job): invoked with `--publish <json-files...> --output <md>` to
   merge all captured JSON files and write the consolidated Markdown versions document, which is
-  included in the Build Notes document and consumed by Pandoc.
+  included in the Build Notes document and consumed by PrintMark.
 - **Self-validation**: invoked with `--validate --results <trx-file>` to run the built-in
   validation suite and write TRX evidence for ReqStream consumption.
 
