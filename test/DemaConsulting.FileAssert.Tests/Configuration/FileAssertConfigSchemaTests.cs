@@ -1557,6 +1557,26 @@ public class FileAssertConfigSchemaTests
     }
 
     /// <summary>
+    ///     Verifies that a <c>!!null</c> tag on text that is not a Core null is reported once, as a mismatch, and does
+    ///     not also turn the text into an empty value.
+    /// </summary>
+    /// <param name="value">The text written after the tag.</param>
+    [Theory]
+    [InlineData("x")]
+    [InlineData("5")]
+    public void FileAssertConfigSchema_Validate_NullTagOnText_ReportsOnlyTheMismatch(string value)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: !!null {value}\n    files:\n      - pattern: a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert
+        var finding = Assert.Single(exception.Findings);
+        Assert.StartsWith("The tag 'tag:yaml.org,2002:null' in tests[0].name (line 2, column 11) does not match the value", finding, StringComparison.Ordinal);
+    }
+    /// <summary>
     ///     Verifies that Core tags that fit their value are accepted and that the value keeps the text as written.
     /// </summary>
     [Fact]

@@ -629,8 +629,9 @@ internal static class FileAssertConfigSchema
     ///     Determines whether a scalar carries the explicit <c>!!null</c> tag.
     /// </summary>
     /// <param name="scalar">The scalar to test.</param>
-    /// <returns>True when the scalar is explicitly tagged as null.</returns>
-    private static bool HasNullTag(YamlValue scalar) => scalar.Tag == NullTag;
+    /// <returns>True when the scalar is tagged as null and its text is a Core null spelling (<c>!!null x</c> is not null).</returns>
+    private static bool HasNullTag(YamlValue scalar) =>
+        scalar.Tag == NullTag && NullSpellings.Contains(scalar.Value ?? string.Empty);
 
     /// <summary>
     ///     Determines whether a plain (unquoted) scalar is written as no text or as a YAML spelling of null.
@@ -768,9 +769,9 @@ internal static class FileAssertConfigSchema
 
         var tag = scalar.Scalar.Tag;
         var text = scalar.Value ?? string.Empty;
-        return kind == TypedKind.Integer
-            ? (string.IsNullOrEmpty(tag) || tag == IntTag) && CoreDecimalInteger.IsMatch(text)
-            : (string.IsNullOrEmpty(tag) || tag == BoolTag) && CoreBoolean.IsMatch(text);
+        var (matchingTag, pattern) = kind == TypedKind.Integer ? (IntTag, CoreDecimalInteger) : (BoolTag, CoreBoolean);
+        var tagFits = string.IsNullOrEmpty(tag) || tag == matchingTag;
+        return tagFits && pattern.IsMatch(text);
     }
 
     /// <summary>

@@ -408,6 +408,13 @@ on a mapping, and `!!map` on a sequence.
 **Expected**: A finding that starts with `The tag '<tag>' in <path> (line L, column C) does not match the value`; the
 position is that of the tagged node.
 
+##### FileAssertConfigSchema_Validate_NullTagOnText_ReportsOnlyTheMismatch
+
+**Scenario**: A test name is written `!!null x` and `!!null 5`.
+
+**Expected**: Exactly one finding, the tag mismatch at line 2, column 11; the text is not treated as a null, so there is
+no `has no value` finding.
+
 ##### FileAssertConfigSchema_Validate_CoreTagMatchingValue_IsAccepted
 
 **Scenario**: A configuration whose scalar, sequence, mapping, and key carry the matching tags `!!str`, `!!int`,
