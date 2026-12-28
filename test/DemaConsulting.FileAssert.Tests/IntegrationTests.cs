@@ -4251,7 +4251,7 @@ public partial class IntegrationTests
 
         // Assert
         Assert.Equal(1, exitCode);
-        Assert.Contains("Error: Invalid boolean scalar 'yes'. (line 6, column 19)", output, StringComparison.Ordinal);
+        Assert.Contains("Error: Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false", output, StringComparison.Ordinal);
     }
 
     /// <summary>

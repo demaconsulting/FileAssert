@@ -22,6 +22,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using DemaConsulting.FileAssert.Modeling;
 using DemaConsulting.FileAssert.Utilities;
 using SharpYaml;
 using SharpYaml.Events;
@@ -60,12 +62,13 @@ namespace DemaConsulting.FileAssert.Configuration;
 ///     </para>
 ///     <para>
 ///         A node may carry a YAML tag only when it is one of the seven tags of the YAML 1.2 Core schema
-///         (<c>!!null</c>, <c>!!bool</c>, <c>!!int</c>, <c>!!float</c>, <c>!!str</c>, <c>!!seq</c>, <c>!!map</c>);
-///         the parser accepts any other tag silently, so the tag scan rejects it with its position. The scan visits every
+///         (<c>!!null</c>, <c>!!bool</c>, <c>!!int</c>, <c>!!float</c>, <c>!!str</c>, <c>!!seq</c>, <c>!!map</c>)
+///         and the tag must fit the node (<c>!!int abc</c> and <c>!!null x</c> are refused, so a tag never converts a
+///         value); the parser accepts any other tag silently, so the tag scan rejects it with its position. The scan visits every
 ///         node once, so a tag is found in a subtree of a shape the schema does not expect (<c>tags: [[!custom x]]</c>),
 ///         below an unknown key, and in a mapping key of any kind, including a key that is a collection
 ///         (<c>? [!custom a]</c>); a tagged anchor is reported where it is defined and not again at its aliases. The
-///         schema walk has no tag logic of its own, so no tag is reported twice.
+///         schema walk reports no tag finding of its own, so no tag is reported twice.
 ///     </para>
 ///     <para>
 ///         The node graph is also the only place where a section written with no value (<c>text:</c>), as
@@ -136,10 +139,35 @@ internal static class FileAssertConfigSchema
     /// </summary>
     private const string NullTag = "tag:yaml.org,2002:null";
 
+    /// <summary>The tag of a boolean in the YAML 1.2 Core schema (<c>!!bool</c>).</summary>
+    private const string BoolTag = "tag:yaml.org,2002:bool";
+
+    /// <summary>The tag of an integer in the YAML 1.2 Core schema (<c>!!int</c>).</summary>
+    private const string IntTag = "tag:yaml.org,2002:int";
+
+    /// <summary>The tag of a float in the YAML 1.2 Core schema (<c>!!float</c>).</summary>
+    private const string FloatTag = "tag:yaml.org,2002:float";
+
+    /// <summary>The tag of a string in the YAML 1.2 Core schema (<c>!!str</c>).</summary>
+    private const string StrTag = "tag:yaml.org,2002:str";
+
+    /// <summary>The tag of a sequence in the YAML 1.2 Core schema (<c>!!seq</c>).</summary>
+    private const string SeqTag = "tag:yaml.org,2002:seq";
+
+    /// <summary>The tag of a mapping in the YAML 1.2 Core schema (<c>!!map</c>).</summary>
+    private const string MapTag = "tag:yaml.org,2002:map";
+
     /// <summary>
     ///     The plain spellings of null in YAML 1.2 core schema: no text, <c>~</c>, and three cases of <c>null</c>.
     /// </summary>
     private static readonly string[] NullSpellings = ["", "~", "null", "Null", "NULL"];
+
+    /// <summary>The Core schema spelling of an integer that a typed key reads: decimal digits with an optional sign.</summary>
+    private static readonly Regex CoreDecimalInteger = new(@"^[-+]?[0-9]+\z", RegexOptions.CultureInvariant, RegexTimeout.Default);
+
+    /// <summary>The six Core schema spellings of a boolean.</summary>
+    private static readonly Regex CoreBoolean = new(
+        @"^(true|True|TRUE|false|False|FALSE)\z", RegexOptions.CultureInvariant, RegexTimeout.Default);
 
     /// <summary>
     ///     Checks that every key of a YAML configuration document is part of the configuration schema.
@@ -417,6 +445,15 @@ internal static class FileAssertConfigSchema
                 continue;
             }
 
+            // A number or a flag must be written plain and in the Core spelling; the deserializer would also take a
+            // quoted value, a tagged value, and other spellings of a number (0x10, 1_000), which are not YAML 1.2
+            if (valueNode is YamlValue typedScalar && TypedKindOf(property.PropertyType) is { } typedKind
+                && !IsPlainTypedValue(typedScalar, typedKind))
+            {
+                findings.Report(valueNode, () => NotPlainTyped(valueNode, key, path, typedKind));
+                continue;
+            }
+
             // Descend into the value with the type of the property that the key names
             if (valueNode != null)
             {
@@ -683,7 +720,80 @@ internal static class FileAssertConfigSchema
     }
 
     /// <summary>
-    ///     Builds the message that reports a string key written with an empty or blank value.
+    ///     The kinds of typed scalar that the configuration reads: a whole number or a flag.
+    /// </summary>
+    private enum TypedKind
+    {
+        /// <summary>A whole number (<see cref="int"/> or <see cref="long"/>), a plain decimal integer.</summary>
+        Integer,
+
+        /// <summary>A flag (<see cref="bool"/>), one of the six Core spellings.</summary>
+        Boolean
+    }
+
+    /// <summary>
+    ///     Tells which typed scalar a property holds.
+    /// </summary>
+    /// <param name="type">The type of the property.</param>
+    /// <returns>The kind for an integer or a boolean (nullable or not); null for any other type.</returns>
+    private static TypedKind? TypedKindOf(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (underlying == typeof(int) || underlying == typeof(long))
+        {
+            return TypedKind.Integer;
+        }
+
+        return underlying == typeof(bool) ? TypedKind.Boolean : null;
+    }
+
+    /// <summary>
+    ///     Determines whether a scalar of a typed property is written the way the YAML 1.2 Core schema reads it.
+    /// </summary>
+    /// <remarks>
+    ///     The value must be plain (a quoted scalar is text, even when tagged), must carry no tag or only the matching
+    ///     <c>!!int</c> or <c>!!bool</c> tag, and must be exactly a decimal integer with an optional sign, or one of
+    ///     <c>true</c>, <c>True</c>, <c>TRUE</c>, <c>false</c>, <c>False</c>, <c>FALSE</c>. Nothing is parsed with
+    ///     <c>TryParse</c>, so <c>yes</c>, <c>on</c>, <c>0x10</c>, <c>0o7</c>, <c>1_000</c>, and <c>1:30</c> are not read.
+    /// </remarks>
+    /// <param name="scalar">The scalar.</param>
+    /// <param name="kind">The kind that the property holds.</param>
+    /// <returns>True when the scalar is a Core value of that kind.</returns>
+    private static bool IsPlainTypedValue(YamlValue scalar, TypedKind kind)
+    {
+        if (scalar.Scalar.Style != ScalarStyle.Plain)
+        {
+            return false;
+        }
+
+        var tag = scalar.Scalar.Tag;
+        var text = scalar.Value ?? string.Empty;
+        return kind == TypedKind.Integer
+            ? (string.IsNullOrEmpty(tag) || tag == IntTag) && CoreDecimalInteger.IsMatch(text)
+            : (string.IsNullOrEmpty(tag) || tag == BoolTag) && CoreBoolean.IsMatch(text);
+    }
+
+    /// <summary>
+    ///     Builds the message that reports a number or a flag that is not written plain in the Core spelling.
+    /// </summary>
+    /// <param name="valueNode">The value node, which carries the line and column.</param>
+    /// <param name="key">The key text.</param>
+    /// <param name="path">The path of the mapping that holds the key; empty for the document root.</param>
+    /// <param name="kind">The kind that the key holds.</param>
+    /// <returns>The message shown to the user.</returns>
+    private static string NotPlainTyped(YamlElement valueNode, string key, string path, TypedKind kind)
+    {
+        var where = path.Length == 0 ? "at the top level" : $"in {path}";
+        var (line, column) = YamlLoader.PositionOf(valueNode);
+        var expected = kind == TypedKind.Integer
+            ? "a plain decimal integer, such as 3"
+            : "plain true or false";
+        return $"Value of '{Echo(key)}' {where} (line {line}, column {column}) must be {expected}" +
+               " - YAML 1.2 reads no quoted, tagged, or other spelling (such as yes, 0x10, or 1_000)";
+    }
+
+    /// <summary>
+    ///     Builds the message that reports a scalar key written with an empty or blank value.
     /// </summary>
     /// <param name="keyNode">The key node, which carries the line and column.</param>
     /// <param name="key">The key text.</param>
@@ -782,16 +892,19 @@ internal static class FileAssertConfigSchema
         /// <summary>
         ///     The seven tags of the YAML 1.2 Core schema, the only tags that a configuration may use.
         /// </summary>
-        private static readonly string[] CoreTags =
-        [
-            NullTag,
-            "tag:yaml.org,2002:bool",
-            "tag:yaml.org,2002:int",
-            "tag:yaml.org,2002:float",
-            "tag:yaml.org,2002:str",
-            "tag:yaml.org,2002:seq",
-            "tag:yaml.org,2002:map"
-        ];
+        private static readonly string[] CoreTags = [NullTag, BoolTag, IntTag, FloatTag, StrTag, SeqTag, MapTag];
+
+        /// <summary>The text of a null in the Core schema (section 10.3.2): empty, <c>~</c>, or three cases of <c>null</c>.</summary>
+        private static readonly Regex CoreNullPattern = new(@"^(|~|null|Null|NULL)\z", RegexOptions.CultureInvariant, RegexTimeout.Default);
+
+        /// <summary>The text of an integer in the Core schema: decimal, <c>0o</c> octal, or <c>0x</c> hexadecimal.</summary>
+        private static readonly Regex CoreIntPattern = new(
+            @"^([-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)\z", RegexOptions.CultureInvariant, RegexTimeout.Default);
+
+        /// <summary>The text of a float in the Core schema, including infinity and not-a-number.</summary>
+        private static readonly Regex CoreFloatPattern = new(
+            @"^([-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN))\z",
+            RegexOptions.CultureInvariant, RegexTimeout.Default);
 
         /// <summary>
         ///     The collections that are open at the current event, innermost on top.
@@ -874,14 +987,24 @@ internal static class FileAssertConfigSchema
 
             // Place the node under its parent; the path is only needed for a collection or a reported tag
             var unsupportedTag = IsUnsupportedTag(tag) ? tag : null;
+            var mismatchedTag = unsupportedTag == null && !string.IsNullOrEmpty(tag) && !TagFits(tag, node, text)
+                ? tag
+                : null;
+            var reportedTag = unsupportedTag ?? mismatchedTag;
             _frames.TryPeek(out var parent);
-            var (named, children) = Place(parent, text, isCollection, isCollection || unsupportedTag != null);
-            if (unsupportedTag != null)
+            var (named, children) = Place(parent, text, isCollection, isCollection || reportedTag != null);
+            if (reportedTag != null)
             {
                 // Copy into a non-nullable local so that the report below captures a tag that cannot be null
-                string shownTag = unsupportedTag;
+                string shownTag = reportedTag;
+                var isMismatch = mismatchedTag != null;
                 var (line, column) = (node.Start.Line + 1, node.Start.Column + 1);
-                findings.Report(line, column, () => Describe(line, column, shownTag, named));
+                findings.Report(
+                    line,
+                    column,
+                    () => isMismatch
+                        ? DescribeMismatch(line, column, shownTag, named)
+                        : Describe(line, column, shownTag, named));
             }
 
             return children;
@@ -940,6 +1063,48 @@ internal static class FileAssertConfigSchema
         /// <returns>True when the tag must be rejected.</returns>
         private static bool IsUnsupportedTag([NotNullWhen(true)] string? tag) =>
             !string.IsNullOrEmpty(tag) && !CoreTags.Contains(tag);
+
+        /// <summary>
+        ///     Determines whether a Core tag fits the node that carries it, so that a tag never converts a value.
+        /// </summary>
+        /// <remarks>
+        ///     <c>!!null</c>, <c>!!bool</c>, <c>!!int</c>, and <c>!!float</c> fit only a scalar whose text is of that
+        ///     type in the YAML 1.2 Core schema (section 10.3.2), <c>!!str</c> fits any scalar, <c>!!seq</c> fits only
+        ///     a sequence, and <c>!!map</c> fits only a mapping.
+        /// </remarks>
+        /// <param name="tag">The resolved Core tag.</param>
+        /// <param name="node">The event of the node that carries the tag.</param>
+        /// <param name="text">The scalar text of the node; null when it is not a scalar.</param>
+        /// <returns>True when the tag fits the node.</returns>
+        private static bool TagFits(string tag, ParsingEvent node, string? text) => node switch
+        {
+            MappingStart => tag == MapTag,
+            SequenceStart => tag == SeqTag,
+            _ => tag switch
+            {
+                NullTag => CoreNullPattern.IsMatch(text ?? string.Empty),
+                BoolTag => CoreBoolean.IsMatch(text ?? string.Empty),
+                IntTag => CoreIntPattern.IsMatch(text ?? string.Empty),
+                FloatTag => CoreFloatPattern.IsMatch(text ?? string.Empty),
+                StrTag => true,
+                _ => false
+            }
+        };
+
+        /// <summary>
+        ///     Builds the message that reports a Core tag that does not match the value it is written on.
+        /// </summary>
+        /// <param name="line">The line of the tagged node, counting from one.</param>
+        /// <param name="column">The column of the tagged node, counting from one.</param>
+        /// <param name="tag">The tag as the parser resolved it.</param>
+        /// <param name="path">The path of the node from the document root; empty for the root.</param>
+        /// <returns>The message shown to the user.</returns>
+        private static string DescribeMismatch(int line, int column, string tag, string path)
+        {
+            var where = path.Length == 0 ? "at the top level" : $"in {path}";
+            return $"The tag '{Echo(tag)}' {where} (line {line}, column {column}) does not match the value" +
+                   " - a tag never converts a value; remove the tag or write a value of that type";
+        }
 
         /// <summary>
         ///     Builds the message that reports a tag that is not a tag of the YAML 1.2 Core schema.

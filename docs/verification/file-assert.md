@@ -980,7 +980,9 @@ healthy test as `Passed`.
 
 **Scenario**: A configuration writes the boolean key `tagged` of a `pdf:` block as `yes`.
 
-**Expected**: Exit code 1 and `Error: Invalid boolean scalar 'yes'. (line 6, column 19)`: YAML 1.2 reads `yes` as text.
+**Expected**: Exit code 1 and
+`Error: Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false`: YAML 1.2 reads
+`yes` as text.
 
 **Requirement coverage**: `FileAssert-System-YamlSyntax`.
 

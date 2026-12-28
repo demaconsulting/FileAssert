@@ -336,13 +336,14 @@ key check does not replace the error for a value of the wrong shape.
 
 **Boundary / error path**: Value of the wrong shape, as opposed to an unknown key.
 
-##### FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation
+##### FileAssertConfig_Parse_BooleanSpelledYes_ThrowsFindingWithLocation
 
 **Scenario**: `Parse` is called with a `pdf:` block whose boolean key `tagged` is written `yes`, `no`, `on`, `off`,
 `Yes`, `Y`, or `n`.
 
-**Expected**: A `YamlException` whose reason is `Invalid boolean scalar '<spelling>'.` at line 6, column 19: YAML 1.2
-reads these as text.
+**Expected**: A `ConfigurationFindingsException` whose message starts with
+`Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false`: YAML 1.2 reads these as
+text.
 
 ##### FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted
 
@@ -371,11 +372,12 @@ reads these as text.
 **Expected**: An `InvalidOperationException` that names `Unknown key 'teests'`, so the schema check runs before the
 deserializer.
 
-##### FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
+##### FileAssertConfig_Parse_WrongTypeValue_ThrowsFindingWithLocation
 
-**Scenario**: `Parse` is called with `min: abc` and `min: 1.5`.
+**Scenario**: `Parse` is called with `min: abc`, `min: 1.5`, `min: 0x1F`, and `min: 1_000`.
 
-**Expected**: A `YamlException` whose reason is `Invalid integer scalar '<value>'.` at line 5, column 14.
+**Expected**: A `ConfigurationFindingsException` whose message starts with
+`Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer`.
 
 ##### FileAssertConfig_Parse_DuplicateKey_ThrowsWithLocation
 
