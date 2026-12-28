@@ -400,6 +400,56 @@ ends with ` - remove the tag`; the position is that of the tag.
 
 **Expected**: No error, except that `!!null` still makes an empty value: `Key 'min-size' ... has no value`.
 
+##### FileAssertConfigSchema_Validate_CoreTagNotMatchingValue_ThrowsWithPathLineAndColumn
+
+**Scenario**: A theory with `!!int abc`, `!!bool yes`, `!!int 1_000`, `!!null x`, `!!float abc`, `!!seq` on a scalar and
+on a mapping, and `!!map` on a sequence.
+
+**Expected**: A finding that starts with `The tag '<tag>' in <path> (line L, column C) does not match the value`; the
+position is that of the tagged node.
+
+##### FileAssertConfigSchema_Validate_NullTagOnText_ReportsOnlyTheMismatch
+
+**Scenario**: A test name is written `!!null x` and `!!null 5`.
+
+**Expected**: Exactly one finding, the tag mismatch at line 2, column 11; the text is not treated as a null, so there is
+no `has no value` finding.
+
+##### FileAssertConfigSchema_Validate_StrTagOnNullSpelling_IsText
+
+**Scenario**: A pattern is written `!!str null` and `!!str ~`.
+
+**Expected**: No finding, and the loaded pattern is the written text: an explicit tag decides the type, so the plain
+null spelling does not apply.
+
+##### FileAssertConfigSchema_Validate_CoreTagMatchingValue_IsAccepted
+
+**Scenario**: A configuration whose scalar, sequence, mapping, and key carry the matching tags `!!str`, `!!int`,
+`!!seq`, and `!!map`.
+
+**Expected**: No error.
+
+##### FileAssertConfigSchema_Validate_TypedValueNotCore_ThrowsWithPositionOfValue
+
+**Scenario**: A theory that writes `min`, `max-size`, and the boolean `tagged` as `0x10`, `0o10`, `1_000`, `1:30`,
+`3.0`, a quoted value, `!!str`, `!!float`, `yes`, `on`, `tRuE`, and `!!int 0x10`.
+
+**Expected**: Exactly one finding that carries the line and column of the value and says `must be a plain decimal
+integer` or `must be plain true or false`.
+
+##### FileAssertConfigSchema_Validate_TypedValueCore_IsAccepted
+
+**Scenario**: A theory that writes a number or flag as `3`, `+3`, `-3`, `010`, `!!int 3`, `true`, `True`, `FALSE`, and
+`!!bool false`.
+
+**Expected**: No error, and the configuration loads.
+
+##### FileAssertConfigSchema_Validate_MergeKey_IsReportedAsUnknownKey
+
+**Scenario**: A file entry holds the key `<<` with a mapping.
+
+**Expected**: One finding, `Unknown key '<<' in tests[0].files[0] (line 5, column 9)`: the merge key is never expanded.
+
 ##### FileAssertConfigSchema_Validate_LongTag_MessageIsTruncated
 
 **Scenario**: A verbatim tag of 100,000 characters.

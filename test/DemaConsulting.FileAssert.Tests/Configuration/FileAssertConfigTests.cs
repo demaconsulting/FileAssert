@@ -1694,8 +1694,8 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that a boolean written as <c>yes</c> (or another YAML 1.1 spelling) is a YAML error that names the
-    ///     scalar and the line and column where it is written, because YAML 1.2 does not read it as a boolean.
+    ///     Verifies that a boolean written as <c>yes</c> (or another YAML 1.1 spelling) is a configuration error that
+    ///     names the key and the line and column of the value, because YAML 1.2 does not read it as a boolean.
     /// </summary>
     /// <param name="spelling">The YAML 1.1 spelling of a boolean.</param>
     [Theory]
@@ -1706,16 +1706,19 @@ public class FileAssertConfigTests
     [InlineData("Yes")]
     [InlineData("Y")]
     [InlineData("n")]
-    public void FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation(string spelling)
+    public void FileAssertConfig_Parse_BooleanSpelledYes_ThrowsFindingWithLocation(string spelling)
     {
         // Arrange - 'tagged' is a boolean key; the value is on line 6 at column 19
         var yaml = $"tests:\n  - name: t\n    files:\n      - pattern: a.pdf\n        pdf:\n          tagged: {spelling}\n";
 
         // Act
-        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
 
         // Assert
-        AssertYamlError(exception, $"Invalid boolean scalar '{spelling}'.", 6, 19);
+        Assert.StartsWith(
+            "Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -2023,24 +2026,28 @@ public class FileAssertConfigTests
     }
 
     /// <summary>
-    ///     Verifies that a value of the wrong type for a number is a YAML error that names the scalar and carries the
-    ///     position.
+    ///     Verifies that a value that is not a plain decimal integer where a number is required is a configuration
+    ///     error that names the key and carries the position of the value.
     /// </summary>
     /// <param name="value">A value that is not an integer.</param>
-    /// <param name="reason">The reason that the error gives.</param>
     [Theory]
-    [InlineData("abc", "Invalid integer scalar 'abc'.")]
-    [InlineData("1.5", "Invalid integer scalar '1.5'.")]
-    public void FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation(string value, string reason)
+    [InlineData("abc")]
+    [InlineData("1.5")]
+    [InlineData("0x1F")]
+    [InlineData("1_000")]
+    public void FileAssertConfig_Parse_WrongTypeValue_ThrowsFindingWithLocation(string value)
     {
         // Arrange - 'min' is an integer key; the value is on line 5 at column 14
         var yaml = $"tests:\n  - name: t\n    files:\n      - pattern: a\n        min: {value}\n";
 
         // Act
-        var exception = Assert.ThrowsAny<YamlException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(yaml, "config.yaml"));
 
         // Assert
-        AssertYamlError(exception, reason, 5, 14);
+        Assert.StartsWith(
+            "Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

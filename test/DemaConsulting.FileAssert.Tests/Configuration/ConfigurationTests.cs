@@ -1265,20 +1265,20 @@ public class ConfigurationTests
         var deep = new string('[', 100);
 
         // Act
-        var booleanError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(boolean, "c.yaml"));
+        var booleanError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(boolean, "c.yaml"));
         var tagError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(tag, "c.yaml"));
         var duplicateError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(duplicate, "c.yaml"));
         var documentsError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(documents, "c.yaml"));
-        var numberError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(number, "c.yaml"));
+        var numberError = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfig.Parse(number, "c.yaml"));
         var deepError = Assert.ThrowsAny<SharpYaml.YamlException>(() => FileAssertConfig.Parse(deep, "c.yaml"));
 
         // Assert - each error names its cause and gives a position
-        Assert.Equal("Invalid boolean scalar 'yes'. (line 6, column 19)", Program.DescribeError(booleanError));
+        Assert.StartsWith("Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false", booleanError.Message, StringComparison.Ordinal);
         Assert.Contains("Unknown tag '!custom'", tagError.Message, StringComparison.Ordinal);
         Assert.Contains("(line 5, column 19)", tagError.Message, StringComparison.Ordinal);
         Assert.Equal("Duplicate key pattern (line 5, column 9)", Program.DescribeError(duplicateError));
         Assert.Equal("The configuration holds more than one YAML document (line 5, column 1)", Program.DescribeError(documentsError));
-        Assert.Equal("Invalid integer scalar 'five'. (line 5, column 14)", Program.DescribeError(numberError));
+        Assert.StartsWith("Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer", numberError.Message, StringComparison.Ordinal);
         Assert.Contains("maximum nesting depth of 64", Program.DescribeError(deepError), StringComparison.Ordinal);
     }
 

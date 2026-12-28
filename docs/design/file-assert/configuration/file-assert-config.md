@@ -44,7 +44,10 @@ is not subject to the content limits: it is written by the user, not read from t
    beyond 100,000 nodes) and throws one `ConfigurationFindingsException` (an `InvalidOperationException`, whose
    `Findings` hold the lines separately) whose message lists every problem of the walk in
    document order, one line each (at most 20, then `... and N more`): an unknown
-   tag (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), an unknown key
+   tag (`Unknown tag '<tag>' in <path> (line N, column N) - remove the tag`), a Core tag that does not match its value
+   (`The tag '<tag>' in <path> (line N, column N) does not match the value ...`), a number or flag that is not a plain
+   Core value (`Value of '<key>' in <path> (line N, column N) must be a plain decimal integer` or `... plain true or
+   false`), an unknown key
    (`Unknown key '<key>' in <path> (line N, column N)`, with a suggestion when a known key is close and the advice
    `- remove it or turn it into a comment` when none is), or a section, key,
    or list item written with nothing in it (`Empty section '<key>' in <path> ...`,
@@ -229,8 +232,9 @@ serialization.
 | Configuration file does not exist | `FileNotFoundException` (path escaped, bounded) to `Program`. |
 | Invalid YAML in configuration file | `YamlException` propagated to `Program.Main` (`Error:`, exit 1). |
 | Repeated key, second document, nesting or alias limit | `YamlException` from `YamlLoader` (`Error:`, exit 1). |
-| Value of the wrong type (`yes` for a boolean) | `YamlException` from the typed deserialization, with position. |
-| Unknown tag anywhere in the file | `ConfigurationFindingsException`; one line of the list. |
+| Value of the wrong shape (a scalar for a list) | `YamlException` from the typed deserialization, with position. |
+| Number or flag not a plain Core value (`yes`, `0x10`, quoted) | `ConfigurationFindingsException`; one line. |
+| Unknown tag, or Core tag not matching its value | `ConfigurationFindingsException`; one line of the list. |
 | Unknown key anywhere in the file | `ConfigurationFindingsException`; one line of the list. |
 | Empty section, key, item, or value; bad test name; blank description | `ConfigurationFindingsException`; one line. |
 | No `tests` key, empty list, or empty file | `InvalidOperationException` from `Parse` (`Error:`, exit 1). |

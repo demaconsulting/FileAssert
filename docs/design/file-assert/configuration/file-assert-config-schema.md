@@ -8,7 +8,8 @@ The `FileAssertConfigSchema` class checks a YAML configuration document against 
 schema before the document is deserialized. It makes three kinds of mistake an error, each with the path
 and position of the offending node: a key that the tool does not know (with a suggestion, or with advice on what to do
 with it), so that a misspelled optional key cannot silently drop a check, a tag that the YAML 1.2 Core schema does not
-know, so that a
+know or that does not match the value it is written on, a number or flag that is not written plain in its Core
+spelling, so that a
 value is never read as something other than what was written, and a section, key, or list item that is written
 with nothing in it, so that a check that is present in the file but empty cannot silently pass. It collects every
 problem of the walk, so one run reports all of them (up to a cap, then a count).
@@ -48,6 +49,8 @@ Unknown key 'mincount' in tests[0].files[0] (line 7, column 9) - remove it or tu
 Unknown key 'teests' at the top level (line 10, column 1) - did you mean 'tests'?
 Unknown key '<non-scalar key>' in tests[0] (line 4, column 5) - remove it or turn it into a comment
 Unknown tag '!custom' in tests[0].files[0] (line 6, column 19) - remove the tag
+The tag 'tag:yaml.org,2002:int' in tests[0].files[0].pattern (line 4, column 18) does not match the value - a tag never converts a value; remove the tag or write a value of that type
+Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer, such as 3 - YAML 1.2 reads no quoted, tagged, or other spelling (such as yes, 0x10, or 1_000)
 Empty section 'text' in tests[0].files[0] (line 5, column 9) - it would check nothing; add a check or remove it
 Key 'min-size' in tests[0].files[0] has no value (line 5, column 9) - give it a value or remove it
 Empty item in tests[0].files[0].text[1] (line 7, column 12) - add a check or remove it
@@ -124,11 +127,17 @@ be whole findings.
 2. Returns when the loader returns `null` (empty or comment-only text). A root that is not a mapping is
    not walked either. The deserializer that runs afterwards decides what such a file means.
 3. Runs the tag scan over the text (see *Tags*), which reports every unsupported tag of the document to the collector,
-   then walks the first document depth-first with `(node, schema type, path)`. The walk has no tag logic of its own:
+   then walks the first document depth-first with `(node, schema type, path)`. The walk reports no tag finding of its
+   own (a tag on a typed value only makes the value not plain, see below):
    - A sequence node for a `List<T>` property: each item is walked as `T` with the path `{path}[{index}]`.
      Before an item is walked, a null scalar item of any list (a list of schema classes or of plain strings
      such as `tags`), and an empty mapping item of a list of schema classes, is reported as an empty item and not
      walked further.
+   - A scalar that is the value of a `bool?`, `int?`, or `long?` property: it must be plain (a quoted scalar is text),
+     carry no tag or only the matching `!!bool` or `!!int`, and be exactly `[-+]?[0-9]+` or one of the six Core
+     booleans; otherwise `Value of '<key>' in <path> (line L, column C) must be a plain decimal integer` (or
+     `plain true or false`) is reported at the value. The text is matched with a pattern, never with `TryParse`, so
+     `yes`, `0x10`, `0o7`, `1_000`, `1:30`, and `3.0` are not numbers or flags.
    - A mapping node for a schema class: the schema of the mapping is built by reflection as the properties of the class
      that carry a `[JsonPropertyName("...")]`, in declaration order. The pairs are enumerated, never looked up, in
      document order. A key that is not a scalar, or whose text is not a property name, is unknown and its value is not
@@ -193,7 +202,16 @@ a key is named by its mapping (`in {path}`), a value by its key (`in {path}.{key
 (`in {path}[{n}]`), and the children of a key that is a collection are under the segment `<non-scalar key>`. Each
 unsupported tag goes straight to the capped `FindingCollector`, so the memory of a file with any number of tags is
 bounded. The message is the unknown-tag form above, with the tag escaped and cut to `MaxSuggestKeyLength` characters.
-The schema walk has no tag logic, so no tag is reported twice.
+The schema walk reports no tag of its own, so no tag is reported twice.
+
+A tag of the Core schema must also fit the node it is written on, so that a tag never converts a value. The scan tests
+the text of a scalar against the Core schema patterns of its tag: `!!null` fits empty text, `~`, `null`, `Null`, and
+`NULL`; `!!bool` fits the six spellings `true`, `True`, `TRUE`, `false`, `False`, `FALSE`; `!!int` fits `[-+]?[0-9]+`,
+`0o[0-7]+`, and `0x[0-9a-fA-F]+`; `!!float` fits the Core float forms (`.inf` and `.nan` included); `!!str` fits any
+scalar. `!!seq` fits only a sequence and `!!map` only a mapping. A tag that does not fit is reported as
+`The tag '<tag>' in <path> (line L, column C) does not match the value - ...` at the node, and `!!int abc`,
+`!!bool yes`, `!!int 1_000`, `!!null x`, and `!!seq` on a mapping are examples. The tag is the resolved form
+(`tag:yaml.org,2002:int`), as in the unknown-tag form.
 
 ##### Single-Line Values
 
@@ -308,6 +326,9 @@ The class has no instance data.
 | Nesting beyond 64 levels, alias expansion beyond 100,000 nodes | `YamlException` with the reason and position. |
 | An alias with no anchor, or a collection that contains itself | `YamlException` from `YamlLoader`, with position. |
 | A tag other than the seven Core schema tags | A line `Unknown tag '<tag>' in <path> ...` in the exception. |
+| A Core tag that does not fit its value (`!!int abc`) | A line `The tag '<tag>' in <path> ... does not match`. |
+| A number or flag that is not a plain Core value | A line `Value of '<key>' in <path> ... must be a plain ...`. |
+| A `<<` merge key | An unknown key; never expanded. |
 | Unknown key longer than `MaxSuggestKeyLength` | No suggestion, so the advice; shows 64 characters and `...`. |
 | Unknown key | A line with the suggestion or the advice in the `InvalidOperationException`. |
 | Tag below an unknown key | A tag line for each, after the line of the key; nothing else below it is checked. |
@@ -331,6 +352,14 @@ The class has no instance data.
   the classes that the deserializer fills. A unit test checks that every property has a name.
 - **Unknown tags are refused here**: The library accepts any tag, so the schema walk is the only place that can tell the
   author that a tag is not understood; the seven Core tags stay valid so that `!!null` keeps marking an empty value.
+- **A Core tag must fit its node**: `TagScan` tests the text of a tagged scalar against the Core schema patterns of its
+  tag (null: empty, `~`, `null`, `Null`, `NULL`; bool: the six spellings; int: decimal, `0o`, or `0x`; float: the Core
+  float forms) and a collection against `!!seq` or `!!map`; `!!str` fits any scalar. A tag therefore never converts a
+  value, and `!!null x` is no longer an empty value.
+- **Typed keys are matched exactly**: The walk reads a `bool?`, `int?`, or `long?` property only as a plain scalar
+  with no tag or the matching `!!bool` or `!!int` tag, whose text is `[-+]?[0-9]+` or one of the six Core booleans. It
+  does not use `TryParse`, so `0x10`, `0o7`, `1_000`, `yes`, a quoted value, and `!!str true` are findings at the value
+  before the strict deserializer, which would have read some of them, runs.
 - **Full path in the message**: The path starts at the document root, so the message locates the key
   without the reader counting indentation.
 - **All problems, capped**: A file that is wrong in several places should show all of them in one run, so the user does

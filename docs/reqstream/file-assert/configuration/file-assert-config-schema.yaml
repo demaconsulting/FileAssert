@@ -315,6 +315,44 @@ sections:
                   - FileAssertConfigSchema_Validate_TagsEverywhere_EachReportedOnceInDocumentOrder
                   - FileAssertConfigSchema_Validate_ManyTags_ListsFirstTwentyAndCountsTheRest
 
+              - id: FileAssert-FileAssertConfigSchema-TagNotMatchingValue
+                title: |
+                  The FileAssertConfigSchema class shall report a Core schema tag that does not match the value
+                  it is written on (!!int on text that is not a Core integer, !!bool on text that is not one of
+                  the six Core booleans, !!float, !!null on text that is not a Core null, !!seq on a mapping or
+                  a scalar, !!map on a sequence or a scalar) as 'The tag ... does not match the value' with its
+                  path, line, and column, and shall accept a Core tag on a value that fits it.
+                justification: |
+                  A tag never converts a value in YAML 1.2 with the Core schema. A tag such as !!int on plain
+                  text, or !!null on a word, would otherwise be accepted and its text read as something the
+                  author did not write.
+                children:
+                  - FileAssert-OTS-SharpYaml-DocumentModel
+                tests:
+                  - FileAssertConfigSchema_Validate_CoreTagNotMatchingValue_ThrowsWithPathLineAndColumn
+                  - FileAssertConfigSchema_Validate_CoreTagMatchingValue_IsAccepted
+                  - FileAssertConfigSchema_Validate_NullTagOnText_ReportsOnlyTheMismatch
+                  - FileAssertConfigSchema_Validate_StrTagOnNullSpelling_IsText
+                  - FileAssertConfigSchema_Validate_CoreTags_AreAccepted
+
+              - id: FileAssert-FileAssertConfigSchema-TypedValues
+                title: |
+                  The FileAssertConfigSchema class shall read the value of a number or flag key only when it is
+                  written plain, with no tag or the matching !!int or !!bool tag, and is exactly a decimal
+                  integer with an optional sign or one of the six Core schema booleans, shall report any other
+                  spelling (a quoted value, yes, 0x10, 0o7, 1_000, 1:30, 3.0, !!str true) with its key, path,
+                  line, and column of the value, and shall report a merge key (<<) as an unknown key.
+                justification: |
+                  The deserializer reads a quoted, tagged, hexadecimal, octal, or underscored value as a number
+                  or a boolean, which YAML 1.2 does not do. The configuration is matched against the Core schema
+                  exactly, without TryParse, so that the value that was reviewed is the value that is used.
+                children:
+                  - FileAssert-OTS-SharpYaml-TypedDeserialization
+                tests:
+                  - FileAssertConfigSchema_Validate_TypedValueNotCore_ThrowsWithPositionOfValue
+                  - FileAssertConfigSchema_Validate_TypedValueCore_IsAccepted
+                  - FileAssertConfigSchema_Validate_MergeKey_IsReportedAsUnknownKey
+
               - id: FileAssert-FileAssertConfigSchema-DuplicateKeys
                 title: |
                   The FileAssertConfigSchema class shall report a key that a mapping of the configuration

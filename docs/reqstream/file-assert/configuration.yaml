@@ -178,9 +178,9 @@ sections:
           - id: FileAssert-Configuration-Yaml12
             title: |
               The Configuration subsystem shall read the configuration file as YAML 1.2 (Core schema) and
-              reject, when the file is loaded, a value of the wrong type (yes for a boolean, a word for a
-              number), a tag that the schema does not know, a key that a mapping repeats, and a second
-              document, each with its reason and its line and column.
+              reject, when the file is loaded, a value of the wrong type (yes for a boolean, a word, 0x1F, or 1_000 for a
+              number), a tag that the schema does not know or that does not match its value, a key that a mapping
+              repeats, and a second document, each with its reason and its line and column.
             justification: |
               The meaning of a configuration must not depend on the YAML version of the reader: yes, no, on, and
               off are text in YAML 1.2, a leading zero does not make an integer octal, and a tag, a repeated
@@ -191,6 +191,8 @@ sections:
               - FileAssert-FileAssertConfig-Yaml12Structure
               - FileAssert-FileAssertConfig-UndecodableBytes
               - FileAssert-FileAssertConfigSchema-UnknownTags
+              - FileAssert-FileAssertConfigSchema-TagNotMatchingValue
+              - FileAssert-FileAssertConfigSchema-TypedValues
               - FileAssert-FileAssertConfigSchema-DuplicateKeys
               - FileAssert-FileAssertConfigSchema-SingleDocument
             tests:

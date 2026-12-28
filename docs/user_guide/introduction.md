@@ -544,10 +544,16 @@ count that is the same as before, never a silent change of meaning.
 | Written | Earlier versions (YAML 1.1) | Now (YAML 1.2) |
 | ------- | --------------------------- | -------------- |
 | `tagged: yes` (or `no`, `on`, `off`, `y`, `n`) | A boolean | An error; write `true` or `false` |
-| `min: 010` | Octal 8 | The decimal number 10 (`0o17` is octal) |
+| `min: 010` | Octal 8 | The decimal number 10 |
 | `min: abc` or `min: 1.5` | A type error | An error that names the value |
+| `min: 0x1F`, `0o17`, or `1_000` | A number | An error: a number is plain decimal digits |
+| `tagged: 'true'` or `min: "3"` (quoted) | A boolean or a number | An error: write it plain |
+| `tagged: !!str true` or `min: !!str 3` | A boolean or a number | An error: a tag never converts a value |
+| `tagged: TRUE`, `min: +3`, `min: !!int 3` | A boolean or a number | Accepted: plain, with no tag or the matching one |
+| A tag such as `!custom` or `!!timestamp` | An error | An error that names the tag |
+| A tag that does not fit: `!!int abc`, `!!null x` | The tag was ignored | An error at the tagged node |
+| `<<: *a` (a merge key) | Expanded | An unknown key, never expanded |
 | `*a: value` as a key | The alias `a`, then a colon | The alias named `a:`; write `*a : value` |
-| A tag such as `!custom` in the configuration | An error | An error that names the tag |
 | A second document after `---` in the configuration | An error | An error at the second document |
 | A NUL or other control character in a YAML file | Accepted | The file fails to parse |
 | Nesting over 64 levels, or over 100,000 alias nodes | The limit of the parser | An error (see *Fixed Limits*) |
@@ -555,17 +561,21 @@ count that is the same as before, never a silent change of meaning.
 The errors name the problem and its position, for example:
 
 ```text
-Error: Invalid boolean scalar 'yes'. (line 6, column 19)
-Error: Invalid integer scalar 'abc'. (line 5, column 14)
+Error: Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false - YAML 1.2 reads no quoted, tagged, or other spelling (such as yes, 0x10, or 1_000)
+Error: Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer, such as 3 - YAML 1.2 reads no quoted, tagged, or other spelling (such as yes, 0x10, or 1_000)
 Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag
+Error: The tag 'tag:yaml.org,2002:int' in tests[0].files[0].pattern (line 4, column 18) does not match the value - a tag never converts a value; remove the tag or write a value of that type
 Error: The configuration holds more than one YAML document (line 5, column 1)
 ```
 
 What stays the same:
 
-- The tags of the YAML 1.2 Core schema (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`) are
-  accepted in the configuration, and `!!null` still makes an empty value. In a file that a `yaml:` block checks a tag
-  is data: a tagged node counts like an untagged one, and `yes` and `no` are ordinary text.
+- The tags of the YAML 1.2 Core schema (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`) are accepted
+  in the configuration when they match the value they are written on (`!!int 5`, `!!str 5`, `!!seq` on a list), and
+  `!!null` still makes an empty value. A number or flag key (`min`, `max`, `count`, `min-size`, `max-size`, `pdfua`,
+  `tagged`, `valid`, and the other `true` or `false` keys) is read only as plain decimal digits or one of `true`,
+  `True`, `TRUE`, `false`, `False`, `FALSE`, with no tag or the matching `!!int` or `!!bool` tag. In a file that a
+  `yaml:` block checks a tag is data: a tagged node counts like an untagged one, and `yes` and `no` are ordinary text.
 - A key that a mapping repeats is an error with its position: `Error: Duplicate key name (line 3, column 5)` in the
   configuration, and in a YAML file under test `could not be parsed as a YAML document: Duplicate key a (line 3,
   column 1)`. A repeated key in any document of a file with several documents fails the file, not only one in the
@@ -719,14 +729,19 @@ check. The tool prints `Error: ...` and exits with code 1 for each of these:
   Names are case-sensitive; the suggestion ignores case and reads `_` as `-`.
   A key that is written for another tool is an unknown key: remove it or turn it into a comment. A test accepts
   a `description` (see *Test Descriptions*), but a file entry or any other block does not. YAML merge keys (`<<`)
-  are not supported.
-- **An unknown tag, or a key that is written twice.** A YAML tag that is not one of the seven tags of YAML 1.2
-  (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`) would be ignored and the value read as plain
-  text, and the first of two equal keys in a mapping would be lost, so both are errors with their position (see
+  are never expanded: `<<` is reported as an unknown key.
+- **An unknown tag, a tag that does not match its value, a number or flag that is not written plain, or a key that
+  is written twice.** A YAML tag that is not one of the seven tags of YAML 1.2 (`!!str`, `!!int`, `!!float`, `!!bool`,
+  `!!null`, `!!seq`, `!!map`) would be ignored and the value read as plain text; a Core tag on a value that is not of
+  that type (`!!int abc`, `!!bool yes`, `!!null x`, `!!seq` on a mapping) would convert or hide the value; a number
+  or flag key written with another spelling (`0x1F`, `1_000`, `yes`), quoted, or with another tag (`!!str true`) is
+  not YAML 1.2; and the first of two equal keys in a mapping would be lost. All are errors with their position (see
   *YAML Version*):
 
   ```text
   Error: Unknown tag '!custom' in tests[0].name (line 2, column 11) - remove the tag
+  Error: The tag 'tag:yaml.org,2002:int' in tests[0].files[0].pattern (line 4, column 18) does not match the value - a tag never converts a value; remove the tag or write a value of that type
+  Error: Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer, such as 3 - YAML 1.2 reads no quoted, tagged, or other spelling (such as yes, 0x10, or 1_000)
   Error: Duplicate key name (line 3, column 5)
   ```
 
@@ -1135,7 +1150,7 @@ position, so the table is a checklist and the messages are the guide.
 | `pdf` block with only `password` | Accepted | Error | Add a `pdf` check |
 | Repeated key in a mapping | Accepted | Error | Remove the repeat |
 | Test name with a line break | Accepted | Error | Write the name on one line |
-| YAML 1.2 scalars | YAML 1.1 | `yes` is text | Write `true`, `false`, `0o17` |
+| YAML 1.2 scalars | YAML 1.1 | `yes` is text | Write `true`, `false`, plain decimal digits |
 | Glob `?`, `[`, errors, case, order | Different | Changed | See *Glob Patterns* |
 | PDF body text | PdfPig text | Reading order | Check `pdf.text` rules |
 | Input limits | None fixed | Fixed | Stay within *Fixed Limits* |
@@ -1166,7 +1181,8 @@ message; they are errors now with a path and a position, so a configuration that
 
 - **YAML 1.2.** The configuration and the files of a `yaml:` block are read as YAML 1.2 (the Core schema). `yes`, `no`,
   `on`, and `off` are text and not booleans, a number with a leading zero such as `010` is decimal 10 and not octal 8,
-  and a value of the wrong type names the value. See *YAML Version*.
+  a number or flag key accepts only the plain Core spelling (not `0x1F`, `0o17`, `1_000`, or a quoted or tagged
+  value), a tag must match its value, and a value of the wrong type names the value. See *YAML Version*.
 - **Glob patterns.** `?` and `[...]` are wildcards and classes, so a name that contained one needs `[?]` or `[[]`.
   `**` is allowed only as a whole segment, a malformed pattern, a drive prefix, and a UNC form are errors on every
   operating system, case is ignored everywhere, and the matched files are checked in ordinal order. An invalid

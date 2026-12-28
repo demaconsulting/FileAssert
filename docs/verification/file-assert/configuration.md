@@ -363,10 +363,12 @@ the key is not echoed whole.
 `yes`, a `min-size` written with the tag `!custom`, a file entry that repeats `pattern`, a second YAML document after
 a `---` marker, `min` written as the word `five`, and 100 nested flow sequences.
 
-**Expected**: Each call throws with its reason and position: `Invalid boolean scalar 'yes'. (line 6, column 19)`;
-`Unknown tag '!custom'` at line 5, column 19; `Duplicate key pattern (line 5, column 9)`;
+**Expected**: Each call throws with its reason and position:
+`Value of 'tagged' in tests[0].files[0].pdf (line 6, column 19) must be plain true or false`; `Unknown tag '!custom'` at
+line 5, column 19; `Duplicate key pattern (line 5, column 9)`;
 `The configuration holds more than one YAML document (line 5, column 1)`;
-`Invalid integer scalar 'five'. (line 5, column 14)`; and `maximum nesting depth of 64`.
+`Value of 'min' in tests[0].files[0] (line 5, column 14) must be a plain decimal integer`; and
+`maximum nesting depth of 64`.
 
 #### Configuration_EveryEntryPoint_UnsafeYaml_IsRefused
 

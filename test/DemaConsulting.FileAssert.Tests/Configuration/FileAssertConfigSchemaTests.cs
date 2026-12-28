@@ -520,7 +520,7 @@ public class FileAssertConfigSchemaTests
     [InlineData("count: null", "count", "tests[0].files[0]", 5, 9)]
     [InlineData("min: Null", "min", "tests[0].files[0]", 5, 9)]
     [InlineData("max: NULL", "max", "tests[0].files[0]", 5, 9)]
-    [InlineData("min-size: !!null x", "min-size", "tests[0].files[0]", 5, 9)]
+    [InlineData("min-size: !!null ~", "min-size", "tests[0].files[0]", 5, 9)]
     [InlineData("pdf:\n  tagged:", "tagged", "tests[0].files[0].pdf", 6, 11)]
     [InlineData("pdf:\n  password: ~", "password", "tests[0].files[0].pdf", 6, 11)]
     [InlineData("pdf:\n  pages:\n    min:", "min", "tests[0].files[0].pdf.pages", 7, 13)]
@@ -685,7 +685,7 @@ public class FileAssertConfigSchemaTests
     [InlineData("tags: [~]", "tests[0].tags[0]", 3)]
     [InlineData("tags: [Null]", "tests[0].tags[0]", 3)]
     [InlineData("tags: [NULL]", "tests[0].tags[0]", 3)]
-    [InlineData("tags: [!!null x]", "tests[0].tags[0]", 3)]
+    [InlineData("tags: [!!null ~]", "tests[0].tags[0]", 3)]
     [InlineData("tags: [a, ~]", "tests[0].tags[1]", 3)]
     [InlineData("tags: [a, b, null]", "tests[0].tags[2]", 3)]
     [InlineData("tags:\n      - a\n      -", "tests[0].tags[1]", 5)]
@@ -1529,6 +1529,156 @@ public class FileAssertConfigSchemaTests
         // Assert - the message names the tag, its path, and its position, and gives the way out
         Assert.StartsWith(expected, exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(" - remove the tag", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a Core tag that does not match the value it is written on is reported with its path and the
+    ///     line and column where it is written, so that a tag never converts a value.
+    /// </summary>
+    /// <param name="yaml">A configuration with one Core tag that does not fit its node.</param>
+    /// <param name="expected">The start of the message that is expected.</param>
+    [Theory]
+    [InlineData("tests:\n  - name: x\n    files:\n      - pattern: !!int abc\n", "The tag 'tag:yaml.org,2002:int' in tests[0].files[0].pattern (line 4, column 18) does not match the value")]
+    [InlineData("tests:\n  - name: x\n    files:\n      - pattern: a\n        pdf:\n          tagged: !!bool yes\n", "The tag 'tag:yaml.org,2002:bool' in tests[0].files[0].pdf.tagged (line 6, column 19) does not match the value")]
+    [InlineData("tests:\n  - name: !!int 1_000\n", "The tag 'tag:yaml.org,2002:int' in tests[0].name (line 2, column 11) does not match the value")]
+    [InlineData("tests:\n  - name: !!null x\n", "The tag 'tag:yaml.org,2002:null' in tests[0].name (line 2, column 11) does not match the value")]
+    [InlineData("tests:\n  - name: !!float abc\n", "The tag 'tag:yaml.org,2002:float' in tests[0].name (line 2, column 11) does not match the value")]
+    [InlineData("tests:\n  - name: x\n    files: !!map\n      - pattern: a\n", "The tag 'tag:yaml.org,2002:map' in tests[0].files (line 3, column 12) does not match the value")]
+    [InlineData("tests: !!seq\n  name: x\n", "The tag 'tag:yaml.org,2002:seq' in tests (line 1, column 8) does not match the value")]
+    [InlineData("tests:\n  - !!seq\n    name: x\n", "The tag 'tag:yaml.org,2002:seq' in tests[0] (line 2, column 5) does not match the value")]
+    [InlineData("tests:\n  - name: !!seq x\n", "The tag 'tag:yaml.org,2002:seq' in tests[0].name (line 2, column 11) does not match the value")]
+    public void FileAssertConfigSchema_Validate_CoreTagNotMatchingValue_ThrowsWithPathLineAndColumn(string yaml, string expected)
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert - the message names the tag, its path, and its position
+        Assert.Contains(exception.Findings, finding => finding.StartsWith(expected, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that a <c>!!null</c> tag on text that is not a Core null is reported once, as a mismatch, and does
+    ///     not also turn the text into an empty value.
+    /// </summary>
+    /// <param name="value">The text written after the tag.</param>
+    [Theory]
+    [InlineData("x")]
+    [InlineData("5")]
+    public void FileAssertConfigSchema_Validate_NullTagOnText_ReportsOnlyTheMismatch(string value)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: !!null {value}\n    files:\n      - pattern: a\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert
+        var finding = Assert.Single(exception.Findings);
+        Assert.StartsWith("The tag 'tag:yaml.org,2002:null' in tests[0].name (line 2, column 11) does not match the value", finding, StringComparison.Ordinal);
+    }
+    /// <summary>
+    ///     Verifies that a plain null spelling under an explicit <c>!!str</c> tag is text, not an empty value.
+    /// </summary>
+    /// <param name="value">A spelling of null.</param>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("~")]
+    public void FileAssertConfigSchema_Validate_StrTagOnNullSpelling_IsText(string value)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: x\n    files:\n      - pattern: !!str {value}\n";
+
+        // Act and Assert - no finding, and the pattern keeps the written text
+        FileAssertConfigSchema.Validate(yaml);
+        Assert.Equal(value, FileAssertConfig.LoadData(yaml).Tests![0].Files![0].Pattern);
+    }
+
+    /// <summary>
+    ///     Verifies that Core tags that fit their value are accepted and that the value keeps the text as written.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_CoreTagMatchingValue_IsAccepted()
+    {
+        // Act and Assert - no finding for a matching tag on a scalar, a sequence, a mapping, or a key
+        FileAssertConfigSchema.Validate(
+            "tests: !!seq\n  - !!map\n    !!str name: !!str x\n    files:\n      - pattern: !!int 5\n        min: !!int 1\n");
+    }
+
+    /// <summary>
+    ///     Verifies that a number or a flag that is not written plain in the Core spelling is reported at the line and
+    ///     column of the value: another number format, a quoted or tagged value, a YAML 1.1 flag, and a float.
+    /// </summary>
+    /// <param name="field">The key and value written under a file entry.</param>
+    /// <param name="column">The column where the value starts.</param>
+    /// <param name="expected">The start of the part of the message after the position.</param>
+    [Theory]
+    [InlineData("min: 0x10", 14, "must be a plain decimal integer")]
+    [InlineData("min: 0o10", 14, "must be a plain decimal integer")]
+    [InlineData("min: 1_000", 14, "must be a plain decimal integer")]
+    [InlineData("min: 1:30", 14, "must be a plain decimal integer")]
+    [InlineData("min: 3.0", 14, "must be a plain decimal integer")]
+    [InlineData("min: '3'", 14, "must be a plain decimal integer")]
+    [InlineData("min: !!str 3", 14, "must be a plain decimal integer")]
+    [InlineData("min: !!float 3", 14, "must be a plain decimal integer")]
+    [InlineData("max-size: !!int 0x10", 19, "must be a plain decimal integer")]
+    [InlineData("pdf:\n          tagged: yes", 19, "must be plain true or false")]
+    [InlineData("pdf:\n          tagged: on", 19, "must be plain true or false")]
+    [InlineData("pdf:\n          tagged: 'true'", 19, "must be plain true or false")]
+    [InlineData("pdf:\n          tagged: !!str true", 19, "must be plain true or false")]
+    [InlineData("pdf:\n          tagged: tRuE", 19, "must be plain true or false")]
+    public void FileAssertConfigSchema_Validate_TypedValueNotCore_ThrowsWithPositionOfValue(
+        string field, int column, string expected)
+    {
+        // Arrange
+        var line = field.Contains('\n') ? 6 : 5;
+        var yaml = $"tests:\n  - name: x\n    files:\n      - pattern: a\n        {field}\n";
+
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(yaml));
+
+        // Assert
+        var finding = Assert.Single(exception.Findings);
+        Assert.Contains($"(line {line}, column {column}) {expected}", finding, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a number or a flag written plain in the Core spelling is accepted, also with the matching tag,
+    ///     and that <c>010</c> is the decimal number ten.
+    /// </summary>
+    /// <param name="field">The key and value written under a file entry.</param>
+    [Theory]
+    [InlineData("min: 3")]
+    [InlineData("min: +3")]
+    [InlineData("min: -3")]
+    [InlineData("min: 010")]
+    [InlineData("min: !!int 3")]
+    [InlineData("pdf:\n          tagged: true")]
+    [InlineData("pdf:\n          tagged: True")]
+    [InlineData("pdf:\n          tagged: FALSE")]
+    [InlineData("pdf:\n          tagged: !!bool false")]
+    public void FileAssertConfigSchema_Validate_TypedValueCore_IsAccepted(string field)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: x\n    files:\n      - pattern: a\n        {field}\n";
+
+        // Act and Assert
+        FileAssertConfigSchema.Validate(yaml);
+        Assert.NotNull(FileAssertConfig.LoadData(yaml));
+    }
+
+    /// <summary>
+    ///     Verifies that the merge key is not expanded: it is an unknown key, never silently ignored.
+    /// </summary>
+    [Fact]
+    public void FileAssertConfigSchema_Validate_MergeKey_IsReportedAsUnknownKey()
+    {
+        // Act
+        var exception = Assert.Throws<ConfigurationFindingsException>(() => FileAssertConfigSchema.Validate(
+            "tests:\n  - name: x\n    files:\n      - pattern: a\n        <<: {min: 1}\n"));
+
+        // Assert
+        var finding = Assert.Single(exception.Findings);
+        Assert.StartsWith("Unknown key '<<' in tests[0].files[0] (line 5, column 9)", finding, StringComparison.Ordinal);
     }
 
     /// <summary>

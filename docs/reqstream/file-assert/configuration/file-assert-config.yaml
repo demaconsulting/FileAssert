@@ -99,8 +99,9 @@ sections:
                 title: |
                   The FileAssertConfig class shall read the typed values of a configuration by the YAML 1.2 Core
                   schema, accepting true, True, and TRUE and false spellings as booleans and a decimal integer
-                  with a leading zero as that decimal number, and shall throw a YamlException with a reason and
-                  a position for a boolean spelled yes, no, on, or off and for a value of the wrong type.
+                  with a leading zero as that decimal number, and shall report, with a reason and a position, a
+                  boolean spelled yes, no, on, or off, a number that is not plain decimal digits (0x1F, 0o17,
+                  1_000), and a number or boolean that is quoted or tagged other than !!int or !!bool.
                 justification: |
                   A tool that reads yes as true and 010 as eight reads a different file than the one the author
                   reviewed, and the difference is invisible in a pull request. Following the Core schema makes
@@ -110,10 +111,10 @@ sections:
                 children:
                   - FileAssert-OTS-SharpYaml-TypedDeserialization
                 tests:
-                  - FileAssertConfig_Parse_BooleanSpelledYes_ThrowsYamlExceptionWithLocation
+                  - FileAssertConfig_Parse_BooleanSpelledYes_ThrowsFindingWithLocation
                   - FileAssertConfig_Parse_BooleanTrueSpellings_AreAccepted
                   - FileAssertConfig_LoadData_LeadingZeroInteger_IsDecimal
-                  - FileAssertConfig_Parse_WrongTypeValue_ThrowsYamlExceptionWithLocation
+                  - FileAssertConfig_Parse_WrongTypeValue_ThrowsFindingWithLocation
                   - FileAssertConfig_ReadFromFile_WrongShape_ThrowsYamlException
 
               - id: FileAssert-FileAssertConfig-Yaml12Structure

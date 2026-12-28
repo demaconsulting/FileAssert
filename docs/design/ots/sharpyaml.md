@@ -77,14 +77,16 @@ The behaviors of the library that this design relies on are the following.
   keeps the position of its anchor. `YamlLoader.PositionOf` and `YamlLoader.Describe` convert to the one-based
   position of every message.
 - **Tags.** An unknown tag (`!custom`, a verbatim tag, `!!binary`) is accepted silently and exposed on the node. The
-  configuration schema check rejects every tag except the seven of the YAML 1.2 Core schema; for a file under test a
-  tag is data and does not change a count.
-- **Typed configuration.** `FileAssertConfig.LoadData` (after the schema check) calls
+  configuration schema check rejects every tag except the seven of the YAML 1.2 Core schema, and a Core tag that does
+  not match its value (`!!int abc`); for a file under test a tag is data and does not change a count.
+- **Typed configuration.** Before the typed deserializer runs, the schema walk reads every `bool?`, `int?`, and `long?`
+  key itself, as a plain Core value with no tag or the matching one, because the deserializer also reads quoted, tagged,
+  hexadecimal, octal, and underscored values. `FileAssertConfig.LoadData` (after the schema check) calls
   `YamlSerializer.Deserialize<FileAssertConfigData>` with
   `UnmappedMemberHandling.Disallow` (the second safety layer; the schema walk reports unknown keys first, with its own
-  messages and suggestions). A value of the wrong type is a `YamlException` with a reason and a position: `yes` for a
-  boolean is `Invalid boolean scalar 'yes'.`, because `yes`, `no`, `on`, and `off` are text in YAML 1.2; a leading zero
-  does not make an integer octal (`010` is 10).
+  messages and suggestions). A value of the wrong shape is a `YamlException` with a reason and a position; `yes` for a
+  boolean never gets here, because `yes`, `no`, `on`, and `off` are text in YAML 1.2 and the walk refuses them at the
+  value; a leading zero does not make an integer octal (`010` is 10).
 - **YAML 1.2 semantics.** The Core schema applies to the configuration and to the files under test: the changes from
   earlier releases (booleans, octal, tags, control characters, `*a:` read as an alias named `a:`, one document per
   configuration, duplicate keys) are listed in the user guide.
