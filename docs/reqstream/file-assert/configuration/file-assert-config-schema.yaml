@@ -332,6 +332,7 @@ sections:
                   - FileAssertConfigSchema_Validate_CoreTagNotMatchingValue_ThrowsWithPathLineAndColumn
                   - FileAssertConfigSchema_Validate_CoreTagMatchingValue_IsAccepted
                   - FileAssertConfigSchema_Validate_NullTagOnText_ReportsOnlyTheMismatch
+                  - FileAssertConfigSchema_Validate_StrTagOnNullSpelling_IsText
                   - FileAssertConfigSchema_Validate_CoreTags_AreAccepted
 
               - id: FileAssert-FileAssertConfigSchema-TypedValues

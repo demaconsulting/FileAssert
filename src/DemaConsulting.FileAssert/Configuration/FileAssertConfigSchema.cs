@@ -640,7 +640,8 @@ internal static class FileAssertConfigSchema
     /// <returns>True when the scalar is a plain null spelling.</returns>
     private static bool IsPlainNullSpelling(YamlValue scalar)
     {
-        if (scalar.Scalar.Style != ScalarStyle.Plain)
+        // An explicit !!str tag makes the text a string (!!str null is the text "null"); !!null is handled by HasNullTag
+        if (scalar.Scalar.Style != ScalarStyle.Plain || scalar.Scalar.Tag == StrTag)
         {
             return false;
         }

@@ -415,6 +415,13 @@ position is that of the tagged node.
 **Expected**: Exactly one finding, the tag mismatch at line 2, column 11; the text is not treated as a null, so there is
 no `has no value` finding.
 
+##### FileAssertConfigSchema_Validate_StrTagOnNullSpelling_IsText
+
+**Scenario**: A pattern is written `!!str null` and `!!str ~`.
+
+**Expected**: No finding, and the loaded pattern is the written text: an explicit tag decides the type, so the plain
+null spelling does not apply.
+
 ##### FileAssertConfigSchema_Validate_CoreTagMatchingValue_IsAccepted
 
 **Scenario**: A configuration whose scalar, sequence, mapping, and key carry the matching tags `!!str`, `!!int`,

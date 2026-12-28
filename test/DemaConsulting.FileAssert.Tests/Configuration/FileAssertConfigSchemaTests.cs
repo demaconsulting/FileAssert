@@ -1577,6 +1577,23 @@ public class FileAssertConfigSchemaTests
         Assert.StartsWith("The tag 'tag:yaml.org,2002:null' in tests[0].name (line 2, column 11) does not match the value", finding, StringComparison.Ordinal);
     }
     /// <summary>
+    ///     Verifies that a plain null spelling under an explicit <c>!!str</c> tag is text, not an empty value.
+    /// </summary>
+    /// <param name="value">A spelling of null.</param>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("~")]
+    public void FileAssertConfigSchema_Validate_StrTagOnNullSpelling_IsText(string value)
+    {
+        // Arrange
+        var yaml = $"tests:\n  - name: x\n    files:\n      - pattern: !!str {value}\n";
+
+        // Act and Assert - no finding, and the pattern keeps the written text
+        FileAssertConfigSchema.Validate(yaml);
+        Assert.Equal(value, FileAssertConfig.LoadData(yaml).Tests![0].Files![0].Pattern);
+    }
+
+    /// <summary>
     ///     Verifies that Core tags that fit their value are accepted and that the value keeps the text as written.
     /// </summary>
     [Fact]
