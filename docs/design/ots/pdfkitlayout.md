@@ -63,9 +63,8 @@ text that was read, because failing or skipping would make documents with a very
 `text-complete` and `hidden-text` checks read the same flag and never treat a truncated page as complete or as free of
 hidden text. The limit itself is not changed.
 
-PdfKit is pre-1.0 and its API can change in any minor release. The package reference pins one exact stable
-version, the same as PdfKit.Core, written as the bracketed range `[x.y.z]` so that no other package can raise it,
-with a comment in the project file. The packages are bumped together.
+PdfKit is pre-1.0 and its API can change in any minor release. The package reference is a plain (minimum) version,
+kept current by Dependabot together with PdfKit.Core and PdfKit.Signing.
 
 ### Pin Tests
 

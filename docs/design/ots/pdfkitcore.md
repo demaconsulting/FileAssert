@@ -68,10 +68,10 @@ read the document, is caught around the assertions and reported as a failure of 
 run continues. PdfKit messages describe the file and never carry the password FileAssert passed to
 it.
 
-PdfKit is pre-1.0 and its API can change in any minor release. The package reference therefore pins
-one exact stable version, written as the bracketed range `[x.y.z]` so that no other package can raise it,
-with a comment in the project file. It is bumped together with PdfKit.Layout and PdfKit.Signing, which
-depend on the same version of PdfKit.Core.
+PdfKit is pre-1.0 and its API can change in any minor release. The package reference is a plain (minimum)
+version, kept current by Dependabot together with PdfKit.Layout and PdfKit.Signing, which depend on the same
+version of PdfKit.Core. An update is accepted on the evidence: the build and the tests, in particular the pin
+tests below.
 
 ### Pin Tests
 

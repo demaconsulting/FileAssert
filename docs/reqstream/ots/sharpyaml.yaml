@@ -8,10 +8,11 @@
 # requirement that several behaviors share keeps its identifier as a grouping node that lists the atomic
 # requirements as children, so the parent requirements that link it stay valid.
 #
-# The version is an exact pin. The test SharpYaml_Assembly_IsTheReviewedVersion in Ots/SharpYamlTests.cs
-# protects that pin (it fails on every version bump so that an upgrade re-runs the pin tests on purpose); it
-# verifies no behavior of the library and is therefore not linked to a requirement. The other pin tests record
-# the behavior FileAssert depends on, so a library upgrade fails them first.
+# The version is a plain (minimum) version that Dependabot keeps current. The test
+# SharpYaml_Assembly_IsTheSharpYamlPackage in Ots/SharpYamlTests.cs checks that the assembly is the SharpYaml
+# package and names no version; it verifies no behavior of the library and is therefore not linked to a
+# requirement. The other pin tests record the behavior FileAssert depends on, so a library update that changes
+# one fails them first.
 
 sections:
   - title: OTS Software Requirements

@@ -145,22 +145,24 @@ public class SharpYamlTests
         string.IsNullOrEmpty(node.Anchor) ? string.Empty : "&" + node.Anchor;
 
     /// <summary>
-    ///     Verifies that the assembly is the version that was reviewed. A different version fails here first, so that
-    ///     an upgrade re-runs the tests below, the documentation, and the fuzz campaigns on purpose. The test
-    ///     protects the exact pin of the package; it is not evidence for a behavior of the library.
+    ///     Verifies that the assembly that the tests (and FileAssert) bind to is the SharpYaml package, with a version
+    ///     stamp. It does not name a version: the behaviors that FileAssert depends on are verified by the tests below,
+    ///     so a SharpYaml update that keeps them passes, and one that changes one fails there. It is not evidence for a
+    ///     behavior of the library.
     /// </summary>
     [Fact]
-    public void SharpYaml_Assembly_IsTheReviewedVersion()
+    public void SharpYaml_Assembly_IsTheSharpYamlPackage()
     {
         // Arrange
         var assembly = typeof(YamlSerializer).Assembly;
 
         // Act
+        var name = assembly.GetName().Name;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
         // Assert
-        Assert.NotNull(version);
-        Assert.StartsWith("3.19.1", version, StringComparison.Ordinal);
+        Assert.Equal("SharpYaml", name);
+        Assert.False(string.IsNullOrWhiteSpace(version));
     }
 
     /// <summary>

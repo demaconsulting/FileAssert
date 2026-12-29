@@ -116,9 +116,8 @@ password is that of PdfKit.Core. The signing requirement exists because the test
 is test-fixture use only and is reached through the signature checks, whose justification does not drive
 signing.
 
-PdfKit is pre-1.0 and its API can change in any minor release. The package reference pins one exact stable
-version, the same as PdfKit.Core and PdfKit.Layout, written as the bracketed range `[x.y.z]` so that no other
-package can raise it, with a comment in the project file. The three packages are bumped together.
+PdfKit is pre-1.0 and its API can change in any minor release. The package reference is a plain (minimum) version,
+kept current by Dependabot together with PdfKit.Core and PdfKit.Layout.
 
 ### Licensing
 

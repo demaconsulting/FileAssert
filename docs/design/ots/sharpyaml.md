@@ -30,10 +30,10 @@ into the tool and ships in its package, so it is classified as a runtime OTS sof
 
 ### Integration Pattern
 
-SharpYaml is an exact-pin NuGet package reference of the main `DemaConsulting.FileAssert` project. Every YAML text that
-FileAssert reads (a file under test, and the configuration) is first loaded by the `YamlLoader` unit, which applies the
-fixed limits and every safety rule. Every `YamlSerializerOptions` instance comes from `YamlLoader.CreateOptions`, so no
-other unit states a limit of its own. Only two kinds of call reach the library:
+SharpYaml is a NuGet package reference of the main `DemaConsulting.FileAssert` project, at a plain (minimum) version.
+Every YAML text that FileAssert reads (a file under test, and the configuration) is first loaded by the `YamlLoader`
+unit, which applies the fixed limits and every safety rule. Every `YamlSerializerOptions` instance comes from
+`YamlLoader.CreateOptions`, so no other unit states a limit of its own. Only two kinds of call reach the library:
 
 - the node-tree loads and the events pass of `YamlLoader` (`Deserialize<YamlElement>` and `Parser.CreateParser`), for
   every file under test and for the schema check of the configuration; and
@@ -91,8 +91,9 @@ The behaviors of the library that this design relies on are the following.
   earlier releases (booleans, octal, tags, control characters, `*a:` read as an alias named `a:`, one document per
   configuration, duplicate keys) are listed in the user guide.
 
-The package version is an exact pin in the project file because SharpYaml 3.x changes behavior between minor releases
-(nesting limit, merge keys, flow indentation). Upgrading it is a deliberate change that requires, in the same change:
-re-running the pin tests (`Ots/SharpYamlTests.cs`, whose `SharpYaml_Assembly_IsTheReviewedVersion` fails on the first
-bump), re-running the `yaml` and `config` fuzz targets (see `fuzz/README.md`), reviewing the SBOM license conclusion in
-the project file, and updating this design and the OTS requirements.
+The package version is a plain (minimum) version in the project file, kept current by Dependabot. SharpYaml 3.x changes
+behavior between minor releases (nesting limit, merge keys, flow indentation), so an update is accepted on the evidence
+and not on the version number: the pin tests in `Ots/SharpYamlTests.cs` (which fail when a behavior that FileAssert
+relies on changes; `SharpYaml_Assembly_IsTheSharpYamlPackage` only checks the package identity), the `yaml` and `config`
+fuzz targets (see `fuzz/README.md`), the SBOM license conclusion in the project file (its Declared guard ends it if the
+declared license changes), and, when the update changes behavior, this design and the OTS requirements.

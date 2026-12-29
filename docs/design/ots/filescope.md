@@ -62,6 +62,6 @@ FileAssert deliberately does not use FileScope for on-disk traversal (`Scope.Glo
 file or the matched files; those remain plain `System.IO`. The measurements behind that decision are recorded in the
 FileAssertFile design (*Performance* and *Known Limitation and Deferred Decision*).
 
-The package version is an exact pin in the project file because the library is pre-1.0 and its API may change in any
-minor release. Upgrading it requires re-running the tests (in particular the FileScope pin tests) and a review of this
-design.
+The package version is a plain (minimum) version in the project file, kept current by Dependabot. The library is pre-1.0
+and its API may change in any minor release, so an update is accepted on the evidence: the build, the tests (in
+particular the FileScope pin tests), and a review of this design when the update changes behavior.

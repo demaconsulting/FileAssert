@@ -24,11 +24,11 @@ malformed later document, an invalid byte in a stream), and the YAML 1.2 scalar 
 (one level past the limit): they prove that the limit refuses and are not stress inputs. A SharpYaml upgrade that
 changes one of those behaviors fails the pin tests first.
 
-The exact-version test (`SharpYaml_Assembly_IsTheReviewedVersion`) is pin-integrity evidence, not evidence for a
-requirement: it verifies no behavior of the library and is linked to no requirement. It fails on every version bump, so
-that an upgrade re-runs the pin tests, the fuzz campaigns of the `yaml` and `config` targets, and the review of the OTS
-documents and the SBOM license conclusion on purpose. The tests run on every operating system and .NET version in the CI
-matrix, and their TRX results are consumed by ReqStream.
+The package-identity test (`SharpYaml_Assembly_IsTheSharpYamlPackage`) is identity evidence, not evidence for a
+requirement: it checks that the assembly is the SharpYaml package and names no version, verifies no behavior of the
+library, and is linked to no requirement. A version update is judged by the behavior tests, the fuzz campaigns of the
+`yaml` and `config` targets, and the review of the OTS documents and the SBOM license conclusion. The tests run on every
+operating system and .NET version in the CI matrix, and their TRX results are consumed by ReqStream.
 
 ### Test Environment
 
@@ -47,13 +47,13 @@ is required.
 
 ### Test Scenarios
 
-#### SharpYaml_Assembly_IsTheReviewedVersion
+#### SharpYaml_Assembly_IsTheSharpYamlPackage
 
-**Scenario**: The informational version of the SharpYaml assembly is read.
+**Scenario**: The name and the informational version of the SharpYaml assembly are read.
 
-**Expected**: It starts with the version that was reviewed (3.19.1). The test protects the exact pin of the package.
+**Expected**: The assembly is named `SharpYaml` and has a version stamp. No version is named.
 
-**Requirement coverage**: none (pin-integrity evidence; see the verification approach).
+**Requirement coverage**: none (identity evidence; see the verification approach).
 
 #### SharpYaml_Deserialize_NodeTree_HasScalarSequenceMappingAndZeroBasedMarks
 
