@@ -35,10 +35,11 @@ every rebuild of a version. It also lists `SBM3046` and `SBM3049` in `WarningsNo
 review stays a visible warning instead of failing the build. The concluded license of PdfKit.Core is a compound `AND`
 expression that differs from its declared license; CycloneDX records the declared license and the concluded licenses as
 separate license objects (marked `declared` and `concluded`), so it needs no exception. The shipped third-party packages
-carry reviewed concluded licenses, stated with `SbomMarkConclude` items in the project. The SharpYaml conclusion records
+carry reviewed concluded licenses, stated with `SbomMarkConclude` items in the project; the items carry no `Version`, so
+each covers every resolved version of its package, and the `Declared` license guards it: a package that stops
+declaring that license raises `SBM3049`, which forces a new review. The SharpYaml conclusion records
 that its upstream license text is the MIT text of its author followed by the retained MIT notice of the library it is
-forked from, so the concluded license stays `MIT`; the narrow version range of that item makes a version bump show a
-stale-review warning until the license text is read again. The tool is multi-targeted, so
+forked from, so the concluded license stays `MIT`. The tool is multi-targeted, so
 the package ships one runtime folder per target framework, and every shipped binary is recorded under the component that
 brought it. The project references no sibling projects, so it needs neither bundled assets nor a list of published
 projects.
